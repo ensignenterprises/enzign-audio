@@ -21,17 +21,17 @@ func TestStoreCatalogGroupsAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := indexedFile{path: "disc-one/one.flac", fingerprint: fingerprint{size: 12, mtime: 42}, Result: probe.Result{
+	first := indexedFile{path: "disc-one/one.flac", fileStamp: fileStamp{size: 12, mtime: 42}, Result: probe.Result{
 		Tags:    probe.Tags{Title: "First", Album: "Together", Artist: "Soloist", AlbumArtist: "Ensemble", Disc: 1, Track: 2, TrackTotal: 7},
 		RawTags: map[string][]string{"TrackNumber": {"2/7", "2"}}, Duration: 2500 * time.Millisecond, Codec: "flac", HasCover: true,
 	}}
 	second := indexedFile{path: "Two/second.flac", Result: probe.Result{
 		Tags: probe.Tags{Title: "Second", Album: "together", Artist: "Guest", AlbumArtist: "ensemble", Disc: 2, Track: 1},
 	}}
-	if err := storage.applyBatch(ctx, roots[0], []fileChange{{file: first}, {file: indexedFile{path: "Unsorted/memo.mp3"}}}); err != nil {
+	if err := storage.applyBatch(ctx, roots[0], 1, []fileChange{{file: first}, {file: indexedFile{path: "Unsorted/memo.mp3"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := storage.applyBatch(ctx, roots[1], []fileChange{{file: second}}); err != nil {
+	if err := storage.applyBatch(ctx, roots[1], 1, []fileChange{{file: second}}); err != nil {
 		t.Fatal(err)
 	}
 	part := indexedFile{path: "One Book/two.mp3", Result: probe.Result{Tags: probe.Tags{Title: "Second Part", Track: 2}}}
@@ -43,7 +43,7 @@ func TestStoreCatalogGroupsAndMetadata(t *testing.T) {
 	for _, file := range bookFiles {
 		bookChanges = append(bookChanges, fileChange{file: file})
 	}
-	if err := storage.applyBatch(ctx, roots[2], bookChanges); err != nil {
+	if err := storage.applyBatch(ctx, roots[2], 1, bookChanges); err != nil {
 		t.Fatal(err)
 	}
 
@@ -111,20 +111,21 @@ func TestStoreFailedWriteRollsBackBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := roots[0]
-	if err := storage.applyBatch(ctx, r, []fileChange{{file: indexedFile{path: "keep.mp3"}}}); err != nil {
+	if err := storage.applyBatch(ctx, r, 1, []fileChange{{file: indexedFile{path: "keep.mp3"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := storage.db.ExecContext(ctx, `CREATE TRIGGER fail_insert BEFORE INSERT ON library_tracks
 		WHEN new.relative_path = 'second.mp3' BEGIN SELECT raise(ABORT, 'synthetic failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	err = storage.applyBatch(ctx, r, []fileChange{{file: indexedFile{path: "first.mp3"}}, {file: indexedFile{path: "second.mp3"}}})
+	err = storage.applyBatch(ctx, r, 1, []fileChange{{file: indexedFile{path: "first.mp3"}}, {file: indexedFile{path: "second.mp3"}}})
 	if err == nil {
 		t.Fatal("expected apply to fail")
 	}
-	remaining, err := storage.files(ctx, r.id)
-	_, kept := remaining["keep.mp3"]
-	if err != nil || !kept || len(remaining) != 1 {
-		t.Fatalf("tracks after failed apply = %v, %v", remaining, err)
+	var count int
+	var path string
+	err = storage.db.QueryRowContext(ctx, `SELECT count(*), min(relative_path) FROM library_tracks WHERE root_id = ?`, r.id).Scan(&count, &path)
+	if err != nil || path != "keep.mp3" || count != 1 {
+		t.Fatalf("tracks after failed apply = %d, %q, %v", count, path, err)
 	}
 }

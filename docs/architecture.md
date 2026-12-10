@@ -96,22 +96,33 @@ working directory. Configure separate directories for each root.
 
 The scanner walks each root through an open directory handle and skips hidden
 entries, symlinks and non-audio extensions. It opens files relative to that
-handle. On Linux, macOS and other Unix systems, FFprobe reads the open file
-through `/dev/fd/3`. On Windows it reads the file's path, and the probe fails
-unless that path names the opened file both before and after FFprobe runs.
-The scanner stores each file's root, relative path, size, modification time,
-available filesystem change token, tags, duration, codec, chapters and cover
-presence. Incremental scans skip files whose size, modification time and
-available change token are unchanged. Unix change tokens include inode and
-change time. A full scan probes every audio candidate.
+handle. On Linux and macOS with `/dev/fd` available, FFprobe reads the open
+file through `/dev/fd/3`. On other systems, and when `/dev/fd` is unavailable,
+the scanner checks that the input path names the opened file before and after
+FFprobe runs. On Windows it rejects configured roots with a reparse point
+in any path component at scan start. An ancestor junction swapped in and
+restored between the path checks can still redirect a probe.
 
-The scanner discovers files across all roots before probing and commits
-results in short transactions of at most 128 files. Set concurrent probes
-with `ENZIGN_AUDIO_LIBRARY_WORKERS` or `-library-workers` (default 2, range
-1–8). Once indexing finishes across the roots, the scanner prunes confirmed
-missing tracks and unused collections. A failed walk preserves the previous
-index for that root. A previously indexed root with no audio candidates is
-reported as unavailable, as are missing or unreadable roots. Removing a root
+The scanner stores each file's root, relative path, size, modification time,
+available filesystem identity and change time, tags, duration, codec,
+chapters and cover presence. Incremental scans reuse metadata when those
+file attributes are unchanged. A full scan probes every audio candidate.
+
+The scanner reads directory entries in batches, uses indexed lookups for
+the prior catalog rows in each batch, and commits at most 128 candidates
+at a time. Set concurrent probes with `ENZIGN_AUDIO_LIBRARY_WORKERS` or
+`-library-workers` (default 2, range 1–8). The scanner marks cataloged files
+with the current scan generation. After every root is walked successfully,
+it removes tracks absent from the generation or confirmed to be invalid
+audio, then removes empty albums, artists and books. A missing, unreadable
+or replaced root, a failed walk, or a probe tool failure fails the scan and
+prevents pruning across all roots. Earlier batch commits remain visible.
+
+The scanner records each root directory's filesystem identity on a
+successful scan. A different device or directory at the same path is
+reported as unavailable, even if it contains audio. The administrator can
+accept an intentional replacement with `?acceptRootChanges=true`. A root
+with the same identity can be empty and still be pruned. Removing a root
 from the configuration removes its catalog entries on startup.
 
 Music groups by album artist and album tags, using the track artist when the
@@ -120,15 +131,13 @@ Spoken files group by their immediate folder, with each M4B indexed as its
 own book. Tracks and parts sort by disc and track numbers, then by relative
 filename. Chapter times are relative to the file. Albums, artists and books
 have paged lists. Album and book details include their ordered files and
-opaque IDs that persist across rescans. Content fingerprints use the file
-size, duration and a hash of up to 64 KiB from each end. They let the scanner
-preserve track IDs across unambiguous renames and cross-root moves, along
-with the IDs of single-file M4B books and albums moved as a group to a new
-location. Matching from an unexpectedly empty root also requires matching
-filesystem identity, so a duplicate on another root cannot claim its IDs
-while the share is offline. Search matches word prefixes in NFC-normalized
-titles, artist names and collection titles. The API keeps filesystem paths
-and raw metadata private.
+opaque IDs that persist across rescans. On Unix the scanner uses device and
+inode to preserve track IDs across renames and same-filesystem moves, including
+moves between configured roots. Copies have their own track IDs. A move can
+also preserve a single-file M4B book or a whole album when its destination
+group is unused. On Windows, a renamed file gets a new track ID. Search
+matches word prefixes in NFC-normalized titles, artist names and collection
+titles. The API keeps filesystem paths and raw metadata private.
 
 `POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
 a `Location` for status. Pass `?full=true` when starting a full scan. Status

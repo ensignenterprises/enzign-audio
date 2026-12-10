@@ -143,12 +143,14 @@ type LibraryScan struct {
 	Id          string       `json:"id"`
 	Removed     LibraryCount `json:"removed"`
 
-	// Skipped Audio candidates that could not be indexed.
-	Skipped   LibraryCount     `json:"skipped"`
-	StartedAt time.Time        `json:"startedAt"`
-	State     LibraryScanState `json:"state"`
+	// Skipped Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
+	Skipped   LibraryCount `json:"skipped"`
+	StartedAt time.Time    `json:"startedAt"`
 
-	// UnavailableRoots Roots unavailable for a normal refresh, including unexpectedly empty roots. This is a subset of failedRoots.
+	// State A failed scan can retain committed batches. It does not prune tracks or collections.
+	State LibraryScanState `json:"state"`
+
+	// UnavailableRoots Roots unavailable for a normal refresh, including missing or replaced directories. This is a subset of failedRoots.
 	UnavailableRoots *LibraryCount `json:"unavailableRoots,omitempty"`
 	Unchanged        LibraryCount  `json:"unchanged"`
 
@@ -156,7 +158,7 @@ type LibraryScan struct {
 	Updated LibraryCount `json:"updated"`
 }
 
-// LibraryScanState defines model for LibraryScan.State.
+// LibraryScanState A failed scan can retain committed batches. It does not prune tracks or collections.
 type LibraryScanState string
 
 // LibrarySearchHit defines model for LibrarySearchHit.
@@ -262,6 +264,9 @@ type ListLibraryBooksParams struct {
 type StartLibraryScanParams struct {
 	// Full Re-probe all audio files when starting a new scan.
 	Full *bool `form:"full,omitempty" json:"full,omitempty"`
+
+	// AcceptRootChanges When starting a new scan, accept a deliberately replaced library root and remember its new filesystem identity after success.
+	AcceptRootChanges *bool `form:"acceptRootChanges,omitempty" json:"acceptRootChanges,omitempty"`
 }
 
 // SearchLibraryParams defines parameters for SearchLibrary.
@@ -522,6 +527,19 @@ func (siw *ServerInterfaceWrapper) StartLibraryScan(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "full"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "full", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "acceptRootChanges" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "acceptRootChanges", r.URL.Query(), &params.AcceptRootChanges, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "acceptRootChanges"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "acceptRootChanges", Err: err})
 		}
 		return
 	}

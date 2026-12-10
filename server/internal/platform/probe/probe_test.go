@@ -103,6 +103,18 @@ func TestProbeFixtures(t *testing.T) {
 			t.Error("corrupt-media error exposed the input path")
 		}
 	})
+	t.Run("path fallback", func(t *testing.T) {
+		path := filepath.Join(dir, "chapters.m4b")
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = file.Close() }()
+		got, err := prober.probeFile(t.Context(), file, "")
+		if err != nil || got.Tags.Title != "Synthetic Story" || len(got.Chapters) != 2 {
+			t.Fatalf("path probe result = %+v, %v", got, err)
+		}
+	})
 	t.Run("opened file after replacement", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("Windows prevents renaming the open fixture")
@@ -119,9 +131,14 @@ func TestProbeFixtures(t *testing.T) {
 		if err := os.WriteFile(path, []byte("replacement"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		got, err := prober.ProbeFile(t.Context(), file)
-		if err != nil || got.Tags.Title != "Synthetic Story" || len(got.Chapters) != 2 {
-			t.Fatalf("opened probe result = %+v, %v", got, err)
+		if _, err := prober.probeFile(t.Context(), file, ""); !errors.Is(err, errInputChanged) {
+			t.Fatalf("path probe after replacement: %v", err)
+		}
+		if descriptorPath() != "" {
+			got, err := prober.ProbeFile(t.Context(), file)
+			if err != nil || got.Tags.Title != "Synthetic Story" || len(got.Chapters) != 2 {
+				t.Fatalf("opened probe result = %+v, %v", got, err)
+			}
 		}
 	})
 }
@@ -208,5 +225,19 @@ func TestProbeUnreadableFile(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), path) {
 		t.Fatalf("error leaks the path: %v", err)
+	}
+}
+
+func TestProbeFailureToOpenInputIsNotInvalidMedia(t *testing.T) {
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("ffprobe is unavailable")
+	}
+	prober := Prober{Path: ffprobe}
+	path := filepath.Join(t.TempDir(), "missing.mp3")
+	// Exercise the error from FFprobe itself, after Go's input checks.
+	_, err = prober.run(t.Context(), path, nil)
+	if err == nil || errors.Is(err, ErrInvalidMedia) || strings.Contains(err.Error(), path) {
+		t.Fatalf("FFprobe input-open error: %v", err)
 	}
 }

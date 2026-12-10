@@ -79,7 +79,7 @@ func (p Prober) ProbeFile(ctx context.Context, f *os.File) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	return p.probeFile(ctx, f)
+	return p.probeFile(ctx, f, descriptorPath())
 }
 
 func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, error) {
@@ -98,7 +98,7 @@ func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, e
 		// Accept standalone audio containers, excluding demuxers that load
 		// playlists or references to other files.
 		"-format_whitelist", "aac,aiff,ape,asf,caf,flac,mov,mp4,m4a,mp3,ogg,wav,wv",
-		"-show_format", "-show_streams", "-show_chapters", "-i", input,
+		"-show_error", "-show_format", "-show_streams", "-show_chapters", "-i", input,
 	}
 	cmd := exec.CommandContext(ctx, p.Path, args...) // #nosec G204 -- the executable is configured by the server operator.
 	if file != nil {
@@ -118,7 +118,7 @@ func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, e
 	}
 	if err != nil {
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && invalidMediaError(data) {
 			return Result{}, ErrInvalidMedia
 		}
 		return Result{}, fmt.Errorf("run ffprobe: %w", err)

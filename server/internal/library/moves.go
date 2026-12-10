@@ -3,89 +3,112 @@ package library
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 )
 
 type fileChange struct {
-	file indexedFile
-	move *moveSource
+	file      indexedFile
+	move      *catalogFile
+	moveAlbum bool
+	seenID    string
+	invalid   bool
 }
 
-type moveSource struct {
-	source *rootScan
-	path   string
-	catalogFile
-	albumRetained bool
-	used          bool
-}
-
-type moveSources map[string][]*moveSource
-
-func findMoveSources(roots []*rootScan) moveSources {
-	sources := make(moveSources)
-	retainedAlbums := make(map[string]bool)
-	for _, r := range roots {
-		for _, path := range r.missing {
-			file := r.files[path]
-			sources[file.content] = append(sources[file.content], &moveSource{source: r, path: path, catalogFile: file})
+func (s *Service) matchMove(ctx context.Context, destination *rootScan, roots map[string]*rootScan, file indexedFile, reserved map[string]bool) (*catalogFile, error) {
+	if file.identity == "" {
+		return nil, nil
+	}
+	var match *catalogFile
+	err := s.store.visitIdentity(ctx, file.identity, func(old catalogFile) (bool, error) {
+		source := roots[old.rootID]
+		if source == nil || reserved[old.id] || !source.sameRoot() {
+			return true, nil
 		}
-		for _, path := range r.paths {
-			if id := r.files[path].albumID; id != "" {
-				retainedAlbums[id] = true
+		// A surviving hard link keeps its own row. A different file at the
+		// source path still permits the original inode to have moved.
+		present, err := source.hasFile(old)
+		if present && source == destination && strings.EqualFold(old.path, file.path) {
+			present, err = source.hasSpelling(old.path, file.path)
+		}
+		if err != nil || present {
+			return err == nil, err
+		}
+		if match != nil {
+			match = nil // Multiple missing links make the original path ambiguous.
+			return false, nil
+		}
+		match = &old
+		return true, nil
+	})
+	return match, err
+}
+
+func (r *rootScan) hasFile(file catalogFile) (bool, error) {
+	info, err := r.dir.Lstat(filepath.FromSlash(file.path))
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	identity, _ := changeToken(info)
+	return info.Mode().IsRegular() && identity == file.identity, nil
+}
+
+// A case-only rename can resolve under both names on case-insensitive
+// filesystems. Inspect the first differently spelled directory entry.
+func (r *rootScan) hasSpelling(old, current string) (bool, error) {
+	parent := "."
+	for name := range strings.SplitSeq(old, "/") {
+		other, rest, _ := strings.Cut(current, "/")
+		current = rest
+		if name != other {
+			dir, err := openDirectory(r.dir, filepath.FromSlash(parent))
+			if err != nil {
+				return false, err
+			}
+			defer func() { _ = dir.Close() }()
+			for {
+				names, err := dir.Readdirnames(scanBatchSize)
+				for _, candidate := range names {
+					if candidate == name {
+						return true, nil
+					}
+				}
+				if errors.Is(err, io.EOF) {
+					return false, nil
+				}
+				if err != nil {
+					return false, err
+				}
 			}
 		}
+		parent = filepath.Join(parent, name)
 	}
-	for _, candidates := range sources {
-		for _, candidate := range candidates {
-			candidate.albumRetained = retainedAlbums[candidate.albumID] || candidate.source.empty
-		}
-	}
-	return sources
+	return true, nil
 }
 
-func (sources moveSources) match(ctx context.Context, destination *rootScan, file indexedFile, reserved map[string]bool) (*moveSource, error) {
-	var only, sameIdentity *moveSource
-	var count, exact int
-	for _, candidate := range sources[file.content] {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		identityMatches := file.identity != "" && file.identity == candidate.identity
-		if candidate.used || reserved[candidate.id] || (candidate.source.empty && !identityMatches) {
-			continue
-		}
-		if !candidate.source.sameRoot() {
-			continue
-		}
-		if !candidate.wasMoved(destination, file.path) {
-			continue
-		}
-		only, count = candidate, count+1
-		if identityMatches {
-			sameIdentity, exact = candidate, exact+1
-		}
+func (s *Service) canMoveAlbum(ctx context.Context, destination *rootScan, roots map[string]*rootScan, change fileChange) (bool, error) {
+	old := change.move
+	if old.albumID == "" || destination.Kind != config.Music || old.albumKey == change.file.collection(destination.root).key {
+		return false, nil
 	}
-	if exact == 1 {
-		return sameIdentity, nil
-	}
-	if count == 1 {
-		return only, nil
-	}
-	return nil, nil
-}
-
-func (source *moveSource) wasMoved(destination *rootScan, path string) bool {
-	old, err := source.source.dir.Lstat(filepath.FromSlash(source.path))
-	if errors.Is(err, os.ErrNotExist) {
-		return true
-	}
-	// A case-only rename can still resolve at the old spelling on some
-	// filesystems, even though discovery found only the new spelling.
-	if err != nil || source.source != destination || !strings.EqualFold(source.path, path) {
-		return false
-	}
-	current, err := destination.dir.Lstat(filepath.FromSlash(path))
-	return err == nil && os.SameFile(old, current)
+	retained := false
+	err := s.store.visitAlbum(ctx, old.albumID, old.id, func(file catalogFile) (bool, error) {
+		source := roots[file.rootID]
+		if source == nil || !source.sameRoot() {
+			retained = true
+			return false, nil
+		}
+		var err error
+		retained, err = source.hasFile(file)
+		return !retained && err == nil, err
+	})
+	return !retained, err
 }

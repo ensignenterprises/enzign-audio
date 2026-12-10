@@ -3,8 +3,15 @@ CREATE TABLE library_roots (
     id TEXT PRIMARY KEY NOT NULL,
     path TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('music', 'spoken')),
+    filesystem_identity TEXT NOT NULL DEFAULT '',
     UNIQUE (path, kind)
 ) STRICT;
+
+CREATE TABLE library_scan_generation (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    generation INTEGER NOT NULL
+) STRICT;
+INSERT INTO library_scan_generation (id, generation) VALUES (1, 0);
 
 CREATE TABLE library_artists (
     id TEXT PRIMARY KEY NOT NULL,
@@ -33,7 +40,8 @@ CREATE TABLE library_tracks (
     mtime_ns INTEGER NOT NULL,
     ctime_ns INTEGER NOT NULL,
     file_identity TEXT NOT NULL,
-    content_fingerprint TEXT NOT NULL,
+    scan_generation INTEGER NOT NULL,
+    invalid_media INTEGER NOT NULL DEFAULT 0 CHECK (invalid_media IN (0, 1)),
     title TEXT NOT NULL,
     artist TEXT,
     collection TEXT NOT NULL,
@@ -50,10 +58,13 @@ CREATE TABLE library_tracks (
     normalized_tags TEXT NOT NULL CHECK (json_valid(normalized_tags)),
     raw_tags TEXT NOT NULL CHECK (json_valid(raw_tags)),
     chapters TEXT NOT NULL CHECK (json_valid(chapters)),
-    UNIQUE (root_id, relative_path),
+    -- Keep a displaced inode until the scan can locate its new path or prune it.
+    UNIQUE (root_id, relative_path, file_identity),
     CHECK ((album_id IS NULL) <> (book_id IS NULL))
 ) STRICT;
 
+CREATE INDEX library_tracks_identity ON library_tracks (file_identity);
+CREATE INDEX library_tracks_generation ON library_tracks (root_id, scan_generation);
 CREATE INDEX library_tracks_artist ON library_tracks (artist_id);
 CREATE INDEX library_tracks_album_artist ON library_tracks (album_artist_id);
 CREATE INDEX library_tracks_album ON library_tracks (album_id);
@@ -79,7 +90,7 @@ END;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE TRIGGER library_search_update AFTER UPDATE ON library_tracks BEGIN
+CREATE TRIGGER library_search_update AFTER UPDATE OF title, artist, collection, collection_artist ON library_tracks BEGIN
     INSERT INTO library_search (library_search, rowid, title, artist, collection, collection_artist)
     VALUES ('delete', old.row_id, old.title, old.artist, old.collection, old.collection_artist);
     INSERT INTO library_search (rowid, title, artist, collection, collection_artist)
@@ -96,4 +107,5 @@ DROP TABLE library_tracks;
 DROP TABLE library_books;
 DROP TABLE library_albums;
 DROP TABLE library_artists;
+DROP TABLE library_scan_generation;
 DROP TABLE library_roots;

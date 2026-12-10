@@ -62,6 +62,10 @@ paths:
           in: query
           description: Re-probe all audio files when starting a new scan.
           schema: {type: boolean, default: false}
+        - name: acceptRootChanges
+          in: query
+          description: When starting a new scan, accept a deliberately replaced library root and remember its new filesystem identity after success.
+          schema: {type: boolean, default: false}
       responses:
         "202":
           description: The scan was accepted or is already running.
@@ -271,6 +275,7 @@ components:
         state:
           type: string
           enum: [running, completed, failed, canceled]
+          description: A failed scan can retain committed batches. It does not prune tracks or collections.
         startedAt: {type: string, format: date-time}
         finishedAt: {type: string, format: date-time}
         added: {$ref: "#/components/schemas/LibraryCount"}
@@ -280,13 +285,13 @@ components:
         removed: {$ref: "#/components/schemas/LibraryCount"}
         unchanged: {$ref: "#/components/schemas/LibraryCount"}
         skipped:
-          description: Audio candidates that could not be indexed.
+          description: Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
           $ref: "#/components/schemas/LibraryCount"
         discovered:
           description: Audio file candidates found during the directory walk.
           $ref: "#/components/schemas/LibraryCount"
         unavailableRoots:
-          description: Roots unavailable for a normal refresh, including unexpectedly empty roots. This is a subset of failedRoots.
+          description: Roots unavailable for a normal refresh, including missing or replaced directories. This is a subset of failedRoots.
           $ref: "#/components/schemas/LibraryCount"
         failedRoots:
           description: Roots whose indexes could not be fully refreshed.

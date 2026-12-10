@@ -125,6 +125,24 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 			t.Fatalf("search %q album ID does not match: %+v", query, matches.Items[0])
 		}
 	}
+	// Recreate the music root at the same path to exercise root-change
+	// acceptance through the generated HTTP router.
+	if err := os.Rename(music, music+"-previous"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(music, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &accepted, fixtures)
+	rejected := waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	if rejected.State != apigen.Failed || rejected.UnavailableRoots == nil || *rejected.UnavailableRoots != 1 || rejected.Removed != 0 {
+		t.Fatalf("refused root replacement = %+v", rejected)
+	}
+	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans?acceptRootChanges=true", http.StatusAccepted, &accepted, fixtures)
+	replaced := waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	if replaced.State != apigen.Completed || replaced.Removed != 3 || replaced.Unchanged != 1 {
+		t.Fatalf("accepted root replacement = %+v", replaced)
+	}
 	if err := application.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}

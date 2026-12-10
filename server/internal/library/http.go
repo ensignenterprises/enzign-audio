@@ -23,7 +23,10 @@ func NewHandlers(svc *Service, basePath string) *HTTPHandlers {
 // StartLibraryScan starts or joins the current scan.
 func (h *HTTPHandlers) StartLibraryScan(_ context.Context, req apigen.StartLibraryScanRequestObject) (apigen.StartLibraryScanResponseObject, error) {
 	// TODO(M2 profiles and roles): Require a household administrator.
-	scan, err := h.svc.startScan(req.Params.Full != nil && *req.Params.Full)
+	scan, err := h.svc.startScan(scanOptions{
+		full:              req.Params.Full != nil && *req.Params.Full,
+		acceptRootChanges: req.Params.AcceptRootChanges != nil && *req.Params.AcceptRootChanges,
+	})
 	if err != nil {
 		return apigen.StartLibraryScan503ApplicationProblemPlusJSONResponse(problem(http.StatusServiceUnavailable, err)), nil
 	}

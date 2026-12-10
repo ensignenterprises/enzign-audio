@@ -1,15 +1,21 @@
 package library
 
 import (
+	"context"
+	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 )
 
 func TestRenamesKeepTrackAlbumAndSingleFileBookIDs(t *testing.T) {
+	requireUnixIdentity(t)
 	music, spoken := t.TempDir(), t.TempDir()
 	song := putSyntheticFile(t, music, "Original/track.flac", "Song")
 	story := putSyntheticFile(t, spoken, "story.m4b", "Story")
@@ -39,7 +45,8 @@ func TestRenamesKeepTrackAlbumAndSingleFileBookIDs(t *testing.T) {
 	}
 }
 
-func TestCrossRootMovesKeepIDsWithNewInodes(t *testing.T) {
+func TestCrossRootRenamesKeepIDs(t *testing.T) {
+	requireUnixIdentity(t)
 	for _, destinationFirst := range []bool{false, true} {
 		name := "source first"
 		if destinationFirst {
@@ -62,13 +69,14 @@ func TestCrossRootMovesKeepIDsWithNewInodes(t *testing.T) {
 			}
 			firstSong, firstStory := libraryHit(t, svc, "Song"), libraryHit(t, svc, "Story")
 
-			// Copy before unlinking to give each destination a different inode.
-			putSyntheticFile(t, nextMusic, "New/renamed.flac", "Song")
-			putSyntheticFile(t, nextSpoken, "renamed.m4b", "Story")
-			for _, old := range []string{song, story} {
-				if err := os.Remove(old); err != nil {
-					t.Fatal(err)
-				}
+			if err := os.Mkdir(filepath.Join(nextMusic, "New"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(song, filepath.Join(nextMusic, "New", "renamed.flac")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(story, filepath.Join(nextSpoken, "renamed.m4b")); err != nil {
+				t.Fatal(err)
 			}
 			scan := rescan(t, svc)
 			if scan.State != apigen.Completed || scan.Updated != 2 || scan.Unchanged != 2 || scan.Removed != 0 || scan.Added != 0 {
@@ -80,55 +88,159 @@ func TestCrossRootMovesKeepIDsWithNewInodes(t *testing.T) {
 	}
 }
 
-func TestEmptyRootRequiresFileIdentityToMatchMove(t *testing.T) {
-	for _, rename := range []bool{false, true} {
-		name := "copy"
-		if rename {
-			name = "rename"
-		}
-		t.Run(name, func(t *testing.T) {
-			src, dst := t.TempDir(), t.TempDir()
-			origin := putSyntheticFile(t, src, "story.m4b", "Story")
-			if rename {
-				info, err := os.Stat(origin)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if identity, _ := changeToken(info); identity == "" {
-					t.Skip("file identity unavailable on this platform")
-				}
-			}
+func TestCopyBeforeCrossRootRenameDoesNotClaimTrackID(t *testing.T) {
+	requireUnixIdentity(t)
+	for _, test := range []struct {
+		name           string
+		replaceOldPath bool
+		added          int
+	}{
+		{name: "source path vacated", added: 1},
+		{name: "source path reused", replaceOldPath: true, added: 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source, copyRoot, destination := t.TempDir(), t.TempDir(), t.TempDir()
+			original := putSyntheticFile(t, source, "original.m4b", "Story")
+			putSyntheticFile(t, source, "kept.m4b", "Kept")
 			svc := newTestService(t, testDatabase(t), []config.LibraryRoot{
-				{Kind: config.Spoken, Path: src}, {Kind: config.Spoken, Path: dst},
+				{Path: source, Kind: config.Spoken}, {Path: copyRoot, Kind: config.Spoken}, {Path: destination, Kind: config.Spoken},
 			}, probeFileFunc(syntheticTags))
-			if initial := completedScan(t, svc, latestScan(t, svc).Id); initial.Added != 1 {
-				t.Fatalf("initial scan = %+v", initial)
-			}
+			completedScan(t, svc, latestScan(t, svc).Id)
 			first := libraryHit(t, svc, "Story")
 
-			if rename {
-				if err := os.Rename(origin, filepath.Join(dst, "other.m4b")); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				putSyntheticFile(t, dst, "other.m4b", "Story")
-				if err := os.Rename(origin, filepath.Join(src, ".unavailable.m4b")); err != nil {
-					t.Fatal(err)
-				}
+			putSyntheticFile(t, copyRoot, "copied.m4b", "Story")
+			if err := os.Rename(original, filepath.Join(destination, "renamed.m4b")); err != nil {
+				t.Fatal(err)
 			}
+			if test.replaceOldPath {
+				putSyntheticFile(t, source, "original.m4b", "Replacement")
+			}
+
 			scan := rescan(t, svc)
-			if scan.State != apigen.Failed || scan.UnavailableRoots == nil || *scan.UnavailableRoots != 1 || scan.Removed != 0 {
-				t.Fatalf("empty source scan = %+v", scan)
+			if scan.State != apigen.Completed || scan.Added != test.added || scan.Updated != 1 || scan.Removed != 0 {
+				t.Fatalf("move scan = %+v", scan)
 			}
-			if rename {
-				assertSameCollectionIDs(t, first, libraryHit(t, svc, "Story"))
-				return
-			}
-			hits, err := svc.store.search(t.Context(), "Story", page{limit: 10})
-			if err != nil || len(hits) != 2 || (hits[0].Id != first.Id && hits[1].Id != first.Id) {
-				t.Fatalf("empty source should keep its original entry: %+v, %v", hits, err)
+			copied := trackIDAt(t, svc, copyRoot, "copied.m4b")
+			renamed := trackIDAt(t, svc, destination, "renamed.m4b")
+			if copied == first.Id || renamed != first.Id {
+				t.Fatalf("original track %s, copied %s, renamed %s", first.Id, copied, renamed)
 			}
 		})
+	}
+}
+
+func TestEqualWAVSamplesDoNotMatchAcrossInodes(t *testing.T) {
+	requireUnixIdentity(t)
+	source, destination := t.TempDir(), t.TempDir()
+	putSyntheticFile(t, source, "kept.m4b", "Kept")
+	first := testWAV(1)
+	second := testWAV(2)
+	original := putSyntheticFile(t, source, "first.wav", string(first))
+	svc := newTestService(t, testDatabase(t), []config.LibraryRoot{
+		{Path: source, Kind: config.Music}, {Path: destination, Kind: config.Music},
+	}, probeFileFunc(func(_ context.Context, file *os.File) (probe.Result, error) {
+		if filepath.Ext(file.Name()) != ".wav" {
+			return probe.Result{Tags: probe.Tags{Title: "Kept"}}, nil
+		}
+		var center [1]byte
+		_, err := file.ReadAt(center[:], int64(len(first)/2))
+		title := "First"
+		if center[0] == 2 {
+			title = "Second"
+		}
+		return probe.Result{Tags: probe.Tags{Title: title}}, err
+	}))
+	completedScan(t, svc, latestScan(t, svc).Id)
+	originalID := libraryHit(t, svc, "First").Id
+
+	putSyntheticFile(t, destination, "second.wav", string(second))
+	if err := os.Remove(original); err != nil {
+		t.Fatal(err)
+	}
+	scan := rescan(t, svc)
+	if scan.State != apigen.Completed || scan.Added != 1 || scan.Removed != 1 || libraryHit(t, svc, "Second").Id == originalID {
+		t.Fatalf("distinct WAV files matched: %+v", scan)
+	}
+}
+
+func testWAV(center byte) []byte {
+	const sampleSize = 3 * 64 * 1024
+	data := make([]byte, 44+sampleSize)
+	copy(data, "RIFF")
+	binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
+	copy(data[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(data[16:], 16)
+	binary.LittleEndian.PutUint16(data[20:], 1) // PCM
+	binary.LittleEndian.PutUint16(data[22:], 1) // mono
+	binary.LittleEndian.PutUint32(data[24:], 8000)
+	binary.LittleEndian.PutUint32(data[28:], 8000)
+	binary.LittleEndian.PutUint16(data[32:], 1)
+	binary.LittleEndian.PutUint16(data[34:], 8)
+	copy(data[36:], "data")
+	binary.LittleEndian.PutUint32(data[40:], sampleSize)
+	data[len(data)/2] = center
+	return data
+}
+
+func TestProbeFailureDuringCrossRootMovePreservesCatalog(t *testing.T) {
+	for _, toolError := range []error{probe.ErrFFprobeMissing, errors.New("ffprobe could not open input")} {
+		t.Run(toolError.Error(), func(t *testing.T) {
+			source, destination := t.TempDir(), t.TempDir()
+			origin := putSyntheticFile(t, source, "story.m4b", "Story")
+			stale := putSyntheticFile(t, source, "stale.m4b", "Stale")
+			putSyntheticFile(t, source, "kept.m4b", "Kept")
+			svc := newTestService(t, testDatabase(t), []config.LibraryRoot{
+				{Path: source, Kind: config.Spoken}, {Path: destination, Kind: config.Spoken},
+			}, probeFileFunc(syntheticTags))
+			completedScan(t, svc, latestScan(t, svc).Id)
+			first := libraryHit(t, svc, "Story")
+			if errors.Is(toolError, probe.ErrFFprobeMissing) {
+				svc.prober = probe.Prober{Path: filepath.Join(t.TempDir(), "missing-ffprobe")}
+			} else {
+				svc.prober = probeFileFunc(func(context.Context, *os.File) (probe.Result, error) {
+					return probe.Result{}, toolError
+				})
+			}
+			if err := os.Rename(origin, filepath.Join(destination, "renamed.m4b")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(stale); err != nil {
+				t.Fatal(err)
+			}
+			failed := rescan(t, svc)
+			if failed.State != apigen.Failed || failed.FailedRoots != 1 || failed.Removed != 0 {
+				t.Fatalf("failed move scan = %+v", failed)
+			}
+			assertSameCollectionIDs(t, first, libraryHit(t, svc, "Story"))
+			libraryHit(t, svc, "Stale")
+		})
+	}
+}
+
+func trackIDAt(t *testing.T, svc *Service, path, filename string) string {
+	t.Helper()
+	info, err := os.Stat(filepath.Join(path, filename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range svc.roots {
+		if root.Path != path {
+			continue
+		}
+		files, err := svc.store.batchFiles(t.Context(), root.id, []candidate{{filename, info}})
+		if err != nil || files[filename].id == "" {
+			t.Fatalf("catalog row for %s: %v, %v", filename, files, err)
+		}
+		return files[filename].id
+	}
+	t.Fatalf("unknown root %s", path)
+	return ""
+}
+
+func requireUnixIdentity(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("track moves require filesystem identity")
 	}
 }
 

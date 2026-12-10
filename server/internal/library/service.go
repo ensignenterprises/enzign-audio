@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"sync"
@@ -35,13 +36,14 @@ const (
 
 // Service owns the local catalog and the single background scan.
 type Service struct {
-	store   store
-	prober  Prober
-	workers int
-	roots   []root
-	log     *slog.Logger
-	ctx     context.Context
-	cancel  context.CancelFunc
+	rootIdentity func(*os.Root, fs.FileInfo) (string, error)
+	store        store
+	prober       Prober
+	workers      int
+	roots        []root
+	log          *slog.Logger
+	ctx          context.Context
+	cancel       context.CancelFunc
 
 	mu    sync.Mutex
 	scans []apigen.LibraryScan
@@ -60,9 +62,9 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 		workers = config.DefaultLibraryWorkers
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &Service{store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel}
+	s := &Service{rootIdentity: rootIdentity, store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel}
 	if len(active) > 0 {
-		_, _ = s.startScan(false)
+		_, _ = s.startScan(scanOptions{})
 	}
 	return s, nil
 }
@@ -84,7 +86,7 @@ func (s *Service) Close(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) startScan(full bool) (apigen.LibraryScan, error) {
+func (s *Service) startScan(options scanOptions) (apigen.LibraryScan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
@@ -102,7 +104,7 @@ func (s *Service) startScan(full bool) (apigen.LibraryScan, error) {
 	}
 	s.scans = append(s.scans, scan)
 	s.done = make(chan struct{})
-	go s.runScan(scan, full)
+	go s.runScan(scan, options)
 	return scan, nil
 }
 
@@ -133,8 +135,8 @@ func (s *Service) publishScan(scan apigen.LibraryScan) {
 	s.mu.Unlock()
 }
 
-func (s *Service) runScan(scan apigen.LibraryScan, full bool) {
-	s.scanLibrary(s.ctx, full, &scan)
+func (s *Service) runScan(scan apigen.LibraryScan, options scanOptions) {
+	s.scanLibrary(s.ctx, options, &scan)
 	if s.ctx.Err() != nil {
 		scan.State = apigen.Canceled
 	} else if scan.FailedRoots > 0 || scan.State == apigen.Failed {

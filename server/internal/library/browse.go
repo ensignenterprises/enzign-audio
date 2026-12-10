@@ -1,9 +1,13 @@
 package library
 
 import (
+	"encoding/json"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -49,3 +53,29 @@ func searchQuery(input string) (string, error) {
 	}
 	return strings.Join(words, " "), nil
 }
+
+func readAlbum(row scanner) (album apigen.LibraryAlbum, err error) {
+	err = row.Scan(&album.Id, &album.Title, &album.Artist, &album.TrackCount, &album.HasCover)
+	return album, err
+}
+
+func readBook(row scanner) (book apigen.LibraryBook, err error) {
+	err = row.Scan(&book.Id, &book.Title, &book.Artist, &book.PartCount, &book.DurationMs, &book.HasCover)
+	return book, err
+}
+
+func readTrack(row scanner) (track apigen.LibraryTrack, err error) {
+	var data string
+	if err := row.Scan(&track.Id, &track.Title, &track.Artist, &track.DiscNumber, &track.TrackNumber,
+		&track.DurationMs, &track.Codec, &track.HasCover, &data); err != nil {
+		return track, err
+	}
+	var chapters []probe.Chapter
+	if err := json.Unmarshal([]byte(data), &chapters); err != nil {
+		return track, err
+	}
+	track.Chapters = publicChapters(chapters)
+	return track, nil
+}
+
+type scanner interface{ Scan(...any) error }

@@ -17,20 +17,21 @@ type root struct {
 	id string
 }
 
-type fingerprint struct {
+type fileStamp struct {
 	size, mtime, ctime int64
 	identity           string
 }
 
 type indexedFile struct {
-	path, content string
-	fingerprint
+	path string
+	fileStamp
 	probe.Result
 }
 
 type catalogFile struct {
-	id, content, albumID, albumKey, bookID string
-	fingerprint
+	rootID, path, id, albumID, albumKey, bookID string
+	fileStamp
+	invalid bool
 }
 
 type collection struct {
@@ -85,4 +86,10 @@ func optional[T comparable](value T) *T {
 		return nil
 	}
 	return &value
+}
+
+func readCatalogFile(row scanner) (file catalogFile, err error) {
+	err = row.Scan(&file.rootID, &file.path, &file.id, &file.size, &file.mtime,
+		&file.ctime, &file.identity, &file.albumID, &file.albumKey, &file.bookID, &file.invalid)
+	return file, err
 }
