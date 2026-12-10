@@ -10,37 +10,49 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/app"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:], os.Getenv); err != nil {
 		fmt.Fprintln(os.Stderr, "enzign-audio:", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	cfg, err := config.Load(os.Args[1:], os.Getenv)
+func run(args []string, getenv func(string) string) (retErr error) {
+	cfg, err := config.Load(args, getenv)
 	if err != nil {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+	// Bind before opening the database: a server that can't listen must exit
+	// without migrating, so the previous version can still start.
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = ln.Close() }()
+
+	database, err := db.Open(filepath.Join(cfg.DataDir, "enzign-audio.db"))
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, database.Close()) }()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	srv := &http.Server{
-		Handler:           app.New(cfg, log),
+		Handler:           app.New(cfg, log, database),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return ctx },

@@ -16,7 +16,7 @@ import (
 
 // Health defines model for Health.
 type Health struct {
-	// Status Always "ok" when the server answers.
+	// Status Always "ok" in a successful response.
 	//
 	// Examples: ok
 	Status string `json:"status"`
@@ -44,7 +44,7 @@ type SystemInfo struct {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// GetHealth Liveness check
+	// GetHealth Server health
 	// (GET /system/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
 	// GetSystemInfo Server version and capabilities
@@ -236,6 +236,23 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
+type GetHealth503ApplicationProblemPlusJSONResponse struct {
+	Status int    `json:"status"`
+	Title  string `json:"title"`
+}
+
+func (response GetHealth503ApplicationProblemPlusJSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSystemInfoRequestObject struct {
 }
 
@@ -259,7 +276,7 @@ func (response GetSystemInfo200JSONResponse) VisitGetSystemInfoResponse(w http.R
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-	// GetHealth Liveness check
+	// GetHealth Server health
 	// (GET /system/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
 	// GetSystemInfo Server version and capabilities

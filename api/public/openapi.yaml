@@ -19,14 +19,27 @@ paths:
     get:
       operationId: getHealth
       tags: [system]
-      summary: Liveness check
+      summary: Server health
+      description: Checks that the server is running and can read its database.
       responses:
         "200":
-          description: The server is running.
+          description: The server is running and the database is reachable.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+        "503":
+          description: The server cannot read its database.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                required: [title, status]
+                properties:
+                  title:
+                    type: string
+                  status:
+                    type: integer
   /system/info:
     get:
       operationId: getSystemInfo
@@ -50,7 +63,7 @@ components:
       properties:
         status:
           type: string
-          description: Always "ok" when the server answers.
+          description: Always "ok" in a successful response.
           examples: [ok]
     SystemInfo:
       type: object

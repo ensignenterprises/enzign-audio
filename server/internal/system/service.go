@@ -1,7 +1,11 @@
 // Package system reports server health, version and capabilities.
 package system
 
-import "slices"
+import (
+	"context"
+	"slices"
+	"time"
+)
 
 // Info describes this server to apps.
 type Info struct {
@@ -11,22 +15,38 @@ type Info struct {
 	Capabilities []string
 }
 
+// DatabaseHealth checks whether the server can read its database.
+type DatabaseHealth interface {
+	Check(context.Context) error
+}
+
 // Service answers system questions.
 type Service struct {
-	info Info
+	info     Info
+	database DatabaseHealth
 }
 
 // New returns a Service for a server with the given build details.
 // Capabilities are reported sorted, without duplicates.
-func New(name, version string, capabilities []string) *Service {
+func New(name, version string, capabilities []string, database DatabaseHealth) *Service {
 	caps := append([]string{}, capabilities...) // never nil: apps expect a JSON array
 	slices.Sort(caps)
-	return &Service{info: Info{
-		Name:         name,
-		Version:      version,
-		APIVersions:  []string{"v1"},
-		Capabilities: slices.Compact(caps),
-	}}
+	return &Service{
+		info: Info{
+			Name:         name,
+			Version:      version,
+			APIVersions:  []string{"v1"},
+			Capabilities: slices.Compact(caps),
+		},
+		database: database,
+	}
+}
+
+// Healthy reports whether the database answers the health probe.
+func (s *Service) Healthy(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return s.database.Check(ctx) == nil
 }
 
 // Info returns a copy of the server's description.
