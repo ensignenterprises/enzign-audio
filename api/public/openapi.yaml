@@ -1,0 +1,78 @@
+openapi: 3.1.0
+info:
+  title: Enzign Audio
+  version: 1.0.0
+  description: |
+    App-facing API of the Enzign Audio server. This file is the source of
+    truth: server stubs and app clients are generated from it (ADR 0004).
+    Changes within /api/v1 must be additive.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /api/v1
+tags:
+  - name: system
+    description: Health, version and capability discovery.
+paths:
+  /system/health:
+    get:
+      operationId: getHealth
+      tags: [system]
+      summary: Liveness check
+      responses:
+        "200":
+          description: The server is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /system/info:
+    get:
+      operationId: getSystemInfo
+      tags: [system]
+      summary: Server version and capabilities
+      description: |
+        Apps call this after connecting to decide what they can use and to
+        tell the user when the server needs an update.
+      responses:
+        "200":
+          description: Server build, supported API versions and capabilities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemInfo"
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          description: Always "ok" when the server answers.
+          examples: [ok]
+    SystemInfo:
+      type: object
+      required: [name, version, apiVersions, capabilities]
+      properties:
+        name:
+          type: string
+          description: Product name.
+          examples: [Enzign Audio]
+        version:
+          type: string
+          description: Server build version (SemVer, or "dev").
+          examples: [0.1.0]
+        apiVersions:
+          type: array
+          description: Supported API major versions, such as "v1".
+          items:
+            type: string
+        capabilities:
+          type: array
+          description: |
+            Optional features this server has enabled. Apps hide features
+            whose capability is missing. Unknown values must be ignored.
+          items:
+            type: string

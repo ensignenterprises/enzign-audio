@@ -1,0 +1,22 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Server and app versions
+      description: Settings → About shows both.
+  - type: markdown
+    attributes:
+      value: "Please don't paste file names, paths or other details from your library unless they're needed."

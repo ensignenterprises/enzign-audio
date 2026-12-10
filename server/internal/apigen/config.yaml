@@ -1,0 +1,9 @@
+# Generates the server interface from the app contract (ADR 0004).
+package: apigen
+output: apigen.gen.go
+generate:
+  std-http-server: true
+  strict-server: true
+  models: true
+output-options:
+  skip-prune: false

@@ -1,0 +1,61 @@
+# Single entry point for toolchains and tasks (ADR 0002). CI runs these same tasks.
+
+[tools]
+go = "1.27.5"
+golangci-lint = "2.16.0"
+
+[settings]
+experimental = true
+
+# ---- Server -----------------------------------------------------------------
+
+[tasks."server:gen"]
+description = "Generate Go server code from api/public/openapi.yaml"
+dir = "server/internal/apigen"
+run = "go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml"
+
+[tasks."server:gen-check"]
+description = "Fail if generated server code is missing or out of date (read-only)"
+run = "tools/gen-check.sh server/internal/apigen/apigen.gen.go server/internal/apigen config.yaml ../../../api/public/openapi.yaml"
+
+[tasks."server:fmt"]
+description = "Format Go code"
+dir = "server"
+run = "golangci-lint fmt ./..."
+
+[tasks."server:lint"]
+description = "Lint and enforce package boundaries"
+dir = "server"
+run = ["golangci-lint fmt --diff ./...", "golangci-lint run ./...", "go tool go-arch-lint check"]
+
+[tasks."server:test"]
+description = "Run server tests"
+dir = "server"
+run = "go test -race ./..."
+
+[tasks."server:check"]
+description = "Everything CI checks for the server"
+depends = ["server:gen-check", "server:lint", "server:test"]
+
+[tasks."server:dev"]
+description = "Run the server locally on 127.0.0.1:8090"
+dir = "server"
+run = "go run ./cmd/enzign-audio -data-dir ../out/dev-data -log-level debug"
+
+# ---- Repo-wide --------------------------------------------------------------
+
+[tasks.gen]
+description = "Regenerate all code from api/ contracts"
+depends = ["server:gen"]
+
+[tasks.fmt]
+description = "Format everything"
+depends = ["server:fmt"]
+
+[tasks.size]
+description = "Report source files over 400 lines"
+run = "tools/size-report.sh"
+
+[tasks.check]
+description = "Run every check that applies locally"
+depends = ["server:check", "size"]

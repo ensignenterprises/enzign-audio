@@ -1,0 +1,19 @@
+# Build and test output (AGENTS.md: never commit logs, screenshots or results)
+out/
+bin/
+*.test
+*.out
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Secrets
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.keystore
+*.jks

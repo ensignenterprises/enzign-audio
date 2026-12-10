@@ -1,0 +1,48 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - gosec
+    - misspell
+    - nilerr
+    - revive
+    - unconvert
+  settings:
+    depguard:
+      rules:
+        # AGENTS.md: SQL lives only in store.go files and internal/platform/db.
+        sql-only-in-stores:
+          files:
+            - "$all"
+            - "!**/store.go"
+            - "!**/store_test.go"
+            - "!**/internal/platform/db/**"
+          deny:
+            - pkg: database/sql
+              desc: "SQL belongs in a feature's store.go or internal/platform/db"
+            - pkg: modernc.org/sqlite
+              desc: "open databases through internal/platform/db"
+        # Use log/slog everywhere.
+        structured-logging:
+          files: ["$all"]
+          deny:
+            - pkg: log$
+              desc: "use log/slog"
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+  exclusions:
+    generated: strict
+    rules:
+      - path: _test\.go
+        linters: [gosec]
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: strict
