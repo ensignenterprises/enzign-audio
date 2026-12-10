@@ -57,6 +57,11 @@ paths:
       tags: [library]
       summary: Start a library scan
       description: Returns the active scan if one is already running. Reserved for the local administrator until M2 profiles and roles are available.
+      parameters:
+        - name: full
+          in: query
+          description: Re-probe all audio files when starting a new scan.
+          schema: {type: boolean, default: false}
       responses:
         "202":
           description: The scan was accepted or is already running.
@@ -68,6 +73,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
         "503": {$ref: "#/components/responses/LibraryProblem"}
   /library/scans/{scanId}:
     get:
@@ -268,14 +274,22 @@ components:
         startedAt: {type: string, format: date-time}
         finishedAt: {type: string, format: date-time}
         added: {$ref: "#/components/schemas/LibraryCount"}
-        updated: {$ref: "#/components/schemas/LibraryCount"}
+        updated:
+          description: Catalog entries refreshed in place or matched to a new location.
+          $ref: "#/components/schemas/LibraryCount"
         removed: {$ref: "#/components/schemas/LibraryCount"}
         unchanged: {$ref: "#/components/schemas/LibraryCount"}
         skipped:
           description: Audio candidates that could not be indexed.
           $ref: "#/components/schemas/LibraryCount"
+        discovered:
+          description: Audio file candidates found during the directory walk.
+          $ref: "#/components/schemas/LibraryCount"
+        unavailableRoots:
+          description: Roots unavailable for a normal refresh, including unexpectedly empty roots. This is a subset of failedRoots.
+          $ref: "#/components/schemas/LibraryCount"
         failedRoots:
-          description: Roots whose indexes could not be refreshed and were preserved.
+          description: Roots whose indexes could not be fully refreshed.
           $ref: "#/components/schemas/LibraryCount"
     LibraryCount: {type: integer, minimum: 0}
     LibraryDuration:

@@ -35,13 +35,13 @@ type App struct {
 	library *library.Service
 }
 
-// Close stops background work before the database closes.
-func (a *App) Close() { a.library.Close() }
+// Close cancels background work and waits up to the caller's deadline.
+func (a *App) Close(ctx context.Context) error { return a.library.Close(ctx) }
 
 // New builds the server's HTTP handler and starts background feature jobs.
 func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB) (*App, error) {
 	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
-	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe}, log)
+	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe}, cfg.LibraryWorkers, log)
 	if err != nil {
 		return nil, err
 	}

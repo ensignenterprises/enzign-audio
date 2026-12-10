@@ -28,7 +28,7 @@ func newServer(t *testing.T) (*httptest.Server, *db.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(application.Close)
+	t.Cleanup(func() { _ = application.Close(t.Context()) })
 	srv := httptest.NewServer(application)
 	t.Cleanup(srv.Close)
 	return srv, database

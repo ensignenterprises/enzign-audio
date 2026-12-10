@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 
 // Prober reads audio metadata from a local file.
 type Prober interface {
-	Probe(context.Context, string) (probe.Result, error)
+	ProbeFile(context.Context, *os.File) (probe.Result, error)
 }
 
 type serviceError string
@@ -34,12 +35,13 @@ const (
 
 // Service owns the local catalog and the single background scan.
 type Service struct {
-	store  store
-	prober Prober
-	roots  []root
-	log    *slog.Logger
-	ctx    context.Context
-	cancel context.CancelFunc
+	store   store
+	prober  Prober
+	workers int
+	roots   []root
+	log     *slog.Logger
+	ctx     context.Context
+	cancel  context.CancelFunc
 
 	mu    sync.Mutex
 	scans []apigen.LibraryScan
@@ -48,32 +50,41 @@ type Service struct {
 
 // New applies the configured roots and starts a background scan when a root
 // is configured. The caller must close the service before closing its database.
-func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, prober Prober, log *slog.Logger) (*Service, error) {
+func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, prober Prober, workers int, log *slog.Logger) (*Service, error) {
 	storage := store{db: database}
 	active, err := storage.configure(ctx, roots)
 	if err != nil {
 		return nil, errors.New("configure library index")
 	}
+	if workers <= 0 {
+		workers = config.DefaultLibraryWorkers
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &Service{store: storage, prober: prober, roots: active, log: log, ctx: ctx, cancel: cancel}
+	s := &Service{store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel}
 	if len(active) > 0 {
-		_, _ = s.startScan()
+		_, _ = s.startScan(false)
 	}
 	return s, nil
 }
 
-// Close cancels a running scan and waits for it to release the database.
-func (s *Service) Close() {
+// Close cancels a running scan and waits until ctx expires. A scan stalled
+// on the filesystem retains its canceled context for any later database work.
+func (s *Service) Close(ctx context.Context) error {
 	s.cancel()
 	s.mu.Lock()
 	done := s.done
 	s.mu.Unlock()
 	if done != nil {
-		<-done
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
+	return nil
 }
 
-func (s *Service) startScan() (apigen.LibraryScan, error) {
+func (s *Service) startScan(full bool) (apigen.LibraryScan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
@@ -82,13 +93,16 @@ func (s *Service) startScan() (apigen.LibraryScan, error) {
 	if s.done != nil {
 		return s.scans[len(s.scans)-1], nil
 	}
-	scan := apigen.LibraryScan{Id: rand.Text(), State: apigen.Running, StartedAt: time.Now().UTC()}
+	scan := apigen.LibraryScan{
+		Id: rand.Text(), State: apigen.Running, StartedAt: time.Now().UTC(),
+		Discovered: new(int), UnavailableRoots: new(int),
+	}
 	if len(s.scans) == recentScanLimit {
 		s.scans = s.scans[1:]
 	}
 	s.scans = append(s.scans, scan)
 	s.done = make(chan struct{})
-	go s.runScan(scan)
+	go s.runScan(scan, full)
 	return scan, nil
 }
 
@@ -103,34 +117,30 @@ func (s *Service) scanStatus(id string) (apigen.LibraryScan, error) {
 	return apigen.LibraryScan{}, errNotFound
 }
 
-func (s *Service) runScan(scan apigen.LibraryScan) {
-	for _, root := range s.roots {
-		counts, err := s.scanRoot(s.ctx, root)
-		if err != nil {
-			if s.ctx.Err() != nil {
-				break
-			}
-			scan.FailedRoots++
-			s.log.Debug("could not index library root", "error", err)
-		} else {
-			scan.Added += counts.added
-			scan.Updated += counts.updated
-			scan.Removed += counts.removed
-			scan.Unchanged += counts.unchanged
-			scan.Skipped += counts.skipped
-		}
-		s.mu.Lock()
-		s.scans[len(s.scans)-1] = scan
-		s.mu.Unlock()
-		if s.ctx.Err() != nil {
-			break
-		}
+func (s *Service) recordRootError(scan *apigen.LibraryScan, err error, unavailable bool) {
+	scan.FailedRoots++
+	if unavailable {
+		count := *scan.UnavailableRoots + 1
+		scan.UnavailableRoots = &count
 	}
-	scan.State = apigen.Completed
+	s.log.Debug("could not index library root", "error", err)
+	s.publishScan(*scan)
+}
+
+func (s *Service) publishScan(scan apigen.LibraryScan) {
+	s.mu.Lock()
+	s.scans[len(s.scans)-1] = scan
+	s.mu.Unlock()
+}
+
+func (s *Service) runScan(scan apigen.LibraryScan, full bool) {
+	s.scanLibrary(s.ctx, full, &scan)
 	if s.ctx.Err() != nil {
 		scan.State = apigen.Canceled
-	} else if scan.FailedRoots > 0 {
+	} else if scan.FailedRoots > 0 || scan.State == apigen.Failed {
 		scan.State = apigen.Failed
+	} else {
+		scan.State = apigen.Completed
 	}
 	finished := time.Now().UTC()
 	scan.FinishedAt = &finished

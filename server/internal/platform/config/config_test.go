@@ -101,3 +101,24 @@ func TestLibraryRootsPrecedence(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryWorkerLimit(t *testing.T) {
+	e := env(map[string]string{"ENZIGN_AUDIO_LIBRARY_WORKERS": "4"})
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{
+		{nil, 4},
+		{[]string{"-library-workers", "1"}, 1},
+	} {
+		got, err := Load(tc.args, e)
+		if err != nil || got.LibraryWorkers != tc.want {
+			t.Fatalf("Load(%v): workers = %d, %v; want %d", tc.args, got.LibraryWorkers, err, tc.want)
+		}
+	}
+	for _, value := range []string{"0", "9", "many"} {
+		if _, err := Load([]string{"-library-workers", value}, e); err == nil {
+			t.Errorf("worker count %q was accepted", value)
+		}
+	}
+}

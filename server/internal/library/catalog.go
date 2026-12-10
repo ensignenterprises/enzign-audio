@@ -18,13 +18,19 @@ type root struct {
 }
 
 type fingerprint struct {
-	size, mtime int64
+	size, mtime, ctime int64
+	identity           string
 }
 
 type indexedFile struct {
-	path string
+	path, content string
 	fingerprint
 	probe.Result
+}
+
+type catalogFile struct {
+	id, content, albumID, albumKey, bookID string
+	fingerprint
 }
 
 type collection struct {
@@ -42,7 +48,7 @@ func (f indexedFile) collection(r root) collection {
 	artist := cmp.Or(f.Tags.AlbumArtist, f.Tags.Artist)
 	key := "folder:" + folder
 	if r.Kind == config.Spoken {
-		if strings.EqualFold(path.Ext(f.path), ".m4b") {
+		if isSingleBook(f.path) {
 			return collection{"file:" + f.path, f.title(), artist}
 		}
 		return collection{key, cmp.Or(f.Tags.Album, folderName), artist}
@@ -54,6 +60,8 @@ func (f indexedFile) collection(r root) collection {
 	}
 	return collection{key, cmp.Or(f.Tags.Album, folderName), artist}
 }
+
+func isSingleBook(name string) bool { return strings.EqualFold(path.Ext(name), ".m4b") }
 
 func (f indexedFile) title() string {
 	return cmp.Or(f.Tags.Title, strings.TrimSuffix(path.Base(f.path), path.Ext(f.path)))

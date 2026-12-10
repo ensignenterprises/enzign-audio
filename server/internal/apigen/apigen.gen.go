@@ -134,7 +134,10 @@ type LibraryNextOffset = int
 type LibraryScan struct {
 	Added LibraryCount `json:"added"`
 
-	// FailedRoots Roots whose indexes could not be refreshed and were preserved.
+	// Discovered Audio file candidates found during the directory walk.
+	Discovered *LibraryCount `json:"discovered,omitempty"`
+
+	// FailedRoots Roots whose indexes could not be fully refreshed.
 	FailedRoots LibraryCount `json:"failedRoots"`
 	FinishedAt  *time.Time   `json:"finishedAt,omitempty"`
 	Id          string       `json:"id"`
@@ -144,8 +147,13 @@ type LibraryScan struct {
 	Skipped   LibraryCount     `json:"skipped"`
 	StartedAt time.Time        `json:"startedAt"`
 	State     LibraryScanState `json:"state"`
-	Unchanged LibraryCount     `json:"unchanged"`
-	Updated   LibraryCount     `json:"updated"`
+
+	// UnavailableRoots Roots unavailable for a normal refresh, including unexpectedly empty roots. This is a subset of failedRoots.
+	UnavailableRoots *LibraryCount `json:"unavailableRoots,omitempty"`
+	Unchanged        LibraryCount  `json:"unchanged"`
+
+	// Updated Catalog entries refreshed in place or matched to a new location.
+	Updated LibraryCount `json:"updated"`
 }
 
 // LibraryScanState defines model for LibraryScan.State.
@@ -250,6 +258,12 @@ type ListLibraryBooksParams struct {
 	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// StartLibraryScanParams defines parameters for StartLibraryScan.
+type StartLibraryScanParams struct {
+	// Full Re-probe all audio files when starting a new scan.
+	Full *bool `form:"full,omitempty" json:"full,omitempty"`
+}
+
 // SearchLibraryParams defines parameters for SearchLibrary.
 type SearchLibraryParams struct {
 	Q      string         `form:"q" json:"q"`
@@ -276,7 +290,7 @@ type ServerInterface interface {
 	GetLibraryBook(w http.ResponseWriter, r *http.Request, bookId string)
 	// StartLibraryScan Start a library scan
 	// (POST /library/scans)
-	StartLibraryScan(w http.ResponseWriter, r *http.Request)
+	StartLibraryScan(w http.ResponseWriter, r *http.Request, params StartLibraryScanParams)
 	// GetLibraryScan Get a recent library scan's status
 	// (GET /library/scans/{scanId})
 	GetLibraryScan(w http.ResponseWriter, r *http.Request, scanId string)
@@ -493,8 +507,27 @@ func (siw *ServerInterfaceWrapper) GetLibraryBook(w http.ResponseWriter, r *http
 // StartLibraryScan operation middleware
 func (siw *ServerInterfaceWrapper) StartLibraryScan(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartLibraryScanParams
+
+	// ------------- Optional query parameter "full" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "full", r.URL.Query(), &params.Full, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "full"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "full", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartLibraryScan(w, r)
+		siw.Handler.StartLibraryScan(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1014,6 +1047,7 @@ func (response GetLibraryBook500ApplicationProblemPlusJSONResponse) VisitGetLibr
 }
 
 type StartLibraryScanRequestObject struct {
+	Params StartLibraryScanParams
 }
 
 type StartLibraryScanResponseObject interface {
@@ -1048,14 +1082,28 @@ func (response StartLibraryScan202JSONResponse) VisitStartLibraryScanResponse(w 
 	return err
 }
 
-type StartLibraryScan503ApplicationProblemPlusJSONResponse struct {
+type StartLibraryScan400ApplicationProblemPlusJSONResponse struct {
 	LibraryProblemApplicationProblemPlusJSONResponse
 }
+
+func (response StartLibraryScan400ApplicationProblemPlusJSONResponse) VisitStartLibraryScanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartLibraryScan503ApplicationProblemPlusJSONResponse Problem
 
 func (response StartLibraryScan503ApplicationProblemPlusJSONResponse) VisitStartLibraryScanResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -1417,8 +1465,10 @@ func (sh *strictHandler) GetLibraryBook(w http.ResponseWriter, r *http.Request, 
 }
 
 // StartLibraryScan operation middleware
-func (sh *strictHandler) StartLibraryScan(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) StartLibraryScan(w http.ResponseWriter, r *http.Request, params StartLibraryScanParams) {
 	var request StartLibraryScanRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.StartLibraryScan(ctx, request.(StartLibraryScanRequestObject))

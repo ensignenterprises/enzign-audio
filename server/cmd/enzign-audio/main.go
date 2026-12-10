@@ -54,8 +54,6 @@ func run(args []string, getenv func(string) string, listen func(network, address
 	if err != nil {
 		return err
 	}
-	defer application.Close()
-
 	srv := &http.Server{
 		Handler:           application,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -66,15 +64,19 @@ func run(args []string, getenv func(string) string, listen func(network, address
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+	var serveErr error
 	select {
-	case err := <-errc:
-		return err
+	case serveErr = <-errc:
 	case <-ctx.Done():
 	}
 
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelShutdown()
+	defer func() { retErr = errors.Join(retErr, application.Close(shutdownCtx)) }()
+	if serveErr != nil {
+		return serveErr
+	}
 	log.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return err
 	}

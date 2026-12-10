@@ -12,8 +12,10 @@ and the reasons in [decisions/](decisions/).
   compatibility ([ADR 0007](decisions/0007-updates-and-releases.md)).
 - `server/` is one Go binary, `enzign-audio`:
   - `cmd/enzign-audio` loads config, opens `<data-dir>/enzign-audio.db`,
-    builds the app and serves HTTP. It stops background scans before closing
-    the database on shutdown.
+    builds the app and serves HTTP. Shutdown cancels background scans and
+    waits for them within the HTTP shutdown deadline before closing SQLite.
+    Database operations from a scan stalled on the filesystem keep the
+    canceled context even if the filesystem call returns after shutdown.
   - `internal/platform/config` provides typed config: defaults, then
     `ENZIGN_AUDIO_*` environment variables, then flags. The listen address
     must be an IP literal and numeric port, so binding never needs DNS.
@@ -21,8 +23,9 @@ and the reasons in [decisions/](decisions/).
   - `internal/platform/probe` reads local audio metadata with FFprobe. It
     returns duration, codec and stream details, chapters, cover presence, and
     raw and normalized tags. It limits each invocation to 15 seconds by
-    default and permits only the local file protocol. Configure the executable
-    with `ENZIGN_AUDIO_FFPROBE` or `-ffprobe` (default `ffprobe`).
+    default and permits only the local file protocol and standalone audio
+    containers. Configure the executable with `ENZIGN_AUDIO_FFPROBE` or
+    `-ffprobe` (default `ffprobe`).
   - `internal/platform/db` opens SQLite through the pure-Go modernc driver
     with WAL, foreign keys, full synchronization, a busy timeout and immediate
     write transactions. Goose applies embedded, numbered SQL migrations at
@@ -91,14 +94,24 @@ Configure roots with repeatable `-library` flags, for example
 Flags replace the environment list. Relative paths resolve from the server's
 working directory. Configure separate directories for each root.
 
-The scanner walks directories, skips hidden entries, symlinks and non-audio
-extensions, and probes new or changed files locally. It stores each
-file's root and relative path, size and modification time, normalized tags,
-raw tags, duration, codec, embedded chapters and cover presence. Rescans skip
-probes for files with the same size and modification time. After a successful
-walk, one transaction applies updates and drops missing files. A failed walk
-preserves the root's previous index. Removing a root from the configuration
-removes its catalog entries on startup.
+The scanner walks each root through an open directory handle and skips hidden
+entries, symlinks and non-audio extensions. It opens files relative to that
+handle. On Linux, FFprobe receives the open file descriptor. Other platforms
+probe a temporary copy of the opened file and remove the copy afterward.
+The scanner stores each file's root, relative path, size, modification time,
+available filesystem change token, tags, duration, codec, chapters and cover
+presence. Incremental scans skip files whose size, modification time and
+available change token are unchanged. Unix change tokens include inode and
+change time. A full scan probes every audio candidate.
+
+The scanner discovers files across all roots before probing and commits
+results in short transactions of at most 128 files. Set concurrent probes
+with `ENZIGN_AUDIO_LIBRARY_WORKERS` or `-library-workers` (default 2, range
+1–8). Once indexing finishes across the roots, the scanner prunes confirmed
+missing tracks and unused collections. A failed walk preserves the previous
+index for that root. A previously indexed root with no audio candidates is
+reported as unavailable, as are missing or unreadable roots. Removing a root
+from the configuration removes its catalog entries on startup.
 
 Music groups by album artist and album tags, using the track artist when the
 album artist is absent and the folder when album information is incomplete.
@@ -106,15 +119,23 @@ Spoken files group by their immediate folder, with each M4B indexed as its
 own book. Tracks and parts sort by disc and track numbers, then by relative
 filename. Chapter times are relative to the file. Albums, artists and books
 have paged lists. Album and book details include their ordered files and
-opaque IDs that persist across rescans. Search matches word prefixes in
+opaque IDs that persist across rescans. Content fingerprints use the file
+size, duration and a hash of up to 64 KiB from each end. They let the scanner
+preserve track IDs across unambiguous renames and cross-root moves, along
+with the IDs of single-file M4B books and albums moved as a group to a new
+location. Matching from an unexpectedly empty root also requires matching
+filesystem identity, so a duplicate on another root cannot claim its IDs
+while the share is offline. Search matches word prefixes in NFC-normalized
 titles, artist names and collection titles. The API keeps filesystem paths
 and raw metadata private.
 
 `POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
-a `Location` for status. The server keeps the latest 16 scan statuses in
-memory. Scan requests are intended for the local administrator. The server
-defaults to `127.0.0.1:8090` and currently accepts requests without profiles
-or roles.
+a `Location` for status. Pass `?full=true` when starting a full scan. Status
+reports discovered candidates while the walk runs, catalog changes as each
+batch commits, and unavailable roots. The server keeps the latest 16 scan
+statuses in memory. Scan requests are intended for the local administrator.
+The server defaults to `127.0.0.1:8090` and currently accepts requests
+without profiles or roles.
 
 ## Planned shape (summary)
 

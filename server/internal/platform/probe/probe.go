@@ -71,7 +71,18 @@ func (p Prober) Probe(ctx context.Context, path string) (Result, error) {
 	if err := checkReadable(absPath); err != nil {
 		return Result{}, err
 	}
+	return p.run(ctx, absPath, nil)
+}
 
+// ProbeFile reads metadata from an already-open regular file. The caller owns f.
+func (p Prober) ProbeFile(ctx context.Context, f *os.File) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	return p.probeFile(ctx, f)
+}
+
+func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, error) {
 	if p.Path == "" {
 		p.Path = "ffprobe"
 	}
@@ -82,9 +93,17 @@ func (p Prober) Probe(ctx context.Context, path string) (Result, error) {
 	defer cancel()
 
 	// The whitelist also applies to nested inputs a demuxer may try to open.
-	cmd := exec.CommandContext(ctx, p.Path, // #nosec G204 -- the executable is configured by the server operator.
+	args := []string{
 		"-v", "error", "-protocol_whitelist", "file", "-of", "json",
-		"-show_format", "-show_streams", "-show_chapters", "-i", absPath)
+		// Accept standalone audio containers, excluding demuxers that load
+		// playlists or references to other files.
+		"-format_whitelist", "aac,aiff,ape,asf,caf,flac,mov,mp4,m4a,mp3,ogg,wav,wv",
+		"-show_format", "-show_streams", "-show_chapters", "-i", input,
+	}
+	cmd := exec.CommandContext(ctx, p.Path, args...) // #nosec G204 -- the executable is configured by the server operator.
+	if file != nil {
+		cmd.ExtraFiles = []*os.File{file}
+	}
 	cmd.Stderr = io.Discard
 	// A wrapper script can leave FFprobe running after the wrapper is killed.
 	// Kill the whole process group, and stop waiting on its output soon after.

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 type page struct{ limit, offset int }
@@ -36,7 +38,7 @@ func searchQuery(input string) (string, error) {
 	}
 	// Construct only quoted prefix terms, so user text cannot become FTS
 	// operators, column selectors, or SQL. Match unicode61's token classes.
-	words := strings.FieldsFunc(input, func(r rune) bool {
+	words := strings.FieldsFunc(norm.NFC.String(input), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.Co, r)
 	})
 	if len(words) == 0 {

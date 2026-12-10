@@ -64,7 +64,7 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(application.Close)
+	t.Cleanup(func() { _ = application.Close(t.Context()) })
 
 	var accepted apigen.LibraryScan
 	headers := libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &accepted, fixtures)
@@ -75,6 +75,13 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 	finished := waitLibraryScan(t, application, location, fixtures)
 	if finished.State != apigen.Completed || finished.Added+finished.Unchanged != 4 || finished.Skipped != 1 {
 		t.Fatalf("finished = %+v", finished)
+	}
+
+	var full apigen.LibraryScan
+	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans?full=true", http.StatusAccepted, &full, fixtures)
+	full = waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	if full.State != apigen.Completed || full.Updated != 4 || full.Unchanged != 0 || full.Discovered == nil || *full.Discovered != 5 {
+		t.Fatalf("full scan = %+v", full)
 	}
 
 	var albums apigen.LibraryAlbumPage
@@ -118,7 +125,9 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 			t.Fatalf("search %q album ID does not match: %+v", query, matches.Items[0])
 		}
 	}
-	application.Close()
+	if err := application.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	for _, secret := range []string{fixtures, "Échos de 東京", "Synthetic Story"} {
 		if strings.Contains(logs.String(), secret) {
 			t.Fatalf("info logs exposed %q", secret)

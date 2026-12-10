@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
@@ -56,26 +58,29 @@ func (s store) configure(ctx context.Context, roots []config.LibraryRoot) ([]roo
 	return active, tx.Commit()
 }
 
-func (s store) fingerprints(ctx context.Context, rootID string) (map[string]fingerprint, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT relative_path, size_bytes, mtime_ns FROM library_tracks WHERE root_id = ?`, rootID)
+func (s store) files(ctx context.Context, rootID string) (map[string]catalogFile, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT relative_path, t.id, size_bytes, mtime_ns, ctime_ns, file_identity,
+		content_fingerprint, coalesce(album_id, ''), coalesce(a.group_key, ''), coalesce(book_id, '')
+		FROM library_tracks t LEFT JOIN library_albums a ON t.album_id = a.id WHERE root_id = ?`, rootID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	files := make(map[string]fingerprint)
+	files := make(map[string]catalogFile)
 	for rows.Next() {
 		var path string
-		var fp fingerprint
-		if err := rows.Scan(&path, &fp.size, &fp.mtime); err != nil {
+		var f catalogFile
+		if err := rows.Scan(&path, &f.id, &f.size, &f.mtime, &f.ctime, &f.identity,
+			&f.content, &f.albumID, &f.albumKey, &f.bookID); err != nil {
 			return nil, err
 		}
-		files[path] = fp
+		files[path] = f
 	}
 	return files, rows.Err()
 }
 
-func (s store) apply(ctx context.Context, r root, changed []indexedFile, missing map[string]fingerprint) error {
-	if len(changed) == 0 && len(missing) == 0 {
+func (s store) applyBatch(ctx context.Context, r root, changes []fileChange) error {
+	if len(changes) == 0 || ctx.Err() != nil {
 		return ctx.Err()
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -83,20 +88,67 @@ func (s store) apply(ctx context.Context, r root, changed []indexedFile, missing
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, file := range changed {
-		if err := putFile(ctx, tx, r, file); err != nil {
-			return err
+	for _, change := range changes {
+		if change.move != nil {
+			if err := moveFile(ctx, tx, r, change); err != nil {
+				return err
+			}
 		}
 	}
-	for path := range missing {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM library_tracks WHERE root_id = ? AND relative_path = ?`, r.id, path); err != nil {
+	// Let moved files establish their groups before inserts in the same batch.
+	for _, change := range changes {
+		if err := putFile(ctx, tx, r, change.file); err != nil {
 			return err
 		}
-	}
-	if err := pruneGroups(ctx, tx); err != nil {
-		return err
 	}
 	return tx.Commit()
+}
+
+func moveFile(ctx context.Context, tx *sql.Tx, r root, change fileChange) error {
+	old, file := change.move, change.file
+	key := file.collection(r).key
+	if old.bookID != "" && isSingleBook(old.path) && r.Kind == config.Spoken && isSingleBook(file.path) {
+		if _, err := tx.ExecContext(ctx, `UPDATE library_books SET root_id = ?, group_key = ? WHERE id = ?
+			AND NOT EXISTS (SELECT 1 FROM library_books WHERE root_id = ? AND group_key = ?)`,
+			r.id, key, old.bookID, r.id, key); err != nil {
+			return err
+		}
+	}
+	if old.albumID != "" && r.Kind == config.Music && key != old.albumKey {
+		if _, err := tx.ExecContext(ctx, `UPDATE library_albums SET group_key = ? WHERE id = ? AND group_key = ?
+			AND NOT EXISTS (SELECT 1 FROM library_albums WHERE group_key = ?)
+			AND (? OR NOT EXISTS (SELECT 1 FROM library_tracks WHERE album_id = ? AND id <> ?))`,
+			key, old.albumID, old.albumKey, key, !old.albumRetained, old.albumID, old.id); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE library_tracks SET root_id = ?, relative_path = ?
+		WHERE id = ? AND root_id = ? AND relative_path = ?`, r.id, file.path, old.id, old.source.id, old.path)
+	return err
+}
+
+func (s store) deleteBatch(ctx context.Context, r root, files []string) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var removed int
+	for _, path := range files {
+		res, err := tx.ExecContext(ctx, `DELETE FROM library_tracks WHERE root_id = ? AND relative_path = ?`, r.id, path)
+		if err != nil {
+			return 0, err
+		}
+		count, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		removed += int(count)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return removed, nil
 }
 
 func putFile(ctx context.Context, tx *sql.Tx, r root, f indexedFile) error {
@@ -137,16 +189,19 @@ func putFile(ctx context.Context, tx *sql.Tx, r root, f indexedFile) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO library_tracks (
-		id, root_id, relative_path, size_bytes, mtime_ns, title, artist, collection, collection_artist, artist_id, album_artist_id, album_id, book_id,
+		id, root_id, relative_path, size_bytes, mtime_ns, ctime_ns, file_identity, content_fingerprint,
+		title, artist, collection, collection_artist, artist_id, album_artist_id, album_id, book_id,
 		disc_number, track_number, duration_ms, codec, has_cover, normalized_tags, raw_tags, chapters
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (root_id, relative_path) DO UPDATE SET
-		size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, title = excluded.title, artist = excluded.artist,
+		size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, ctime_ns = excluded.ctime_ns,
+		file_identity = excluded.file_identity, content_fingerprint = excluded.content_fingerprint, title = excluded.title, artist = excluded.artist,
 		collection = excluded.collection, collection_artist = excluded.collection_artist, artist_id = excluded.artist_id,
 		album_artist_id = excluded.album_artist_id, album_id = excluded.album_id, book_id = excluded.book_id, disc_number = excluded.disc_number,
 		track_number = excluded.track_number, duration_ms = excluded.duration_ms, codec = excluded.codec,
 		has_cover = excluded.has_cover, normalized_tags = excluded.normalized_tags, raw_tags = excluded.raw_tags, chapters = excluded.chapters`,
-		rand.Text(), r.id, f.path, f.size, f.mtime, f.title(), optional(f.Tags.Artist), group.title, optional(group.artist),
+		rand.Text(), r.id, f.path, f.size, f.mtime, f.ctime, f.identity, f.content,
+		norm.NFC.String(f.title()), optional(norm.NFC.String(f.Tags.Artist)), norm.NFC.String(group.title), optional(norm.NFC.String(group.artist)),
 		artistID, albumArtistID, albumID, bookID, optional(f.Tags.Disc), optional(f.Tags.Track), max(0, f.Duration.Milliseconds()), f.Codec,
 		f.HasCover, string(tags), string(raw), string(chapters))
 	return err
@@ -161,7 +216,11 @@ func putArtist(ctx context.Context, tx *sql.Tx, name string) (id *string, err er
 	return id, err
 }
 
-func pruneGroups(ctx context.Context, tx *sql.Tx) error {
+type catalogWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func pruneGroups(ctx context.Context, tx catalogWriter) error {
 	for _, query := range []string{
 		`DELETE FROM library_albums WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE album_id = library_albums.id)`,
 		`DELETE FROM library_books WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE book_id = library_books.id)`,

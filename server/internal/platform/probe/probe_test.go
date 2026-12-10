@@ -103,6 +103,27 @@ func TestProbeFixtures(t *testing.T) {
 			t.Error("corrupt-media error exposed the input path")
 		}
 	})
+	t.Run("opened file after replacement", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows prevents renaming the open fixture")
+		}
+		path := filepath.Join(dir, "chapters.m4b")
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = file.Close() }()
+		if err := os.Rename(path, filepath.Join(dir, "moved.m4b")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("replacement"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := prober.ProbeFile(t.Context(), file)
+		if err != nil || got.Tags.Title != "Synthetic Story" || len(got.Chapters) != 2 {
+			t.Fatalf("opened probe result = %+v, %v", got, err)
+		}
+	})
 }
 
 func hasContainer(container, want string) bool {

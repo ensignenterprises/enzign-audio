@@ -20,7 +20,15 @@ import (
 
 type probeFunc func(context.Context, string) (probe.Result, error)
 
-func (p probeFunc) Probe(ctx context.Context, path string) (probe.Result, error) { return p(ctx, path) }
+func (p probeFunc) ProbeFile(ctx context.Context, file *os.File) (probe.Result, error) {
+	return p(ctx, file.Name())
+}
+
+type probeFileFunc func(context.Context, *os.File) (probe.Result, error)
+
+func (p probeFileFunc) ProbeFile(ctx context.Context, file *os.File) (probe.Result, error) {
+	return p(ctx, file)
+}
 
 func testDatabase(t *testing.T) *db.DB {
 	t.Helper()
@@ -34,11 +42,20 @@ func testDatabase(t *testing.T) *db.DB {
 
 func newTestService(t *testing.T, database *db.DB, roots []config.LibraryRoot, prober Prober) *Service {
 	t.Helper()
-	svc, err := New(t.Context(), database, roots, prober, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return newTestServiceWithWorkers(t, database, roots, prober, 1)
+}
+
+func newTestServiceWithWorkers(t *testing.T, database *db.DB, roots []config.LibraryRoot, prober Prober, workers int) *Service {
+	t.Helper()
+	svc, err := New(t.Context(), database, roots, prober, workers, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(svc.Close)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = svc.Close(ctx)
+	})
 	return svc
 }
 
@@ -88,7 +105,7 @@ func completedScan(t *testing.T, s *Service, id string) apigen.LibraryScan {
 
 func rescan(t *testing.T, s *Service) apigen.LibraryScan {
 	t.Helper()
-	scan, err := s.startScan()
+	scan, err := s.startScan(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +196,7 @@ func TestUnavailableRootPreservesIndexedTracks(t *testing.T) {
 		t.Fatal(err)
 	}
 	scan := rescan(t, svc)
-	if scan.State != apigen.Failed || scan.FailedRoots != 1 || scan.Removed != 0 {
+	if scan.State != apigen.Failed || scan.FailedRoots != 1 || scan.UnavailableRoots == nil || *scan.UnavailableRoots != 1 || scan.Removed != 0 {
 		t.Fatalf("unavailable root scan: %+v", scan)
 	}
 	books, err := svc.store.books(t.Context(), page{limit: 10})
@@ -204,16 +221,18 @@ func TestScanCoalescesAndCancelsOnClose(t *testing.T) {
 		t.Fatal("startup scan did not reach FFprobe")
 	}
 	first := latestScan(t, svc)
-	second, err := svc.startScan()
+	second, err := svc.startScan(false)
 	if err != nil || first.Id != second.Id || second.State != apigen.Running {
 		t.Fatalf("first = %+v, second = %+v, %v", first, second, err)
 	}
-	svc.Close()
+	if err := svc.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	canceled := completedScan(t, svc, first.Id)
 	if canceled.State != apigen.Canceled || canceled.Added != 0 || canceled.FinishedAt == nil {
 		t.Fatalf("canceled scan: %+v", canceled)
 	}
-	if _, err := svc.startScan(); !errors.Is(err, errScanUnavailable) {
+	if _, err := svc.startScan(false); !errors.Is(err, errScanUnavailable) {
 		t.Fatalf("start after close: %v", err)
 	}
 }
