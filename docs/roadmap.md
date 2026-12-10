@@ -10,7 +10,7 @@ usable.
 - [ ] Branch protection requiring `gate`; private vulnerability reporting on
 
 ## M1: Server core: library and streaming
-- [ ] Platform: SQLite (modernc, WAL), Goose migrations, snapshot before migrate
+- [x] Platform: SQLite (modernc, WAL), Goose migrations, snapshot before migrate
 - [ ] Platform: RFC 9457 problem responses, request logging without library data
 - [ ] Library: scan folders, probe with FFprobe, store normalized and raw tags
 - [ ] Media: Range/ETag streaming endpoint; transcode only when needed

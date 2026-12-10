@@ -9,6 +9,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 	"github.com/ensignenterprises/enzign-audio/server/internal/system"
 )
@@ -25,8 +26,8 @@ type api struct {
 var _ apigen.StrictServerInterface = api{}
 
 // New builds the server's HTTP handler.
-func New(_ config.Config, log *slog.Logger) http.Handler {
-	sys := system.New(buildinfo.Name, buildinfo.Version, nil)
+func New(_ config.Config, log *slog.Logger, database *db.DB) http.Handler {
+	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
 
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		Handlers: system.NewHandlers(sys),

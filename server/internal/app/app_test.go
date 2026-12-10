@@ -6,20 +6,29 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
-func newServer(t *testing.T) *httptest.Server {
+func newServer(t *testing.T) (*httptest.Server, *db.DB) {
 	t.Helper()
-	srv := httptest.NewServer(New(config.Defaults(), slog.New(slog.NewTextHandler(io.Discard, nil))))
+	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
+	database, err := db.Open(filepath.Join(cfg.DataDir, "enzign-audio.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	srv := httptest.NewServer(New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), database))
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, database
 }
 
-// getJSON fetches url, decodes the body into into (if non-nil) and returns
+// getJSON fetches url, decodes the body into the optional destination and returns
 // the status code and headers.
 func getJSON(t *testing.T, url string, into any) (int, http.Header) {
 	t.Helper()
@@ -37,7 +46,7 @@ func getJSON(t *testing.T, url string, into any) (int, http.Header) {
 }
 
 func TestHealth(t *testing.T) {
-	srv := newServer(t)
+	srv, _ := newServer(t)
 	var h apigen.Health
 	status, _ := getJSON(t, srv.URL+APIBase+"/system/health", &h)
 	if status != http.StatusOK || h.Status != "ok" {
@@ -45,8 +54,23 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestHealthWithDatabaseUnavailable(t *testing.T) {
+	srv, database := newServer(t)
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var problem apigen.GetHealth503ApplicationProblemPlusJSONResponse
+	status, header := getJSON(t, srv.URL+APIBase+"/system/health", &problem)
+	if status != http.StatusServiceUnavailable || problem.Status != status || problem.Title != "Database unavailable" {
+		t.Fatalf("status %d, body %+v", status, problem)
+	}
+	if ct := header.Get("Content-Type"); ct != "application/problem+json" {
+		t.Fatalf("content type %q", ct)
+	}
+}
+
 func TestSystemInfo(t *testing.T) {
-	srv := newServer(t)
+	srv, _ := newServer(t)
 	var info apigen.SystemInfo
 	status, _ := getJSON(t, srv.URL+APIBase+"/system/info", &info)
 	if status != http.StatusOK {
@@ -61,7 +85,7 @@ func TestSystemInfo(t *testing.T) {
 }
 
 func TestUnknownRouteIsProblem(t *testing.T) {
-	srv := newServer(t)
+	srv, _ := newServer(t)
 	status, header := getJSON(t, srv.URL+"/nope", nil)
 	if status != http.StatusNotFound {
 		t.Fatalf("status %d", status)
@@ -72,7 +96,7 @@ func TestUnknownRouteIsProblem(t *testing.T) {
 }
 
 func TestWrongMethodIs405Problem(t *testing.T) {
-	srv := newServer(t)
+	srv, _ := newServer(t)
 	resp, err := http.Post(srv.URL+APIBase+"/system/health", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)

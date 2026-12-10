@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/app"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
 func main() {
@@ -25,12 +27,18 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (retErr error) {
 	cfg, err := config.Load(os.Args[1:], os.Getenv)
 	if err != nil {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
+
+	database, err := db.Open(filepath.Join(cfg.DataDir, "enzign-audio.db"))
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, database.Close()) }()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -40,7 +48,7 @@ func run() error {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           app.New(cfg, log),
+		Handler:           app.New(cfg, log, database),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return ctx },

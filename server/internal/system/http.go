@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 )
@@ -14,8 +15,14 @@ type Handlers struct {
 // NewHandlers returns HTTP handlers backed by svc.
 func NewHandlers(svc *Service) *Handlers { return &Handlers{svc: svc} }
 
-// GetHealth reports that the server is running.
-func (h *Handlers) GetHealth(context.Context, apigen.GetHealthRequestObject) (apigen.GetHealthResponseObject, error) {
+// GetHealth reports whether the server can read its database.
+func (h *Handlers) GetHealth(ctx context.Context, _ apigen.GetHealthRequestObject) (apigen.GetHealthResponseObject, error) {
+	if !h.svc.Healthy(ctx) {
+		return apigen.GetHealth503ApplicationProblemPlusJSONResponse{
+			Title:  "Database unavailable",
+			Status: http.StatusServiceUnavailable,
+		}, nil
+	}
 	return apigen.GetHealth200JSONResponse{Status: "ok"}, nil
 }
 

@@ -6,12 +6,13 @@ and the reasons in [decisions/](decisions/).
 ## Today (foundation only)
 
 - `api/public/openapi.yaml` defines `/api/v1/system/health` and
-  `/api/v1/system/info`. The info endpoint reports the server name, version,
-  supported API versions and capability flags, which apps use to check
+  `/api/v1/system/info`. Health checks that SQLite can read `server_meta`
+  and returns HTTP 503 when it can't. The info endpoint reports the server name,
+  version, supported API versions and capability flags, which apps use to check
   compatibility ([ADR 0007](decisions/0007-updates-and-releases.md)).
 - `server/` is one Go binary, `enzign-audio`:
-  - `cmd/enzign-audio` loads config, builds the app and serves HTTP with
-    graceful shutdown.
+  - `cmd/enzign-audio` loads config, opens `<data-dir>/enzign-audio.db`,
+    builds the app and serves HTTP. It closes the database on shutdown.
   - `internal/platform/config` provides typed config: defaults, then
     `ENZIGN_AUDIO_*` environment variables, then flags.
   - `internal/platform/buildinfo` holds the version, stamped at build time.
@@ -20,6 +21,16 @@ and the reasons in [decisions/](decisions/).
     raw and normalized tags. It limits each invocation to 15 seconds by
     default and permits only the local file protocol. Configure the executable
     with `ENZIGN_AUDIO_FFPROBE` or `-ffprobe` (default `ffprobe`).
+  - `internal/platform/db` opens SQLite through the pure-Go modernc driver
+    with WAL, foreign keys, full synchronization, a busy timeout and immediate
+    write transactions. Goose applies embedded, numbered SQL migrations at
+    startup. The first migration creates `server_meta`.
+  - Before upgrading an existing schema, the server writes a standalone SQLite
+    snapshot to `<data-dir>/backups/` with the UTC timestamp and both migration
+    versions in its name. It keeps three snapshots and stops startup if it can't
+    save the current schema. With the server stopped, `db.Restore(snapshot,
+    dbPath)` restores the previous schema and data using SQLite's backup API.
+    The server and restore helper use a lock file for exclusive ownership.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/app` wires features into the generated router.
