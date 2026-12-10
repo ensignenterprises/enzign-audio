@@ -5,62 +5,105 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-// A crash mid-migration leaves a marker. The next start, even by the old
-// version, rolls back to the marked snapshot before doing anything else.
-func TestOpenRollsBackAnInterruptedMigration(t *testing.T) {
-	old, _ := testMigrations(t)
-	path := seedVersionOne(t, old)
-	dir := backupDir(path)
-
+// interruptMigration leaves the state a crash mid-upgrade would: a recorded
+// rollback point and a partly changed database.
+func interruptMigration(t *testing.T, path string) string {
+	t.Helper()
 	pool, err := sql.Open("sqlite", fileURI(path, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := snapshotBeforeMigration(t.Context(), pool, dir, 1, 3)
+	defer func() { _ = pool.Close() }()
+	staged, err := snapshotBeforeMigration(t.Context(), pool, path, 1, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := markPending(dir, snapshot); err != nil {
+	if err := markInstall(path, staged); err != nil {
 		t.Fatal(err)
 	}
-	// The interrupted upgrade got partway before the crash.
 	if _, err := pool.ExecContext(t.Context(), "UPDATE server_meta SET value = 'partial' WHERE key = 'test'"); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.Close(); err != nil {
-		t.Fatal(err)
-	}
+	return staged
+}
 
-	checkState(t, openWithMigrations(t, path, old), 1, "before")
-	for _, gone := range []string{filepath.Join(dir, pendingMarker), snapshot} {
-		if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s still present after recovery: %v", filepath.Base(gone), err)
+func assertGone(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s still present: %v", filepath.Base(p), err)
 		}
 	}
 }
 
-func TestOpenRefusesAMarkerWithoutItsSnapshot(t *testing.T) {
+// The next start, even by the old version, rolls back first.
+func TestOpenRollsBackAnInterruptedMigration(t *testing.T) {
 	old, _ := testMigrations(t)
 	path := seedVersionOne(t, old)
-	dir := backupDir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	staged := interruptMigration(t, path)
+	checkState(t, openWithMigrations(t, path, old), 1, "before")
+	assertGone(t, installMarker(path), staged)
+}
+
+// A crash after the swap but before the marker was cleared must not block
+// startup: the prepared file is gone because it was installed.
+func TestOpenFinishesAnInstallThatAlreadyHappened(t *testing.T) {
+	old, _ := testMigrations(t)
+	path := seedVersionOne(t, old)
+	staged := filepath.Join(filepath.Dir(path), installPrefix(path)+"gone")
+	if err := markInstall(path, staged); err != nil {
 		t.Fatal(err)
 	}
-	if err := markPending(dir, "enzign-audio-pre-20261210T000000.000000000Z-v1-to-v2.db"); err != nil {
+	checkState(t, openWithMigrations(t, path, old), 1, "before")
+	assertGone(t, installMarker(path))
+}
+
+func TestOpenTreatsAnEmptyMarkerAsCleared(t *testing.T) {
+	old, _ := testMigrations(t)
+	path := seedVersionOne(t, old)
+	if err := os.WriteFile(installMarker(path), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	database, err := open(path, old)
-	if err == nil {
-		_ = database.Close()
-		t.Fatal("opened a database with an unrecoverable interrupted migration")
+	checkState(t, openWithMigrations(t, path, old), 1, "before")
+	assertGone(t, installMarker(path))
+}
+
+// Markers belong to one database file, not to its directory.
+func TestInterruptedMigrationDoesNotTouchAnotherDatabase(t *testing.T) {
+	old, _ := testMigrations(t)
+	a := seedVersionOne(t, old)
+	staged := interruptMigration(t, a)
+	b := filepath.Join(filepath.Dir(a), "other.db")
+	openWithMigrations(t, b, old)
+	if _, err := os.Stat(installMarker(a)); err != nil {
+		t.Fatalf("opening another database consumed this one's marker: %v", err)
 	}
-	if !strings.Contains(err.Error(), "interrupted migration") {
-		t.Fatalf("unexpected error: %v", err)
+	if _, err := os.Stat(staged); err != nil {
+		t.Fatalf("opening another database consumed this one's snapshot: %v", err)
 	}
+}
+
+// An operator's restore after an interrupted migration wins over the
+// migration's pending rollback.
+func TestRestoreOverridesAnInterruptedMigration(t *testing.T) {
+	old, upgraded := testMigrations(t)
+	path := seedVersionOne(t, old)
+	if err := openWithMigrations(t, path, upgraded).Close(); err != nil {
+		t.Fatal(err)
+	}
+	snapshots, _ := filepath.Glob(filepath.Join(backupDir(path), "*-v1-to-v2.db"))
+	if len(snapshots) != 1 {
+		t.Fatalf("snapshots = %v", snapshots)
+	}
+	interruptMigration(t, path) // snapshots version 2, value "after"
+
+	if err := Restore(snapshots[0], path); err != nil {
+		t.Fatal(err)
+	}
+	checkState(t, openWithMigrations(t, path, old), 1, "before")
 }
 
 func TestRestoreRefusesADirectoryTarget(t *testing.T) {

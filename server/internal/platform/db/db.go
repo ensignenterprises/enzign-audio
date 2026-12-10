@@ -61,8 +61,8 @@ func open(path string, source fs.FS) (_ *DB, retErr error) {
 		}
 	}()
 
-	if err := recoverInterruptedMigration(path); err != nil {
-		return nil, err
+	if err := finishInstall(path); err != nil {
+		return nil, fmt.Errorf("finish an interrupted database replacement: %w", err)
 	}
 	if err := protectFiles(path); err != nil {
 		return nil, fmt.Errorf("restrict database permissions: %w", err)
@@ -90,18 +90,20 @@ func open(path string, source fs.FS) (_ *DB, retErr error) {
 	if journalMode != "wal" {
 		return nil, fmt.Errorf("open SQLite in WAL mode: SQLite reported %q", journalMode)
 	}
-	if snapshot, err := migrate(ctx, pool, path, source); err != nil {
-		if snapshot == "" {
+	if rollBack, err := migrate(ctx, pool, path, source); err != nil {
+		if !rollBack {
 			return nil, err
 		}
 		// Put the database back the way it was, so the previous version can
-		// start and a retry snapshots the same state again. If this fails, the
-		// marker stays and the next start tries again.
-		closeErr := pool.Close()
-		if rbErr := rollBack(snapshot, path); rbErr != nil {
-			return nil, errors.Join(err, closeErr, fmt.Errorf("roll back failed migration (retried on next start): %w", rbErr))
+		// start. If the pool didn't close cleanly or the swap fails, the
+		// recorded install is finished on the next start instead.
+		if closeErr := pool.Close(); closeErr != nil {
+			return nil, errors.Join(err, closeErr)
 		}
-		return nil, errors.Join(err, closeErr, clearPending(backupDir(path)))
+		if rbErr := finishInstall(path); rbErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("roll back failed migration (retried on next start): %w", rbErr))
+		}
+		return nil, err
 	}
 	return &DB{DB: pool, lock: lock}, nil
 }

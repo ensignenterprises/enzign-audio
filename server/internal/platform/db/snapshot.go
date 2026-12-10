@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -17,41 +19,64 @@ const (
 	keepSnapshots  = 3
 )
 
-// snapshotBeforeMigration writes a consistent copy of the database into dir
-// and returns its path. It doesn't prune: old snapshots are pruned only after
-// the migration succeeds, so failed retries can't evict the rollback point.
-func snapshotBeforeMigration(ctx context.Context, pool *sql.DB, dir string, from, to int64) (string, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+var snapshotName = regexp.MustCompile(`^` + snapshotPrefix + `\d{8}T\d{6}\.\d{9}Z-v\d+-to-v\d+\.db$`)
+
+// snapshotBeforeMigration writes a consistent copy of the database next to
+// it, named as a pending install, and returns its path. Keeping it on the
+// database's filesystem lets a failed migration roll back with one rename.
+// It also makes sure the backups directory exists, so a successful upgrade
+// can keep the copy there.
+func snapshotBeforeMigration(ctx context.Context, pool *sql.DB, dbPath string, from, to int64) (string, error) {
+	if err := os.MkdirAll(backupDir(dbPath), 0o700); err != nil {
 		return "", err
 	}
-	staged, err := os.CreateTemp(dir, ".snapshot-*")
+	dir := filepath.Dir(dbPath)
+	tmp, err := os.CreateTemp(dir, ".snapshot-*")
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.Remove(staged.Name()) }()
+	defer func() { _ = os.Remove(tmp.Name()) }()
 
-	// Publish a snapshot only after SQLite finishes writing the standalone copy.
-	_, vacuumErr := pool.ExecContext(ctx, "VACUUM INTO ?", staged.Name())
+	_, vacuumErr := pool.ExecContext(ctx, "VACUUM INTO ?", tmp.Name())
 	var syncErr error
 	if vacuumErr == nil {
-		syncErr = staged.Sync()
+		syncErr = tmp.Sync()
 	}
-	if err := errors.Join(vacuumErr, syncErr, staged.Close()); err != nil {
+	if err := errors.Join(vacuumErr, syncErr, tmp.Close()); err != nil {
 		return "", err
 	}
 	stamp := time.Now().UTC().Format(snapshotTime)
 	name := fmt.Sprintf("%s%s-v%d-to-v%d.db", snapshotPrefix, stamp, from, to)
-	snapshot := filepath.Join(dir, name)
-	if err := os.Rename(staged.Name(), snapshot); err != nil {
+	staged := filepath.Join(dir, installPrefix(dbPath)+name)
+	if err := os.Rename(tmp.Name(), staged); err != nil {
 		return "", err
 	}
-	if err := syncDirectory(dir); err != nil {
-		return "", err
+	return staged, syncDirectory(dir)
+}
+
+// archiveSnapshot moves a migration's snapshot from next to the database
+// into the backups directory and prunes old snapshots. The upgrade has
+// already committed, so this is best-effort housekeeping.
+func archiveSnapshot(staged, dbPath string) error {
+	dir := backupDir(dbPath)
+	name := strings.TrimPrefix(filepath.Base(staged), installPrefix(dbPath))
+	dest := filepath.Join(dir, name)
+	if err := os.Rename(staged, dest); err != nil {
+		// The backups directory may be on another filesystem.
+		tmp, err := copyToTemp(staged, dir, ".snapshot-*")
+		if err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, dest); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		_ = os.Remove(staged)
 	}
-	if err := syncDirectory(filepath.Dir(dir)); err != nil {
-		return "", err
+	if err := errors.Join(syncDirectory(dir), syncDirectory(filepath.Dir(dbPath))); err != nil {
+		return err
 	}
-	return snapshot, nil
+	return pruneSnapshots(dir, name)
 }
 
 func syncDirectory(path string) error {

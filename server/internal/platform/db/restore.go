@@ -40,60 +40,47 @@ func Restore(snapshot, dbPath string) (retErr error) {
 	return nil
 }
 
-// restoreSnapshot puts a verified copy of snapshot at dbPath, keeping the
-// replaced files. The caller holds the database lock with no open
+// restoreSnapshot installs a verified copy of snapshot at dbPath, keeping
+// the replaced files. The caller holds the database lock with no open
 // connections. It swaps files rather than writing through SQLite, so a
-// database with a damaged header can still be restored. dbPath always holds
-// a database: the old one until a single rename installs the new one.
+// database with a damaged header can still be restored. The current files
+// are kept by hard link (or copy) without moving them, and the swap is a
+// pending install, so an interruption at any point either leaves the
+// current database untouched or is finished by the next start. A restore
+// also replaces any install left pending by an interrupted migration: the
+// operator's choice wins.
 func restoreSnapshot(snapshot, dbPath string) error {
 	if err := checkRestore(snapshot, dbPath); err != nil {
 		return err
 	}
 	dir := filepath.Dir(dbPath)
-	staged, err := copyToTemp(snapshot, dir, ".restore-*")
+	stamp := time.Now().UTC().Format(snapshotTime)
+	tmp, err := copyToTemp(snapshot, dir, ".restore-*")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(staged) }()
-
-	suffix := ".before-restore-" + time.Now().UTC().Format(snapshotTime)
-	if _, err := os.Lstat(dbPath); err == nil {
-		if err := keepCopy(dbPath, dbPath+suffix); err != nil {
-			return fmt.Errorf("keep the current database: %w", err)
-		}
+	staged := filepath.Join(dir, installPrefix(dbPath)+"restore-"+stamp)
+	if err := os.Rename(tmp, staged); err != nil {
+		_ = os.Remove(tmp)
+		return err
 	}
-	for _, sidecar := range sidecars[1:] {
+
+	suffix := ".before-restore-" + stamp
+	for _, sidecar := range sidecars {
 		from := dbPath + sidecar
 		if _, err := os.Lstat(from); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err := os.Rename(from, from+suffix); err != nil {
-			return fmt.Errorf("move aside the current database: %w", err)
+		if err := keepCopy(from, from+suffix); err != nil {
+			_ = os.Remove(staged)
+			return fmt.Errorf("keep the current database: %w", err)
 		}
 	}
-	if err := os.Rename(staged, dbPath); err != nil {
+	if err := markInstall(dbPath, staged); err != nil {
+		_ = os.Remove(staged)
 		return err
 	}
-	return syncDirectory(dir)
-}
-
-// rollBack moves snapshot over the database at dbPath and discards the
-// replaced files. Moving instead of copying needs no free space, so a
-// migration that filled the disk can still be undone. The caller holds the
-// database lock with no open connections.
-func rollBack(snapshot, dbPath string) error {
-	if err := checkRestore(snapshot, dbPath); err != nil {
-		return err
-	}
-	for _, sidecar := range sidecars[1:] {
-		if err := os.Remove(dbPath + sidecar); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	if err := os.Rename(snapshot, dbPath); err != nil { //nolint:gosec // snapshot named by our own marker, inside backups/
-		return err
-	}
-	return errors.Join(syncDirectory(filepath.Dir(dbPath)), syncDirectory(filepath.Dir(snapshot)))
+	return finishInstall(dbPath)
 }
 
 // checkRestore rejects a snapshot that isn't a sound SQLite file, and a

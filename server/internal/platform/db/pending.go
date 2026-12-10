@@ -5,30 +5,38 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
-// pendingMarker names the snapshot to roll back to while a migration runs.
-// Goose commits each migration separately, so a crash mid-upgrade can leave
-// a partly migrated schema that neither the old nor the new server should
-// build on. The next start rolls back to the marked snapshot first.
-const pendingMarker = "migration-in-progress"
+// Every replacement of the database file (rolling back a failed migration,
+// or Restore) goes through a pending install. A prepared file is placed next
+// to the database, then a marker naming it is written durably, then the swap
+// happens. If anything stops partway, the next start finishes the swap, so
+// the outcome never depends on where a crash landed.
+//
+// The marker is `<db>.install`, so databases sharing a directory don't share
+// markers. The prepared file is `<db>.install-<name>`, on the same filesystem
+// as the database, so the swap is one rename and needs no free space.
 
-var snapshotName = regexp.MustCompile(`^` + snapshotPrefix + `\d{8}T\d{6}\.\d{9}Z-v\d+-to-v\d+\.db$`)
+func installMarker(dbPath string) string { return dbPath + ".install" }
+
+func installPrefix(dbPath string) string { return filepath.Base(dbPath) + ".install-" }
 
 func backupDir(dbPath string) string {
 	return filepath.Join(filepath.Dir(dbPath), "backups")
 }
 
-// markPending records snapshot as the rollback point, durably.
-func markPending(dir, snapshot string) error {
-	tmp, err := os.CreateTemp(dir, ".pending-*")
+// markInstall records that staged, a file next to dbPath, is to replace it.
+func markInstall(dbPath, staged string) error {
+	if filepath.Dir(staged) != filepath.Dir(dbPath) || !strings.HasPrefix(filepath.Base(staged), installPrefix(dbPath)) {
+		return errors.New("prepared database file must sit next to the database")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dbPath), ".install-marker-*")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, writeErr := tmp.WriteString(filepath.Base(snapshot) + "\n")
+	_, writeErr := tmp.WriteString(filepath.Base(staged) + "\n")
 	var syncErr error
 	if writeErr == nil {
 		syncErr = tmp.Sync()
@@ -36,40 +44,66 @@ func markPending(dir, snapshot string) error {
 	if err := errors.Join(writeErr, syncErr, tmp.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, pendingMarker)); err != nil {
+	if err := os.Rename(tmp.Name(), installMarker(dbPath)); err != nil {
 		return err
 	}
-	return syncDirectory(dir)
+	return syncDirectory(filepath.Dir(dbPath))
 }
 
-// clearPending removes the rollback marker, durably.
-func clearPending(dir string) error {
-	if err := os.Remove(filepath.Join(dir, pendingMarker)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return syncDirectory(dir)
-}
-
-// recoverInterruptedMigration rolls back a migration that never finished.
-// The caller holds the database lock and has no connections open.
-func recoverInterruptedMigration(dbPath string) error {
-	dir := backupDir(dbPath)
-	if info, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
-		return nil // No backups directory, so no marker. Snapshotting reports a broken one.
-	}
-	data, err := os.ReadFile(filepath.Join(dir, pendingMarker)) //nolint:gosec // inside the data directory
+// finishInstall completes a recorded install, if any. It is safe to repeat:
+// a marker whose prepared file is gone was already installed. The caller
+// holds the database lock with no connections open.
+func finishInstall(dbPath string) error {
+	data, err := os.ReadFile(installMarker(dbPath))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read interrupted migration marker: %w", err)
+		return fmt.Errorf("read install marker: %w", err)
 	}
 	name := strings.TrimSpace(string(data))
-	if !snapshotName.MatchString(name) {
-		return errors.New("interrupted migration marker names no valid snapshot")
+	if name == "" {
+		return clearInstall(dbPath)
 	}
-	if err := rollBack(filepath.Join(dir, name), dbPath); err != nil {
-		return fmt.Errorf("roll back an interrupted migration: %w", err)
+	if !strings.HasPrefix(name, installPrefix(dbPath)) || strings.ContainsAny(name, `/\`) {
+		return errors.New("install marker names an unexpected file")
 	}
-	return clearPending(dir)
+	staged := filepath.Join(filepath.Dir(dbPath), name)
+	if _, err := os.Lstat(staged); errors.Is(err, os.ErrNotExist) { //nolint:gosec // name validated above
+		return clearInstall(dbPath)
+	}
+	// Drop the old sidecars first: a WAL left beside the new file would be
+	// replayed into it. Until the rename, the marker brings us back here.
+	for _, sidecar := range sidecars[1:] {
+		if err := os.Remove(dbPath + sidecar); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if err := os.Rename(staged, dbPath); err != nil { //nolint:gosec // name validated above
+		return err
+	}
+	if err := syncDirectory(filepath.Dir(dbPath)); err != nil {
+		return err
+	}
+	return clearInstall(dbPath)
+}
+
+// clearInstall cancels or completes a recorded install. It empties the
+// marker with a file sync first, which is durable on every platform, and an
+// empty marker means nothing is pending. Removing it is then housekeeping.
+func clearInstall(dbPath string) error {
+	marker := installMarker(dbPath)
+	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_TRUNC, 0) //nolint:gosec // next to the database
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	_ = os.Remove(marker)
+	_ = syncDirectory(filepath.Dir(dbPath))
+	return nil
 }

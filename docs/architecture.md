@@ -25,21 +25,24 @@ and the reasons in [decisions/](decisions/).
     with WAL, foreign keys, full synchronization, a busy timeout and immediate
     write transactions. Goose applies embedded, numbered SQL migrations at
     startup. The first migration creates `server_meta`.
-  - Before upgrading an existing schema, the server writes a standalone SQLite
-    snapshot to `<data-dir>/backups/` with the UTC timestamp and both migration
-    versions in its name, and records it in a `migration-in-progress` marker.
-    It stops startup if it can't save the snapshot. If a migration fails, the
-    server moves the snapshot back into place (no extra disk space needed) and
-    exits at the previous version. If the server stops mid-migration, the next
-    start rolls back to the marked snapshot first. After a successful
-    migration it clears the marker and, as best-effort housekeeping, keeps the
-    newest three snapshots.
+  - Every replacement of the database file is a pending install: a prepared
+    file is placed next to the database, `<db>.install` records it durably,
+    and then one rename swaps it in. If the server stops partway, the next
+    start finishes the swap before opening SQLite, so a crash can't leave a
+    half-replaced database or block startup.
+  - Before upgrading an existing schema, the server snapshots it (SQLite
+    `VACUUM INTO`) as such a pending install and stops startup if it can't.
+    If a migration fails, or the server stops mid-migration, the install
+    rolls the database back to the snapshot; moving a file on the same
+    filesystem needs no free space. After a successful migration the server
+    clears the install and moves the snapshot to `<data-dir>/backups/`, named
+    with the UTC timestamp and both versions, keeping the newest three.
   - With the server stopped, `db.Restore(snapshot, dbPath)` verifies the
-    snapshot and installs a copy with one rename, keeping the replaced
-    database and its sidecar files under a `.before-restore-` suffix. It works
-    when the current database is damaged, and the database path never goes
-    missing. It refuses a target that isn't a file. The server and restore
-    lock the symlink-resolved path for exclusive ownership.
+    snapshot, keeps the current database and sidecar files under a
+    `.before-restore-` suffix (hard links, or copies), and installs the
+    snapshot the same way. It refuses a target that isn't a file, and it
+    supersedes a rollback left pending by an interrupted migration. The
+    server and restore lock the symlink-resolved path for exclusive ownership.
   - On Unix the database files are readable only by the server's user. On
     Windows they inherit the data directory's permissions, so that directory
     must be private.

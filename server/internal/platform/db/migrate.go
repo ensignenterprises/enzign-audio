@@ -7,7 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"path/filepath"
+	"os"
 
 	"github.com/pressly/goose/v3"
 )
@@ -22,13 +22,14 @@ func migrationProvider(pool *sql.DB, source fs.FS) (*goose.Provider, error) {
 	)
 }
 
-// migrate applies pending migrations. When it snapshots an existing database
-// first, it returns the snapshot's path, also on failure, so the caller can
-// roll back.
-func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) (snapshot string, _ error) {
+// migrate applies pending migrations. Before changing an existing database
+// it snapshots it as a pending install, which stays recorded until the
+// migration commits. On failure it reports whether that install should be
+// finished to roll back.
+func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) (rollBack bool, _ error) {
 	provider, err := migrationProvider(pool, source)
 	if err != nil {
-		return "", fmt.Errorf("load SQLite migrations: %w", err)
+		return false, fmt.Errorf("load SQLite migrations: %w", err)
 	}
 	sources := provider.ListSources()
 	target := sources[len(sources)-1].Version
@@ -40,40 +41,40 @@ func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) (snap
 		EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?),
 		EXISTS (SELECT 1 FROM sqlite_schema WHERE name <> ? AND name NOT GLOB 'sqlite_*')`,
 		versionTable, versionTable).Scan(&tracked, &hasSchema); err != nil {
-		return "", fmt.Errorf("inspect SQLite schema: %w", err)
+		return false, fmt.Errorf("inspect SQLite schema: %w", err)
 	}
 	var current int64
 	if tracked {
 		current, err = provider.GetDBVersion(ctx)
 		if err != nil {
-			return "", fmt.Errorf("read SQLite migration version: %w", err)
+			return false, fmt.Errorf("read SQLite migration version: %w", err)
 		}
 	}
 	if current > target {
-		return "", fmt.Errorf("SQLite schema version %d is newer than supported version %d", current, target)
+		return false, fmt.Errorf("SQLite schema version %d is newer than supported version %d", current, target)
 	}
-	dir := backupDir(path)
+	var staged string
 	if target > current && (current > 0 || hasSchema) {
-		snapshot, err = snapshotBeforeMigration(ctx, pool, dir, current, target)
+		staged, err = snapshotBeforeMigration(ctx, pool, path, current, target)
 		if err != nil {
-			return "", fmt.Errorf("snapshot SQLite database before migrating from version %d to %d: %w", current, target, err)
+			return false, fmt.Errorf("snapshot SQLite database before migrating from version %d to %d: %w", current, target, err)
 		}
-		if err := markPending(dir, snapshot); err != nil {
-			return "", fmt.Errorf("record migration rollback point: %w", err)
+		if err := markInstall(path, staged); err != nil {
+			_ = os.Remove(staged)
+			return false, fmt.Errorf("record migration rollback point: %w", err)
 		}
 	}
 	if _, err := provider.Up(ctx); err != nil {
-		return snapshot, fmt.Errorf("migrate SQLite database: %w", err)
+		return staged != "", fmt.Errorf("migrate SQLite database: %w", err)
 	}
-	if snapshot == "" {
-		return "", nil
+	if staged == "" {
+		return false, nil
 	}
-	// Until the marker is gone, the next start would roll this upgrade back.
-	// Failing here is safe: nothing has written to the upgraded schema yet.
-	if err := clearPending(dir); err != nil {
-		return snapshot, fmt.Errorf("finish migration: %w", err)
+	// Until the install is cleared, the next start would roll this upgrade
+	// back. Failing here is safe: nothing has written to the new schema yet.
+	if err := clearInstall(path); err != nil {
+		return true, fmt.Errorf("finish migration: %w", err)
 	}
-	// Pruning is housekeeping; the upgrade has already committed.
-	_ = pruneSnapshots(dir, filepath.Base(snapshot))
-	return "", nil
+	_ = archiveSnapshot(staged, path)
+	return false, nil
 }
