@@ -188,9 +188,6 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 		return probeOutcome{}, errAudioChanged
 	}
 	file := indexedFile{path: entry.path, fileStamp: stampFile(current)}
-	if !full && old.id != "" && !old.invalid && file.fileStamp == old.fileStamp {
-		return probeOutcome{file: file, unchanged: true}, nil
-	}
 	// One unreadable file must not fail its whole root, which would block
 	// pruning there on every scan.
 	opened, err := openAudio(dir, nativePath)
@@ -201,8 +198,17 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 		return probeOutcome{}, err
 	}
 	defer func() { _ = opened.Close() }()
-	if info, err := opened.Stat(); err != nil || !sameFile(current, info) {
+	info, err := opened.Stat()
+	if err != nil || !sameFile(current, info) {
 		return probeOutcome{}, errAudioChanged
+	}
+	file.identity, err = fileIdentity(opened, info)
+	if err != nil {
+		return probeOutcome{}, err
+	}
+	if !full && old.id != "" && !old.invalid && old.identity != "" &&
+		file.fileStamp == old.fileStamp && file.identity == old.identity {
+		return probeOutcome{file: file, unchanged: true}, nil
 	}
 	file.Result, err = s.prober.ProbeFile(ctx, opened)
 	invalid := errors.Is(err, probe.ErrInvalidMedia)
@@ -214,6 +220,10 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 	}
 	after, err := dir.Lstat(nativePath)
 	if err != nil || !sameFile(current, after) {
+		return probeOutcome{}, errAudioChanged
+	}
+	identity, err := fileIdentity(opened, after)
+	if err != nil || identity != file.identity {
 		return probeOutcome{}, errAudioChanged
 	}
 	return probeOutcome{file: file, invalid: invalid}, nil

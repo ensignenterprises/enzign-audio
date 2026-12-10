@@ -11,13 +11,14 @@ import (
 
 // HTTPHandlers implements the library operations of the generated API.
 type HTTPHandlers struct {
-	svc     *Service
-	scanURL string
+	svc      *Service
+	scanURL  string
+	mediaURL func(string) string
 }
 
 // NewHandlers builds the library handlers for the generated router's base path.
-func NewHandlers(svc *Service, basePath string) *HTTPHandlers {
-	return &HTTPHandlers{svc: svc, scanURL: basePath + "/library/scans/"}
+func NewHandlers(svc *Service, basePath string, mediaURL func(string) string) *HTTPHandlers {
+	return &HTTPHandlers{svc: svc, scanURL: basePath + "/library/scans/", mediaURL: mediaURL}
 }
 
 // StartLibraryScan starts or joins the current scan.
@@ -67,6 +68,9 @@ func (h *HTTPHandlers) GetLibraryAlbum(ctx context.Context, req apigen.GetLibrar
 			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, err),
 		}, nil
 	}
+	for i := range album.Tracks {
+		album.Tracks[i].MediaUrl = h.mediaURL(album.Tracks[i].Id)
+	}
 	return apigen.GetLibraryAlbum200JSONResponse(album), err
 }
 
@@ -104,6 +108,9 @@ func (h *HTTPHandlers) GetLibraryBook(ctx context.Context, req apigen.GetLibrary
 			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, err),
 		}, nil
 	}
+	for i := range book.Parts {
+		book.Parts[i].MediaUrl = h.mediaURL(book.Parts[i].Id)
+	}
 	return apigen.GetLibraryBook200JSONResponse(book), err
 }
 
@@ -119,6 +126,9 @@ func (h *HTTPHandlers) SearchLibrary(ctx context.Context, req apigen.SearchLibra
 	}
 	items, err := h.svc.store.search(ctx, query, p)
 	items, next := pageItems(p, items)
+	for i := range items {
+		items[i].MediaUrl = h.mediaURL(items[i].Id)
+	}
 	return apigen.SearchLibrary200JSONResponse{Items: items, NextOffset: next}, err
 }
 

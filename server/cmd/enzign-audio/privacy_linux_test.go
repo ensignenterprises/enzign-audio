@@ -104,7 +104,7 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 	}
 	exercisePrivacyRoutes(t, client, base)
 	if fixtures != "" {
-		t.Run("library scan and browse", func(t *testing.T) { exercisePrivacyLibrary(t, client, base+libraryAPI) })
+		t.Run("library scan, browse and playback", func(t *testing.T) { exercisePrivacyLibrary(t, client, base) })
 	}
 }
 
@@ -170,8 +170,9 @@ func privacyFixtures(t *testing.T) string {
 	return dir
 }
 
-func exercisePrivacyLibrary(t *testing.T, client *http.Client, base string) {
+func exercisePrivacyLibrary(t *testing.T, client *http.Client, origin string) {
 	t.Helper()
+	base := origin + libraryAPI
 	scan := privacyJSON[apigen.LibraryScan](t, client, http.MethodPost, base+"/scans", http.StatusAccepted)
 	timeout := time.NewTimer(10 * time.Second)
 	defer timeout.Stop()
@@ -195,10 +196,46 @@ func exercisePrivacyLibrary(t *testing.T, client *http.Client, base string) {
 	if len(albums.Items) != 1 || len(books.Items) != 1 {
 		t.Fatalf("guarded catalog = %+v albums, %+v books", albums, books)
 	}
-	privacyJSON[apigen.LibraryAlbumDetail](t, client, http.MethodGet, base+"/albums/"+albums.Items[0].Id, http.StatusOK)
-	privacyJSON[apigen.LibraryBookDetail](t, client, http.MethodGet, base+"/books/"+books.Items[0].Id, http.StatusOK)
+	album := privacyJSON[apigen.LibraryAlbumDetail](t, client, http.MethodGet, base+"/albums/"+albums.Items[0].Id, http.StatusOK)
+	book := privacyJSON[apigen.LibraryBookDetail](t, client, http.MethodGet, base+"/books/"+books.Items[0].Id, http.StatusOK)
 	privacyJSON[apigen.LibraryArtistPage](t, client, http.MethodGet, base+"/artists", http.StatusOK)
 	privacyJSON[apigen.LibrarySearchPage](t, client, http.MethodGet, base+"/search?q=fixture", http.StatusOK)
+	if len(album.Tracks) != 1 || len(book.Parts) != 1 {
+		t.Fatalf("guarded catalog has %d tracks and %d parts", len(album.Tracks), len(book.Parts))
+	}
+	exercisePrivacyMedia(t, client, origin+book.Parts[0].MediaUrl, "bytes", false)
+	exercisePrivacyMedia(t, client, origin+album.Tracks[0].MediaUrl+"?formats=mp4:aac", "none", true)
+
+}
+
+func exercisePrivacyMedia(t *testing.T, client *http.Client, url, ranges string, transcoded bool) {
+	t.Helper()
+	for _, method := range []string{http.MethodHead, http.MethodGet} {
+		func() {
+			req, err := http.NewRequestWithContext(t.Context(), method, url, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "audio/mp4" ||
+				resp.Header.Get("Accept-Ranges") != ranges {
+				t.Fatalf("guarded media %s: status %d, headers %v, read %v", method, resp.StatusCode, resp.Header, err)
+			}
+			if method == http.MethodHead && len(body) != 0 {
+				t.Fatal("guarded media HEAD has a body")
+			}
+			if method == http.MethodGet && (len(body) == 0 || transcoded &&
+				(!bytes.Contains(body, []byte("moof")) || !bytes.Contains(body, []byte("mdat")) ||
+					len(resp.TransferEncoding) != 1 || resp.TransferEncoding[0] != "chunked")) {
+				t.Fatalf("guarded media did not stream a complete representation: %d bytes", len(body))
+			}
+		}()
+	}
 }
 
 func privacyJSON[T any](t *testing.T, client *http.Client, method, url string, status int) T {
@@ -247,7 +284,7 @@ func TestPrivacyChild(t *testing.T) {
 	// forbids creating sockets. Production binds with net.Listen instead,
 	// which never resolves names: config accepts only IP literals.
 	// Every server thread and descendant inherits the filter, including any
-	// FFprobe process.
+	// FFprobe and FFmpeg processes.
 	file := os.NewFile(3, "privacy-test-listener")
 	listener, err := net.FileListener(file)
 	_ = file.Close()

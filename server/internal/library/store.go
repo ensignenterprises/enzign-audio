@@ -77,9 +77,9 @@ func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate)
 	}
 	paths := strings.Repeat("?,", len(batch)-1) + "?"
 	files, err := queryRows(ctx, s.db, func(row scanner) (f catalogFile, err error) {
-		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid)
+		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity)
 		return f, err
-	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media FROM library_tracks
+	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity FROM library_tracks
 		WHERE root_id = ? AND relative_path IN (`+paths+`)`, args...)
 	if err != nil {
 		return nil, err
@@ -170,19 +170,20 @@ func putFile(ctx context.Context, tx *sql.Tx, r root, generation int64, f indexe
 	_, err = tx.ExecContext(ctx, `INSERT INTO library_tracks (
 		id, root_id, relative_path, size_bytes, mtime_ns, ctime_ns, scan_generation,
 		title, artist, collection, collection_artist, artist_id, album_artist_id, album_id, book_id,
-		disc_number, track_number, duration_ms, codec, has_cover, normalized_tags, raw_tags, chapters
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		disc_number, track_number, duration_ms, codec, has_cover, normalized_tags, raw_tags, chapters, container, file_identity, audio_stream
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (root_id, relative_path) DO UPDATE SET
 		size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, ctime_ns = excluded.ctime_ns,
 		scan_generation = excluded.scan_generation, invalid_media = 0, title = excluded.title, artist = excluded.artist,
 		collection = excluded.collection, collection_artist = excluded.collection_artist, artist_id = excluded.artist_id,
 		album_artist_id = excluded.album_artist_id, album_id = excluded.album_id, book_id = excluded.book_id, disc_number = excluded.disc_number,
 		track_number = excluded.track_number, duration_ms = excluded.duration_ms, codec = excluded.codec,
-		has_cover = excluded.has_cover, normalized_tags = excluded.normalized_tags, raw_tags = excluded.raw_tags, chapters = excluded.chapters`,
+		has_cover = excluded.has_cover, normalized_tags = excluded.normalized_tags, raw_tags = excluded.raw_tags, chapters = excluded.chapters,
+		container = excluded.container, file_identity = excluded.file_identity, audio_stream = excluded.audio_stream`,
 		rand.Text(), r.id, f.path, f.size, f.mtime, f.ctime, generation,
 		norm.NFC.String(f.title()), optional(norm.NFC.String(f.Tags.Artist)), norm.NFC.String(group.title), optional(norm.NFC.String(group.artist)),
 		artistID, albumArtistID, albumID, bookID, optional(f.Tags.Disc), optional(f.Tags.Track), max(0, f.Duration.Milliseconds()), f.Codec,
-		f.HasCover, string(tags), string(raw), string(chapters))
+		f.HasCover, string(tags), string(raw), string(chapters), f.Container, f.identity, f.AudioStream)
 	return err
 }
 
@@ -280,6 +281,19 @@ func (s store) search(ctx context.Context, query string, p page) ([]apigen.Libra
 	}, `SELECT t.id, t.title, t.artist, t.collection, t.album_id, t.book_id FROM library_search
 		JOIN library_tracks t ON t.row_id = library_search.rowid WHERE library_search MATCH ?
 		ORDER BY rank, t.title COLLATE NOCASE, t.id LIMIT ? OFFSET ?`, query, p.limit+1, p.offset)
+}
+
+func (s store) playbackTrack(ctx context.Context, id string) (track playbackTrack, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT r.path, t.relative_path, t.codec, t.container,
+		t.size_bytes, t.mtime_ns, t.ctime_ns, t.file_identity, t.audio_stream,
+		COALESCE(json_extract(t.raw_tags, '$.major_brand[0]'), '')
+		FROM library_tracks t JOIN library_roots r ON r.id = t.root_id
+		WHERE t.id = ? AND t.invalid_media = 0`, id).Scan(&track.root, &track.path,
+		&track.codec, &track.container, &track.size, &track.mtime, &track.ctime, &track.identity, &track.audioStream, &track.brand)
+	if errors.Is(err, sql.ErrNoRows) {
+		return playbackTrack{}, ErrPlaybackNotFound
+	}
+	return track, err
 }
 
 func catalogError(err error) error {

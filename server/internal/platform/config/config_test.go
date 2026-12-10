@@ -19,6 +19,9 @@ func TestDefaults(t *testing.T) {
 	if !reflect.DeepEqual(c, Defaults()) {
 		t.Fatalf("got %+v, want defaults %+v", c, Defaults())
 	}
+	if c.FFmpeg != "ffmpeg" {
+		t.Errorf("default ffmpeg: got %q, want ffmpeg", c.FFmpeg)
+	}
 	if c.FFprobe != "ffprobe" {
 		t.Errorf("default ffprobe: got %q, want ffprobe", c.FFprobe)
 	}
@@ -30,6 +33,7 @@ func TestPrecedence(t *testing.T) {
 		"ENZIGN_AUDIO_DATA_DIR":  "/srv/env",
 		"ENZIGN_AUDIO_LOG_LEVEL": "debug",
 		"ENZIGN_AUDIO_FFPROBE":   "/srv/env/ffprobe",
+		"ENZIGN_AUDIO_FFMPEG":    "/srv/env/ffmpeg",
 	})
 	c, err := Load([]string{"-data-dir", "/srv/flag"}, e)
 	if err != nil {
@@ -47,12 +51,18 @@ func TestPrecedence(t *testing.T) {
 	if c.FFprobe != "/srv/env/ffprobe" {
 		t.Errorf("ffprobe from env: got %q", c.FFprobe)
 	}
-	c, err = Load([]string{"-ffprobe", "/srv/flag/ffprobe"}, e)
+	if c.FFmpeg != "/srv/env/ffmpeg" {
+		t.Errorf("ffmpeg from env: got %q", c.FFmpeg)
+	}
+	c, err = Load([]string{"-ffprobe", "/srv/flag/ffprobe", "-ffmpeg", "/srv/flag/ffmpeg"}, e)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.FFprobe != "/srv/flag/ffprobe" {
 		t.Errorf("ffprobe flag should beat env: got %q", c.FFprobe)
+	}
+	if c.FFmpeg != "/srv/flag/ffmpeg" {
+		t.Errorf("ffmpeg flag should beat env: got %q", c.FFmpeg)
 	}
 }
 
@@ -65,6 +75,7 @@ func TestInvalid(t *testing.T) {
 		"empty data dir": {"-data-dir", " "},
 		"extra args":     {"stray"},
 		"empty ffprobe":  {"-ffprobe", ""},
+		"empty ffmpeg":   {"-ffmpeg", ""},
 		"unknown flag":   {"-nope"},
 		"bad root kind":  {"-library", "video=Example"},
 		"empty root":     {"-library", "spoken="},

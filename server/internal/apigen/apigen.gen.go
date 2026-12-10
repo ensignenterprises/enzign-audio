@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -174,8 +175,11 @@ type LibrarySearchHit struct {
 	Collection string `json:"collection"`
 
 	// Id Stable audio file ID.
-	Id    string `json:"id"`
-	Title string `json:"title"`
+	Id string `json:"id"`
+
+	// MediaUrl Server-relative GET and HEAD URL for playing this audio.
+	MediaUrl string `json:"mediaUrl"`
+	Title    string `json:"title"`
 }
 
 // LibrarySearchPage defines model for LibrarySearchPage.
@@ -207,7 +211,10 @@ type LibraryTrack struct {
 	HasCover   bool            `json:"hasCover"`
 
 	// Id Opaque track ID stable across scans at the same root and relative path.
-	Id          string `json:"id"`
+	Id string `json:"id"`
+
+	// MediaUrl Server-relative GET and HEAD URL for playing this audio.
+	MediaUrl    string `json:"mediaUrl"`
 	Title       string `json:"title"`
 	TrackNumber *int   `json:"trackNumber,omitempty"`
 }
@@ -288,6 +295,39 @@ type SearchLibraryParams struct {
 	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetTrackMediaParams defines parameters for GetTrackMedia.
+type GetTrackMediaParams struct {
+	// Formats Comma-separated container:codec pairs the client can play, using the
+	// codec names returned by the library API. Containers are aac, aiff, ape,
+	// asf, caf, flac, mov, mp4, mp3, ogg, wav and wv. Omit to request the original.
+	// If listed, the original takes priority. Otherwise, mp4:aac enables
+	// fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
+	Formats *string `form:"formats,omitempty" json:"formats,omitempty"`
+	Range   *string `json:"Range,omitempty"`
+
+	// IfModifiedSince Revalidate the original with its Last-Modified date.
+	IfModifiedSince *string `json:"If-Modified-Since,omitempty"`
+
+	// IfUnmodifiedSince Require the original to have remained unmodified since this HTTP date.
+	IfUnmodifiedSince *string `json:"If-Unmodified-Since,omitempty"`
+}
+
+// HeadTrackMediaParams defines parameters for HeadTrackMedia.
+type HeadTrackMediaParams struct {
+	// Formats Comma-separated container:codec pairs the client can play, using the
+	// codec names returned by the library API. Containers are aac, aiff, ape,
+	// asf, caf, flac, mov, mp4, mp3, ogg, wav and wv. Omit to request the original.
+	// If listed, the original takes priority. Otherwise, mp4:aac enables
+	// fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
+	Formats *string `form:"formats,omitempty" json:"formats,omitempty"`
+
+	// IfModifiedSince Revalidate the original with its Last-Modified date.
+	IfModifiedSince *string `json:"If-Modified-Since,omitempty"`
+
+	// IfUnmodifiedSince Require the original to have remained unmodified since this HTTP date.
+	IfUnmodifiedSince *string `json:"If-Unmodified-Since,omitempty"`
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListLibraryAlbums List albums in title order
@@ -314,6 +354,12 @@ type ServerInterface interface {
 	// SearchLibrary Search tracks and book parts by title, artist or collection
 	// (GET /library/search)
 	SearchLibrary(w http.ResponseWriter, r *http.Request, params SearchLibraryParams)
+	// GetTrackMedia Stream the selected audio representation
+	// (GET /media/tracks/{trackId})
+	GetTrackMedia(w http.ResponseWriter, r *http.Request, trackId string, params GetTrackMediaParams)
+	// HeadTrackMedia Inspect the selected audio representation
+	// (HEAD /media/tracks/{trackId})
+	HeadTrackMedia(w http.ResponseWriter, r *http.Request, trackId string, params HeadTrackMediaParams)
 	// GetHealth Server health
 	// (GET /system/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -652,6 +698,189 @@ func (siw *ServerInterfaceWrapper) SearchLibrary(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetTrackMedia operation middleware
+func (siw *ServerInterfaceWrapper) GetTrackMedia(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "trackId" -------------
+	var trackId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "trackId", r.PathValue("trackId"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "trackId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTrackMediaParams
+
+	// ------------- Optional query parameter "formats" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "formats", r.URL.Query(), &params.Formats, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "formats"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "formats", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Range")]; found {
+		var Range string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Range", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Range", valueList[0], &Range, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Range", Err: err})
+			return
+		}
+
+		params.Range = &Range
+
+	}
+
+	// ------------- Optional header parameter "If-Modified-Since" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Modified-Since")]; found {
+		var IfModifiedSince string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Modified-Since", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Modified-Since", valueList[0], &IfModifiedSince, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Modified-Since", Err: err})
+			return
+		}
+
+		params.IfModifiedSince = &IfModifiedSince
+
+	}
+
+	// ------------- Optional header parameter "If-Unmodified-Since" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Unmodified-Since")]; found {
+		var IfUnmodifiedSince string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Unmodified-Since", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Unmodified-Since", valueList[0], &IfUnmodifiedSince, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Unmodified-Since", Err: err})
+			return
+		}
+
+		params.IfUnmodifiedSince = &IfUnmodifiedSince
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrackMedia(w, r, trackId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HeadTrackMedia operation middleware
+func (siw *ServerInterfaceWrapper) HeadTrackMedia(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "trackId" -------------
+	var trackId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "trackId", r.PathValue("trackId"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "trackId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params HeadTrackMediaParams
+
+	// ------------- Optional query parameter "formats" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "formats", r.URL.Query(), &params.Formats, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "formats"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "formats", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Modified-Since" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Modified-Since")]; found {
+		var IfModifiedSince string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Modified-Since", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Modified-Since", valueList[0], &IfModifiedSince, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Modified-Since", Err: err})
+			return
+		}
+
+		params.IfModifiedSince = &IfModifiedSince
+
+	}
+
+	// ------------- Optional header parameter "If-Unmodified-Since" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Unmodified-Since")]; found {
+		var IfUnmodifiedSince string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Unmodified-Since", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Unmodified-Since", valueList[0], &IfUnmodifiedSince, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Unmodified-Since", Err: err})
+			return
+		}
+
+		params.IfUnmodifiedSince = &IfUnmodifiedSince
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HeadTrackMedia(w, r, trackId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
@@ -810,11 +1039,23 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books", wrapper.ListLibraryBooks)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books/{bookId}", wrapper.GetLibraryBook)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/search", wrapper.SearchLibrary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.GetTrackMedia)
+	m.HandleFunc(http.MethodHead+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.HeadTrackMedia)
 
 	return m
 }
 
 type LibraryProblemApplicationProblemPlusJSONResponse Problem
+
+type MediaNotModifiedResponseHeaders struct {
+	ETag *string
+}
+type MediaNotModifiedResponse struct {
+	Headers MediaNotModifiedResponseHeaders
+}
+
+type MediaProblemHeadersResponse struct {
+}
 
 type ListLibraryAlbumsRequestObject struct {
 	Params ListLibraryAlbumsParams
@@ -1232,6 +1473,695 @@ func (response SearchLibrary500ApplicationProblemPlusJSONResponse) VisitSearchLi
 	return err
 }
 
+type GetTrackMediaRequestObject struct {
+	TrackId string `json:"trackId"`
+	Params  GetTrackMediaParams
+}
+
+type GetTrackMediaResponseObject interface {
+	VisitGetTrackMediaResponse(w http.ResponseWriter) error
+}
+
+type GetTrackMedia200ResponseHeaders struct {
+	AcceptRanges  *string
+	ContentLength *int64
+	ETag          *string
+	LastModified  *string
+}
+
+type GetTrackMedia200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetTrackMedia200ApplicationoctetStreamResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetTrackMedia200AudioResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetTrackMedia200AudioResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetTrackMedia200VideoquicktimeResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetTrackMedia200VideoquicktimeResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "video/quicktime")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetTrackMedia206ResponseHeaders struct {
+	AcceptRanges  *string
+	ContentLength *int64
+	ContentRange  *string
+	ETag          *string
+	LastModified  *string
+}
+
+type GetTrackMedia206ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetTrackMedia206ApplicationoctetStreamResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetTrackMedia206AudioResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia206ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetTrackMedia206AudioResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetTrackMedia206VideoquicktimeResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetTrackMedia206VideoquicktimeResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "video/quicktime")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetTrackMedia304Response = MediaNotModifiedResponse
+
+func (response GetTrackMedia304Response) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetTrackMedia400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetTrackMedia400ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackMedia404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTrackMedia404ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackMedia406ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTrackMedia406ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(406)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackMedia409ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTrackMedia409ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackMedia412ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTrackMedia412ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(412)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackMedia416ResponseHeaders struct {
+	ContentRange *string
+}
+
+type GetTrackMedia416ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers GetTrackMedia416ResponseHeaders
+}
+
+func (response GetTrackMedia416ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	w.WriteHeader(416)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackMedia500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTrackMedia500ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackMedia503ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type GetTrackMedia503ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers GetTrackMedia503ResponseHeaders
+}
+
+func (response GetTrackMedia503ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HeadTrackMediaRequestObject struct {
+	TrackId string `json:"trackId"`
+	Params  HeadTrackMediaParams
+}
+
+type HeadTrackMediaResponseObject interface {
+	VisitHeadTrackMediaResponse(w http.ResponseWriter) error
+}
+
+type HeadTrackMedia200ResponseHeaders struct {
+	AcceptRanges  *string
+	ContentLength *int64
+	ETag          *string
+	LastModified  *string
+}
+
+type HeadTrackMedia200Response struct {
+	Headers HeadTrackMedia200ResponseHeaders
+}
+
+func (response HeadTrackMedia200Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(200)
+	return nil
+}
+
+type HeadTrackMedia304Response = MediaNotModifiedResponse
+
+func (response HeadTrackMedia304Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(304)
+	return nil
+}
+
+type HeadTrackMedia400Response = MediaProblemHeadersResponse
+
+func (response HeadTrackMedia400Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type HeadTrackMedia404Response struct {
+}
+
+func (response HeadTrackMedia404Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type HeadTrackMedia406Response struct {
+}
+
+func (response HeadTrackMedia406Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(406)
+	return nil
+}
+
+type HeadTrackMedia409Response struct {
+}
+
+func (response HeadTrackMedia409Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type HeadTrackMedia412Response struct {
+}
+
+func (response HeadTrackMedia412Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(412)
+	return nil
+}
+
+type HeadTrackMedia500Response struct {
+}
+
+func (response HeadTrackMedia500Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(500)
+	return nil
+}
+
+type HeadTrackMedia503Response struct {
+}
+
+func (response HeadTrackMedia503Response) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(503)
+	return nil
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -1314,6 +2244,12 @@ type StrictServerInterface interface {
 	// SearchLibrary Search tracks and book parts by title, artist or collection
 	// (GET /library/search)
 	SearchLibrary(ctx context.Context, request SearchLibraryRequestObject) (SearchLibraryResponseObject, error)
+	// GetTrackMedia Stream the selected audio representation
+	// (GET /media/tracks/{trackId})
+	GetTrackMedia(ctx context.Context, request GetTrackMediaRequestObject) (GetTrackMediaResponseObject, error)
+	// HeadTrackMedia Inspect the selected audio representation
+	// (HEAD /media/tracks/{trackId})
+	HeadTrackMedia(ctx context.Context, request HeadTrackMediaRequestObject) (HeadTrackMediaResponseObject, error)
 	// GetHealth Server health
 	// (GET /system/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -1565,6 +2501,60 @@ func (sh *strictHandler) SearchLibrary(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SearchLibraryResponseObject); ok {
 		if err := validResponse.VisitSearchLibraryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTrackMedia operation middleware
+func (sh *strictHandler) GetTrackMedia(w http.ResponseWriter, r *http.Request, trackId string, params GetTrackMediaParams) {
+	var request GetTrackMediaRequestObject
+
+	request.TrackId = trackId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTrackMedia(ctx, request.(GetTrackMediaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTrackMedia")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTrackMediaResponseObject); ok {
+		if err := validResponse.VisitGetTrackMediaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HeadTrackMedia operation middleware
+func (sh *strictHandler) HeadTrackMedia(w http.ResponseWriter, r *http.Request, trackId string, params HeadTrackMediaParams) {
+	var request HeadTrackMediaRequestObject
+
+	request.TrackId = trackId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.HeadTrackMedia(ctx, request.(HeadTrackMediaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HeadTrackMedia")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(HeadTrackMediaResponseObject); ok {
+		if err := validResponse.VisitHeadTrackMediaResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

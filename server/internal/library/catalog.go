@@ -22,13 +22,13 @@ type fileStamp struct {
 }
 
 type indexedFile struct {
-	path string
+	path, identity string
 	fileStamp
 	probe.Result
 }
 
 type catalogFile struct {
-	path, id string
+	path, id, identity string
 	fileStamp
 	invalid bool
 }

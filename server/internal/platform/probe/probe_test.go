@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/audioproc"
 )
 
 func TestProbeFixtures(t *testing.T) {
@@ -134,7 +136,7 @@ func TestProbeFixtures(t *testing.T) {
 		if _, err := prober.probeFile(t.Context(), file, ""); !errors.Is(err, errInputChanged) {
 			t.Fatalf("path probe after replacement: %v", err)
 		}
-		if descriptorPath() != "" {
+		if audioproc.DescriptorPath() != "" {
 			got, err := prober.ProbeFile(t.Context(), file)
 			if err != nil || got.Tags.Title != "Synthetic Story" || len(got.Chapters) != 2 {
 				t.Fatalf("opened probe result = %+v, %v", got, err)
@@ -206,7 +208,7 @@ func TestProbeTimeoutKillsWrapperChildren(t *testing.T) {
 	if _, err := prober.Probe(t.Context(), testInput(t)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v, want %v", err, context.DeadlineExceeded)
 	}
-	if elapsed := time.Since(start); elapsed > waitDelay+time.Second {
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Fatalf("probe returned after %v", elapsed)
 	}
 }

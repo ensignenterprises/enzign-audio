@@ -30,7 +30,8 @@ and the reasons in [decisions/](decisions/).
     with WAL, foreign keys, full synchronization, a busy timeout and immediate
     write transactions. Goose applies embedded, numbered SQL migrations at
     startup. The first migration creates `server_meta`. The second creates
-    the library catalog and its SQLite FTS5 search index.
+    the library catalog and its SQLite FTS5 search index. The third adds
+    detected container and file identity information for playback.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -59,6 +60,7 @@ and the reasons in [decisions/](decisions/).
   - `internal/library` scans configured music and spoken audio folders at
     startup and serves library browse, search and scan status under
     `/api/v1/library`.
+  - `internal/media` serves original and transcoded audio under `/api/v1/media`.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -73,9 +75,10 @@ and the reasons in [decisions/](decisions/).
 - On Linux (amd64 and arm64), the outbound privacy test starts the server with
   a temporary database and a loopback listener. A kernel filter fails the
   server process if it tries to open or connect a socket during startup or
-  while serving the tested routes. The filter applies to FFprobe, too. With
+  while serving the tested routes. The filter also applies to FFprobe and FFmpeg. With
   FFmpeg and FFprobe available, the test verifies that scans index synthetic
-  music and spoken audio and that those items can be browsed and searched.
+  music and spoken audio, that those items can be browsed and searched, and
+  that original and transcoded playback complete under the filter.
   The test first verifies the filter with a deliberate socket attempt. It
   skips when the kernel cannot apply the filter, except in CI, where that
   fails the test.
@@ -107,9 +110,10 @@ The scanner identifies a track by its configured root and relative path.
 Its opaque ID stays the same across rescans, remounts and restarts while
 that path stays in the catalog. A rename or move adds a track at the new
 path and makes the old entry eligible for removal. The catalog stores
-tags, duration, codec, chapters and cover presence. Incremental scans reuse
-metadata when size, modification time and change time (where available)
-are unchanged. A full scan probes every audio candidate.
+tags, duration, codec, container, chapters and cover presence. Incremental
+scans reuse metadata when file identity, size, modification time and change
+time are unchanged. A full scan probes every audio candidate. The startup
+scan refreshes catalog rows from older versions so they can be played.
 
 The scanner reads directory entries in batches, uses indexed lookups for
 the prior catalog rows in each batch, and commits at most 128 candidates
@@ -151,6 +155,60 @@ counts. The server keeps the latest 16 scan statuses in memory. Scan
 requests are intended for the local administrator.
 The server defaults to `127.0.0.1:8090` and currently accepts requests
 without profiles or roles.
+
+## Playback
+
+Album tracks, book parts and search results include a server-relative
+`mediaUrl`. GET streams the selected audio. HEAD returns representation
+headers without starting FFmpeg. Playback opens the indexed file through
+`os.Root`, checks the opened file's identity and timestamps against the
+catalog, and checks size, modification time and the filesystem change
+token where available before and after each read. Missing files return 404.
+A changed file or a row awaiting refresh returns 409 before streaming starts.
+An edit during streaming aborts the response.
+
+Original audio supports conditional requests using a strong ETag and
+Last-Modified. It supports one byte range per GET, returning 206 with
+Content-Range or 416 with `Content-Range: bytes */<size>` for unsatisfiable
+ranges, including a zero-length suffix. Requests for multiple ranges receive
+the full original. If-Range requires a single matching strong ETag. HTTP dates
+and repeated If-Range fields select the full original. If-Match and
+If-None-Match accept ETag lists across field lines. HEAD ignores Range.
+
+Omit `formats` to request the original or list playable container and codec
+pairs, such as `?formats=mp4:aac,mp3:mp3`. For FFprobe's shared MOV/MP4
+demuxer, major brands `M4A `, `M4B `, `mp41`, `mp42`, `isom`, and `iso2`
+through `iso9` identify MP4. The `qt  ` brand identifies QuickTime (`mov`).
+An unrecognized or missing brand falls back to transcoding when the client
+supports it. When the original is unsupported,
+`mp4:aac` enables live AAC-LC in fragmented MP4. This output streams
+without a fixed length, validators or seeking. Configure FFmpeg with
+`ENZIGN_AUDIO_FFMPEG` or `-ffmpeg` (default `ffmpeg`). Two concurrent
+transcodes are allowed. A GET that needs a third returns 503 with
+`Retry-After: 1`. Both original and transcoded streams have a rolling
+30-second write deadline. A blocked write aborts the response. A disconnect,
+timed-out write or source edit cancels FFmpeg and releases the transcode slot.
+On Unix, cancellation kills the process group.
+
+FFmpeg reads the verified open file directly, with no copy, via `/dev/fd/3`
+on Linux and macOS where available. While it runs, the server checks the file
+every 250 ms and before every output write; an in-place edit kills FFmpeg and
+aborts the response, so a player never receives a complete track built from
+changed bytes. A transcode whose output makes no progress for the write
+timeout is cancelled even if a write is blocked below the HTTP layer, and
+transcoding requires HTTP/1.1 or newer, because an HTTP/1.0 client would read
+an aborted stream as complete.
+
+Edit detection relies on file metadata (size, modification time, change
+time and identity). A writer that changes bytes without updating any of these,
+such as a second write through an already-dirty shared memory mapping, is not
+detected. An atomic save that renames a new file over the track interrupts
+active playback of the old file, because it changes the old file's change
+time; this is the cost of catching same-size in-place edits.
+On Windows and systems without that descriptor path, FFmpeg needs the seekable
+`fd` protocol to read its inherited standard input. FFmpeg accepts only the
+local input protocol in use and only standalone audio containers. Its
+diagnostic output is discarded.
 
 ## Planned shape (summary)
 

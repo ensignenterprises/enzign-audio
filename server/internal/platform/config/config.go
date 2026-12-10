@@ -26,6 +26,8 @@ type Config struct {
 	LogLevel slog.Level
 	// FFprobe is the executable name or path used to inspect audio files.
 	FFprobe string
+	// FFmpeg is the executable name or path used to transcode audio.
+	FFmpeg string
 	// LibraryRoots are the local folders indexed by the library scanner.
 	LibraryRoots []LibraryRoot
 	// LibraryWorkers is the maximum number of concurrent FFprobe invocations.
@@ -42,6 +44,7 @@ func Defaults() Config {
 		DataDir:        "data",
 		LogLevel:       slog.LevelInfo,
 		FFprobe:        "ffprobe",
+		FFmpeg:         "ffmpeg",
 		LibraryWorkers: DefaultLibraryWorkers,
 	}
 }
@@ -66,6 +69,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if v := getenv(envPrefix + "FFPROBE"); v != "" {
 		c.FFprobe = v
 	}
+	if v := getenv(envPrefix + "FFMPEG"); v != "" {
+		c.FFmpeg = v
+	}
 	if v := getenv(envPrefix + "LIBRARY_WORKERS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -80,6 +86,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
+	fs.StringVar(&c.FFmpeg, "ffmpeg", c.FFmpeg, "FFmpeg executable name or path")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
 	var roots []string
 	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {
@@ -132,6 +139,9 @@ func (c Config) validate() error {
 	}
 	if strings.TrimSpace(c.FFprobe) == "" {
 		return errors.New("config: ffprobe must not be empty")
+	}
+	if strings.TrimSpace(c.FFmpeg) == "" {
+		return errors.New("config: ffmpeg must not be empty")
 	}
 	if c.LibraryWorkers < 1 || c.LibraryWorkers > 8 {
 		return errors.New("config: library workers must be between 1 and 8")

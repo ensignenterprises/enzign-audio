@@ -121,10 +121,21 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 		if matches.Items == nil || len(matches.Items) != wantCount {
 			t.Fatalf("search %q = %+v, want %d hits", query, matches, wantCount)
 		}
+		if wantCount > 0 && matches.Items[0].MediaUrl != APIBase+"/media/tracks/"+matches.Items[0].Id {
+			t.Fatalf("search %q produced a missing or incorrect media URL", query)
+		}
 		if wantCount == 2 && (matches.Items[0].AlbumId == nil || *matches.Items[0].AlbumId != album.Album.Id) {
 			t.Fatalf("search %q album ID does not match: %+v", query, matches.Items[0])
 		}
 	}
+	mp3 := filepath.Join(music, "Original", "one.mp3")
+	t.Run("original audio", func(t *testing.T) {
+		testDirectMedia(t, application, album.Tracks[0], mp3)
+		testDirectMedia(t, application, book.Parts[0], filepath.Join(spoken, "story.m4b"))
+	})
+	t.Run("transcoded audio", func(t *testing.T) { testTranscodedMedia(t, application, album.Tracks[0].MediaUrl, ffprobe) })
+	t.Run("file replaced", func(t *testing.T) { testSwappedMedia(t, application, album.Tracks[0].MediaUrl, mp3) })
+
 	// Empty the music root in place to exercise the removal guard through
 	// the generated HTTP router.
 	entries, err := os.ReadDir(music)
