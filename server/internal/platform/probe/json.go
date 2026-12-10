@@ -22,6 +22,7 @@ type probeJSON struct {
 }
 
 type streamJSON struct {
+	Index       int               `json:"index"`
 	Type        string            `json:"codec_type"`
 	Codec       string            `json:"codec_name"`
 	Duration    string            `json:"duration"`
@@ -56,6 +57,7 @@ func parse(data []byte) (Result, error) {
 	}
 
 	result.Codec = audio.Codec
+	result.AudioStream = audio.Index
 	result.Duration = seconds(input.Format.Duration)
 	if result.Duration <= 0 {
 		result.Duration = max(0, seconds(audio.Duration))

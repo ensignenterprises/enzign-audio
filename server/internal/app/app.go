@@ -9,6 +9,7 @@ import (
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/library"
+	"github.com/ensignenterprises/enzign-audio/server/internal/media"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
@@ -25,6 +26,7 @@ const APIBase = "/api/v1"
 type api struct {
 	*system.Handlers
 	*library.HTTPHandlers
+	*media.StreamingHandlers
 }
 
 var _ apigen.StrictServerInterface = api{}
@@ -47,8 +49,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	}
 
 	strict := apigen.NewStrictHandlerWithOptions(api{
-		Handlers:     system.NewHandlers(sys),
-		HTTPHandlers: library.NewHandlers(catalog, APIBase),
+		Handlers:          system.NewHandlers(sys),
+		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
+		HTTPHandlers:      library.NewHandlers(catalog, APIBase, func(id string) string { return media.TrackURL(APIBase, id) }),
 	}, nil, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpx.BadRequest,
 		ResponseErrorHandlerFunc: httpx.InternalError,

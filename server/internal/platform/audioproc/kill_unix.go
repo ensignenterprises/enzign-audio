@@ -1,13 +1,13 @@
 //go:build unix
 
-package probe
+package audioproc
 
 import (
 	"os/exec"
 	"syscall"
 )
 
-// configureKill runs FFprobe in its own process group and kills the group on
+// configureKill runs the child in its own process group and kills the group on
 // cancellation, so children of a wrapper script don't outlive the deadline.
 func configureKill(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

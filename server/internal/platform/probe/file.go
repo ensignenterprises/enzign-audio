@@ -5,21 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 )
 
 // errInputChanged means the path no longer named the opened file.
 var errInputChanged = errors.New("audio input changed while it was being read")
-
-// descriptorPath opts in only on platforms with seekable descriptor paths.
-func descriptorPath() string {
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		if info, err := os.Stat("/dev/fd"); err == nil && info.IsDir() {
-			return "/dev/fd/3"
-		}
-	}
-	return ""
-}
 
 func (p Prober) probeFile(ctx context.Context, file *os.File, descriptor string) (Result, error) {
 	if descriptor != "" {

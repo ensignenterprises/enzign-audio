@@ -5,11 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/audioproc"
 )
 
 // Error classifies a probe failure without exposing library content.
@@ -35,16 +36,17 @@ type Prober struct {
 // numeric values are zero. RawTags keeps the exact keys and values FFprobe
 // reports at the format and stream levels, in that order for repeated keys.
 type Result struct {
-	Container  string
-	Codec      string
-	Duration   time.Duration
-	Bitrate    int64 // Bits per second, from the primary stream when available.
-	SampleRate int   // Hz.
-	Channels   int
-	Chapters   []Chapter
-	HasCover   bool
-	RawTags    map[string][]string
-	Tags       Tags
+	Container   string
+	Codec       string
+	AudioStream int // Absolute stream index of the primary audio.
+	Duration    time.Duration
+	Bitrate     int64 // Bits per second, from the primary stream when available.
+	SampleRate  int   // Hz.
+	Channels    int
+	Chapters    []Chapter
+	HasCover    bool
+	RawTags     map[string][]string
+	Tags        Tags
 }
 
 // Chapter holds the start, end, and metadata of an embedded chapter.
@@ -54,9 +56,6 @@ type Chapter struct {
 	Title   string
 	RawTags map[string]string
 }
-
-// waitDelay bounds how long Probe waits for output after cancellation.
-const waitDelay = 2 * time.Second
 
 // Check verifies FFprobe can run before a scan starts reading or updating its catalog.
 func (p Prober) Check(ctx context.Context) error {
@@ -90,7 +89,7 @@ func (p Prober) ProbeFile(ctx context.Context, f *os.File) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	return p.probeFile(ctx, f, descriptorPath())
+	return p.probeFile(ctx, f, audioproc.DescriptorPath())
 }
 
 func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, error) {
@@ -105,7 +104,7 @@ func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, e
 		"-v", "error", "-protocol_whitelist", "file", "-of", "json",
 		// Accept standalone audio containers, excluding demuxers that load
 		// playlists or references to other files.
-		"-format_whitelist", "aac,aiff,ape,asf,caf,flac,mov,mp4,m4a,mp3,ogg,wav,wv",
+		"-format_whitelist", audioproc.StandaloneFormats,
 		"-show_format", "-show_streams", "-show_chapters", "-i", input,
 	}
 	cmd := p.command(ctx, args...)
@@ -127,13 +126,7 @@ func (p Prober) command(ctx context.Context, args ...string) *exec.Cmd {
 	if p.Path == "" {
 		p.Path = "ffprobe"
 	}
-	cmd := exec.CommandContext(ctx, p.Path, args...) // #nosec G204 -- the executable is configured by the server operator.
-	cmd.Stderr = io.Discard
-	// A wrapper script can leave FFprobe running after the wrapper is killed.
-	// Kill the whole process group, and stop waiting on its output soon after.
-	configureKill(cmd)
-	cmd.WaitDelay = waitDelay
-	return cmd
+	return audioproc.Command(ctx, p.Path, args...)
 }
 
 func commandError(ctx context.Context, err error) error {

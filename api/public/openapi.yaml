@@ -16,6 +16,8 @@ tags:
     description: Health, version and capability discovery.
   - name: library
     description: Scan and browse the local audio library.
+  - name: media
+    description: Play tracks and book parts from the local library.
 paths:
   /system/health:
     get:
@@ -201,7 +203,128 @@ paths:
               schema: {$ref: "#/components/schemas/LibrarySearchPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /media/tracks/{trackId}:
+    parameters:
+      - name: trackId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: formats
+        in: query
+        schema: {type: string}
+        description: |
+          Comma-separated container:codec pairs the client can play, using the
+          codec names returned by the library API. Containers are aac, aiff, ape,
+          asf, caf, flac, mp4, mp3, ogg, wav and wv. Omit to request the original.
+          If listed, the original takes priority. Otherwise, mp4:aac enables
+          fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
+      - name: If-None-Match
+        in: header
+        schema: {type: string}
+        description: Revalidate the original with a previously received ETag.
+      - name: If-Modified-Since
+        in: header
+        schema: {type: string}
+        description: Revalidate the original with its Last-Modified date.
+      - name: If-Match
+        in: header
+        schema: {type: string}
+        description: Require a matching ETag for the original.
+      - name: If-Unmodified-Since
+        in: header
+        schema: {type: string}
+        description: Require the original to have remained unmodified since this HTTP date.
+    get:
+      operationId: getTrackMedia
+      tags: [media]
+      summary: Stream the selected audio representation
+      description: |
+        The original supports one byte range. A multi-range request falls back
+        to the full response. Transcoded output starts at the beginning and
+        streams without a fixed length, validators or byte-range support.
+      parameters:
+        - name: Range
+          in: header
+          schema: {type: string}
+        - name: If-Range
+          in: header
+          schema: {type: string}
+          description: Send a range only when this strong ETag or HTTP date matches the original.
+      responses:
+        "200":
+          description: Full original file or a live transcode.
+          headers:
+            Accept-Ranges: {$ref: "#/components/headers/MediaAcceptRanges"}
+            Content-Length: {$ref: "#/components/headers/MediaContentLength"}
+            ETag: {$ref: "#/components/headers/MediaETag"}
+            Last-Modified: {$ref: "#/components/headers/MediaLastModified"}
+          content:
+            audio/*:
+              schema: {type: string, format: binary}
+        "206":
+          description: The requested byte range of the original file.
+          headers:
+            Accept-Ranges: {$ref: "#/components/headers/MediaAcceptRanges"}
+            Content-Length: {$ref: "#/components/headers/MediaContentLength"}
+            Content-Range: {$ref: "#/components/headers/MediaContentRange"}
+            ETag: {$ref: "#/components/headers/MediaETag"}
+            Last-Modified: {$ref: "#/components/headers/MediaLastModified"}
+          content:
+            audio/*:
+              schema: {type: string, format: binary}
+        "304": {$ref: "#/components/responses/MediaNotModified"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "406": {$ref: "#/components/responses/LibraryProblem"}
+        "409": {$ref: "#/components/responses/LibraryProblem"}
+        "412": {$ref: "#/components/responses/LibraryProblem"}
+        "416":
+          description: The byte range is malformed or unsatisfiable.
+          headers:
+            Content-Range: {$ref: "#/components/headers/MediaContentRange"}
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
+    head:
+      operationId: headTrackMedia
+      tags: [media]
+      summary: Inspect the selected audio representation
+      description: Returns the headers for a full GET of the representation. HEAD ignores Range and does not launch a transcoder.
+      responses:
+        "200":
+          description: Headers of the selected audio.
+          headers:
+            Accept-Ranges: {$ref: "#/components/headers/MediaAcceptRanges"}
+            Content-Length: {$ref: "#/components/headers/MediaContentLength"}
+            ETag: {$ref: "#/components/headers/MediaETag"}
+            Last-Modified: {$ref: "#/components/headers/MediaLastModified"}
+        "304": {$ref: "#/components/responses/MediaNotModified"}
+        "400": {$ref: "#/components/responses/MediaProblemHeaders"}
+        "404": {$ref: "#/components/responses/MediaProblemHeaders"}
+        "406": {$ref: "#/components/responses/MediaProblemHeaders"}
+        "409": {$ref: "#/components/responses/MediaProblemHeaders"}
+        "412": {$ref: "#/components/responses/MediaProblemHeaders"}
+        "500": {$ref: "#/components/responses/MediaProblemHeaders"}
+        "503": {$ref: "#/components/responses/MediaProblemHeaders"}
 components:
+  headers:
+    MediaAcceptRanges:
+      description: bytes for the original, none for a live transcode.
+      schema: {type: string}
+    MediaContentLength:
+      description: Number of bytes in this response when serving the original.
+      schema: {type: integer, format: int64}
+    MediaContentRange:
+      description: The included byte range, or bytes */size when the requested range lies outside the file.
+      schema: {type: string}
+    MediaETag:
+      description: Strong validator for the original file.
+      schema: {type: string}
+    MediaLastModified:
+      description: Modification time of the original file as an HTTP date.
+      schema: {type: string}
   parameters:
     LibraryLimit:
       name: limit
@@ -212,6 +335,12 @@ components:
       in: query
       schema: {type: integer, minimum: 0, default: 0}
   responses:
+    MediaNotModified:
+      description: The original file is unchanged.
+      headers:
+        ETag: {$ref: "#/components/headers/MediaETag"}
+    MediaProblemHeaders:
+      description: Headers of an RFC 9457 problem response.
     LibraryProblem:
       description: RFC 9457 problem details.
       content:
@@ -343,11 +472,14 @@ components:
         hasCover: {type: boolean}
     LibraryTrack:
       type: object
-      required: [id, title, durationMs, codec, hasCover, chapters]
+      required: [id, title, durationMs, codec, hasCover, chapters, mediaUrl]
       properties:
         id:
           type: string
           description: Opaque track ID stable across scans at the same root and relative path.
+        mediaUrl:
+          type: string
+          description: Server-relative GET and HEAD URL for playing this audio.
         title: {type: string}
         artist: {type: string}
         discNumber: {type: integer, minimum: 1}
@@ -383,9 +515,12 @@ components:
           items: {$ref: "#/components/schemas/LibraryTrack"}
     LibrarySearchHit:
       type: object
-      required: [id, title, collection]
+      required: [id, title, collection, mediaUrl]
       properties:
         id: {type: string, description: Stable audio file ID.}
+        mediaUrl:
+          type: string
+          description: Server-relative GET and HEAD URL for playing this audio.
         title: {type: string}
         artist: {type: string}
         collection: {type: string, description: Display title of the album or book.}

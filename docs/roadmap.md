@@ -15,7 +15,7 @@ usable.
 - [ ] Windows: restrict the data directory, database and snapshot ACLs to the service account
 - [ ] Windows: probe from an open file handle so a junction swap cannot redirect FFprobe
 - [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
-- [ ] Media: Range/ETag streaming endpoint; transcode only when needed
+- [x] Media: Range/ETag streaming endpoint; transcode only when needed
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
 
