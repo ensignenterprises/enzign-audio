@@ -1,0 +1,135 @@
+package library
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
+)
+
+// HTTPHandlers implements the library operations of the generated API.
+type HTTPHandlers struct {
+	svc     *Service
+	scanURL string
+}
+
+// NewHandlers builds the library handlers for the generated router's base path.
+func NewHandlers(svc *Service, basePath string) *HTTPHandlers {
+	return &HTTPHandlers{svc: svc, scanURL: basePath + "/library/scans/"}
+}
+
+// StartLibraryScan starts or joins the current scan.
+func (h *HTTPHandlers) StartLibraryScan(context.Context, apigen.StartLibraryScanRequestObject) (apigen.StartLibraryScanResponseObject, error) {
+	// TODO(M2 profiles and roles): Require a household administrator.
+	scan, err := h.svc.startScan()
+	if err != nil {
+		return apigen.StartLibraryScan503ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusServiceUnavailable, err),
+		}, nil
+	}
+	return apigen.StartLibraryScan202JSONResponse{
+		Body: scan, Headers: apigen.StartLibraryScan202ResponseHeaders{Location: h.scanURL + scan.Id},
+	}, nil
+}
+
+// GetLibraryScan returns the current counters for a recent scan.
+func (h *HTTPHandlers) GetLibraryScan(_ context.Context, req apigen.GetLibraryScanRequestObject) (apigen.GetLibraryScanResponseObject, error) {
+	scan, err := h.svc.scanStatus(req.ScanId)
+	if err != nil {
+		return apigen.GetLibraryScan404ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, err),
+		}, nil
+	}
+	return apigen.GetLibraryScan200JSONResponse(scan), nil
+}
+
+// ListLibraryAlbums returns one title-ordered page.
+func (h *HTTPHandlers) ListLibraryAlbums(ctx context.Context, req apigen.ListLibraryAlbumsRequestObject) (apigen.ListLibraryAlbumsResponseObject, error) {
+	p, err := newPage(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return apigen.ListLibraryAlbums400ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
+		}, nil
+	}
+	items, err := h.svc.store.albums(ctx, p)
+	items, next := pageItems(p, items)
+	return apigen.ListLibraryAlbums200JSONResponse{Items: items, NextOffset: next}, err
+}
+
+// GetLibraryAlbum returns the album and its ordered tracks.
+func (h *HTTPHandlers) GetLibraryAlbum(ctx context.Context, req apigen.GetLibraryAlbumRequestObject) (apigen.GetLibraryAlbumResponseObject, error) {
+	album, err := h.svc.store.album(ctx, req.AlbumId)
+	if errors.Is(err, errNotFound) {
+		return apigen.GetLibraryAlbum404ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, err),
+		}, nil
+	}
+	return apigen.GetLibraryAlbum200JSONResponse(album), err
+}
+
+// ListLibraryArtists returns one name-ordered page.
+func (h *HTTPHandlers) ListLibraryArtists(ctx context.Context, req apigen.ListLibraryArtistsRequestObject) (apigen.ListLibraryArtistsResponseObject, error) {
+	p, err := newPage(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return apigen.ListLibraryArtists400ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
+		}, nil
+	}
+	items, err := h.svc.store.artists(ctx, p)
+	items, next := pageItems(p, items)
+	return apigen.ListLibraryArtists200JSONResponse{Items: items, NextOffset: next}, err
+}
+
+// ListLibraryBooks returns one title-ordered page.
+func (h *HTTPHandlers) ListLibraryBooks(ctx context.Context, req apigen.ListLibraryBooksRequestObject) (apigen.ListLibraryBooksResponseObject, error) {
+	p, err := newPage(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return apigen.ListLibraryBooks400ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
+		}, nil
+	}
+	items, err := h.svc.store.books(ctx, p)
+	items, next := pageItems(p, items)
+	return apigen.ListLibraryBooks200JSONResponse{Items: items, NextOffset: next}, err
+}
+
+// GetLibraryBook returns the book and its ordered parts.
+func (h *HTTPHandlers) GetLibraryBook(ctx context.Context, req apigen.GetLibraryBookRequestObject) (apigen.GetLibraryBookResponseObject, error) {
+	book, err := h.svc.store.book(ctx, req.BookId)
+	if errors.Is(err, errNotFound) {
+		return apigen.GetLibraryBook404ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, err),
+		}, nil
+	}
+	return apigen.GetLibraryBook200JSONResponse(book), err
+}
+
+// SearchLibrary searches indexed title, artist and collection text.
+func (h *HTTPHandlers) SearchLibrary(ctx context.Context, req apigen.SearchLibraryRequestObject) (apigen.SearchLibraryResponseObject, error) {
+	p, err := newPage(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return searchBadRequest(err), nil
+	}
+	query, err := searchQuery(req.Params.Q)
+	if err != nil {
+		return searchBadRequest(err), nil
+	}
+	items, err := h.svc.store.search(ctx, query, p)
+	items, next := pageItems(p, items)
+	return apigen.SearchLibrary200JSONResponse{Items: items, NextOffset: next}, err
+}
+
+func searchBadRequest(err error) apigen.SearchLibrary400ApplicationProblemPlusJSONResponse {
+	return apigen.SearchLibrary400ApplicationProblemPlusJSONResponse{
+		LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
+	}
+}
+
+func problem(status int, err error) apigen.LibraryProblemApplicationProblemPlusJSONResponse {
+	p := httpx.NewProblem(status, "", "")
+	detail := err.Error()
+	p.Detail = &detail
+	return apigen.LibraryProblemApplicationProblemPlusJSONResponse(p)
+}

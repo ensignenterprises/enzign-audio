@@ -14,6 +14,7 @@ components:
   platform:  { in: internal/platform/** }
   # features
   system:    { in: internal/system }
+  library:   { in: internal/library }
 commonComponents:
   - platform
   - httpx
@@ -21,9 +22,12 @@ deps:
   httpx:
     mayDependOn: [apigen]
   main:
-    mayDependOn: [app]
+    # The guarded HTTP integration test decodes generated responses.
+    mayDependOn: [app, apigen]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, system]
+    mayDependOn: [apigen, system, library]
   system:
+    mayDependOn: [apigen]
+  library:
     mayDependOn: [apigen]

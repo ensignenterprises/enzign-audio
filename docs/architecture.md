@@ -3,7 +3,7 @@
 This file describes **what exists now**. Plans live in [roadmap.md](roadmap.md),
 and the reasons in [decisions/](decisions/).
 
-## Today (foundation only)
+## Today
 
 - `api/public/openapi.yaml` defines `/api/v1/system/health` and
   `/api/v1/system/info`. Health checks that SQLite can read `server_meta`
@@ -12,7 +12,8 @@ and the reasons in [decisions/](decisions/).
   compatibility ([ADR 0007](decisions/0007-updates-and-releases.md)).
 - `server/` is one Go binary, `enzign-audio`:
   - `cmd/enzign-audio` loads config, opens `<data-dir>/enzign-audio.db`,
-    builds the app and serves HTTP. It closes the database on shutdown.
+    builds the app and serves HTTP. It stops background scans before closing
+    the database on shutdown.
   - `internal/platform/config` provides typed config: defaults, then
     `ENZIGN_AUDIO_*` environment variables, then flags. The listen address
     must be an IP literal and numeric port, so binding never needs DNS.
@@ -25,7 +26,8 @@ and the reasons in [decisions/](decisions/).
   - `internal/platform/db` opens SQLite through the pure-Go modernc driver
     with WAL, foreign keys, full synchronization, a busy timeout and immediate
     write transactions. Goose applies embedded, numbered SQL migrations at
-    startup. The first migration creates `server_meta`.
+    startup. The first migration creates `server_meta`. The second creates
+    the library catalog and its SQLite FTS5 search index.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -51,6 +53,9 @@ and the reasons in [decisions/](decisions/).
     never migrates it.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
+  - `internal/library` scans configured music and spoken audio folders at
+    startup and serves library browse, search and scan status under
+    `/api/v1/library`.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -65,15 +70,51 @@ and the reasons in [decisions/](decisions/).
 - On Linux (amd64 and arm64), the outbound privacy test starts the server with
   a temporary database and a loopback listener. A kernel filter fails the
   server process if it tries to open or connect a socket during startup or
-  while serving the tested routes. The test first verifies the filter with a
-  deliberate socket attempt. It skips when the kernel cannot apply the
-  filter, except in CI, where that fails the test.
+  while serving the tested routes. The filter applies to FFprobe, too. With
+  FFmpeg and FFprobe available, the test verifies that scans index synthetic
+  music and spoken audio and that those items can be browsed and searched.
+  The test first verifies the filter with a deliberate socket attempt. It
+  skips when the kernel cannot apply the filter, except in CI, where that
+  fails the test.
 - `mise run fixtures` uses FFmpeg to generate synthetic audio under
   `out/fixtures/`. Probe integration tests generate the same files in a
   temporary directory and skip when FFmpeg or FFprobe is unavailable.
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
   fixture sources change. An always-run `gate` job is the required check.
+
+## Library
+
+Configure roots with repeatable `-library` flags, for example
+`-library 'music=/media/Music' -library 'spoken=/media/Audio Books'`.
+`ENZIGN_AUDIO_LIBRARY` accepts the same `kind=PATH` entries, one per line.
+Flags replace the environment list. Relative paths resolve from the server's
+working directory. Configure separate directories for each root.
+
+The scanner walks directories, skips hidden entries, symlinks and non-audio
+extensions, and probes new or changed files locally. It stores each
+file's root and relative path, size and modification time, normalized tags,
+raw tags, duration, codec, embedded chapters and cover presence. Rescans skip
+probes for files with the same size and modification time. After a successful
+walk, one transaction applies updates and drops missing files. A failed walk
+preserves the root's previous index. Removing a root from the configuration
+removes its catalog entries on startup.
+
+Music groups by album artist and album tags, using the track artist when the
+album artist is absent and the folder when album information is incomplete.
+Spoken files group by their immediate folder, with each M4B indexed as its
+own book. Tracks and parts sort by disc and track numbers, then by relative
+filename. Chapter times are relative to the file. Albums, artists and books
+have paged lists. Album and book details include their ordered files and
+opaque IDs that persist across rescans. Search matches word prefixes in
+titles, artist names and collection titles. The API keeps filesystem paths
+and raw metadata private.
+
+`POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
+a `Location` for status. The server keeps the latest 16 scan statuses in
+memory. Scan requests are intended for the local administrator. The server
+defaults to `127.0.0.1:8090` and currently accepts requests without profiles
+or roles.
 
 ## Planned shape (summary)
 

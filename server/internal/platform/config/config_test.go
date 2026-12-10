@@ -2,6 +2,8 @@ package config
 
 import (
 	"log/slog"
+	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -14,7 +16,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c != Defaults() {
+	if !reflect.DeepEqual(c, Defaults()) {
 		t.Fatalf("got %+v, want defaults %+v", c, Defaults())
 	}
 	if c.FFprobe != "ffprobe" {
@@ -64,10 +66,38 @@ func TestInvalid(t *testing.T) {
 		"extra args":     {"stray"},
 		"empty ffprobe":  {"-ffprobe", ""},
 		"unknown flag":   {"-nope"},
+		"bad root kind":  {"-library", "video=Example"},
+		"empty root":     {"-library", "spoken="},
+		"duplicate root": {"-library", "music=Example", "-library", "spoken=./Example"},
 	}
 	for name, args := range cases {
 		if _, err := Load(args, env(nil)); err == nil {
 			t.Errorf("%s: expected an error", name)
+		}
+	}
+}
+
+func TestLibraryRootsPrecedence(t *testing.T) {
+	e := env(map[string]string{"ENZIGN_AUDIO_LIBRARY": "music=Test Music\r\n\nspoken=Test Books"})
+	for _, tc := range []struct {
+		args []string
+		want []LibraryRoot
+	}{
+		{nil, []LibraryRoot{{Kind: Music, Path: "Test Music"}, {Kind: Spoken, Path: "Test Books"}}},
+		{[]string{"-library", "spoken=Example=A", "-library=music=Example B"}, []LibraryRoot{
+			{Kind: Spoken, Path: "Example=A"}, {Kind: Music, Path: "Example B"},
+		}},
+	} {
+		for i := range tc.want {
+			var err error
+			tc.want[i].Path, err = filepath.Abs(tc.want[i].Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := Load(tc.args, e)
+		if err != nil || !reflect.DeepEqual(got.LibraryRoots, tc.want) {
+			t.Fatalf("Load(%v) = %+v, %v, want roots %+v", tc.args, got, err, tc.want)
 		}
 	}
 }

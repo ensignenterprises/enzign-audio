@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -20,11 +22,17 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 )
 
 const privacyChild = "ENZIGN_AUDIO_PRIVACY_TEST_CHILD"
+const privacyLibrary = "ENZIGN_AUDIO_PRIVACY_TEST_LIBRARY"
+
+const libraryAPI = "/api/v1/library"
 
 func TestServerMakesNoOutboundConnections(t *testing.T) {
+	fixtures := privacyFixtures(t)
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +76,7 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 	base := "http://" + listener.Addr().String()
 
 	cmd := command("server")
-	cmd.Env = append(cmd.Env, "ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR="+t.TempDir())
+	cmd.Env = append(cmd.Env, "ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR="+t.TempDir(), privacyLibrary+"="+fixtures)
 	cmd.ExtraFiles = []*os.File{file}
 	var serverLog bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &serverLog, &serverLog
@@ -95,6 +103,9 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 		},
 	}
 	exercisePrivacyRoutes(t, client, base)
+	if fixtures != "" {
+		t.Run("library scan and browse", func(t *testing.T) { exercisePrivacyLibrary(t, client, base+libraryAPI) })
+	}
 }
 
 func exercisePrivacyRoutes(t *testing.T, client *http.Client, base string) {
@@ -105,12 +116,6 @@ func exercisePrivacyRoutes(t *testing.T, client *http.Client, base string) {
 		body   string
 		status int
 	}{
-		// Add each library request as a row here when its endpoint lands.
-		// The guard also kills child processes such as FFprobe that open a
-		// socket, but only the server's exit is observed here. A killed
-		// FFprobe shows up as a probe failure that isn't ErrInvalidMedia, so
-		// a scan row must also assert that the scan reported no such
-		// failures for the synthetic fixtures.
 		{http.MethodGet, "/api/v1/system/health", "", http.StatusOK},
 		{http.MethodGet, "/api/v1/system/info", "", http.StatusOK},
 		{http.MethodGet, "/api/v1/unknown", "", http.StatusNotFound},
@@ -137,6 +142,84 @@ func exercisePrivacyRoutes(t *testing.T, client *http.Client, base string) {
 			}
 		})
 	}
+}
+
+func privacyFixtures(t *testing.T) string {
+	t.Helper()
+	for _, program := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(program); err != nil {
+			t.Logf("library privacy test needs %s", program)
+			return ""
+		}
+	}
+	dir := t.TempDir()
+	generate := exec.CommandContext(t.Context(), "go", "run", ".", "-out", dir)
+	generate.Dir = "../../../tests/fixtures"
+	if data, err := generate.CombinedOutput(); err != nil {
+		t.Fatalf("generate fixtures: %v\n%s", err, data)
+	}
+	for kind, name := range map[string]string{"music": "tagged.mp3", "spoken": "chapters.m4b"} {
+		root := filepath.Join(dir, kind)
+		if err := os.Mkdir(root, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(dir, name), filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func exercisePrivacyLibrary(t *testing.T, client *http.Client, base string) {
+	t.Helper()
+	scan := privacyJSON[apigen.LibraryScan](t, client, http.MethodPost, base+"/scans", http.StatusAccepted)
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for scan.State == apigen.Running {
+		select {
+		case <-timeout.C:
+			t.Fatal("guarded scan did not finish")
+		case <-ticker.C:
+			scan = privacyJSON[apigen.LibraryScan](t, client, http.MethodGet, base+"/scans/"+scan.Id, http.StatusOK)
+		}
+	}
+	// FFprobe inherits the socket guard. Every fixture must be indexed, so
+	// a killed child process cannot pass as a successful scan.
+	if scan.State != apigen.Completed || scan.Skipped != 0 || scan.Added+scan.Unchanged != 2 {
+		t.Fatalf("guarded scan = %+v", scan)
+	}
+	albums := privacyJSON[apigen.LibraryAlbumPage](t, client, http.MethodGet, base+"/albums", http.StatusOK)
+	books := privacyJSON[apigen.LibraryBookPage](t, client, http.MethodGet, base+"/books", http.StatusOK)
+	if len(albums.Items) != 1 || len(books.Items) != 1 {
+		t.Fatalf("guarded catalog = %+v albums, %+v books", albums, books)
+	}
+	privacyJSON[apigen.LibraryAlbumDetail](t, client, http.MethodGet, base+"/albums/"+albums.Items[0].Id, http.StatusOK)
+	privacyJSON[apigen.LibraryBookDetail](t, client, http.MethodGet, base+"/books/"+books.Items[0].Id, http.StatusOK)
+	privacyJSON[apigen.LibraryArtistPage](t, client, http.MethodGet, base+"/artists", http.StatusOK)
+	privacyJSON[apigen.LibrarySearchPage](t, client, http.MethodGet, base+"/search?q=fixture", http.StatusOK)
+}
+
+func privacyJSON[T any](t *testing.T, client *http.Client, method, url string, status int) T {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var body T
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != status {
+		t.Fatalf("%s %s returned %d, want %d, body %+v", method, url, resp.StatusCode, status, body)
+	}
+	return body
 }
 
 func TestPrivacyChild(t *testing.T) {
@@ -173,6 +256,9 @@ func TestPrivacyChild(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 	args := []string{"-data-dir", os.Getenv("ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR")}
+	if dir := os.Getenv(privacyLibrary); dir != "" {
+		args = append(args, "-library", "music="+filepath.Join(dir, "music"), "-library", "spoken="+filepath.Join(dir, "spoken"))
+	}
 	if err := run(args, func(string) string { return "" }, func(string, string) (net.Listener, error) {
 		return listener, nil
 	}); err != nil {

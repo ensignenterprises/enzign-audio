@@ -50,9 +50,14 @@ func run(args []string, getenv func(string) string, listen func(network, address
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	application, err := app.New(ctx, cfg, log, database)
+	if err != nil {
+		return err
+	}
+	defer application.Close()
 
 	srv := &http.Server{
-		Handler:           app.New(cfg, log, database),
+		Handler:           application,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return ctx },

@@ -24,7 +24,12 @@ func newServer(t *testing.T) (*httptest.Server, *db.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	srv := httptest.NewServer(New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), database))
+	application, err := New(t.Context(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(application.Close)
+	srv := httptest.NewServer(application)
 	t.Cleanup(srv.Close)
 	return srv, database
 }

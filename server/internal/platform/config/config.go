@@ -26,6 +26,8 @@ type Config struct {
 	LogLevel slog.Level
 	// FFprobe is the executable name or path used to inspect audio files.
 	FFprobe string
+	// LibraryRoots are the local folders indexed by the library scanner.
+	LibraryRoots []LibraryRoot
 }
 
 // Defaults returns the configuration used when nothing is set.
@@ -65,6 +67,11 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
+	var roots []string
+	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {
+		roots = append(roots, value)
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
@@ -76,6 +83,17 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("config: log level %q: %w", level, err)
 	}
 	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+	if len(roots) == 0 {
+		for line := range strings.SplitSeq(getenv(envPrefix+"LIBRARY"), "\n") {
+			if strings.TrimSpace(line) != "" {
+				roots = append(roots, strings.TrimSuffix(line, "\r"))
+			}
+		}
+	}
+	var err error
+	if c.LibraryRoots, err = parseLibraryRoots(roots); err != nil {
 		return Config{}, err
 	}
 	c.DataDir = filepath.Clean(c.DataDir)

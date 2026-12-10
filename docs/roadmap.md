@@ -13,7 +13,7 @@ usable.
 - [x] Platform: SQLite (modernc, WAL), Goose migrations, snapshot before migrate
 - [x] Platform: RFC 9457 problem responses, request logging without library data
 - [ ] Windows: restrict the data directory, database and snapshot ACLs to the service account
-- [ ] Library: scan folders, probe with FFprobe, store normalized and raw tags
+- [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
 - [ ] Media: Range/ETag streaming endpoint; transcode only when needed
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
