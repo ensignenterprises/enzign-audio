@@ -2,7 +2,9 @@ package media
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"os"
 	"os/exec"
 	"strconv"
 
@@ -27,23 +29,42 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 		return errBusy
 	}
 
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	cmd := transcodeCommand(ctx, binary, source, audioproc.DescriptorPath())
-	output := &transcodeOutput{writer: w, cancel: cancel}
+	descriptor := audioproc.DescriptorPath()
+	input, discard, err := stageTranscodeInput(r.Context(), source.File, descriptor)
+	if err != nil {
+		return err
+	}
+	defer discard()
+
+	ctx, cancel := context.WithCancelCause(r.Context())
+	defer cancel(nil)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		watchTranscodeInput(ctx, source.File, cancel)
+	}()
+	cmd := transcodeCommand(ctx, binary, input, source.AudioStream, descriptor)
+	output := &transcodeOutput{stream: newStreamWriter(w, s.writeTimeout), source: source.File, cancel: cancel}
 	cmd.Stdout = output
-	if err := cmd.Run(); err != nil || !output.started {
+	err = cmd.Run()
+	cancel(nil)
+	<-watchDone
+	changed := errors.Is(context.Cause(ctx), ErrChanged) || !source.File.Unchanged()
+	if err != nil || !output.started || changed {
 		if output.started {
 			// A partial transcode must end as a broken stream so the player
 			// can tell it did not receive the whole track.
 			panic(http.ErrAbortHandler)
+		}
+		if changed {
+			return ErrChanged
 		}
 		return errTranscode
 	}
 	return nil
 }
 
-func transcodeCommand(ctx context.Context, binary string, source Source, descriptor string) *exec.Cmd {
+func transcodeCommand(ctx context.Context, binary string, file *os.File, audioStream int, descriptor string) *exec.Cmd {
 	input := []string{"-protocol_whitelist", "file", "-i", descriptor}
 	if descriptor == "" {
 		// FFmpeg's fd protocol reads the inherited file, with seeking. A
@@ -56,16 +77,16 @@ func transcodeCommand(ctx context.Context, binary string, source Source, descrip
 	}
 	args = append(args, input...)
 	args = append(args,
-		"-map", "0:"+strconv.Itoa(source.AudioStream), "-map_metadata", "-1", "-map_chapters", "-1",
+		"-map", "0:"+strconv.Itoa(audioStream), "-map_metadata", "-1", "-map_chapters", "-1",
 		"-c:a", "aac", "-profile:a", "aac_low", "-ac", "2", "-b:a", "128k", "-threads:a", "1",
 		"-f", "mp4", "-movflags", "+empty_moov+default_base_moof",
 		"-frag_duration", "500000", "-flush_packets", "1", "pipe:1",
 	)
 	cmd := audioproc.Command(ctx, binary, args...)
 	if descriptor == "" {
-		cmd.Stdin = source.File
+		cmd.Stdin = file
 	} else {
-		cmd.ExtraFiles = append(cmd.ExtraFiles, source.File)
+		cmd.ExtraFiles = append(cmd.ExtraFiles, file)
 	}
 	return cmd
 }
@@ -73,23 +94,28 @@ func transcodeCommand(ctx context.Context, binary string, source Source, descrip
 // transcodeOutput waits for FFmpeg to produce bytes before committing 200
 // and flushes each write. HTTP/1.1 uses chunking and HTTP/2 uses data frames.
 type transcodeOutput struct {
-	writer  http.ResponseWriter
-	cancel  context.CancelFunc
+	stream  streamWriter
+	source  VerifiedFile
+	cancel  context.CancelCauseFunc
 	started bool
 }
 
 func (o *transcodeOutput) Write(p []byte) (int, error) {
+	if !o.source.Unchanged() {
+		o.cancel(ErrChanged)
+		return 0, ErrChanged
+	}
 	if !o.started {
-		o.writer.Header().Set("Content-Type", transcodeType)
-		o.writer.Header().Set("Accept-Ranges", "none")
+		o.stream.writer.Header().Set("Content-Type", transcodeType)
+		o.stream.writer.Header().Set("Accept-Ranges", "none")
 		o.started = true
 	}
-	n, err := o.writer.Write(p)
+	n, err := o.stream.Write(p)
 	if err == nil {
-		err = http.NewResponseController(o.writer).Flush()
+		err = o.stream.controller.Flush()
 	}
 	if err != nil {
-		o.cancel()
+		o.cancel(err)
 	}
 	return n, err
 }

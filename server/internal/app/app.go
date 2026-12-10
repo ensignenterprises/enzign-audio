@@ -52,7 +52,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, func(id string) string { return media.TrackURL(APIBase, id) }),
-	}, nil, apigen.StrictHTTPServerOptions{
+	}, []apigen.StrictMiddlewareFunc{media.PlaybackRequest}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpx.BadRequest,
 		ResponseErrorHandlerFunc: httpx.InternalError,
 	})

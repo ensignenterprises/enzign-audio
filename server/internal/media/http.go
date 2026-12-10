@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
@@ -20,23 +19,36 @@ type StreamingHandlers struct{ service *Service }
 // NewHandlers builds the media HTTP handlers.
 func NewHandlers(service *Service) *StreamingHandlers { return &StreamingHandlers{service: service} }
 
+type playbackRequestKey struct{}
+
+// PlaybackRequest preserves raw HTTP fields for streaming handlers behind the
+// generated strict router. Some conditional requests use multiple field lines.
+func PlaybackRequest(next apigen.StrictHandlerFunc, operation string) apigen.StrictHandlerFunc {
+	if operation != "GetTrackMedia" && operation != "HeadTrackMedia" {
+		return next
+	}
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return next(context.WithValue(ctx, playbackRequestKey{}, r), w, r, request)
+	}
+}
+
 // GetTrackMedia streams the selected representation.
 func (h *StreamingHandlers) GetTrackMedia(ctx context.Context, req apigen.GetTrackMediaRequestObject) (apigen.GetTrackMediaResponseObject, error) {
 	// TODO(M2 profiles and roles): Require household playback access on GET and HEAD.
-	p := req.Params
-	r := playbackRequest(ctx, http.MethodGet, p.IfMatch, p.IfNoneMatch, p.IfModifiedSince, p.IfUnmodifiedSince)
-	if p.Range != nil && !strings.Contains(*p.Range, ",") {
-		r.Header.Set("Range", *p.Range)
-		setHeader(r.Header, "If-Range", p.IfRange)
-	}
-	return mediaResponse(func(w http.ResponseWriter) { h.serve(w, r, req.TrackId, p.Formats) }), nil
+	return h.response(ctx, req.TrackId, req.Params.Formats)
 }
 
 // HeadTrackMedia reports the selected representation's headers.
 func (h *StreamingHandlers) HeadTrackMedia(ctx context.Context, req apigen.HeadTrackMediaRequestObject) (apigen.HeadTrackMediaResponseObject, error) {
-	p := req.Params
-	r := playbackRequest(ctx, http.MethodHead, p.IfMatch, p.IfNoneMatch, p.IfModifiedSince, p.IfUnmodifiedSince)
-	return mediaResponse(func(w http.ResponseWriter) { h.serve(w, r, req.TrackId, p.Formats) }), nil
+	return h.response(ctx, req.TrackId, req.Params.Formats)
+}
+
+func (h *StreamingHandlers) response(ctx context.Context, id string, formats *string) (mediaResponse, error) {
+	r, ok := ctx.Value(playbackRequestKey{}).(*http.Request)
+	if !ok {
+		return nil, errors.New("media router did not provide the HTTP request")
+	}
+	return func(w http.ResponseWriter) { h.serve(w, r.WithContext(ctx), id, formats) }, nil
 }
 
 // mediaResponse runs ServeContent or FFmpeg when the generated strict router
@@ -53,22 +65,6 @@ func (f mediaResponse) VisitHeadTrackMediaResponse(w http.ResponseWriter) error 
 	return nil
 }
 
-func playbackRequest(ctx context.Context, method string, match, noneMatch, modified, unmodified *string) *http.Request {
-	// ServeContent needs only the method, context and conditional headers.
-	r := (&http.Request{Method: method, Header: make(http.Header)}).WithContext(ctx)
-	setHeader(r.Header, "If-Match", match)
-	setHeader(r.Header, "If-None-Match", noneMatch)
-	setHeader(r.Header, "If-Modified-Since", modified)
-	setHeader(r.Header, "If-Unmodified-Since", unmodified)
-	return r
-}
-
-func setHeader(h http.Header, key string, value *string) {
-	if value != nil {
-		h.Set(key, *value)
-	}
-}
-
 func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id string, formats *string) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	source, err := h.service.tracks.OpenTrack(r.Context(), id)
@@ -77,6 +73,10 @@ func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	defer func() { _ = source.File.Close() }()
+	if !source.File.Unchanged() {
+		writeMediaError(w, r, ErrChanged)
+		return
+	}
 
 	contentType, transcode, err := representation(source, formats)
 	if err != nil {
@@ -89,7 +89,9 @@ func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id str
 		}
 		return
 	}
-	serveOriginal(w, r, id, contentType, source)
+	if err := h.service.serveOriginal(w, r, id, contentType, source); err != nil {
+		writeMediaError(w, r, err)
+	}
 }
 
 func writeMediaError(w http.ResponseWriter, r *http.Request, err error) {
@@ -104,7 +106,10 @@ func writeMediaError(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, errNotAcceptable):
 		status = http.StatusNotAcceptable
-	case errors.Is(err, errFFmpegMissing), errors.Is(err, errBusy):
+	case errors.Is(err, errBusy):
+		status = http.StatusServiceUnavailable
+		w.Header().Set("Retry-After", "1")
+	case errors.Is(err, errFFmpegMissing):
 		status = http.StatusServiceUnavailable
 	}
 	problem := httpx.NewProblem(status, "", "")

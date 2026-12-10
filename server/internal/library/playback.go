@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,16 +19,18 @@ const (
 )
 
 type playbackTrack struct {
-	root, path, codec, container, identity string
-	audioStream                            int
+	root, path, codec, container, brand, identity string
+	audioStream                                   int
 	fileStamp
 }
 
 // PlaybackFile holds an open cataloged file and its format and version.
 type PlaybackFile struct {
-	File             *os.File
+	File             *PlaybackReader
 	Container, Codec string
+	Brand            string
 	AudioStream      int
+	Size             int64
 	Stamp            string
 	Modified         time.Time
 }
@@ -60,25 +63,64 @@ func (s *Service) OpenTrack(ctx context.Context, id string) (PlaybackFile, error
 	if err != nil {
 		return PlaybackFile{}, playbackOpenError(err)
 	}
-	if !track.matches(file, current) || !r.sameRoot() {
+	reader := &PlaybackReader{file: file, stamp: track.fileStamp, identity: track.identity}
+	if !reader.Unchanged() || !r.sameRoot() {
 		_ = file.Close()
 		return PlaybackFile{}, ErrPlaybackChanged
 	}
 	return PlaybackFile{
-		File: file, Container: track.container, Codec: track.codec, AudioStream: track.audioStream,
+		File: reader, Container: track.container, Codec: track.codec, Brand: track.brand,
+		AudioStream: track.audioStream, Size: track.size,
 		Stamp:    fmt.Sprintf("%d:%d:%d:%s", track.size, track.mtime, track.ctime, track.identity),
 		Modified: time.Unix(0, track.mtime),
 	}, nil
 }
 
-func (t playbackTrack) matches(file *os.File, current fs.FileInfo) bool {
-	opened, err := file.Stat()
-	if err != nil || !sameFile(current, opened) {
+// PlaybackReader checks the verified open handle before and after reading.
+type PlaybackReader struct {
+	file     *os.File
+	stamp    fileStamp
+	identity string
+	changed  atomic.Bool
+}
+
+// Unchanged reports whether the open handle still matches the catalog.
+func (f *PlaybackReader) Unchanged() bool {
+	if f.changed.Load() {
 		return false
 	}
-	identity, err := fileIdentity(file, opened)
-	return err == nil && identity == t.identity
+	info, err := f.file.Stat()
+	if err != nil || !info.Mode().IsRegular() || stampFile(info) != f.stamp {
+		f.changed.Store(true)
+		return false
+	}
+	identity, err := fileIdentity(f.file, info)
+	if err != nil || identity != f.identity {
+		f.changed.Store(true)
+		return false
+	}
+	return !f.changed.Load()
 }
+
+// Read discards any bytes read concurrently with an in-place edit.
+func (f *PlaybackReader) Read(p []byte) (int, error) {
+	if !f.Unchanged() {
+		return 0, ErrPlaybackChanged
+	}
+	n, err := f.file.Read(p)
+	if !f.Unchanged() {
+		return 0, ErrPlaybackChanged
+	}
+	return n, err
+}
+
+// Seek moves the read offset of the open handle.
+func (f *PlaybackReader) Seek(offset int64, whence int) (int64, error) {
+	return f.file.Seek(offset, whence)
+}
+
+// Close releases the open handle.
+func (f *PlaybackReader) Close() error { return f.file.Close() }
 
 func playbackOpenError(err error) error {
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {

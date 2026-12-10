@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
 func testDirectMedia(t *testing.T, handler http.Handler, track apigen.LibraryTrack, filename string) {
@@ -47,12 +50,16 @@ func testDirectMedia(t *testing.T, handler http.Handler, track apigen.LibraryTra
 		contentRange string
 	}{
 		{"closed range", http.MethodGet, map[string]string{"Range": "bytes=3-8"}, 206, original[3:9], fmt.Sprintf("bytes 3-8/%d", len(original))},
-		{"suffix range", http.MethodGet, map[string]string{"Range": "bytes=-4", "If-Range": modified}, 206, original[len(original)-4:], fmt.Sprintf("bytes %d-%d/%d", len(original)-4, len(original)-1, len(original))},
+		{"suffix range", http.MethodGet, map[string]string{"Range": "bytes=-4"}, 206, original[len(original)-4:], fmt.Sprintf("bytes %d-%d/%d", len(original)-4, len(original)-1, len(original))},
+		{"date If-Range", http.MethodGet, map[string]string{"Range": "bytes=-4", "If-Range": modified}, 200, original, ""},
 		{"open range", http.MethodGet, map[string]string{"Range": "bytes=8-", "If-Range": etag}, 206, original[8:], fmt.Sprintf("bytes 8-%d/%d", len(original)-1, len(original))},
 		{"stale If-Range", http.MethodGet, map[string]string{"Range": "bytes=3-8", "If-Range": `"old"`}, 200, original, ""},
 		{"weak If-Range", http.MethodGet, map[string]string{"Range": "bytes=3-8", "If-Range": "W/" + etag}, 200, original, ""},
 		{"multiple ranges", http.MethodGet, map[string]string{"Range": "bytes=3-8,10-12"}, 200, original, ""},
 		{"unsatisfiable", http.MethodGet, map[string]string{"Range": fmt.Sprintf("bytes=%d-", len(original))}, 416, nil, fmt.Sprintf("bytes */%d", len(original))},
+		{"zero suffix", http.MethodGet, map[string]string{"Range": "bytes=-0"}, 416, nil, fmt.Sprintf("bytes */%d", len(original))},
+		{"zero suffix with stale If-Range", http.MethodGet, map[string]string{"Range": "bytes=-0", "If-Range": `"old"`}, 200, original, ""},
+		{"zero suffix with matching If-None-Match", http.MethodGet, map[string]string{"Range": "bytes=-0", "If-None-Match": etag}, 304, nil, ""},
 		{"malformed", http.MethodGet, map[string]string{"Range": "bytes=nonsense"}, 416, nil, ""},
 		{"matching If-None-Match", http.MethodGet, map[string]string{"If-None-Match": `"older", W/` + etag, "Range": "bytes=3-8"}, 304, nil, ""},
 		{"matching If-Modified-Since", http.MethodGet, map[string]string{"If-Modified-Since": modified}, 304, nil, ""},
@@ -79,6 +86,85 @@ func testDirectMedia(t *testing.T, handler http.Handler, track apigen.LibraryTra
 				t.Errorf("HEAD headers = %v", w.Header())
 			}
 		})
+	}
+	for _, tc := range []struct {
+		field, method, match string
+		status               int
+	}{
+		{"If-Match", http.MethodGet, etag, http.StatusOK},
+		{"If-Match", http.MethodHead, "W/" + etag, http.StatusPreconditionFailed},
+		{"If-None-Match", http.MethodGet, "W/" + etag, http.StatusNotModified},
+		{"If-None-Match", http.MethodHead, etag, http.StatusNotModified},
+		{"If-Range", http.MethodGet, etag, http.StatusOK},
+	} {
+		t.Run(filepath.Ext(filename)+"/repeated "+tc.field+" "+tc.method, func(t *testing.T) {
+			r := httptest.NewRequestWithContext(t.Context(), tc.method, mediaURL, nil)
+			if tc.field == "If-Range" {
+				r.Header.Set("Range", "bytes=3-8")
+				r.Header.Add(tc.field, tc.match)
+				r.Header.Add(tc.field, `"older"`)
+			} else {
+				r.Header.Add(tc.field, `"older"`)
+				r.Header.Add(tc.field, tc.match)
+			}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != tc.status {
+				t.Fatalf("status = %d, want %d", w.Code, tc.status)
+			}
+		})
+	}
+}
+
+func TestQuickTimeAACTranscodesForMP4Clients(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg is unavailable")
+	}
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("ffprobe is unavailable")
+	}
+	root := t.TempDir()
+	filename := filepath.Join(root, "quicktime.m4a")
+	// The MOV output has its moov at the end by default, so FFmpeg needs
+	// to seek backwards to decode it.
+	cmd := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+		"sine=duration=0.1", "-c:a", "aac", "-f", "mov", filename)
+	if data, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generate QuickTime audio: %v\n%s", err, data)
+	}
+	cfg := config.Defaults()
+	cfg.FFmpeg, cfg.FFprobe = ffmpeg, ffprobe
+	cfg.LibraryRoots = []config.LibraryRoot{{Path: root, Kind: config.Music}}
+	database, err := db.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = application.Close(t.Context()) })
+
+	var scan apigen.LibraryScan
+	headers := libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &scan, root)
+	waitLibraryScan(t, application, headers.Get("Location"), root)
+	var hits apigen.LibrarySearchPage
+	libraryRequest(t, application, http.MethodGet, APIBase+"/library/search?q=quicktime", http.StatusOK, &hits, root)
+	if len(hits.Items) != 1 {
+		t.Fatalf("got %d QuickTime search results", len(hits.Items))
+	}
+	mediaURL := hits.Items[0].MediaUrl
+	direct := mediaRequest(t, application, http.MethodGet, mediaURL+"?formats=mov:aac", nil, http.StatusOK)
+	if direct.Header().Get("Content-Type") != "video/quicktime" || direct.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("original QuickTime headers = %v", direct.Header())
+	}
+	transcoded := mediaRequest(t, application, http.MethodGet, mediaURL+"?formats=mp4:aac", nil, http.StatusOK)
+	if transcoded.Header().Get("Content-Type") != "audio/mp4" || transcoded.Header().Get("Accept-Ranges") != "none" ||
+		!bytes.Contains(transcoded.Body.Bytes(), []byte("moof")) {
+		t.Fatalf("expected fragmented MP4, got headers %v and %d bytes", transcoded.Header(), transcoded.Body.Len())
 	}
 }
 

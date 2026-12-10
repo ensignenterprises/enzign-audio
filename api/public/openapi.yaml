@@ -215,21 +215,13 @@ paths:
         description: |
           Comma-separated container:codec pairs the client can play, using the
           codec names returned by the library API. Containers are aac, aiff, ape,
-          asf, caf, flac, mp4, mp3, ogg, wav and wv. Omit to request the original.
+          asf, caf, flac, mov, mp4, mp3, ogg, wav and wv. Omit to request the original.
           If listed, the original takes priority. Otherwise, mp4:aac enables
           fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
-      - name: If-None-Match
-        in: header
-        schema: {type: string}
-        description: Revalidate the original with a previously received ETag.
       - name: If-Modified-Since
         in: header
         schema: {type: string}
         description: Revalidate the original with its Last-Modified date.
-      - name: If-Match
-        in: header
-        schema: {type: string}
-        description: Require a matching ETag for the original.
       - name: If-Unmodified-Since
         in: header
         schema: {type: string}
@@ -240,16 +232,16 @@ paths:
       summary: Stream the selected audio representation
       description: |
         The original supports one byte range. A multi-range request falls back
-        to the full response. Transcoded output starts at the beginning and
-        streams without a fixed length, validators or byte-range support.
+        to the full response. With If-Range, a range requires a single matching
+        strong ETag. HTTP dates and repeated If-Range fields select the full
+        response. If-Match and If-None-Match apply to the original and accept
+        ETag lists across multiple field lines. Transcoded output starts at
+        the beginning and streams without a fixed length, validators or
+        byte-range support.
       parameters:
         - name: Range
           in: header
           schema: {type: string}
-        - name: If-Range
-          in: header
-          schema: {type: string}
-          description: Send a range only when this strong ETag or HTTP date matches the original.
       responses:
         "200":
           description: Full original file or a live transcode.
@@ -286,12 +278,23 @@ paths:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
-        "503": {$ref: "#/components/responses/LibraryProblem"}
+        "503":
+          description: FFmpeg is unavailable or all transcode slots are occupied.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying when all transcode slots are occupied.
+              schema: {type: integer}
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
     head:
       operationId: headTrackMedia
       tags: [media]
       summary: Inspect the selected audio representation
-      description: Returns the headers for a full GET of the representation. HEAD ignores Range and does not launch a transcoder.
+      description: |
+        Returns the headers for a full GET of the representation. If-Match and
+        If-None-Match apply to the original and accept ETag lists across multiple
+        field lines. HEAD ignores Range and does not launch a transcoder.
       responses:
         "200":
           description: Headers of the selected audio.

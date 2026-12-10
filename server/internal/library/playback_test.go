@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
@@ -65,5 +67,43 @@ func TestStartupScanRefreshesLegacyPlaybackRow(t *testing.T) {
 	data, err := io.ReadAll(track.File)
 	if err != nil || string(data) != synthetic || track.Container != "mp3" || track.Codec != "mp3" {
 		t.Fatalf("unexpected playback file: %v", err)
+	}
+}
+
+func TestPlaybackRejectsInPlaceEditWithOriginalSizeAndMtime(t *testing.T) {
+	dir := t.TempDir()
+	path := putSyntheticFile(t, dir, "edition.mp3", "First")
+	stamp := time.Unix(1700000000, 0)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changeTime(info) == 0 && runtime.GOOS != "windows" {
+		t.Skip("filesystem change token unavailable on this platform")
+	}
+	service := newTestService(t, testDatabase(t), []config.LibraryRoot{{Kind: config.Music, Path: dir}},
+		probeFileFunc(func(context.Context, *os.File) (probe.Result, error) {
+			return probe.Result{Container: "mp3", Codec: "mp3", Tags: probe.Tags{Title: "First"}}, nil
+		}))
+	completedScan(t, service, latestScan(t, service).Id)
+	track, err := service.OpenTrack(t.Context(), libraryHit(t, service, "First").Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = track.File.Close() }()
+
+	buf := make([]byte, 3)
+	if n, err := track.File.Read(buf); n != 3 || err != nil || string(buf) != "Fir" {
+		t.Fatalf("initial read = %q, %d, %v", buf, n, err)
+	}
+	putSyntheticFile(t, dir, "edition.mp3", "Ninth")
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := track.File.Read(buf); n != 0 || !errors.Is(err, ErrPlaybackChanged) {
+		t.Fatalf("read after edit returned %d bytes, error %v", n, err)
 	}
 }

@@ -21,7 +21,7 @@ func (a libraryTracks) OpenTrack(ctx context.Context, id string) (media.Source, 
 		return media.Source{}, err
 	}
 	return media.Source{
-		File: track.File, Container: track.Container, Codec: track.Codec, AudioStream: track.AudioStream,
-		Stamp: track.Stamp, Modified: track.Modified,
+		File: track.File, Container: track.Container, Codec: track.Codec, Brand: track.Brand,
+		AudioStream: track.AudioStream, Size: track.Size, Stamp: track.Stamp, Modified: track.Modified,
 	}, nil
 }

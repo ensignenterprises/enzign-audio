@@ -285,10 +285,11 @@ func (s store) search(ctx context.Context, query string, p page) ([]apigen.Libra
 
 func (s store) playbackTrack(ctx context.Context, id string) (track playbackTrack, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT r.path, t.relative_path, t.codec, t.container,
-		t.size_bytes, t.mtime_ns, t.ctime_ns, t.file_identity, t.audio_stream
+		t.size_bytes, t.mtime_ns, t.ctime_ns, t.file_identity, t.audio_stream,
+		COALESCE(json_extract(t.raw_tags, '$.major_brand[0]'), '')
 		FROM library_tracks t JOIN library_roots r ON r.id = t.root_id
 		WHERE t.id = ? AND t.invalid_media = 0`, id).Scan(&track.root, &track.path,
-		&track.codec, &track.container, &track.size, &track.mtime, &track.ctime, &track.identity, &track.audioStream)
+		&track.codec, &track.container, &track.size, &track.mtime, &track.ctime, &track.identity, &track.audioStream, &track.brand)
 	if errors.Is(err, sql.ErrNoRows) {
 		return playbackTrack{}, ErrPlaybackNotFound
 	}

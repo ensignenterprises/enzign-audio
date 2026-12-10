@@ -299,23 +299,14 @@ type SearchLibraryParams struct {
 type GetTrackMediaParams struct {
 	// Formats Comma-separated container:codec pairs the client can play, using the
 	// codec names returned by the library API. Containers are aac, aiff, ape,
-	// asf, caf, flac, mp4, mp3, ogg, wav and wv. Omit to request the original.
+	// asf, caf, flac, mov, mp4, mp3, ogg, wav and wv. Omit to request the original.
 	// If listed, the original takes priority. Otherwise, mp4:aac enables
 	// fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
 	Formats *string `form:"formats,omitempty" json:"formats,omitempty"`
 	Range   *string `json:"Range,omitempty"`
 
-	// IfRange Send a range only when this strong ETag or HTTP date matches the original.
-	IfRange *string `json:"If-Range,omitempty"`
-
-	// IfNoneMatch Revalidate the original with a previously received ETag.
-	IfNoneMatch *string `json:"If-None-Match,omitempty"`
-
 	// IfModifiedSince Revalidate the original with its Last-Modified date.
 	IfModifiedSince *string `json:"If-Modified-Since,omitempty"`
-
-	// IfMatch Require a matching ETag for the original.
-	IfMatch *string `json:"If-Match,omitempty"`
 
 	// IfUnmodifiedSince Require the original to have remained unmodified since this HTTP date.
 	IfUnmodifiedSince *string `json:"If-Unmodified-Since,omitempty"`
@@ -325,19 +316,13 @@ type GetTrackMediaParams struct {
 type HeadTrackMediaParams struct {
 	// Formats Comma-separated container:codec pairs the client can play, using the
 	// codec names returned by the library API. Containers are aac, aiff, ape,
-	// asf, caf, flac, mp4, mp3, ogg, wav and wv. Omit to request the original.
+	// asf, caf, flac, mov, mp4, mp3, ogg, wav and wv. Omit to request the original.
 	// If listed, the original takes priority. Otherwise, mp4:aac enables
 	// fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
 	Formats *string `form:"formats,omitempty" json:"formats,omitempty"`
 
-	// IfNoneMatch Revalidate the original with a previously received ETag.
-	IfNoneMatch *string `json:"If-None-Match,omitempty"`
-
 	// IfModifiedSince Revalidate the original with its Last-Modified date.
 	IfModifiedSince *string `json:"If-Modified-Since,omitempty"`
-
-	// IfMatch Require a matching ETag for the original.
-	IfMatch *string `json:"If-Match,omitempty"`
 
 	// IfUnmodifiedSince Require the original to have remained unmodified since this HTTP date.
 	IfUnmodifiedSince *string `json:"If-Unmodified-Since,omitempty"`
@@ -765,44 +750,6 @@ func (siw *ServerInterfaceWrapper) GetTrackMedia(w http.ResponseWriter, r *http.
 
 	}
 
-	// ------------- Optional header parameter "If-Range" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Range")]; found {
-		var IfRange string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Range", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Range", valueList[0], &IfRange, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Range", Err: err})
-			return
-		}
-
-		params.IfRange = &IfRange
-
-	}
-
-	// ------------- Optional header parameter "If-None-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
-		var IfNoneMatch string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
-			return
-		}
-
-		params.IfNoneMatch = &IfNoneMatch
-
-	}
-
 	// ------------- Optional header parameter "If-Modified-Since" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("If-Modified-Since")]; found {
 		var IfModifiedSince string
@@ -819,25 +766,6 @@ func (siw *ServerInterfaceWrapper) GetTrackMedia(w http.ResponseWriter, r *http.
 		}
 
 		params.IfModifiedSince = &IfModifiedSince
-
-	}
-
-	// ------------- Optional header parameter "If-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
-		var IfMatch string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
-			return
-		}
-
-		params.IfMatch = &IfMatch
 
 	}
 
@@ -904,25 +832,6 @@ func (siw *ServerInterfaceWrapper) HeadTrackMedia(w http.ResponseWriter, r *http
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "If-None-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
-		var IfNoneMatch string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
-			return
-		}
-
-		params.IfNoneMatch = &IfNoneMatch
-
-	}
-
 	// ------------- Optional header parameter "If-Modified-Since" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("If-Modified-Since")]; found {
 		var IfModifiedSince string
@@ -939,25 +848,6 @@ func (siw *ServerInterfaceWrapper) HeadTrackMedia(w http.ResponseWriter, r *http
 		}
 
 		params.IfModifiedSince = &IfModifiedSince
-
-	}
-
-	// ------------- Optional header parameter "If-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
-		var IfMatch string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
-			return
-		}
-
-		params.IfMatch = &IfMatch
 
 	}
 
@@ -1864,15 +1754,31 @@ func (response GetTrackMedia500ApplicationProblemPlusJSONResponse) VisitGetTrack
 	return err
 }
 
-type GetTrackMedia503ApplicationProblemPlusJSONResponse Problem
+type GetTrackMedia503ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type GetTrackMedia503ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers GetTrackMedia503ResponseHeaders
+}
 
 func (response GetTrackMedia503ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
 	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err

@@ -162,27 +162,42 @@ Album tracks, book parts and search results include a server-relative
 `mediaUrl`. GET streams the selected audio. HEAD returns representation
 headers without starting FFmpeg. Playback opens the indexed file through
 `os.Root`, checks the opened file's identity and timestamps against the
-catalog, and serves that open handle. Missing files return 404, and a
-mismatched stamp or a row awaiting refresh returns 409.
+catalog, and checks size, modification time and the filesystem change
+token where available before and after each read. Missing files return 404.
+A changed file or a row awaiting refresh returns 409 before streaming starts.
+An edit during streaming aborts the response.
 
 Original audio supports conditional requests using a strong ETag and
 Last-Modified. It supports one byte range per GET, returning 206 with
-Content-Range or 416 for unsatisfiable ranges. Requests for multiple ranges
-receive the full original. HEAD ignores Range.
+Content-Range or 416 with `Content-Range: bytes */<size>` for unsatisfiable
+ranges, including a zero-length suffix. Requests for multiple ranges receive
+the full original. If-Range requires a single matching strong ETag. HTTP dates
+and repeated If-Range fields select the full original. If-Match and
+If-None-Match accept ETag lists across field lines. HEAD ignores Range.
 
 Omit `formats` to request the original or list playable container and codec
-pairs, such as `?formats=mp4:aac,mp3:mp3`. When the original is unsupported,
+pairs, such as `?formats=mp4:aac,mp3:mp3`. For FFprobe's shared MOV/MP4
+demuxer, major brands `M4A `, `M4B `, `mp41`, `mp42`, `isom`, and `iso2`
+through `iso9` identify MP4. The `qt  ` brand identifies QuickTime (`mov`).
+An unrecognized or missing brand falls back to transcoding when the client
+supports it. When the original is unsupported,
 `mp4:aac` enables live AAC-LC in fragmented MP4. This output streams
 without a fixed length, validators or seeking. Configure FFmpeg with
 `ENZIGN_AUDIO_FFMPEG` or `-ffmpeg` (default `ffmpeg`). Two concurrent
-transcodes are allowed. A GET that needs a third returns 503. Disconnecting
-cancels FFmpeg and kills its process group on Unix.
+transcodes are allowed. A GET that needs a third returns 503 with
+`Retry-After: 1`. Both original and transcoded streams have a rolling
+30-second write deadline. A blocked write aborts the response. A disconnect,
+timed-out write or source edit cancels FFmpeg and releases the transcode slot.
+On Unix, cancellation kills the process group.
 
-FFmpeg reads the already-open file via `/dev/fd/3` on Linux and macOS
-where available. On Windows and systems without that descriptor path,
-FFmpeg needs the seekable `fd` protocol to read its inherited standard
-input. FFmpeg accepts only the local input protocol in use and only
-standalone audio containers. Its diagnostic output is discarded.
+Before transcoding, the server copies the verified audio into a private,
+seekable temporary file, using temporary space equal to the size of the source.
+The server removes the temporary file and checks the original while FFmpeg
+runs. FFmpeg reads the copy via `/dev/fd/3` on Linux and macOS where available.
+On Windows and systems without that descriptor path, FFmpeg needs the seekable
+`fd` protocol to read its inherited standard input. FFmpeg accepts only the
+local input protocol in use and only standalone audio containers. Its
+diagnostic output is discarded.
 
 ## Planned shape (summary)
 
