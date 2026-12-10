@@ -26,16 +26,17 @@ run = "golangci-lint fmt ./..."
 [tasks."server:lint"]
 description = "Lint and enforce package boundaries"
 dir = "server"
-run = ["golangci-lint fmt --diff ./...", "golangci-lint run ./...", "go tool go-arch-lint check"]
+run = ["golangci-lint fmt --diff ./...", "golangci-lint run --allow-serial-runners ./...", "go tool go-arch-lint check"]
 
 [tasks."server:test"]
 description = "Run server tests"
 dir = "server"
-run = "go test -race ./..."
+# The probe tests run a fixture generator outside the server module.
+run = "go test -race -count=1 ./..."
 
 [tasks."server:check"]
 description = "Everything CI checks for the server"
-depends = ["server:gen-check", "server:lint", "server:test"]
+depends = ["server:gen-check", "server:lint", "server:test", "fixtures:lint"]
 
 [tasks."server:dev"]
 description = "Run the server locally on 127.0.0.1:8090"
@@ -44,13 +45,31 @@ run = "go run ./cmd/enzign-audio -data-dir ../out/dev-data -log-level debug"
 
 # ---- Repo-wide --------------------------------------------------------------
 
+[tasks.fixtures]
+description = "Generate synthetic media into out/fixtures (requires FFmpeg)"
+dir = "tests/fixtures"
+run = "go run ."
+
+[tasks."fixtures:fmt"]
+description = "Format the synthetic media generator"
+dir = "tests/fixtures"
+run = "golangci-lint fmt -c ../../server/.golangci.yml ./..."
+
+[tasks."fixtures:lint"]
+description = "Check formatting and lint the synthetic media generator"
+dir = "tests/fixtures"
+run = [
+  "golangci-lint fmt -c ../../server/.golangci.yml --diff ./...",
+  "golangci-lint run --allow-serial-runners -c ../../server/.golangci.yml ./...",
+]
+
 [tasks.gen]
 description = "Regenerate all code from api/ contracts"
 depends = ["server:gen"]
 
 [tasks.fmt]
 description = "Format everything"
-depends = ["server:fmt"]
+depends = ["server:fmt", "fixtures:fmt"]
 
 [tasks.size]
 description = "Report source files over 400 lines"
