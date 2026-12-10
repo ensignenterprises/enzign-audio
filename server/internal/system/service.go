@@ -42,11 +42,18 @@ func New(name, version string, capabilities []string, database DatabaseHealth) *
 	}
 }
 
-// Healthy reports whether the database answers the health probe.
-func (s *Service) Healthy(ctx context.Context) bool {
+type databaseUnavailable struct{}
+
+func (databaseUnavailable) Error() string { return "database unavailable" }
+
+// CheckHealth probes the database.
+func (s *Service) CheckHealth(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return s.database.Check(ctx) == nil
+	if err := s.database.Check(ctx); err != nil {
+		return databaseUnavailable{}
+	}
+	return nil
 }
 
 // Info returns a copy of the server's description.

@@ -21,13 +21,13 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:], os.Getenv); err != nil {
+	if err := run(os.Args[1:], os.Getenv, net.Listen); err != nil {
 		fmt.Fprintln(os.Stderr, "enzign-audio:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, getenv func(string) string) (retErr error) {
+func run(args []string, getenv func(string) string, listen func(network, address string) (net.Listener, error)) (retErr error) {
 	cfg, err := config.Load(args, getenv)
 	if err != nil {
 		return err
@@ -36,7 +36,7 @@ func run(args []string, getenv func(string) string) (retErr error) {
 
 	// Bind before opening the database: a server that can't listen must exit
 	// without migrating, so the previous version can still start.
-	ln, err := net.Listen("tcp", cfg.Listen)
+	ln, err := listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}

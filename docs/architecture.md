@@ -51,6 +51,20 @@ and the reasons in [decisions/](decisions/).
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/app` wires features into the generated router.
+  - Handlers map typed service errors to RFC 9457 responses using the shared
+    API schema. The HTTP layer also uses that schema for bad requests,
+    unmatched routes, unsupported methods and unexpected failures. A handler
+    panic returns a generic 500 if the headers are still pending, or aborts
+    an already committed response.
+  - Responses carry a server-generated `X-Request-ID`. The info request log
+    records that ID, method, route pattern, status, response body bytes and
+    duration. Raw paths appear only at debug level. Request bodies and query
+    strings are excluded at every log level.
+- On Linux (amd64 and arm64), the outbound privacy test starts the server with
+  a temporary database and a loopback listener. A kernel filter fails the
+  server process if it tries to open or connect a socket during startup or
+  while serving the tested routes. The test first verifies the filter with a
+  deliberate socket attempt and skips when the kernel cannot apply it.
 - `mise run fixtures` uses FFmpeg to generate synthetic audio under
   `out/fixtures/`. Probe integration tests generate the same files in a
   temporary directory and skip when FFmpeg or FFprobe is unavailable.

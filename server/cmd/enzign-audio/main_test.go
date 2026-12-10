@@ -17,7 +17,7 @@ func TestRunDoesNotOpenDatabaseWhenListenFails(t *testing.T) {
 	}
 	defer func() { _ = busy.Close() }()
 	dataDir := filepath.Join(t.TempDir(), "data")
-	err = run([]string{"-listen", busy.Addr().String(), "-data-dir", dataDir}, func(string) string { return "" })
+	err = run([]string{"-listen", busy.Addr().String(), "-data-dir", dataDir}, func(string) string { return "" }, net.Listen)
 	if err == nil {
 		t.Fatal("run succeeded on a busy port")
 	}

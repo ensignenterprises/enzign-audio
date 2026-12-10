@@ -22,6 +22,19 @@ type Health struct {
 	Status string `json:"status"`
 }
 
+// Problem RFC 9457 problem details.
+type Problem struct {
+	Detail *string `json:"detail,omitempty"`
+
+	// Instance URI reference identifying the occurrence of the problem.
+	Instance *string `json:"instance,omitempty"`
+	Status   int     `json:"status"`
+	Title    string  `json:"title"`
+
+	// Type URI reference identifying the problem type. Defaults to about:blank.
+	Type *string `json:"type,omitempty"`
+}
+
 // SystemInfo defines model for SystemInfo.
 type SystemInfo struct {
 	// ApiVersions Supported API major versions, such as "v1".
@@ -236,10 +249,7 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
-type GetHealth503ApplicationProblemPlusJSONResponse struct {
-	Status int    `json:"status"`
-	Title  string `json:"title"`
-}
+type GetHealth503ApplicationProblemPlusJSONResponse Problem
 
 func (response GetHealth503ApplicationProblemPlusJSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
 

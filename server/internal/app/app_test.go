@@ -12,6 +12,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 )
 
 func newServer(t *testing.T) (*httptest.Server, *db.DB) {
@@ -48,9 +49,12 @@ func getJSON(t *testing.T, url string, into any) (int, http.Header) {
 func TestHealth(t *testing.T) {
 	srv, _ := newServer(t)
 	var h apigen.Health
-	status, _ := getJSON(t, srv.URL+APIBase+"/system/health", &h)
+	status, header := getJSON(t, srv.URL+APIBase+"/system/health", &h)
 	if status != http.StatusOK || h.Status != "ok" {
 		t.Fatalf("status %d, body %+v", status, h)
+	}
+	if header.Get(httpx.RequestIDHeader) == "" {
+		t.Fatal("health response is missing a request ID")
 	}
 }
 
@@ -66,6 +70,9 @@ func TestHealthWithDatabaseUnavailable(t *testing.T) {
 	}
 	if ct := header.Get("Content-Type"); ct != "application/problem+json" {
 		t.Fatalf("content type %q", ct)
+	}
+	if problem.Type == nil || *problem.Type != "https://github.com/ensignenterprises/enzign-audio/problems/database-unavailable" {
+		t.Fatalf("unexpected problem type: %v", problem.Type)
 	}
 }
 
@@ -111,7 +118,7 @@ func TestWrongMethodIs405Problem(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
 		t.Fatalf("content type %q", ct)
 	}
-	var p struct{ Status int }
+	var p apigen.Problem
 	if err := json.NewDecoder(resp.Body).Decode(&p); err != nil || p.Status != http.StatusMethodNotAllowed {
 		t.Fatalf("problem body: %+v, %v", p, err)
 	}

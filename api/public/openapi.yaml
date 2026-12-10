@@ -33,13 +33,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                type: object
-                required: [title, status]
-                properties:
-                  title:
-                    type: string
-                  status:
-                    type: integer
+                $ref: "#/components/schemas/Problem"
   /system/info:
     get:
       operationId: getSystemInfo
@@ -57,6 +51,23 @@ paths:
                 $ref: "#/components/schemas/SystemInfo"
 components:
   schemas:
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          description: URI reference identifying the problem type. Defaults to about:blank.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          description: URI reference identifying the occurrence of the problem.
     Health:
       type: object
       required: [status]

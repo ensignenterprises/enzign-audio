@@ -10,12 +10,16 @@ components:
   main:      { in: cmd/** }
   app:       { in: internal/app }
   apigen:    { in: internal/apigen }
+  httpx:     { in: internal/platform/httpx }
   platform:  { in: internal/platform/** }
   # features
   system:    { in: internal/system }
 commonComponents:
   - platform
+  - httpx
 deps:
+  httpx:
+    mayDependOn: [apigen]
   main:
     mayDependOn: [app]
   app:
