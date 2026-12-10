@@ -1,0 +1,16 @@
+name: Feature idea
+description: Suggest something new.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+  - type: markdown
+    attributes:
+      value: "Check the [vision](https://github.com/ensignenterprises/enzign-audio/blob/main/docs/vision.md) first: some things, such as DRM circumvention or a hosted cloud service, are out of scope."

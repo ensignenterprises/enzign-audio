@@ -1,0 +1,25 @@
+# Package boundaries (ADR 0003, AGENTS.md "Server rules").
+# Every feature package is its own component and may NOT depend on another
+# feature. Add one component + deps entry when you add a feature.
+version: 3
+workdir: .
+allow:
+  depOnAnyVendor: true
+  deepScan: false   # flags passing handlers into generated code; import rules are what we enforce
+components:
+  main:      { in: cmd/** }
+  app:       { in: internal/app }
+  apigen:    { in: internal/apigen }
+  platform:  { in: internal/platform/** }
+  # features
+  system:    { in: internal/system }
+commonComponents:
+  - platform
+deps:
+  main:
+    mayDependOn: [app]
+  app:
+    # app wires everything: list every feature here.
+    mayDependOn: [apigen, system]
+  system:
+    mayDependOn: [apigen]
