@@ -58,6 +58,7 @@ func testDirectMedia(t *testing.T, handler http.Handler, track apigen.LibraryTra
 		{"multiple ranges", http.MethodGet, map[string]string{"Range": "bytes=3-8,10-12"}, 200, original, ""},
 		{"unsatisfiable", http.MethodGet, map[string]string{"Range": fmt.Sprintf("bytes=%d-", len(original))}, 416, nil, fmt.Sprintf("bytes */%d", len(original))},
 		{"zero suffix", http.MethodGet, map[string]string{"Range": "bytes=-0"}, 416, nil, fmt.Sprintf("bytes */%d", len(original))},
+		{"zero suffix with plus sign", http.MethodGet, map[string]string{"Range": "bytes=-+0"}, 416, nil, fmt.Sprintf("bytes */%d", len(original))},
 		{"zero suffix with stale If-Range", http.MethodGet, map[string]string{"Range": "bytes=-0", "If-Range": `"old"`}, 200, original, ""},
 		{"zero suffix with matching If-None-Match", http.MethodGet, map[string]string{"Range": "bytes=-0", "If-None-Match": etag}, 304, nil, ""},
 		{"malformed", http.MethodGet, map[string]string{"Range": "bytes=nonsense"}, 416, nil, ""},
@@ -199,6 +200,16 @@ func testTranscodedMedia(t *testing.T, handler http.Handler, mediaURL, ffprobe s
 	}
 	mismatch := mediaRequest(t, handler, http.MethodGet, mediaURL+"?formats=mp4:mp3", nil, http.StatusNotAcceptable)
 	assertMediaProblem(t, mismatch, http.StatusNotAcceptable)
+
+	// HTTP/1.0 can end a live transcode only by closing the connection,
+	// which the client would read as a complete track.
+	old := httptest.NewRequestWithContext(t.Context(), http.MethodGet, transcodeURL, nil)
+	old.Proto, old.ProtoMajor, old.ProtoMinor = "HTTP/1.0", 1, 0
+	http10 := httptest.NewRecorder()
+	handler.ServeHTTP(http10, old)
+	if http10.Code != http.StatusNotAcceptable || bytes.Contains(http10.Body.Bytes(), []byte("moof")) {
+		t.Fatalf("HTTP/1.0 transcode: status %d, bytes %d", http10.Code, http10.Body.Len())
+	}
 }
 
 func testSwappedMedia(t *testing.T, handler http.Handler, mediaURL, filename string) {

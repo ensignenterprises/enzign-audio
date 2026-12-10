@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
@@ -60,11 +61,13 @@ func originalRequest(r *http.Request, etag string) *http.Request {
 	return request
 }
 
+// zeroSuffix reports a zero-length suffix range such as "bytes=-0". It
+// parses the length the way net/http does, so forms like "-+0" match too.
 func zeroSuffix(value string) bool {
 	suffix, ok := strings.CutPrefix(value, "bytes=")
 	suffix, negative := strings.CutPrefix(strings.TrimSpace(suffix), "-")
-	suffix = strings.TrimSpace(suffix)
-	return ok && negative && suffix != "" && strings.Trim(suffix, "0") == ""
+	n, err := strconv.ParseInt(strings.TrimSpace(suffix), 10, 64)
+	return ok && negative && err == nil && n == 0
 }
 
 func clearOriginalHeaders(h http.Header) {

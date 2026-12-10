@@ -104,7 +104,7 @@ func writeMediaError(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, ErrChanged):
 		status = http.StatusConflict
-	case errors.Is(err, errNotAcceptable):
+	case errors.Is(err, errNotAcceptable), errors.Is(err, errNeedsHTTP11):
 		status = http.StatusNotAcceptable
 	case errors.Is(err, errBusy):
 		status = http.StatusServiceUnavailable

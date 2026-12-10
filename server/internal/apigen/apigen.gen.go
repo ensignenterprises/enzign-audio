@@ -1489,6 +1489,63 @@ type GetTrackMedia200ResponseHeaders struct {
 	LastModified  *string
 }
 
+type GetTrackMedia200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetTrackMedia200ApplicationoctetStreamResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
 type GetTrackMedia200AudioResponse struct {
 	Body          io.Reader
 	Headers       GetTrackMedia200ResponseHeaders
@@ -1547,12 +1604,135 @@ func (response GetTrackMedia200AudioResponse) VisitGetTrackMediaResponse(w http.
 	return err
 }
 
+type GetTrackMedia200VideoquicktimeResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetTrackMedia200VideoquicktimeResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "video/quicktime")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
 type GetTrackMedia206ResponseHeaders struct {
 	AcceptRanges  *string
 	ContentLength *int64
 	ContentRange  *string
 	ETag          *string
 	LastModified  *string
+}
+
+type GetTrackMedia206ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetTrackMedia206ApplicationoctetStreamResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
 }
 
 type GetTrackMedia206AudioResponse struct {
@@ -1565,6 +1745,72 @@ type GetTrackMedia206AudioResponse struct {
 func (response GetTrackMedia206AudioResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
 
 	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.ContentLength != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Length", *response.Headers.ContentLength, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Length: %w", err)
+			}
+			w.Header().Set("Content-Length", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.LastModified != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Last-Modified", *response.Headers.LastModified, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Last-Modified: %w", err)
+			}
+			w.Header().Set("Last-Modified", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetTrackMedia206VideoquicktimeResponse struct {
+	Body          io.Reader
+	Headers       GetTrackMedia206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetTrackMedia206VideoquicktimeResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "video/quicktime")
 	if response.ContentLength != 0 {
 		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
 	}

@@ -7,11 +7,16 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"sync/atomic"
+	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/audioproc"
 )
 
 func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Source) error {
+	if !r.ProtoAtLeast(1, 1) {
+		return errNeedsHTTP11
+	}
 	binary, err := exec.LookPath(s.ffmpeg)
 	if err != nil {
 		return errFFmpegMissing
@@ -45,8 +50,14 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 		defer close(watchDone)
 		watchTranscodeInput(ctx, source.File, cancel)
 	}()
-	cmd := transcodeCommand(ctx, binary, input, source.AudioStream, descriptor)
 	output := &transcodeOutput{stream: newStreamWriter(w, s.writeTimeout), source: source.File, cancel: cancel}
+	output.progress.Store(time.Now().UnixNano())
+	// Write deadlines may not interrupt a blocked write (HTTP/2 queues the
+	// stream reset behind it). Cancel independently when output stalls;
+	// the command's WaitDelay then stops waiting on the blocked writer, so
+	// the slot is always released.
+	go watchTranscodeProgress(ctx, output, s.writeTimeout, cancel)
+	cmd := transcodeCommand(ctx, binary, input, source.AudioStream, descriptor)
 	cmd.Stdout = output
 	err = cmd.Run()
 	cancel(nil)
@@ -96,10 +107,29 @@ func transcodeCommand(ctx context.Context, binary string, file *os.File, audioSt
 // transcodeOutput waits for FFmpeg to produce bytes before committing 200
 // and flushes each write. HTTP/1.1 uses chunking and HTTP/2 uses data frames.
 type transcodeOutput struct {
-	stream  streamWriter
-	source  VerifiedFile
-	cancel  context.CancelCauseFunc
-	started bool
+	stream   streamWriter
+	source   VerifiedFile
+	cancel   context.CancelCauseFunc
+	started  bool
+	progress atomic.Int64 // UnixNano of the last write that completed
+}
+
+const errStalled Error = "transcode output stalled"
+
+func watchTranscodeProgress(ctx context.Context, o *transcodeOutput, timeout time.Duration, cancel context.CancelCauseFunc) {
+	ticker := time.NewTicker(timeout / 4)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if time.Since(time.Unix(0, o.progress.Load())) > timeout {
+				cancel(errStalled)
+				return
+			}
+		}
+	}
 }
 
 func (o *transcodeOutput) Write(p []byte) (int, error) {
@@ -115,6 +145,9 @@ func (o *transcodeOutput) Write(p []byte) (int, error) {
 	n, err := o.stream.Write(p)
 	if err == nil {
 		err = o.stream.controller.Flush()
+	}
+	if err == nil {
+		o.progress.Store(time.Now().UnixNano())
 	}
 	if err != nil {
 		o.cancel(err)

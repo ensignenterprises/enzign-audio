@@ -253,6 +253,10 @@ paths:
           content:
             audio/*:
               schema: {type: string, format: binary}
+            video/quicktime:
+              schema: {type: string, format: binary}
+            application/octet-stream:
+              schema: {type: string, format: binary}
         "206":
           description: The requested byte range of the original file.
           headers:
@@ -263,6 +267,10 @@ paths:
             Last-Modified: {$ref: "#/components/headers/MediaLastModified"}
           content:
             audio/*:
+              schema: {type: string, format: binary}
+            video/quicktime:
+              schema: {type: string, format: binary}
+            application/octet-stream:
               schema: {type: string, format: binary}
         "304": {$ref: "#/components/responses/MediaNotModified"}
         "400": {$ref: "#/components/responses/LibraryProblem"}

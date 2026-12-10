@@ -194,7 +194,17 @@ FFmpeg reads the verified open file directly, with no copy, via `/dev/fd/3`
 on Linux and macOS where available. While it runs, the server checks the file
 every 250 ms and before every output write; an in-place edit kills FFmpeg and
 aborts the response, so a player never receives a complete track built from
-changed bytes.
+changed bytes. A transcode whose output makes no progress for the write
+timeout is cancelled even if a write is blocked below the HTTP layer, and
+transcoding requires HTTP/1.1 or newer, because an HTTP/1.0 client would read
+an aborted stream as complete.
+
+Edit detection relies on file metadata (size, modification time, change
+time and identity). A writer that changes bytes without updating any of these,
+such as a second write through an already-dirty shared memory mapping, is not
+detected. An atomic save that renames a new file over the track interrupts
+active playback of the old file, because it changes the old file's change
+time; this is the cost of catching same-size in-place edits.
 On Windows and systems without that descriptor path, FFmpeg needs the seekable
 `fd` protocol to read its inherited standard input. FFmpeg accepts only the
 local input protocol in use and only standalone audio containers. Its

@@ -22,6 +22,9 @@ const (
 	errFFmpegMissing Error = "FFmpeg is unavailable"
 	errBusy          Error = "All transcoders are busy. Try again shortly."
 	errTranscode     Error = "FFmpeg could not transcode the track"
+	// A live transcode has no length, and HTTP/1.0 can only end it by closing
+	// the connection, which a client can't tell apart from completion.
+	errNeedsHTTP11 Error = "Transcoding needs HTTP/1.1 or newer"
 )
 
 const transcodeFormat = "mp4:aac"
