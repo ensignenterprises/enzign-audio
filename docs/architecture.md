@@ -96,8 +96,9 @@ working directory. Configure separate directories for each root.
 
 The scanner walks each root through an open directory handle and skips hidden
 entries, symlinks and non-audio extensions. It opens files relative to that
-handle. On Linux, FFprobe receives the open file descriptor. Other platforms
-probe a temporary copy of the opened file and remove the copy afterward.
+handle. On Linux, macOS and other Unix systems, FFprobe reads the open file
+through `/dev/fd/3`. On Windows it reads the file's path, and the probe fails
+unless that path names the opened file both before and after FFprobe runs.
 The scanner stores each file's root, relative path, size, modification time,
 available filesystem change token, tags, duration, codec, chapters and cover
 presence. Incremental scans skip files whose size, modification time and
