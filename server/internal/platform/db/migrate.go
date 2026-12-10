@@ -34,21 +34,9 @@ func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) (roll
 	sources := provider.ListSources()
 	target := sources[len(sources)-1].Version
 
-	// Goose initializes its version table when asked for the current version.
-	// Preserve an existing unversioned schema before Goose writes to it.
-	var tracked, hasSchema bool
-	if err := pool.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?),
-		EXISTS (SELECT 1 FROM sqlite_schema WHERE name <> ? AND name NOT GLOB 'sqlite_*')`,
-		versionTable, versionTable).Scan(&tracked, &hasSchema); err != nil {
-		return false, fmt.Errorf("inspect SQLite schema: %w", err)
-	}
-	var current int64
-	if tracked {
-		current, err = provider.GetDBVersion(ctx)
-		if err != nil {
-			return false, fmt.Errorf("read SQLite migration version: %w", err)
-		}
+	current, hasSchema, err := inspectSchema(ctx, pool, provider)
+	if err != nil {
+		return false, err
 	}
 	if current > target {
 		return false, fmt.Errorf("SQLite schema version %d is newer than supported version %d", current, target)
@@ -77,4 +65,24 @@ func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) (roll
 	}
 	_ = archiveSnapshot(staged, path)
 	return false, nil
+}
+
+func inspectSchema(ctx context.Context, pool *sql.DB, provider *goose.Provider) (version int64, hasSchema bool, _ error) {
+	// Goose initializes its version table when asked for the current version.
+	// Check for the table first to inspect an unversioned database safely.
+	var tracked bool
+	if err := pool.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?),
+		EXISTS (SELECT 1 FROM sqlite_schema WHERE name <> ? AND name NOT GLOB 'sqlite_*')`,
+		versionTable, versionTable).Scan(&tracked, &hasSchema); err != nil {
+		return 0, false, fmt.Errorf("inspect SQLite schema: %w", err)
+	}
+	if tracked {
+		current, err := provider.GetDBVersion(ctx)
+		if err != nil {
+			return 0, false, fmt.Errorf("read SQLite migration version: %w", err)
+		}
+		version = current
+	}
+	return version, hasSchema, nil
 }

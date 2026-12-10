@@ -11,6 +11,8 @@ info:
     identifier: Apache-2.0
 servers:
   - url: /api/v1
+security:
+  - deviceBearer: []
 tags:
   - name: system
     description: Health, version and capability discovery.
@@ -18,12 +20,15 @@ tags:
     description: Scan and browse the local audio library.
   - name: media
     description: Play tracks and book parts from the local library.
+  - name: household
+    description: Administrator operations for household profiles and devices.
 paths:
   /system/health:
     get:
       operationId: getHealth
       tags: [system]
       summary: Server health
+      security: []
       description: Checks that the server is running and can read its database.
       responses:
         "200":
@@ -43,6 +48,7 @@ paths:
       operationId: getSystemInfo
       tags: [system]
       summary: Server version and capabilities
+      security: []
       description: |
         Apps call this after connecting to decide what they can use and to
         tell the user when the server needs an update.
@@ -58,7 +64,7 @@ paths:
       operationId: startLibraryScan
       tags: [library]
       summary: Start a library scan
-      description: Returns the active scan if one is already running. Reserved for the local administrator until M2 profiles and roles are available.
+      description: Requires an administrator. Returns the active scan if one is already running.
       parameters:
         - name: full
           in: query
@@ -80,6 +86,8 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
+        "403": {$ref: "#/components/responses/AdminRequired"}
         "503": {$ref: "#/components/responses/LibraryProblem"}
   /library/scans/{scanId}:
     get:
@@ -97,6 +105,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
   /library/albums:
     get:
@@ -113,6 +122,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryAlbumPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/albums/{albumId}:
     get:
@@ -130,6 +140,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryAlbumDetail"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/artists:
@@ -147,6 +158,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryArtistPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/books:
     get:
@@ -163,6 +175,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryBookPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/books/{bookId}:
     get:
@@ -180,6 +193,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryBookDetail"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/search:
@@ -202,6 +216,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibrarySearchPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
   /media/tracks/{trackId}:
     parameters:
@@ -319,6 +334,108 @@ paths:
         "412": {$ref: "#/components/responses/MediaProblemHeaders"}
         "500": {$ref: "#/components/responses/MediaProblemHeaders"}
         "503": {$ref: "#/components/responses/MediaProblemHeaders"}
+  /profiles:
+    get:
+      operationId: listProfiles
+      tags: [household]
+      summary: List household profiles as an administrator
+      responses:
+        "200":
+          description: Household profiles ordered by display name.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProfileList"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
+        "403": {$ref: "#/components/responses/AdminRequired"}
+    post:
+      operationId: createProfile
+      tags: [household]
+      summary: Create a profile as an administrator
+      requestBody:
+        description: JSON request bodies are limited to 64 KiB.
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateProfile"}
+      responses:
+        "201":
+          description: The profile was created.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Profile"}
+        "400": {$ref: "#/components/responses/BadProfileInput"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
+        "403": {$ref: "#/components/responses/AdminRequired"}
+        "413": {$ref: "#/components/responses/RequestBodyTooLarge"}
+  /profiles/{profileId}:
+    parameters:
+      - name: profileId
+        in: path
+        required: true
+        schema: {type: string}
+    patch:
+      operationId: updateProfile
+      tags: [household]
+      summary: Change a profile's display name or role as an administrator
+      requestBody:
+        description: JSON request bodies are limited to 64 KiB.
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateProfile"}
+      responses:
+        "200":
+          description: The updated profile.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Profile"}
+        "400": {$ref: "#/components/responses/BadProfileInput"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
+        "403": {$ref: "#/components/responses/AdminRequired"}
+        "404": {$ref: "#/components/responses/HouseholdNotFound"}
+        "409": {$ref: "#/components/responses/LastAdmin"}
+        "413": {$ref: "#/components/responses/RequestBodyTooLarge"}
+    delete:
+      operationId: deleteProfile
+      tags: [household]
+      summary: Delete a profile as an administrator
+      responses:
+        "204":
+          description: The profile and its device credentials were deleted.
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
+        "403": {$ref: "#/components/responses/AdminRequired"}
+        "404": {$ref: "#/components/responses/HouseholdNotFound"}
+        "409": {$ref: "#/components/responses/LastAdmin"}
+  /devices:
+    get:
+      operationId: listDevices
+      tags: [household]
+      summary: List household devices as an administrator
+      responses:
+        "200":
+          description: Household devices, including revoked devices.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceList"}
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
+        "403": {$ref: "#/components/responses/AdminRequired"}
+  /devices/{deviceId}:
+    delete:
+      operationId: revokeDevice
+      tags: [household]
+      summary: Revoke a device credential as an administrator
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "204":
+          description: The device credential is revoked, including if it was already revoked.
+        "401": {$ref: "#/components/responses/AuthenticationRequired"}
+        "403": {$ref: "#/components/responses/AdminRequired"}
+        "404": {$ref: "#/components/responses/HouseholdNotFound"}
+        "409": {$ref: "#/components/responses/LastAdmin"}
 components:
   headers:
     MediaAcceptRanges:
@@ -336,6 +453,11 @@ components:
     MediaLastModified:
       description: Modification time of the original file as an HTTP date.
       schema: {type: string}
+  securitySchemes:
+    deviceBearer:
+      type: http
+      scheme: bearer
+      description: Send the locally issued device credential in the Authorization header.
   parameters:
     LibraryLimit:
       name: limit
@@ -352,12 +474,101 @@ components:
         ETag: {$ref: "#/components/headers/MediaETag"}
     MediaProblemHeaders:
       description: Headers of an RFC 9457 problem response.
+    AuthenticationRequired:
+      description: A valid device credential is required.
+      headers:
+        WWW-Authenticate:
+          required: true
+          schema: {type: string}
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    AdminRequired:
+      description: This operation requires an administrator.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    BadProfileInput:
+      description: The profile fields are invalid.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    RequestBodyTooLarge:
+      description: The JSON request body exceeds 64 KiB.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    HouseholdNotFound:
+      description: The profile or device does not exist.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    LastAdmin:
+      description: The household must retain at least one administrator with an active device credential.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     LibraryProblem:
       description: RFC 9457 problem details.
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
   schemas:
+    ProfileRole:
+      type: string
+      enum: [admin, member]
+    ProfileDisplayName:
+      type: string
+      minLength: 1
+      maxLength: 100
+    Profile:
+      type: object
+      required: [id, displayName, role]
+      properties:
+        id: {type: string}
+        displayName: {$ref: "#/components/schemas/ProfileDisplayName"}
+        role: {$ref: "#/components/schemas/ProfileRole"}
+    CreateProfile:
+      type: object
+      required: [displayName, role]
+      properties:
+        displayName: {$ref: "#/components/schemas/ProfileDisplayName"}
+        role: {$ref: "#/components/schemas/ProfileRole"}
+    UpdateProfile:
+      type: object
+      minProperties: 1
+      properties:
+        displayName: {$ref: "#/components/schemas/ProfileDisplayName"}
+        role: {$ref: "#/components/schemas/ProfileRole"}
+    ProfileList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Profile"}
+    Device:
+      type: object
+      required: [id, profileId, name]
+      properties:
+        id: {type: string}
+        profileId: {type: string}
+        name: {type: string}
+        lastSeenAt:
+          type: string
+          format: date-time
+          description: The last recorded successful authentication. Omitted before first use.
+        revokedAt:
+          type: string
+          format: date-time
+          description: When the credential was revoked. Omitted for active devices.
+    DeviceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Device"}
     Problem:
       type: object
       description: RFC 9457 problem details.

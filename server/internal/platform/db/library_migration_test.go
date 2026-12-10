@@ -69,7 +69,7 @@ func TestUpgradeToMediaSchemaAndRestoreLibraryCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upgraded, err := Open(path)
+	upgraded, err := open(path, migrationsUpTo(t, 3))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,4 +100,23 @@ func TestUpgradeToMediaSchemaAndRestoreLibraryCatalog(t *testing.T) {
 		WHERE id = 'track'`).Scan(&title); err != nil || title != "Test Song" {
 		t.Fatalf("restored track = %q, %v", title, err)
 	}
+}
+
+// migrationsUpTo returns the first n embedded migrations, so an upgrade test
+// keeps testing its own version step as later migrations are added.
+func migrationsUpTo(t *testing.T, n int) fs.FS {
+	t.Helper()
+	entries, err := fs.ReadDir(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := fstest.MapFS{}
+	for _, entry := range entries[:n] {
+		data, err := migrations.ReadFile("migrations/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		source[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	return source
 }

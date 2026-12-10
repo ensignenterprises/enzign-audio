@@ -6,7 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+func TestHTTPServerBoundsRequestReads(t *testing.T) {
+	server := newHTTPServer(t.Context(), nil)
+	if server.ReadTimeout != 30*time.Second || server.WriteTimeout != 0 {
+		t.Fatalf("request read timeout = %v, response write timeout = %v", server.ReadTimeout, server.WriteTimeout)
+	}
+}
 
 // A server that can't bind its port must exit before touching the database,
 // so a failed upgrade never leaves the schema migrated.

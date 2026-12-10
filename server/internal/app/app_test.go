@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/household"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
@@ -36,9 +37,16 @@ func newServer(t *testing.T) (*httptest.Server, *db.DB) {
 
 // getJSON fetches url, decodes the body into the optional destination and returns
 // the status code and headers.
-func getJSON(t *testing.T, url string, into any) (int, http.Header) {
+func getJSON(t *testing.T, url, token string, into any) (int, http.Header) {
 	t.Helper()
-	resp, err := http.Get(url) //nolint:gosec // test server URL
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,10 +59,23 @@ func getJSON(t *testing.T, url string, into any) (int, http.Header) {
 	return resp.StatusCode, resp.Header
 }
 
+func firstAdminToken(t *testing.T, database *db.DB) string {
+	t.Helper()
+	var token string
+	err := household.New(database).CreateFirstAdmin(t.Context(), "Fixture Admin", "Fixture Device", func(value string) error {
+		token = value
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
 func TestHealth(t *testing.T) {
 	srv, _ := newServer(t)
 	var h apigen.Health
-	status, header := getJSON(t, srv.URL+APIBase+"/system/health", &h)
+	status, header := getJSON(t, srv.URL+APIBase+"/system/health", "", &h)
 	if status != http.StatusOK || h.Status != "ok" {
 		t.Fatalf("status %d, body %+v", status, h)
 	}
@@ -69,7 +90,7 @@ func TestHealthWithDatabaseUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var problem apigen.GetHealth503ApplicationProblemPlusJSONResponse
-	status, header := getJSON(t, srv.URL+APIBase+"/system/health", &problem)
+	status, header := getJSON(t, srv.URL+APIBase+"/system/health", "", &problem)
 	if status != http.StatusServiceUnavailable || problem.Status != status || problem.Title != "Database unavailable" {
 		t.Fatalf("status %d, body %+v", status, problem)
 	}
@@ -84,7 +105,7 @@ func TestHealthWithDatabaseUnavailable(t *testing.T) {
 func TestSystemInfo(t *testing.T) {
 	srv, _ := newServer(t)
 	var info apigen.SystemInfo
-	status, _ := getJSON(t, srv.URL+APIBase+"/system/info", &info)
+	status, _ := getJSON(t, srv.URL+APIBase+"/system/info", "", &info)
 	if status != http.StatusOK {
 		t.Fatalf("status %d", status)
 	}
@@ -98,7 +119,7 @@ func TestSystemInfo(t *testing.T) {
 
 func TestUnknownRouteIsProblem(t *testing.T) {
 	srv, _ := newServer(t)
-	status, header := getJSON(t, srv.URL+"/nope", nil)
+	status, header := getJSON(t, srv.URL+"/nope", "", nil)
 	if status != http.StatusNotFound {
 		t.Fatalf("status %d", status)
 	}

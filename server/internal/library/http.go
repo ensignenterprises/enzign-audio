@@ -22,14 +22,16 @@ func NewHandlers(svc *Service, basePath string, mediaURL func(string) string) *H
 }
 
 // StartLibraryScan starts or joins the current scan.
-func (h *HTTPHandlers) StartLibraryScan(_ context.Context, req apigen.StartLibraryScanRequestObject) (apigen.StartLibraryScanResponseObject, error) {
-	// TODO(M2 profiles and roles): Require a household administrator.
-	scan, err := h.svc.startScan(scanOptions{
+func (h *HTTPHandlers) StartLibraryScan(ctx context.Context, req apigen.StartLibraryScanRequestObject) (apigen.StartLibraryScanResponseObject, error) {
+	scan, err := h.svc.startScan(ctx, scanOptions{
 		full:                req.Params.Full != nil && *req.Params.Full,
 		acceptLargeRemovals: req.Params.AcceptLargeRemovals != nil && *req.Params.AcceptLargeRemovals,
 	})
-	if err != nil {
+	if errors.Is(err, errScanUnavailable) {
 		return apigen.StartLibraryScan503ApplicationProblemPlusJSONResponse(problem(http.StatusServiceUnavailable, err)), nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	return apigen.StartLibraryScan202JSONResponse{
 		Body: scan, Headers: apigen.StartLibraryScan202ResponseHeaders{Location: h.scanURL + scan.Id},

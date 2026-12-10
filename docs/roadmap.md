@@ -20,7 +20,7 @@ usable.
 - [x] Privacy test: library operations make no outbound connections
 
 ## M2: Households and pairing
-- [ ] Profiles and roles; first admin created locally
+- [x] Profiles and roles; first admin created locally
 - [ ] tailcat connectivity package: pairing listener, QR, AllowClient, revoke
 - [ ] Home-network mode: HTTPS with pinned identity, per-device credentials
 - [ ] Relay configuration (public relays for setup, self-hosted relay option)

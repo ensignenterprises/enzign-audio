@@ -101,7 +101,7 @@ func completedScan(t *testing.T, s *Service, id string) apigen.LibraryScan {
 
 func rescan(t *testing.T, s *Service) apigen.LibraryScan {
 	t.Helper()
-	scan, err := s.startScan(scanOptions{})
+	scan, err := s.startScan(t.Context(), scanOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestScanCoalescesAndCancelsOnClose(t *testing.T) {
 		t.Fatal("startup scan did not reach FFprobe")
 	}
 	first := latestScan(t, svc)
-	second, err := svc.startScan(scanOptions{})
+	second, err := svc.startScan(t.Context(), scanOptions{})
 	if err != nil || first.Id != second.Id || second.State != apigen.Running {
 		t.Fatalf("first = %+v, second = %+v, %v", first, second, err)
 	}
@@ -231,7 +231,24 @@ func TestScanCoalescesAndCancelsOnClose(t *testing.T) {
 	if canceled.State != apigen.Canceled || canceled.Added != 0 || canceled.FinishedAt == nil {
 		t.Fatalf("canceled scan: %+v", canceled)
 	}
-	if _, err := svc.startScan(scanOptions{}); !errors.Is(err, errScanUnavailable) {
+	if _, err := svc.startScan(t.Context(), scanOptions{}); !errors.Is(err, errScanUnavailable) {
 		t.Fatalf("start after close: %v", err)
+	}
+}
+
+// A request canceled while waiting to register must not start a scan: its
+// admin authorization may already have been revoked.
+func TestCanceledRequestDoesNotStartScan(t *testing.T) {
+	dir := t.TempDir()
+	putSyntheticFile(t, dir, "one.mp3", "One")
+	svc := newTestService(t, testDatabase(t), []config.LibraryRoot{{Kind: config.Music, Path: dir}}, probeFileFunc(syntheticTags))
+	first := completedScan(t, svc, latestScan(t, svc).Id)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := svc.startScan(ctx, scanOptions{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("start with canceled request = %v, want context.Canceled", err)
+	}
+	if latest := latestScan(t, svc); latest.Id != first.Id {
+		t.Fatalf("a canceled request started scan %s", latest.Id)
 	}
 }

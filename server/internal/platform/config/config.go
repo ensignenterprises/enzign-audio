@@ -20,6 +20,8 @@ import (
 type Config struct {
 	// Listen is the HTTP listen address, host:port.
 	Listen string
+	// InsecureLANHTTP permits plaintext HTTP on a non-loopback address.
+	InsecureLANHTTP bool
 	// DataDir holds the database and other server state.
 	DataDir string
 	// LogLevel is the minimum level logged.
@@ -60,6 +62,13 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if v := getenv(envPrefix + "LISTEN"); v != "" {
 		c.Listen = v
 	}
+	if v := getenv(envPrefix + "INSECURE_LAN_HTTP"); v != "" {
+		enabled, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, errors.New("config: ENZIGN_AUDIO_INSECURE_LAN_HTTP must be a boolean")
+		}
+		c.InsecureLANHTTP = enabled
+	}
 	if v := getenv(envPrefix + "DATA_DIR"); v != "" {
 		c.DataDir = v
 	}
@@ -83,6 +92,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTP listen address (IP:port)")
+	fs.BoolVar(&c.InsecureLANHTTP, "insecure-lan-http", c.InsecureLANHTTP, "allow unencrypted HTTP on a non-loopback address")
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
@@ -128,11 +138,15 @@ func (c Config) validate() error {
 	}
 	// Only IP literals: binding to a hostname would need a DNS lookup, which
 	// can leave the machine (AGENTS.md privacy rule).
-	if host != "" && net.ParseIP(host) == nil {
+	ip := net.ParseIP(host)
+	if host != "" && ip == nil {
 		return fmt.Errorf("config: listen address %q: host must be an IP address, such as 127.0.0.1 or 0.0.0.0", c.Listen)
 	}
 	if n, err := strconv.ParseUint(port, 10, 16); err != nil || (n == 0 && port != "0") {
 		return fmt.Errorf("config: listen address %q: port must be a number", c.Listen)
+	}
+	if !c.InsecureLANHTTP && !ip.IsLoopback() {
+		return errors.New("config: non-loopback HTTP requires -insecure-lan-http or ENZIGN_AUDIO_INSECURE_LAN_HTTP=1")
 	}
 	if strings.TrimSpace(c.DataDir) == "" {
 		return errors.New("config: data dir must not be empty")
@@ -147,4 +161,10 @@ func (c Config) validate() error {
 		return errors.New("config: library workers must be between 1 and 8")
 	}
 	return nil
+}
+
+// ListenOnLoopback reports whether the configured listener is local only.
+func (c Config) ListenOnLoopback() bool {
+	host, _, _ := net.SplitHostPort(c.Listen)
+	return net.ParseIP(host).IsLoopback()
 }

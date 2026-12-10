@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -20,11 +21,20 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
+const databaseFilename = "enzign-audio.db"
+
 func main() {
-	if err := run(os.Args[1:], os.Getenv, net.Listen); err != nil {
+	if err := runCommand(os.Args[1:], os.Getenv, net.Listen, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "enzign-audio:", err)
 		os.Exit(1)
 	}
+}
+
+func runCommand(args []string, getenv func(string) string, listen func(string, string) (net.Listener, error), stdout io.Writer) error {
+	if len(args) != 0 && (args[0] == "admin" || args[0] == "device" || args[0] == "household") {
+		return runLocalHouseholdCommand(context.Background(), args, getenv, stdout)
+	}
+	return run(args, getenv, listen)
 }
 
 func run(args []string, getenv func(string) string, listen func(network, address string) (net.Listener, error)) (retErr error) {
@@ -42,7 +52,7 @@ func run(args []string, getenv func(string) string, listen func(network, address
 	}
 	defer func() { _ = ln.Close() }()
 
-	database, err := db.Open(filepath.Join(cfg.DataDir, "enzign-audio.db"))
+	database, err := db.Open(filepath.Join(cfg.DataDir, databaseFilename))
 	if err != nil {
 		return err
 	}
@@ -54,11 +64,12 @@ func run(args []string, getenv func(string) string, listen func(network, address
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{
-		Handler:           application,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
+	srv := newHTTPServer(ctx, application)
+	if !cfg.ListenOnLoopback() {
+		slog.New(slog.NewTextHandler(os.Stderr, nil)).Warn(
+			"insecure LAN HTTP sends device bearer credentials and traffic in plaintext",
+			"listen", ln.Addr().String(),
+		)
 	}
 	log.Info("server started", "version", buildinfo.Version, "listen", ln.Addr().String())
 
@@ -84,4 +95,14 @@ func run(args []string, getenv func(string) string, listen func(network, address
 		return err
 	}
 	return nil
+}
+
+func newHTTPServer(ctx context.Context, handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
 }
