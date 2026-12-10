@@ -57,6 +57,8 @@ func TestPrecedence(t *testing.T) {
 func TestInvalid(t *testing.T) {
 	cases := map[string][]string{
 		"bad listen":     {"-listen", "nonsense"},
+		"hostname":       {"-listen", "nas.example:8090"},
+		"named port":     {"-listen", "127.0.0.1:http"},
 		"bad log level":  {"-log-level", "loud"},
 		"empty data dir": {"-data-dir", " "},
 		"extra args":     {"stray"},

@@ -122,3 +122,37 @@ func readRequestLogs(t *testing.T, logs *bytes.Buffer) []requestLog {
 	}
 	return entries
 }
+
+// Go accepts any token as a method, so a nonstandard one could carry library
+// content into the info log.
+func TestRequestLoggingHidesCustomMethods(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	h := LogRequests(log, ProblemOnUnmatched(http.NewServeMux()))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PRIVATE-TITLE.FLAC", "/api/v1/system/health", nil))
+	if strings.Contains(logs.String(), "PRIVATE-TITLE") {
+		t.Fatalf("logs disclosed the method: %s", &logs)
+	}
+	if got := readRequestLogs(t, &logs)[0].Method; got != "other" {
+		t.Fatalf("method = %q, want other", got)
+	}
+}
+
+// A request aborted before any response was sent isn't a success.
+func TestRequestLoggingMarksEarlyAbort(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /abort", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	h := LogRequests(log, ProblemOnUnmatched(mux))
+	func() {
+		defer func() { _ = recover() }()
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/abort", nil))
+	}()
+	if got := readRequestLogs(t, &logs)[0].Status; got != 0 {
+		t.Fatalf("aborted request logged with status %d, want 0", got)
+	}
+	if !strings.Contains(logs.String(), `"aborted":true`) {
+		t.Fatalf("aborted request not marked: %s", &logs)
+	}
+}

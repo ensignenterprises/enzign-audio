@@ -12,8 +12,9 @@ const RequestIDHeader = "X-Request-ID"
 
 type responseRecorder struct {
 	http.ResponseWriter
-	status int
-	size   int64
+	status  int
+	size    int64
+	aborted bool
 }
 
 func (r *responseRecorder) WriteHeader(code int) {
@@ -65,16 +66,19 @@ func logRequest(log *slog.Logger, w *responseRecorder, r *http.Request, requestI
 	if route == "" {
 		route = "unmatched"
 	}
-	w.recordOK()
+	if !w.aborted {
+		w.recordOK() // A handler that wrote nothing sent 200.
+	}
 	size := w.size
 	if r.Method == http.MethodHead {
 		size = 0
 	}
 	log.LogAttrs(r.Context(), slog.LevelInfo, "request",
 		slog.String("request_id", requestID),
-		slog.String("method", r.Method),
+		slog.String("method", logMethod(r.Method)),
 		slog.String("route", route),
-		slog.Int("status", w.status),
+		slog.Int("status", w.status), // 0 when the request was aborted before a response
+		slog.Bool("aborted", w.aborted),
 		slog.Int64("size", size),
 		slog.Duration("duration", time.Since(start)))
 	if log.Enabled(r.Context(), slog.LevelDebug) {
@@ -82,4 +86,16 @@ func logRequest(log *slog.Logger, w *responseRecorder, r *http.Request, requestI
 			slog.String("request_id", requestID),
 			slog.String("path", r.URL.EscapedPath()))
 	}
+}
+
+// logMethod returns the request method if it's a standard one. Go accepts any
+// token as a method, so a client could otherwise put library content into
+// the info log through it.
+func logMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+		return method
+	}
+	return "other"
 }

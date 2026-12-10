@@ -44,6 +44,10 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 		t.Fatalf("privacy guard let the probe finish: %v\n%s", err, output)
 	}
 	if exitErr.ExitCode() == 77 {
+		// CI must run the guard; a silent skip would hide a privacy regression.
+		if os.Getenv("CI") != "" {
+			t.Fatalf("kernel socket guard unavailable in CI: %s", output)
+		}
 		t.Skipf("kernel socket guard unavailable: %s", output)
 	}
 	if signal := exitErr.Sys().(syscall.WaitStatus).Signal(); signal != syscall.SIGSYS {
@@ -102,6 +106,11 @@ func exercisePrivacyRoutes(t *testing.T, client *http.Client, base string) {
 		status int
 	}{
 		// Add each library request as a row here when its endpoint lands.
+		// The guard also kills child processes such as FFprobe that open a
+		// socket, but only the server's exit is observed here. A killed
+		// FFprobe shows up as a probe failure that isn't ErrInvalidMedia, so
+		// a scan row must also assert that the scan reported no such
+		// failures for the synthetic fixtures.
 		{http.MethodGet, "/api/v1/system/health", "", http.StatusOK},
 		{http.MethodGet, "/api/v1/system/info", "", http.StatusOK},
 		{http.MethodGet, "/api/v1/unknown", "", http.StatusNotFound},
@@ -151,8 +160,11 @@ func TestPrivacyChild(t *testing.T) {
 		t.Fatalf("socket attempt survived the kernel guard: %v", err)
 	}
 
-	// The parent passes its listening socket as fd 3. Every server thread
-	// and descendant inherits the filter, including any FFprobe process.
+	// The parent passes its listening socket as fd 3, because the guard
+	// forbids creating sockets. Production binds with net.Listen instead,
+	// which never resolves names: config accepts only IP literals.
+	// Every server thread and descendant inherits the filter, including any
+	// FFprobe process.
 	file := os.NewFile(3, "privacy-test-listener")
 	listener, err := net.FileListener(file)
 	_ = file.Close()
