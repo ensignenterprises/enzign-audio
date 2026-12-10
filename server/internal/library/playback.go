@@ -119,6 +119,10 @@ func (f *PlaybackReader) Seek(offset int64, whence int) (int64, error) {
 	return f.file.Seek(offset, whence)
 }
 
+// OSFile is the verified open handle, for a child process such as FFmpeg
+// to read directly. Callers must keep checking Unchanged while it reads.
+func (f *PlaybackReader) OSFile() *os.File { return f.file }
+
 // Close releases the open handle.
 func (f *PlaybackReader) Close() error { return f.file.Close() }
 

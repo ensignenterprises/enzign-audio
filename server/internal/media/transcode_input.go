@@ -7,49 +7,26 @@ import (
 	"time"
 )
 
-// FFmpeg needs seekable input. Give it a private copy made through verified
-// reads so the child can never read from a file being edited in place.
-func stageTranscodeInput(ctx context.Context, source VerifiedFile, descriptor string) (*os.File, func(), error) {
-	file, err := os.CreateTemp("", "enzign-audio-transcode-*")
-	if err != nil {
-		return nil, nil, errTranscode
-	}
-	path := file.Name()
-	if descriptor != "" && os.Remove(path) == nil {
-		path = ""
-	}
-	discard := func() {
-		_ = file.Close()
-		if path != "" {
-			_ = os.Remove(path)
-		}
-	}
-
-	_, err = io.Copy(file, transcodeInput{ctx, source})
-	if !source.Unchanged() {
-		discard()
-		return nil, nil, ErrChanged
-	}
-	if err == nil {
-		_, err = file.Seek(0, io.SeekStart)
-	}
-	if err != nil {
-		discard()
-		return nil, nil, errTranscode
-	}
-	return file, discard, nil
+// openFile exposes the verified handle so FFmpeg can read it directly: a
+// copy would delay playback and need temporary space the size of the
+// source. In-place edits are caught by watchTranscodeInput and by every
+// output write, which kill FFmpeg and abort the response, so a player never
+// receives a complete track built from changed bytes.
+type openFile interface {
+	OSFile() *os.File
 }
 
-type transcodeInput struct {
-	ctx    context.Context
-	source io.Reader
-}
-
-func (r transcodeInput) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
+func transcodeInputFile(source VerifiedFile) (*os.File, error) {
+	f, ok := source.(openFile)
+	if !ok {
+		return nil, errTranscode
 	}
-	return r.source.Read(p)
+	file := f.OSFile()
+	// macOS's /dev/fd and Windows' inherited handle share this offset.
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, errTranscode
+	}
+	return file, nil
 }
 
 func watchTranscodeInput(ctx context.Context, source VerifiedFile, cancel context.CancelCauseFunc) {

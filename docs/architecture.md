@@ -190,10 +190,11 @@ transcodes are allowed. A GET that needs a third returns 503 with
 timed-out write or source edit cancels FFmpeg and releases the transcode slot.
 On Unix, cancellation kills the process group.
 
-Before transcoding, the server copies the verified audio into a private,
-seekable temporary file, using temporary space equal to the size of the source.
-The server removes the temporary file and checks the original while FFmpeg
-runs. FFmpeg reads the copy via `/dev/fd/3` on Linux and macOS where available.
+FFmpeg reads the verified open file directly, with no copy, via `/dev/fd/3`
+on Linux and macOS where available. While it runs, the server checks the file
+every 250 ms and before every output write; an in-place edit kills FFmpeg and
+aborts the response, so a player never receives a complete track built from
+changed bytes.
 On Windows and systems without that descriptor path, FFmpeg needs the seekable
 `fd` protocol to read its inherited standard input. FFmpeg accepts only the
 local input protocol in use and only standalone audio containers. Its

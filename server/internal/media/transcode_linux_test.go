@@ -171,6 +171,8 @@ func verifyTestFile(t *testing.T, file *os.File) verifiedTestFile {
 	return verifiedTestFile{File: file, original: info}
 }
 
+func (f verifiedTestFile) OSFile() *os.File { return f.File }
+
 func (f verifiedTestFile) Unchanged() bool {
 	info, err := f.Stat()
 	return err == nil && info.Size() == f.original.Size() && info.ModTime().Equal(f.original.ModTime())

@@ -30,11 +30,13 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 	}
 
 	descriptor := audioproc.DescriptorPath()
-	input, discard, err := stageTranscodeInput(r.Context(), source.File, descriptor)
+	if !source.File.Unchanged() {
+		return ErrChanged
+	}
+	input, err := transcodeInputFile(source.File)
 	if err != nil {
 		return err
 	}
-	defer discard()
 
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
