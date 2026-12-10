@@ -16,3 +16,7 @@ indent_size = 4
 
 [Makefile]
 indent_style = tab
+
+[*.{kt,kts}]
+# Composable functions are PascalCase.
+ktlint_function_naming_ignore_when_annotated_with = Composable

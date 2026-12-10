@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Enzign Audio</string>
+    <string name="home_pairing_pending">Pairing with your server is coming soon.</string>
+</resources>

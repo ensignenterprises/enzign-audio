@@ -23,6 +23,7 @@ jobs:
       pull-requests: read # paths-filter lists PR files through the API
     outputs:
       server: ${{ steps.filter.outputs.server }}
+      android: ${{ steps.filter.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -33,6 +34,11 @@ jobs:
               - 'server/**'
               - 'api/**'
               - 'tests/fixtures/**'
+              - 'mise.toml'
+              - '.github/workflows/ci.yml'
+            android:
+              - 'apps/android/**'
+              - '.editorconfig' # ktlint reads it
               - 'mise.toml'
               - '.github/workflows/ci.yml'
 
@@ -61,6 +67,28 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
       - run: mise run server:check
 
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04 # the hosted image includes the Android SDK
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: java
+          cache: true
+      - name: Gradle cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - run: mise run android:check
+
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -76,13 +104,14 @@ jobs:
 
   gate:
     if: always()
-    needs: [changes, server, dependency-review]
+    needs: [changes, server, android, dependency-review]
     runs-on: ubuntu-24.04
     steps:
       - name: Check required jobs
         env:
           RESULTS: ${{ toJSON(needs) }}
           SERVER_CHANGED: ${{ needs.changes.outputs.server }}
+          ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
           EVENT: ${{ github.event_name }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
@@ -92,6 +121,7 @@ jobs:
           # Change detection must succeed and give a definite answer.
           [ "$(result changes)" = success ] || fail "change detection did not succeed"
           case "$SERVER_CHANGED" in true|false) ;; *) fail "server filter output missing ('$SERVER_CHANGED')" ;; esac
+          case "$ANDROID_CHANGED" in true|false) ;; *) fail "android filter output missing ('$ANDROID_CHANGED')" ;; esac
 
           # A job must succeed when it was expected to run, and be skipped only when it wasn't.
           expect() { # job, expected (true/false)
@@ -101,9 +131,11 @@ jobs:
           }
           if [ "$EVENT" = pull_request ]; then
             expect server "$SERVER_CHANGED"
+            expect android "$ANDROID_CHANGED"
             expect dependency-review true
           else
             expect server true
+            expect android true
             expect dependency-review false
           fi
           echo "All required jobs passed."

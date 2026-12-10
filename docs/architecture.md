@@ -88,6 +88,22 @@ and the reasons in [decisions/](decisions/).
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
   fixture sources change. An always-run `gate` job is the required check.
+- `apps/android` is a Kotlin/Compose app skeleton
+  (`com.ensignenterprises.audio`, min SDK 29) with one screen showing the
+  installed version. `mise run android:check` runs ktlint, detekt, unit tests
+  and a release bundle build. CI runs it when the app changes, and
+  `mise run check` includes it when an Android SDK is configured.
+- Release builds sign when `ANDROID_KEYSTORE_PATH`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
+  are all set, build unsigned when none are, and fail when only some are.
+  `ANDROID_VERSION_CODE` and `ANDROID_VERSION_NAME` override the default
+  version. Run `android-release` manually from `main` or push a `v*` tag.
+  The `android-beta` environment must allow both the `main` branch and
+  `v*` tags and requires reviewer approval before signing. The workflow
+  decodes the upload keystore into the runner's temporary directory, builds
+  the bundle, checks the signer matches the upload key, deletes the keystore
+  and uploads the `.aab` as a workflow artifact. Its versionCode is the workflow
+  run number.
 
 ## Library
 

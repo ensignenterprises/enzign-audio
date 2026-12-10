@@ -5,6 +5,11 @@ updates:
     schedule: { interval: weekly }
     groups:
       go-deps: { patterns: ['*'] }
+  - package-ecosystem: gradle
+    directory: /apps/android
+    schedule: { interval: weekly }
+    groups:
+      gradle-deps: { patterns: ['*'] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

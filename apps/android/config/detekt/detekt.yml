@@ -1,0 +1,9 @@
+# Overrides on top of detekt's default rules (buildUponDefaultConfig).
+naming:
+  FunctionNaming:
+    # Composable functions are PascalCase.
+    ignoreAnnotated: ['Composable']
+style:
+  UnusedPrivateMember:
+    # Compose previews are used by tooling, not by code.
+    ignoreAnnotated: ['Preview']
