@@ -137,3 +137,35 @@ func shellProber(t *testing.T, script string) probe.Prober {
 	}
 	return probe.Prober{Path: path}
 }
+
+// A file the server can't read is skipped and kept, without failing its
+// root, so cleanup elsewhere in that root still happens.
+func TestUnreadableFileDoesNotBlockPruning(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions and a non-root user")
+	}
+	dir := t.TempDir()
+	locked := putSyntheticFile(t, dir, "locked.mp3", "Locked")
+	putSyntheticFile(t, dir, "kept.mp3", "Kept")
+	deleted := putSyntheticFile(t, dir, "deleted.mp3", "Deleted")
+	svc := newTestService(t, testDatabase(t), []config.LibraryRoot{{Kind: config.Music, Path: dir}}, probeFileFunc(syntheticTags))
+	if initial := completedScan(t, svc, latestScan(t, svc).Id); initial.Added != 3 {
+		t.Fatalf("initial scan = %+v", initial)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o600) })
+	if err := os.Remove(deleted); err != nil {
+		t.Fatal(err)
+	}
+	started, err := svc.startScan(scanOptions{full: true}) // re-probe even unchanged files
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := completedScan(t, svc, started.Id)
+	if scan.State != apigen.Completed || scan.FailedRoots != 0 || scan.Removed != 1 || scan.Skipped != 1 {
+		t.Fatalf("scan = %+v", scan)
+	}
+	libraryHit(t, svc, "Locked")
+}

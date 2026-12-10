@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,9 +100,10 @@ func (s *Service) scanRoot(ctx context.Context, r *rootScan, generation int64, f
 }
 
 type probeOutcome struct {
-	file      indexedFile
-	unchanged bool
-	invalid   bool
+	file       indexedFile
+	unchanged  bool
+	invalid    bool
+	unreadable bool // permission denied: skipped, but an existing row is kept
 }
 
 func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64, batch []candidate, full bool, scan *apigen.LibraryScan) error {
@@ -122,6 +124,11 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64,
 		case result.unchanged:
 			unchanged++
 			changes = append(changes, fileChange{seenID: old.id})
+		case result.unreadable:
+			skipped++
+			if old.id != "" {
+				changes = append(changes, fileChange{seenID: old.id})
+			}
 		case result.invalid:
 			skipped++
 			if old.id != "" {
@@ -184,7 +191,12 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 	if !full && old.id != "" && !old.invalid && file.fileStamp == old.fileStamp {
 		return probeOutcome{file: file, unchanged: true}, nil
 	}
+	// One unreadable file must not fail its whole root, which would block
+	// pruning there on every scan.
 	opened, err := openAudio(dir, nativePath)
+	if errors.Is(err, fs.ErrPermission) {
+		return probeOutcome{file: file, unreadable: true}, nil
+	}
 	if err != nil {
 		return probeOutcome{}, err
 	}
@@ -194,6 +206,9 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 	}
 	file.Result, err = s.prober.ProbeFile(ctx, opened)
 	invalid := errors.Is(err, probe.ErrInvalidMedia)
+	if errors.Is(err, fs.ErrPermission) {
+		return probeOutcome{file: file, unreadable: true}, nil
+	}
 	if err != nil && !invalid {
 		return probeOutcome{}, err
 	}

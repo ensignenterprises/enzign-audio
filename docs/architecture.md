@@ -117,7 +117,8 @@ at a time. Set concurrent probes with `ENZIGN_AUDIO_LIBRARY_WORKERS` or
 `-library-workers` (default 2, range 1–8). A short FFprobe health check runs
 at the start of each scan. If it fails, the scan ends before writing to the
 catalog. An FFprobe exit status of 1 for an input is treated as invalid
-media. The scanner marks cataloged files with the current scan generation.
+media. A file the server isn't permitted to read is counted as skipped and
+keeps its existing catalog entry. The scanner marks cataloged files with the current scan generation.
 After a root is walked successfully, it removes tracks absent from the
 generation or confirmed to be invalid audio, then removes empty albums,
 artists and books. A missing or unreadable root, a root replaced during the
