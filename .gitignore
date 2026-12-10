@@ -4,6 +4,12 @@ bin/
 *.test
 *.out
 
+# Gradle and Android Studio
+.gradle/
+.kotlin/
+build/
+local.properties
+
 # OS and editor files
 .DS_Store
 .idea/

@@ -37,7 +37,8 @@ Shared, on Linux:
 - [ ] `transport/`: Go tailcat loopback bridge with C ABI; Android and desktop builds on Linux
 
 Android (Linux runners only):
-- [ ] Project skeleton with ktlint, detekt and unit tests in CI
+- [x] Project skeleton with ktlint, detekt and unit tests in CI
+- [x] Signed release bundle (`.aab`) workflow with the upload key in the `android-beta` environment
 - [ ] Pair, browse, play, background playback, lock screen (Media3)
 - [ ] Emulator tests in CI on Linux
 

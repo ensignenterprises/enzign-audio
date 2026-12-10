@@ -3,6 +3,7 @@
 [tools]
 go = "1.27.5"
 golangci-lint = "2.16.0"
+java = "temurin-21.0.13+9.0.LTS"
 
 [settings]
 experimental = true
@@ -43,6 +44,19 @@ description = "Run the server locally on 127.0.0.1:8090"
 dir = "server"
 run = "go run ./cmd/enzign-audio -data-dir ../out/dev-data -log-level debug"
 
+# ---- Android ----------------------------------------------------------------
+# These need the Android SDK (set ANDROID_HOME); Gradle installs missing platforms.
+
+[tasks."android:check"]
+description = "Lint and unit-test the Android app, then build a release bundle"
+dir = "apps/android"
+run = "./gradlew --no-daemon ktlintCheck detekt :app:testDebugUnitTest :app:bundleRelease"
+
+[tasks."android:fmt"]
+description = "Format Kotlin code in the Android app"
+dir = "apps/android"
+run = "./gradlew --no-daemon ktlintFormat"
+
 # ---- Repo-wide --------------------------------------------------------------
 
 [tasks.fixtures]
@@ -78,3 +92,10 @@ run = "tools/size-report.sh"
 [tasks.check]
 description = "Run every check that applies locally"
 depends = ["server:check", "size"]
+run = """
+if [ -d "${ANDROID_HOME:-}" ] || [ -d "${ANDROID_SDK_ROOT:-}" ] || grep -qs '^sdk[.]dir=' apps/android/local.properties; then
+  mise run android:check
+else
+  echo "Skipping Android checks. Set ANDROID_HOME to your Android SDK to include them."
+fi
+"""
