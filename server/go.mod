@@ -11,6 +11,7 @@ require (
 	github.com/gofrs/flock v0.13.2
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/pressly/goose/v3 v3.28.0
+	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.59.0
 )
 
@@ -66,7 +67,6 @@ require (
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect

@@ -11,12 +11,12 @@ usable.
 
 ## M1: Server core: library and streaming
 - [x] Platform: SQLite (modernc, WAL), Goose migrations, snapshot before migrate
-- [ ] Platform: RFC 9457 problem responses, request logging without library data
+- [x] Platform: RFC 9457 problem responses, request logging without library data
 - [ ] Windows: restrict the data directory, database and snapshot ACLs to the service account
 - [ ] Library: scan folders, probe with FFprobe, store normalized and raw tags
 - [ ] Media: Range/ETag streaming endpoint; transcode only when needed
 - [x] Synthetic media fixtures generator in `tests/fixtures`
-- [ ] Privacy test: library operations make no outbound connections
+- [x] Privacy test: library operations make no outbound connections
 
 ## M2: Households and pairing
 - [ ] Profiles and roles; first admin created locally

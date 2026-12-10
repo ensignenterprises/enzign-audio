@@ -14,7 +14,8 @@ and the reasons in [decisions/](decisions/).
   - `cmd/enzign-audio` loads config, opens `<data-dir>/enzign-audio.db`,
     builds the app and serves HTTP. It closes the database on shutdown.
   - `internal/platform/config` provides typed config: defaults, then
-    `ENZIGN_AUDIO_*` environment variables, then flags.
+    `ENZIGN_AUDIO_*` environment variables, then flags. The listen address
+    must be an IP literal and numeric port, so binding never needs DNS.
   - `internal/platform/buildinfo` holds the version, stamped at build time.
   - `internal/platform/probe` reads local audio metadata with FFprobe. It
     returns duration, codec and stream details, chapters, cover presence, and
@@ -51,6 +52,22 @@ and the reasons in [decisions/](decisions/).
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/app` wires features into the generated router.
+  - Handlers map typed service errors to RFC 9457 responses using the shared
+    API schema. The HTTP layer also uses that schema for bad requests,
+    unmatched routes, unsupported methods and unexpected failures. A handler
+    panic returns a generic 500 if the headers are still pending, or aborts
+    an already committed response.
+  - Responses carry a server-generated `X-Request-ID`. The info request log
+    records that ID, method (nonstandard methods as `other`), route pattern,
+    status (0 and `aborted` for a request aborted before any response),
+    response body bytes and duration. Raw paths appear only at debug level. Request bodies and query
+    strings are excluded at every log level.
+- On Linux (amd64 and arm64), the outbound privacy test starts the server with
+  a temporary database and a loopback listener. A kernel filter fails the
+  server process if it tries to open or connect a socket during startup or
+  while serving the tested routes. The test first verifies the filter with a
+  deliberate socket attempt. It skips when the kernel cannot apply the
+  filter, except in CI, where that fails the test.
 - `mise run fixtures` uses FFmpeg to generate synthetic audio under
   `out/fixtures/`. Probe integration tests generate the same files in a
   temporary directory and skip when FFmpeg or FFprobe is unavailable.

@@ -1,8 +1,6 @@
 package httpx
 
-import (
-	"net/http"
-)
+import "net/http"
 
 // ProblemOnUnmatched wraps a ServeMux so requests it can't route get RFC 9457
 // problem responses, while keeping the mux's own status codes: 404 for
@@ -24,12 +22,7 @@ type unmatchedWriter struct {
 func (u *unmatchedWriter) WriteHeader(code int) {
 	if u.r.Pattern == "" && (code == http.StatusNotFound || code == http.StatusMethodNotAllowed) {
 		u.replaced = true
-		u.Header().Del("X-Content-Type-Options")
-		title := "Not found"
-		if code == http.StatusMethodNotAllowed {
-			title = "Method not allowed"
-		}
-		WriteProblem(u.ResponseWriter, Problem{Title: title, Status: code})
+		WriteProblem(u.ResponseWriter, NewProblem(code, "", ""))
 		return
 	}
 	u.ResponseWriter.WriteHeader(code)

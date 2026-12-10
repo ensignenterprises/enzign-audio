@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -60,7 +61,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTP listen address (host:port)")
+	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTP listen address (IP:port)")
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
@@ -82,8 +83,17 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 }
 
 func (c Config) validate() error {
-	if _, _, err := net.SplitHostPort(c.Listen); err != nil {
+	host, port, err := net.SplitHostPort(c.Listen)
+	if err != nil {
 		return fmt.Errorf("config: listen address %q: %w", c.Listen, err)
+	}
+	// Only IP literals: binding to a hostname would need a DNS lookup, which
+	// can leave the machine (AGENTS.md privacy rule).
+	if host != "" && net.ParseIP(host) == nil {
+		return fmt.Errorf("config: listen address %q: host must be an IP address, such as 127.0.0.1 or 0.0.0.0", c.Listen)
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || (n == 0 && port != "0") {
+		return fmt.Errorf("config: listen address %q: port must be a number", c.Listen)
 	}
 	if strings.TrimSpace(c.DataDir) == "" {
 		return errors.New("config: data dir must not be empty")
