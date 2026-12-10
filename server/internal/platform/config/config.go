@@ -23,6 +23,8 @@ type Config struct {
 	DataDir string
 	// LogLevel is the minimum level logged.
 	LogLevel slog.Level
+	// FFprobe is the executable name or path used to inspect audio files.
+	FFprobe string
 }
 
 // Defaults returns the configuration used when nothing is set.
@@ -31,6 +33,7 @@ func Defaults() Config {
 		Listen:   "127.0.0.1:8090",
 		DataDir:  "data",
 		LogLevel: slog.LevelInfo,
+		FFprobe:  "ffprobe",
 	}
 }
 
@@ -51,12 +54,16 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if v := getenv(envPrefix + "LOG_LEVEL"); v != "" {
 		level = v
 	}
+	if v := getenv(envPrefix + "FFPROBE"); v != "" {
+		c.FFprobe = v
+	}
 
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTP listen address (host:port)")
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
+	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
@@ -80,6 +87,9 @@ func (c Config) validate() error {
 	}
 	if strings.TrimSpace(c.DataDir) == "" {
 		return errors.New("config: data dir must not be empty")
+	}
+	if strings.TrimSpace(c.FFprobe) == "" {
+		return errors.New("config: ffprobe must not be empty")
 	}
 	return nil
 }

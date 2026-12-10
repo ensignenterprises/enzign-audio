@@ -14,7 +14,7 @@ usable.
 - [ ] Platform: RFC 9457 problem responses, request logging without library data
 - [ ] Library: scan folders, probe with FFprobe, store normalized and raw tags
 - [ ] Media: Range/ETag streaming endpoint; transcode only when needed
-- [ ] Synthetic media fixtures generator in `tests/fixtures`
+- [x] Synthetic media fixtures generator in `tests/fixtures`
 - [ ] Privacy test: library operations make no outbound connections
 
 ## M2: Households and pairing

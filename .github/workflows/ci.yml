@@ -32,6 +32,7 @@ jobs:
             server:
               - 'server/**'
               - 'api/**'
+              - 'tests/fixtures/**'
               - 'mise.toml'
               - '.github/workflows/ci.yml'
 
@@ -54,6 +55,10 @@ jobs:
             ~/.cache/golangci-lint
           key: go-${{ runner.os }}-${{ hashFiles('server/go.sum', 'mise.toml') }}
           restore-keys: go-${{ runner.os }}-
+      - name: Install FFmpeg for audio fixture tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: mise run server:check
 
   dependency-review:

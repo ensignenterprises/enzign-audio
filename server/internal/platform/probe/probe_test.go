@@ -1,0 +1,154 @@
+package probe
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestProbeFixtures(t *testing.T) {
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("ffprobe is unavailable")
+	}
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is unavailable")
+	}
+	dir := t.TempDir()
+	generate := exec.CommandContext(t.Context(), "go", "run", ".", "-out", dir)
+	generate.Dir = "../../../../tests/fixtures"
+	if data, err := generate.CombinedOutput(); err != nil {
+		t.Fatalf("generate fixtures: %v\n%s", err, data)
+	}
+	prober := Prober{Path: ffprobe}
+	for _, format := range []struct {
+		ext       string
+		container string
+		codec     string
+	}{
+		{"mp3", "mp3", "mp3"},
+		{"flac", "flac", "flac"},
+		{"m4a", "mp4", "aac"},
+		{"ogg", "ogg", "opus"},
+		{"wav", "wav", "pcm_s16le"},
+	} {
+		for _, prefix := range []string{"tagged", "untagged"} {
+			name := prefix + "." + format.ext
+			t.Run(name, func(t *testing.T) {
+				got, err := prober.Probe(t.Context(), filepath.Join(dir, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !hasContainer(got.Container, format.container) || got.Codec != format.codec {
+					t.Errorf("got %s / %s, want %s / %s", got.Container, got.Codec, format.container, format.codec)
+				}
+				if got.Duration < 1900*time.Millisecond || got.Duration > 2100*time.Millisecond ||
+					got.Bitrate <= 0 || got.SampleRate != 48000 || got.Channels != 1 {
+					t.Errorf("unexpected audio metadata: %+v", got)
+				}
+				wantTags := Tags{}
+				if prefix == "tagged" {
+					wantTags = Tags{
+						Title: "Échos de 東京", Artist: "Fixture Artist", Album: "Fixture Album",
+						AlbumArtist: "Fixture Ensemble", Track: 3, TrackTotal: 12, Disc: 2,
+						DiscTotal: 4, Year: 2024, Genre: "Test Tone",
+					}
+					// RIFF INFO can hold the track string but has no album artist or disc tags.
+					if format.ext == "wav" {
+						wantTags.AlbumArtist = ""
+						wantTags.Disc, wantTags.DiscTotal = 0, 0
+					}
+				}
+				if got.Tags != wantTags {
+					t.Errorf("tags got %+v, want %+v, raw: %v", got.Tags, wantTags, got.RawTags)
+				}
+				if wantCover := name == "tagged.mp3"; got.HasCover != wantCover {
+					t.Errorf("cover got %t, want %t", got.HasCover, wantCover)
+				}
+			})
+		}
+	}
+
+	t.Run("chapters.m4b", func(t *testing.T) {
+		got, err := prober.Probe(t.Context(), filepath.Join(dir, "chapters.m4b"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Codec != "aac" || !hasContainer(got.Container, "mp4") || got.Tags.Title != "Synthetic Story" {
+			t.Errorf("unexpected audiobook metadata: %+v", got)
+		}
+		if len(got.Chapters) != 2 {
+			t.Fatalf("chapters got %+v, want two", got.Chapters)
+		}
+		if ch := got.Chapters[0]; ch.Start != 0 || ch.End != 1500*time.Millisecond || ch.Title != "First Light" {
+			t.Errorf("unexpected first chapter: %+v", ch)
+		}
+		if ch := got.Chapters[1]; ch.Start != 1500*time.Millisecond || ch.End != 3*time.Second || ch.Title != "夜明け" {
+			t.Errorf("unexpected second chapter: %+v", ch)
+		}
+	})
+	t.Run("truncated.m4a", func(t *testing.T) {
+		path := filepath.Join(dir, "truncated.m4a")
+		_, err := prober.Probe(t.Context(), path)
+		if !errors.Is(err, ErrInvalidMedia) {
+			t.Fatalf("got %v, want %v", err, ErrInvalidMedia)
+		}
+		if strings.Contains(err.Error(), path) {
+			t.Error("corrupt-media error exposed the input path")
+		}
+	})
+}
+
+func hasContainer(container, want string) bool {
+	for name := range strings.SplitSeq(container, ",") {
+		if name == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestProbeMissingExecutable(t *testing.T) {
+	path := testInput(t)
+	prober := Prober{Path: filepath.Join(t.TempDir(), "ffprobe")}
+	if _, err := prober.Probe(t.Context(), path); !errors.Is(err, ErrFFprobeMissing) {
+		t.Fatalf("got %v, want %v", err, ErrFFprobeMissing)
+	}
+}
+
+func TestProbeCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := (Prober{}).Probe(ctx, testInput(t)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want %v", err, context.Canceled)
+	}
+}
+
+func TestProbeTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	binary := filepath.Join(t.TempDir(), "slow-probe")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexec sleep 10\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prober := Prober{Path: binary, Timeout: 100 * time.Millisecond}
+	if _, err := prober.Probe(t.Context(), testInput(t)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, want %v", err, context.DeadlineExceeded)
+	}
+}
+
+func testInput(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "fictional input")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
