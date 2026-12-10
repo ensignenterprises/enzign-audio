@@ -13,7 +13,8 @@ usable.
 - [x] Platform: SQLite (modernc, WAL), Goose migrations, snapshot before migrate
 - [x] Platform: RFC 9457 problem responses, request logging without library data
 - [ ] Windows: restrict the data directory, database and snapshot ACLs to the service account
-- [ ] Library: scan folders, probe with FFprobe, store normalized and raw tags
+- [ ] Windows: probe from an open file handle so a junction swap cannot redirect FFprobe
+- [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
 - [ ] Media: Range/ETag streaming endpoint; transcode only when needed
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
@@ -63,6 +64,7 @@ Then:
 ## M5: Port Local Audio features
 - [ ] Playlists, favorites, shuffle by library/album/playlist/folder
 - [ ] Spoken media: progress, chapters, bookmarks
+- [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
 - [ ] Ebook reader with narration and pronunciation overrides
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
 - [ ] Import proposals, duplicates, local artwork

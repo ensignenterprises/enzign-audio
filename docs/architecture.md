@@ -3,7 +3,7 @@
 This file describes **what exists now**. Plans live in [roadmap.md](roadmap.md),
 and the reasons in [decisions/](decisions/).
 
-## Today (foundation only)
+## Today
 
 - `api/public/openapi.yaml` defines `/api/v1/system/health` and
   `/api/v1/system/info`. Health checks that SQLite can read `server_meta`
@@ -12,7 +12,10 @@ and the reasons in [decisions/](decisions/).
   compatibility ([ADR 0007](decisions/0007-updates-and-releases.md)).
 - `server/` is one Go binary, `enzign-audio`:
   - `cmd/enzign-audio` loads config, opens `<data-dir>/enzign-audio.db`,
-    builds the app and serves HTTP. It closes the database on shutdown.
+    builds the app and serves HTTP. Shutdown cancels background scans and
+    waits for them within the HTTP shutdown deadline before closing SQLite.
+    Database operations from a scan stalled on the filesystem keep the
+    canceled context even if the filesystem call returns after shutdown.
   - `internal/platform/config` provides typed config: defaults, then
     `ENZIGN_AUDIO_*` environment variables, then flags. The listen address
     must be an IP literal and numeric port, so binding never needs DNS.
@@ -20,12 +23,14 @@ and the reasons in [decisions/](decisions/).
   - `internal/platform/probe` reads local audio metadata with FFprobe. It
     returns duration, codec and stream details, chapters, cover presence, and
     raw and normalized tags. It limits each invocation to 15 seconds by
-    default and permits only the local file protocol. Configure the executable
-    with `ENZIGN_AUDIO_FFPROBE` or `-ffprobe` (default `ffprobe`).
+    default and permits only the local file protocol and standalone audio
+    containers. Configure the executable with `ENZIGN_AUDIO_FFPROBE` or
+    `-ffprobe` (default `ffprobe`).
   - `internal/platform/db` opens SQLite through the pure-Go modernc driver
     with WAL, foreign keys, full synchronization, a busy timeout and immediate
     write transactions. Goose applies embedded, numbered SQL migrations at
-    startup. The first migration creates `server_meta`.
+    startup. The first migration creates `server_meta`. The second creates
+    the library catalog and its SQLite FTS5 search index.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -51,6 +56,9 @@ and the reasons in [decisions/](decisions/).
     never migrates it.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
+  - `internal/library` scans configured music and spoken audio folders at
+    startup and serves library browse, search and scan status under
+    `/api/v1/library`.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -65,15 +73,84 @@ and the reasons in [decisions/](decisions/).
 - On Linux (amd64 and arm64), the outbound privacy test starts the server with
   a temporary database and a loopback listener. A kernel filter fails the
   server process if it tries to open or connect a socket during startup or
-  while serving the tested routes. The test first verifies the filter with a
-  deliberate socket attempt. It skips when the kernel cannot apply the
-  filter, except in CI, where that fails the test.
+  while serving the tested routes. The filter applies to FFprobe, too. With
+  FFmpeg and FFprobe available, the test verifies that scans index synthetic
+  music and spoken audio and that those items can be browsed and searched.
+  The test first verifies the filter with a deliberate socket attempt. It
+  skips when the kernel cannot apply the filter, except in CI, where that
+  fails the test.
 - `mise run fixtures` uses FFmpeg to generate synthetic audio under
   `out/fixtures/`. Probe integration tests generate the same files in a
   temporary directory and skip when FFmpeg or FFprobe is unavailable.
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
   fixture sources change. An always-run `gate` job is the required check.
+
+## Library
+
+Configure roots with repeatable `-library` flags, for example
+`-library 'music=/media/Music' -library 'spoken=/media/Audio Books'`.
+`ENZIGN_AUDIO_LIBRARY` accepts the same `kind=PATH` entries, one per line.
+Flags replace the environment list. Relative paths resolve from the server's
+working directory. Configure separate directories for each root.
+
+The scanner walks each root through an open directory handle and skips hidden
+entries, symlinks and non-audio extensions. It opens files relative to that
+handle. On Linux and macOS with `/dev/fd` available, FFprobe reads the open
+file through `/dev/fd/3`. On other systems, and when `/dev/fd` is unavailable,
+the scanner checks that the input path names the opened file before and after
+FFprobe runs. On Windows it rejects configured roots with a reparse point
+in any path component at scan start. An ancestor junction swapped in and
+restored between the path checks can still redirect a probe.
+
+The scanner identifies a track by its configured root and relative path.
+Its opaque ID stays the same across rescans, remounts and restarts while
+that path stays in the catalog. A rename or move adds a track at the new
+path and makes the old entry eligible for removal. The catalog stores
+tags, duration, codec, chapters and cover presence. Incremental scans reuse
+metadata when size, modification time and change time (where available)
+are unchanged. A full scan probes every audio candidate.
+
+The scanner reads directory entries in batches, uses indexed lookups for
+the prior catalog rows in each batch, and commits at most 128 candidates
+at a time. Set concurrent probes with `ENZIGN_AUDIO_LIBRARY_WORKERS` or
+`-library-workers` (default 2, range 1–8). A short FFprobe health check runs
+at the start of each scan. If it fails, the scan ends before writing to the
+catalog. An FFprobe exit status of 1 for an input is treated as invalid
+media. A file the server isn't permitted to read is counted as skipped and
+keeps its existing catalog entry. The scanner marks cataloged files with the current scan generation.
+After a root is walked successfully, it removes tracks absent from the
+generation or confirmed to be invalid audio, then removes empty albums,
+artists and books. A missing or unreadable root, a root replaced during the
+scan, a failed walk or a probe tool failure prevents pruning for that root.
+Earlier batch commits and removals from successful roots remain visible.
+
+If a successful walk finds fewer audio candidates than half the tracks
+previously cataloged in that root, the scanner preserves its catalog
+entries from pruning. This covers empty share mount points and missing
+nested mounts. The administrator can confirm intentional removals by
+starting a scan with `?acceptLargeRemovals=true`. Removing a root from the
+configuration removes its catalog entries on startup.
+
+Music groups by album artist and album tags, using the track artist when the
+album artist is absent and the folder when album information is incomplete.
+Spoken files group by their immediate folder, with each M4B indexed as its
+own book. Tracks and parts sort by disc and track numbers, then by relative
+filename. Chapter times are relative to the file. Albums, artists and books
+have paged lists. Album and book details include their ordered files and
+opaque IDs that persist across rescans. Search matches word prefixes in
+NFC-normalized titles, artist names and collection titles. The API keeps
+filesystem paths and raw metadata private.
+
+`POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
+a `Location` for status. Pass `?full=true` when starting a full scan. Status
+reports discovered candidates while the walk runs, catalog changes as each
+batch commits, and unavailable roots. It lists roots held back from pruning
+in `suspectRoots` with their opaque IDs and the previous and discovered
+counts. The server keeps the latest 16 scan statuses in memory. Scan
+requests are intended for the local administrator.
+The server defaults to `127.0.0.1:8090` and currently accepts requests
+without profiles or roles.
 
 ## Planned shape (summary)
 

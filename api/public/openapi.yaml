@@ -14,6 +14,8 @@ servers:
 tags:
   - name: system
     description: Health, version and capability discovery.
+  - name: library
+    description: Scan and browse the local audio library.
 paths:
   /system/health:
     get:
@@ -49,7 +51,172 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemInfo"
+  /library/scans:
+    post:
+      operationId: startLibraryScan
+      tags: [library]
+      summary: Start a library scan
+      description: Returns the active scan if one is already running. Reserved for the local administrator until M2 profiles and roles are available.
+      parameters:
+        - name: full
+          in: query
+          description: Re-probe all audio files when starting a new scan.
+          schema: {type: boolean, default: false}
+        - name: acceptLargeRemovals
+          in: query
+          description: Allow pruning a successfully scanned root even if the walk finds fewer audio candidates than half its previously cataloged tracks.
+          schema: {type: boolean, default: false}
+      responses:
+        "202":
+          description: The scan was accepted or is already running.
+          headers:
+            Location:
+              description: API path for the scan status.
+              required: true
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryScan"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
+  /library/scans/{scanId}:
+    get:
+      operationId: getLibraryScan
+      tags: [library]
+      summary: Get a recent library scan's status
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Scan progress. Recent scans are retained until the server restarts.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryScan"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+  /library/albums:
+    get:
+      operationId: listLibraryAlbums
+      tags: [library]
+      summary: List albums in title order
+      parameters:
+        - $ref: "#/components/parameters/LibraryLimit"
+        - $ref: "#/components/parameters/LibraryOffset"
+      responses:
+        "200":
+          description: A page of albums.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryAlbumPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/albums/{albumId}:
+    get:
+      operationId: getLibraryAlbum
+      tags: [library]
+      summary: Get an album and its tracks in disc and track order
+      parameters:
+        - name: albumId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: An album with its tracks and their embedded chapters.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryAlbumDetail"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/artists:
+    get:
+      operationId: listLibraryArtists
+      tags: [library]
+      summary: List music artists in name order
+      parameters:
+        - $ref: "#/components/parameters/LibraryLimit"
+        - $ref: "#/components/parameters/LibraryOffset"
+      responses:
+        "200":
+          description: A page of artists credited on albums or tracks.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryArtistPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/books:
+    get:
+      operationId: listLibraryBooks
+      tags: [library]
+      summary: List audiobooks and stories in title order
+      parameters:
+        - $ref: "#/components/parameters/LibraryLimit"
+        - $ref: "#/components/parameters/LibraryOffset"
+      responses:
+        "200":
+          description: A page of books.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryBookPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/books/{bookId}:
+    get:
+      operationId: getLibraryBook
+      tags: [library]
+      summary: Get a book and its ordered parts
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: A book with its parts and their embedded chapters. Chapter times are relative to each part.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryBookDetail"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/search:
+    get:
+      operationId: searchLibrary
+      tags: [library]
+      summary: Search tracks and book parts by title, artist or collection
+      description: Every word is matched as a case-insensitive prefix. Results are sorted by relevance, then title.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 200}
+        - $ref: "#/components/parameters/LibraryLimit"
+        - $ref: "#/components/parameters/LibraryOffset"
+      responses:
+        "200":
+          description: A page of matching audio files with their album or book IDs.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibrarySearchPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
 components:
+  parameters:
+    LibraryLimit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    LibraryOffset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, default: 0}
+  responses:
+    LibraryProblem:
+      description: RFC 9457 problem details.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
   schemas:
     Problem:
       type: object
@@ -100,3 +267,163 @@ components:
             whose capability is missing. Unknown values must be ignored.
           items:
             type: string
+    LibraryScan:
+      type: object
+      required: [id, state, startedAt, added, updated, removed, unchanged, skipped, failedRoots]
+      properties:
+        id: {type: string}
+        state:
+          type: string
+          enum: [running, completed, failed, canceled]
+          description: A failed scan can retain committed batches and removals from roots that completed successfully.
+        startedAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time}
+        added: {$ref: "#/components/schemas/LibraryCount"}
+        updated:
+          description: Catalog entries refreshed at the same root and relative path.
+          $ref: "#/components/schemas/LibraryCount"
+        removed: {$ref: "#/components/schemas/LibraryCount"}
+        unchanged: {$ref: "#/components/schemas/LibraryCount"}
+        skipped:
+          description: Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
+          $ref: "#/components/schemas/LibraryCount"
+        discovered:
+          description: Audio file candidates found during the directory walk.
+          $ref: "#/components/schemas/LibraryCount"
+        unavailableRoots:
+          description: Roots unavailable for a normal refresh, including missing or replaced directories. This is a subset of failedRoots.
+          $ref: "#/components/schemas/LibraryCount"
+        failedRoots:
+          description: Roots whose indexes could not be fully refreshed.
+          $ref: "#/components/schemas/LibraryCount"
+        suspectRoots:
+          type: array
+          description: Successfully scanned roots held back from pruning because too few audio candidates were discovered.
+          x-go-type-skip-optional-pointer: true
+          items: {$ref: "#/components/schemas/LibrarySuspectRoot"}
+    LibraryCount: {type: integer, minimum: 0}
+    LibrarySuspectRoot:
+      type: object
+      required: [rootId, previouslyCataloged, discovered]
+      properties:
+        rootId:
+          type: string
+          description: Opaque ID of the configured root.
+        previouslyCataloged: {$ref: "#/components/schemas/LibraryCount"}
+        discovered: {$ref: "#/components/schemas/LibraryCount"}
+    LibraryDuration:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Time in milliseconds.
+    LibraryAlbum:
+      type: object
+      required: [id, title, trackCount, hasCover]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        artist: {type: string}
+        trackCount: {$ref: "#/components/schemas/LibraryCount"}
+        hasCover: {type: boolean}
+    LibraryArtist:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string}
+        name: {type: string}
+    LibraryBook:
+      type: object
+      required: [id, title, partCount, durationMs, hasCover]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        artist: {type: string}
+        partCount: {$ref: "#/components/schemas/LibraryCount"}
+        durationMs: {$ref: "#/components/schemas/LibraryDuration"}
+        hasCover: {type: boolean}
+    LibraryTrack:
+      type: object
+      required: [id, title, durationMs, codec, hasCover, chapters]
+      properties:
+        id:
+          type: string
+          description: Opaque track ID stable across scans at the same root and relative path.
+        title: {type: string}
+        artist: {type: string}
+        discNumber: {type: integer, minimum: 1}
+        trackNumber: {type: integer, minimum: 1}
+        durationMs: {$ref: "#/components/schemas/LibraryDuration"}
+        codec: {type: string}
+        hasCover: {type: boolean}
+        chapters:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryChapter"}
+    LibraryChapter:
+      type: object
+      required: [title, startMs, endMs]
+      properties:
+        title: {type: string}
+        startMs: {$ref: "#/components/schemas/LibraryDuration"}
+        endMs: {$ref: "#/components/schemas/LibraryDuration"}
+    LibraryAlbumDetail:
+      type: object
+      required: [album, tracks]
+      properties:
+        album: {$ref: "#/components/schemas/LibraryAlbum"}
+        tracks:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryTrack"}
+    LibraryBookDetail:
+      type: object
+      required: [book, parts]
+      properties:
+        book: {$ref: "#/components/schemas/LibraryBook"}
+        parts:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryTrack"}
+    LibrarySearchHit:
+      type: object
+      required: [id, title, collection]
+      properties:
+        id: {type: string, description: Stable audio file ID.}
+        title: {type: string}
+        artist: {type: string}
+        collection: {type: string, description: Display title of the album or book.}
+        albumId: {type: string}
+        bookId: {type: string}
+    LibraryNextOffset:
+      type: integer
+      minimum: 0
+      description: Offset of the next page. Omitted on the last page.
+    LibraryAlbumPage:
+      type: object
+      required: [items]
+      properties:
+        nextOffset: {$ref: "#/components/schemas/LibraryNextOffset"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryAlbum"}
+    LibraryArtistPage:
+      type: object
+      required: [items]
+      properties:
+        nextOffset: {$ref: "#/components/schemas/LibraryNextOffset"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryArtist"}
+    LibraryBookPage:
+      type: object
+      required: [items]
+      properties:
+        nextOffset: {$ref: "#/components/schemas/LibraryNextOffset"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryBook"}
+    LibrarySearchPage:
+      type: object
+      required: [items]
+      properties:
+        nextOffset: {$ref: "#/components/schemas/LibraryNextOffset"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/LibrarySearchHit"}
