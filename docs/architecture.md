@@ -27,16 +27,24 @@ and the reasons in [decisions/](decisions/).
     startup. The first migration creates `server_meta`.
   - Before upgrading an existing schema, the server writes a standalone SQLite
     snapshot to `<data-dir>/backups/` with the UTC timestamp and both migration
-    versions in its name. It keeps three snapshots and stops startup if it can't
-    save the current schema. Old snapshots are pruned only after a migration
-    succeeds. If a migration fails, startup restores the snapshot it just took
-    and exits, leaving the database at the previous version. With the server
-    stopped, `db.Restore(snapshot, dbPath)` verifies the snapshot and swaps it
-    in, moving the current database and its sidecar files aside, so it works
-    even when the current file is damaged. The server and restore helper lock
-    the symlink-resolved path for exclusive ownership. The database files are
-    readable only by the server's user. The server binds its port before
-    opening the database, so a failed start never migrates it.
+    versions in its name, and records it in a `migration-in-progress` marker.
+    It stops startup if it can't save the snapshot. If a migration fails, the
+    server moves the snapshot back into place (no extra disk space needed) and
+    exits at the previous version. If the server stops mid-migration, the next
+    start rolls back to the marked snapshot first. After a successful
+    migration it clears the marker and, as best-effort housekeeping, keeps the
+    newest three snapshots.
+  - With the server stopped, `db.Restore(snapshot, dbPath)` verifies the
+    snapshot and installs a copy with one rename, keeping the replaced
+    database and its sidecar files under a `.before-restore-` suffix. It works
+    when the current database is damaged, and the database path never goes
+    missing. It refuses a target that isn't a file. The server and restore
+    lock the symlink-resolved path for exclusive ownership.
+  - On Unix the database files are readable only by the server's user. On
+    Windows they inherit the data directory's permissions, so that directory
+    must be private.
+  - The server binds its port before opening the database, so a failed start
+    never migrates it.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/app` wires features into the generated router.

@@ -61,6 +61,9 @@ func open(path string, source fs.FS) (_ *DB, retErr error) {
 		}
 	}()
 
+	if err := recoverInterruptedMigration(path); err != nil {
+		return nil, err
+	}
 	if err := protectFiles(path); err != nil {
 		return nil, fmt.Errorf("restrict database permissions: %w", err)
 	}
@@ -92,12 +95,13 @@ func open(path string, source fs.FS) (_ *DB, retErr error) {
 			return nil, err
 		}
 		// Put the database back the way it was, so the previous version can
-		// start and a retry snapshots the same state again.
+		// start and a retry snapshots the same state again. If this fails, the
+		// marker stays and the next start tries again.
 		closeErr := pool.Close()
-		if restoreErr := restoreSnapshot(snapshot, path, false); restoreErr != nil {
-			return nil, errors.Join(err, closeErr, fmt.Errorf("roll back failed migration (snapshot kept): %w", restoreErr))
+		if rbErr := rollBack(snapshot, path); rbErr != nil {
+			return nil, errors.Join(err, closeErr, fmt.Errorf("roll back failed migration (retried on next start): %w", rbErr))
 		}
-		return nil, errors.Join(err, closeErr, os.Remove(snapshot))
+		return nil, errors.Join(err, closeErr, clearPending(backupDir(path)))
 	}
 	return &DB{DB: pool, lock: lock}, nil
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"time"
 )
@@ -73,13 +72,12 @@ func pruneSnapshots(dir, newest string) error {
 	if err != nil {
 		return err
 	}
-	pattern := regexp.MustCompile(`^` + snapshotPrefix + `\d{8}T\d{6}\.\d{9}Z-v\d+-to-v\d+\.db$`)
 	// Reserve a slot for the snapshot we just wrote, even if the clock moved back.
 	kept := 1
 	for i := len(entries) - 1; i >= 0; i-- {
 		entry := entries[i]
 		name := entry.Name()
-		if name == newest || !entry.Type().IsRegular() || !pattern.MatchString(name) {
+		if name == newest || !entry.Type().IsRegular() || !snapshotName.MatchString(name) {
 			continue
 		}
 		if kept < keepSnapshots {

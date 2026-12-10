@@ -52,20 +52,28 @@ func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) (snap
 	if current > target {
 		return "", fmt.Errorf("SQLite schema version %d is newer than supported version %d", current, target)
 	}
-	dir := filepath.Join(filepath.Dir(path), "backups")
+	dir := backupDir(path)
 	if target > current && (current > 0 || hasSchema) {
 		snapshot, err = snapshotBeforeMigration(ctx, pool, dir, current, target)
 		if err != nil {
 			return "", fmt.Errorf("snapshot SQLite database before migrating from version %d to %d: %w", current, target, err)
 		}
+		if err := markPending(dir, snapshot); err != nil {
+			return "", fmt.Errorf("record migration rollback point: %w", err)
+		}
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		return snapshot, fmt.Errorf("migrate SQLite database: %w", err)
 	}
-	if snapshot != "" {
-		if err := pruneSnapshots(dir, filepath.Base(snapshot)); err != nil {
-			return "", err
-		}
+	if snapshot == "" {
+		return "", nil
 	}
+	// Until the marker is gone, the next start would roll this upgrade back.
+	// Failing here is safe: nothing has written to the upgraded schema yet.
+	if err := clearPending(dir); err != nil {
+		return snapshot, fmt.Errorf("finish migration: %w", err)
+	}
+	// Pruning is housekeeping; the upgrade has already committed.
+	_ = pruneSnapshots(dir, filepath.Base(snapshot))
 	return "", nil
 }
