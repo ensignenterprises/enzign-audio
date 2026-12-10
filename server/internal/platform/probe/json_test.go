@@ -132,3 +132,17 @@ func TestParseRejectsInvalidOutput(t *testing.T) {
 		t.Fatalf("got %v, want a metadata decode error", err)
 	}
 }
+
+func TestParsePrefersDefaultAudioStream(t *testing.T) {
+	got, err := parse([]byte(`{"format":{"format_name":"matroska"},"streams":[
+		{"codec_type":"audio","codec_name":"mp3","sample_rate":"44100","channels":1,
+		 "disposition":{"default":0},"tags":{"title":"Commentary"}},
+		{"codec_type":"audio","codec_name":"flac","sample_rate":"48000","channels":2,
+		 "disposition":{"default":1},"tags":{"title":"Main"}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Codec != "flac" || got.SampleRate != 48000 || got.Channels != 2 || got.Tags.Title != "Main" {
+		t.Fatalf("got codec %q, %d Hz, %d ch, title %q; want the default stream", got.Codec, got.SampleRate, got.Channels, got.Tags.Title)
+	}
+}

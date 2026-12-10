@@ -30,6 +30,7 @@ type streamJSON struct {
 	Channels    int               `json:"channels"`
 	Tags        map[string]string `json:"tags"`
 	Disposition struct {
+		Default     int `json:"default"`
 		AttachedPic int `json:"attached_pic"`
 	} `json:"disposition"`
 }
@@ -44,12 +45,9 @@ func parse(data []byte) (Result, error) {
 		RawTags:   make(map[string][]string),
 	}
 	result.collectTags(input.Format.Tags)
-	var audio *streamJSON
+	audio := primaryAudio(input.Streams)
 	for i := range input.Streams {
 		stream := &input.Streams[i]
-		if audio == nil && stream.Type == "audio" {
-			audio = stream
-		}
 		result.HasCover = result.HasCover || stream.Disposition.AttachedPic == 1
 		result.collectTags(stream.Tags)
 	}
@@ -89,4 +87,23 @@ func (r *Result) collectTags(tags map[string]string) {
 func seconds(value string) time.Duration {
 	duration, _ := time.ParseDuration(value + "s")
 	return duration
+}
+
+// primaryAudio is the first audio stream marked default, or else the first
+// audio stream.
+func primaryAudio(streams []streamJSON) *streamJSON {
+	var first *streamJSON
+	for i := range streams {
+		s := &streams[i]
+		if s.Type != "audio" {
+			continue
+		}
+		if s.Disposition.Default == 1 {
+			return s
+		}
+		if first == nil {
+			first = s
+		}
+	}
+	return first
 }

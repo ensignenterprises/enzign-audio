@@ -55,6 +55,9 @@ type Chapter struct {
 	RawTags map[string]string
 }
 
+// waitDelay bounds how long Probe waits for output after cancellation.
+const waitDelay = 2 * time.Second
+
 // Probe reads a regular local file. It honors the caller's cancellation and
 // keeps FFprobe diagnostics out of errors because they can contain library data.
 func (p Prober) Probe(ctx context.Context, path string) (Result, error) {
@@ -65,16 +68,8 @@ func (p Prober) Probe(ctx context.Context, path string) (Result, error) {
 	if err != nil {
 		return Result{}, errors.New("resolve audio input path")
 	}
-	info, err := os.Stat(absPath)
-	if err != nil {
-		var pathErr *os.PathError
-		if errors.As(err, &pathErr) {
-			return Result{}, fmt.Errorf("stat audio input: %w", pathErr.Err)
-		}
-		return Result{}, errors.New("stat audio input")
-	}
-	if !info.Mode().IsRegular() {
-		return Result{}, ErrInvalidMedia
+	if err := checkReadable(absPath); err != nil {
+		return Result{}, err
 	}
 
 	if p.Path == "" {
@@ -91,6 +86,10 @@ func (p Prober) Probe(ctx context.Context, path string) (Result, error) {
 		"-v", "error", "-protocol_whitelist", "file", "-of", "json",
 		"-show_format", "-show_streams", "-show_chapters", "-i", absPath)
 	cmd.Stderr = io.Discard
+	// A wrapper script can leave FFprobe running after the wrapper is killed.
+	// Kill the whole process group, and stop waiting on its output soon after.
+	configureKill(cmd)
+	cmd.WaitDelay = waitDelay
 	data, err := cmd.Output()
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
@@ -106,4 +105,32 @@ func (p Prober) Probe(ctx context.Context, path string) (Result, error) {
 		return Result{}, fmt.Errorf("run ffprobe: %w", err)
 	}
 	return parse(data)
+}
+
+// checkReadable reports permission and missing-file problems as such,
+// instead of as invalid media after FFprobe fails. It checks the file type
+// before opening, because opening a named pipe would block.
+func checkReadable(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return pathError("stat audio input", err)
+	}
+	if !info.Mode().IsRegular() {
+		return ErrInvalidMedia
+	}
+	f, err := os.Open(path) // #nosec G304 -- library paths come from configured folders.
+	if err != nil {
+		return pathError("open audio input", err)
+	}
+	return f.Close()
+}
+
+// pathError keeps the cause of a file error but drops the path, which is
+// library content.
+func pathError(op string, err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return fmt.Errorf("%s: %w", op, pe.Err)
+	}
+	return errors.New(op)
 }

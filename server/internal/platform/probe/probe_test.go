@@ -152,3 +152,40 @@ func testInput(t *testing.T) string {
 	}
 	return path
 }
+
+// A wrapper that starts FFprobe without exec must not hold Probe past its
+// deadline through the child's open stdout.
+func TestProbeTimeoutKillsWrapperChildren(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	binary := filepath.Join(t.TempDir(), "wrapper-probe")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nsleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prober := Prober{Path: binary, Timeout: 100 * time.Millisecond}
+	start := time.Now()
+	if _, err := prober.Probe(t.Context(), testInput(t)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, want %v", err, context.DeadlineExceeded)
+	}
+	if elapsed := time.Since(start); elapsed > waitDelay+time.Second {
+		t.Fatalf("probe returned after %v", elapsed)
+	}
+}
+
+func TestProbeUnreadableFile(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions and a non-root user")
+	}
+	path := testInput(t)
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (Prober{Path: "ffprobe-not-called"}).Probe(t.Context(), path)
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("got %v, want a permission error", err)
+	}
+	if strings.Contains(err.Error(), path) {
+		t.Fatalf("error leaks the path: %v", err)
+	}
+}
