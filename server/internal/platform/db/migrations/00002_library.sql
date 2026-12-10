@@ -3,7 +3,6 @@ CREATE TABLE library_roots (
     id TEXT PRIMARY KEY NOT NULL,
     path TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('music', 'spoken')),
-    filesystem_identity TEXT NOT NULL DEFAULT '',
     UNIQUE (path, kind)
 ) STRICT;
 
@@ -39,7 +38,6 @@ CREATE TABLE library_tracks (
     size_bytes INTEGER NOT NULL,
     mtime_ns INTEGER NOT NULL,
     ctime_ns INTEGER NOT NULL,
-    file_identity TEXT NOT NULL,
     scan_generation INTEGER NOT NULL,
     invalid_media INTEGER NOT NULL DEFAULT 0 CHECK (invalid_media IN (0, 1)),
     title TEXT NOT NULL,
@@ -58,12 +56,10 @@ CREATE TABLE library_tracks (
     normalized_tags TEXT NOT NULL CHECK (json_valid(normalized_tags)),
     raw_tags TEXT NOT NULL CHECK (json_valid(raw_tags)),
     chapters TEXT NOT NULL CHECK (json_valid(chapters)),
-    -- Keep a displaced inode until the scan can locate its new path or prune it.
-    UNIQUE (root_id, relative_path, file_identity),
+    UNIQUE (root_id, relative_path),
     CHECK ((album_id IS NULL) <> (book_id IS NULL))
 ) STRICT;
 
-CREATE INDEX library_tracks_identity ON library_tracks (file_identity);
 CREATE INDEX library_tracks_generation ON library_tracks (root_id, scan_generation);
 CREATE INDEX library_tracks_artist ON library_tracks (artist_id);
 CREATE INDEX library_tracks_album_artist ON library_tracks (album_artist_id);

@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -30,7 +28,7 @@ func TestDiscoveredPathCannotEscapeRoot(t *testing.T) {
 	putSyntheticFile(t, dir, "sub/track.mp3", "inside")
 	putSyntheticFile(t, outside, "track.mp3", "outside")
 	r := rootScan{root: root{LibraryRoot: config.LibraryRoot{Path: dir, Kind: config.Music}}}
-	if err := r.open(rootIdentity); err != nil {
+	if err := r.open(); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = r.dir.Close() }()
@@ -69,7 +67,7 @@ func TestDirectoryWalkCannotFollowSwappedDirectoryOutsideRoot(t *testing.T) {
 		t.Skipf("cannot create test symlink: %v", err)
 	}
 	r := rootScan{root: root{LibraryRoot: config.LibraryRoot{Path: dir, Kind: config.Music}}}
-	if err := r.open(rootIdentity); err != nil {
+	if err := r.open(); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = r.dir.Close() }()
@@ -91,53 +89,6 @@ func TestDirectoryWalkCannotFollowSwappedDirectoryOutsideRoot(t *testing.T) {
 	}
 }
 
-func TestChangedRootDeviceBlocksPruningUntilAccepted(t *testing.T) {
-	dir, other := t.TempDir(), t.TempDir()
-	chapter := putSyntheticFile(t, dir, "chapter.mp3", "Chapter")
-	song := putSyntheticFile(t, other, "song.mp3", "Song")
-	svc := newTestService(t, testDatabase(t), []config.LibraryRoot{
-		{Kind: config.Spoken, Path: dir}, {Kind: config.Music, Path: other},
-	}, probeFileFunc(syntheticTags))
-	if initial := completedScan(t, svc, latestScan(t, svc).Id); initial.Added != 2 {
-		t.Fatalf("initial scan = %+v", initial)
-	}
-	// Change only the device component and leave a stray audio file under
-	// the mount point. The other root also has a deletion ready to prune.
-	svc.rootIdentity = func(dirHandle *os.Root, info fs.FileInfo) (string, error) {
-		id, err := rootIdentity(dirHandle, info)
-		if dirHandle.Name() == dir {
-			_, inode, _ := strings.Cut(id, ":")
-			return "replacement:" + inode, err
-		}
-		return id, err
-	}
-	putSyntheticFile(t, dir, "stray.mp3", "Stray")
-	for _, path := range []string{chapter, song} {
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rejected := rescan(t, svc)
-	if rejected.State != apigen.Failed || rejected.UnavailableRoots == nil || *rejected.UnavailableRoots != 1 ||
-		rejected.Added != 0 || rejected.Removed != 0 {
-		t.Fatalf("unaccepted root scan = %+v", rejected)
-	}
-	libraryHit(t, svc, "Chapter")
-	libraryHit(t, svc, "Song")
-
-	started, err := svc.startScan(scanOptions{acceptRootChanges: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	accepted := completedScan(t, svc, started.Id)
-	if accepted.State != apigen.Completed || accepted.Added != 1 || accepted.Removed != 2 {
-		t.Fatalf("accepted root scan = %+v", accepted)
-	}
-	if next := rescan(t, svc); next.State != apigen.Completed || next.Unchanged != 1 {
-		t.Fatalf("next scan = %+v", next)
-	}
-}
-
 func TestIncrementalScanDetectsChangesWithPreservedSizeAndMtime(t *testing.T) {
 	dir := t.TempDir()
 	path := putSyntheticFile(t, dir, "edition.mp3", "First")
@@ -149,8 +100,8 @@ func TestIncrementalScanDetectsChangesWithPreservedSizeAndMtime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if identity, _ := changeToken(info); identity == "" {
-		t.Skip("filesystem change token unavailable on this platform")
+	if changeTime(info) == 0 {
+		t.Skip("filesystem change time unavailable on this platform")
 	}
 	svc := newTestService(t, testDatabase(t), []config.LibraryRoot{{Kind: config.Music, Path: dir}}, probeFileFunc(syntheticTags))
 	if initial := completedScan(t, svc, latestScan(t, svc).Id); initial.Added != 1 {
@@ -305,8 +256,9 @@ func TestNonRegularReplacementPrunesTrack(t *testing.T) {
 		t.Run(replacement, func(t *testing.T) {
 			root := t.TempDir()
 			path := putSyntheticFile(t, root, "original.mp3", "Original")
+			putSyntheticFile(t, root, "kept.mp3", "Kept")
 			svc := newTestService(t, testDatabase(t), []config.LibraryRoot{{Kind: config.Music, Path: root}}, probeFileFunc(syntheticTags))
-			if initial := completedScan(t, svc, latestScan(t, svc).Id); initial.Added != 1 {
+			if initial := completedScan(t, svc, latestScan(t, svc).Id); initial.Added != 2 {
 				t.Fatalf("initial scan = %+v", initial)
 			}
 			if err := os.Remove(path); err != nil {
@@ -323,11 +275,11 @@ func TestNonRegularReplacementPrunesTrack(t *testing.T) {
 				}
 			}
 			scan := rescan(t, svc)
-			if scan.State != apigen.Completed || scan.Removed != 1 || scan.Discovered == nil || *scan.Discovered != 0 {
+			if scan.State != apigen.Completed || scan.Removed != 1 || scan.Discovered == nil || *scan.Discovered != 1 || len(scan.SuspectRoots) != 0 {
 				t.Fatalf("replacement scan = %+v", scan)
 			}
 			albums, err := svc.store.albums(t.Context(), page{limit: 10})
-			if err != nil || len(albums) != 0 {
+			if err != nil || len(albums) != 1 || albums[0].TrackCount != 1 {
 				t.Fatalf("albums after pruning = %+v, %v", albums, err)
 			}
 		})

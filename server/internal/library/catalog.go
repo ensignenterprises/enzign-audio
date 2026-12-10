@@ -19,7 +19,6 @@ type root struct {
 
 type fileStamp struct {
 	size, mtime, ctime int64
-	identity           string
 }
 
 type indexedFile struct {
@@ -29,8 +28,14 @@ type indexedFile struct {
 }
 
 type catalogFile struct {
-	rootID, path, id, albumID, albumKey, bookID string
+	path, id string
 	fileStamp
+	invalid bool
+}
+
+type fileChange struct {
+	file    indexedFile
+	seenID  string
 	invalid bool
 }
 
@@ -86,10 +91,4 @@ func optional[T comparable](value T) *T {
 		return nil
 	}
 	return &value
-}
-
-func readCatalogFile(row scanner) (file catalogFile, err error) {
-	err = row.Scan(&file.rootID, &file.path, &file.id, &file.size, &file.mtime,
-		&file.ctime, &file.identity, &file.albumID, &file.albumKey, &file.bookID, &file.invalid)
-	return file, err
 }

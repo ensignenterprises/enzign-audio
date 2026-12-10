@@ -64,27 +64,23 @@ func (s store) nextGeneration(ctx context.Context) (generation int64, err error)
 	return
 }
 
-func (s store) rootIdentity(ctx context.Context, id string) (identity string, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT filesystem_identity FROM library_roots WHERE id = ?`, id).Scan(&identity)
+func (s store) trackCount(ctx context.Context, rootID string) (count int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM library_tracks WHERE root_id = ?`, rootID).Scan(&count)
 	return
 }
 
-const fileColumns = `t.root_id, t.relative_path, t.id, t.size_bytes, t.mtime_ns, t.ctime_ns, t.file_identity,
-	coalesce(t.album_id, ''), coalesce(a.group_key, ''), coalesce(t.book_id, ''), t.invalid_media`
-const fileSource = `library_tracks t LEFT JOIN library_albums a ON t.album_id = a.id`
-
 func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate) (map[string]catalogFile, error) {
-	args := make([]any, 0, 2*len(batch)+1)
+	args := make([]any, 1, len(batch)+1)
+	args[0] = rootID
 	for _, entry := range batch {
-		identity, _ := changeToken(entry.info)
-		args = append(args, entry.path, identity)
+		args = append(args, entry.path)
 	}
-	args = append(args, rootID)
-	values := strings.Repeat("(?, ?),", len(batch)-1) + "(?, ?)"
-	// Drive lookups from the bounded batch through the unique track path index.
-	files, err := queryRows(ctx, s.db, readCatalogFile, `WITH candidates(path, identity) AS (VALUES `+values+`)
-		SELECT `+fileColumns+` FROM candidates c CROSS JOIN `+fileSource+`
-		WHERE t.root_id = ? AND t.relative_path = c.path AND t.file_identity = c.identity`, args...)
+	paths := strings.Repeat("?,", len(batch)-1) + "?"
+	files, err := queryRows(ctx, s.db, func(row scanner) (f catalogFile, err error) {
+		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid)
+		return f, err
+	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media FROM library_tracks
+		WHERE root_id = ? AND relative_path IN (`+paths+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -95,47 +91,12 @@ func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate)
 	return prior, nil
 }
 
-func (s store) visitIdentity(ctx context.Context, identity string, visit func(catalogFile) (bool, error)) error {
-	return s.visitFiles(ctx, visit, ` WHERE t.file_identity = ?`, identity)
-}
-
-func (s store) visitAlbum(ctx context.Context, albumID, movedTrackID string, visit func(catalogFile) (bool, error)) error {
-	return s.visitFiles(ctx, visit, ` WHERE t.album_id = ? AND t.id <> ?`, albumID, movedTrackID)
-}
-
-func (s store) visitFiles(ctx context.Context, visit func(catalogFile) (bool, error), where string, args ...any) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+fileColumns+` FROM `+fileSource+where, args...)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		file, err := readCatalogFile(rows)
-		if err != nil {
-			return err
-		}
-		more, err := visit(file)
-		if err != nil || !more {
-			return err
-		}
-	}
-	return rows.Err()
-}
-
 func (s store) applyBatch(ctx context.Context, r root, generation int64, changes []fileChange) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Moved files can establish their collection before other inserts.
-	for _, change := range changes {
-		if change.move != nil {
-			if err := moveFile(ctx, tx, r, change); err != nil {
-				return err
-			}
-		}
-	}
 	for _, change := range changes {
 		if change.seenID != "" {
 			if _, err := tx.ExecContext(ctx, `UPDATE library_tracks SET scan_generation = ?, invalid_media = ? WHERE id = ?`,
@@ -149,52 +110,24 @@ func (s store) applyBatch(ctx context.Context, r root, generation int64, changes
 	return tx.Commit()
 }
 
-func moveFile(ctx context.Context, tx *sql.Tx, r root, change fileChange) error {
-	old, file := change.move, change.file
-	key := file.collection(r).key
-	if old.bookID != "" && isSingleBook(old.path) && r.Kind == config.Spoken && isSingleBook(file.path) {
-		if _, err := tx.ExecContext(ctx, `UPDATE library_books SET root_id = ?, group_key = ? WHERE id = ?
-			AND NOT EXISTS (SELECT 1 FROM library_books WHERE root_id = ? AND group_key = ?)
-			AND NOT EXISTS (SELECT 1 FROM library_tracks WHERE book_id = ? AND id <> ?)`,
-			r.id, key, old.bookID, r.id, key, old.bookID, old.id); err != nil {
-			return err
-		}
-	}
-	if change.moveAlbum {
-		if _, err := tx.ExecContext(ctx, `UPDATE library_albums SET group_key = ? WHERE id = ? AND group_key = ?
-			AND NOT EXISTS (SELECT 1 FROM library_albums WHERE group_key = ?)`, key, old.albumID, old.albumKey, key); err != nil {
-			return err
-		}
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE library_tracks SET root_id = ?, relative_path = ? WHERE id = ?`, r.id, file.path, old.id)
-	return err
-}
-
-func (s store) finishScan(ctx context.Context, roots []*rootScan, generation int64) (int, error) {
+func (s store) pruneRoot(ctx context.Context, rootID string, generation int64) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var removed int
-	for _, r := range roots {
-		if _, err := tx.ExecContext(ctx, `UPDATE library_roots SET filesystem_identity = ? WHERE id = ?`, r.identity, r.id); err != nil {
-			return 0, err
-		}
-		res, err := tx.ExecContext(ctx, `DELETE FROM library_tracks WHERE root_id = ? AND (scan_generation < ? OR invalid_media = 1)`, r.id, generation)
-		if err != nil {
-			return 0, err
-		}
-		count, err := res.RowsAffected()
-		if err != nil {
-			return 0, err
-		}
-		removed += int(count)
+	res, err := tx.ExecContext(ctx, `DELETE FROM library_tracks WHERE root_id = ? AND (scan_generation < ? OR invalid_media = 1)`, rootID, generation)
+	if err != nil {
+		return 0, err
+	}
+	count, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
 	}
 	if err := pruneGroups(ctx, tx); err != nil {
 		return 0, err
 	}
-	return removed, tx.Commit()
+	return int(count), tx.Commit()
 }
 
 func putFile(ctx context.Context, tx *sql.Tx, r root, generation int64, f indexedFile) error {
@@ -235,18 +168,18 @@ func putFile(ctx context.Context, tx *sql.Tx, r root, generation int64, f indexe
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO library_tracks (
-		id, root_id, relative_path, size_bytes, mtime_ns, ctime_ns, file_identity, scan_generation,
+		id, root_id, relative_path, size_bytes, mtime_ns, ctime_ns, scan_generation,
 		title, artist, collection, collection_artist, artist_id, album_artist_id, album_id, book_id,
 		disc_number, track_number, duration_ms, codec, has_cover, normalized_tags, raw_tags, chapters
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT (root_id, relative_path, file_identity) DO UPDATE SET
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT (root_id, relative_path) DO UPDATE SET
 		size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, ctime_ns = excluded.ctime_ns,
 		scan_generation = excluded.scan_generation, invalid_media = 0, title = excluded.title, artist = excluded.artist,
 		collection = excluded.collection, collection_artist = excluded.collection_artist, artist_id = excluded.artist_id,
 		album_artist_id = excluded.album_artist_id, album_id = excluded.album_id, book_id = excluded.book_id, disc_number = excluded.disc_number,
 		track_number = excluded.track_number, duration_ms = excluded.duration_ms, codec = excluded.codec,
 		has_cover = excluded.has_cover, normalized_tags = excluded.normalized_tags, raw_tags = excluded.raw_tags, chapters = excluded.chapters`,
-		rand.Text(), r.id, f.path, f.size, f.mtime, f.ctime, f.identity, generation,
+		rand.Text(), r.id, f.path, f.size, f.mtime, f.ctime, generation,
 		norm.NFC.String(f.title()), optional(norm.NFC.String(f.Tags.Artist)), norm.NFC.String(group.title), optional(norm.NFC.String(group.artist)),
 		artistID, albumArtistID, albumID, bookID, optional(f.Tags.Disc), optional(f.Tags.Track), max(0, f.Duration.Milliseconds()), f.Codec,
 		f.HasCover, string(tags), string(raw), string(chapters))

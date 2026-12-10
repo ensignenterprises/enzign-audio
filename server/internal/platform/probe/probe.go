@@ -58,6 +58,17 @@ type Chapter struct {
 // waitDelay bounds how long Probe waits for output after cancellation.
 const waitDelay = 2 * time.Second
 
+// Check verifies FFprobe can run before a scan starts reading or updating its catalog.
+func (p Prober) Check(ctx context.Context) error {
+	timeout := 2 * time.Second
+	if p.Timeout > 0 {
+		timeout = min(timeout, p.Timeout)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return commandError(ctx, p.command(ctx, "-version").Run())
+}
+
 // Probe reads a regular local file. It honors the caller's cancellation and
 // keeps FFprobe diagnostics out of errors because they can contain library data.
 func (p Prober) Probe(ctx context.Context, path string) (Result, error) {
@@ -83,9 +94,6 @@ func (p Prober) ProbeFile(ctx context.Context, f *os.File) (Result, error) {
 }
 
 func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, error) {
-	if p.Path == "" {
-		p.Path = "ffprobe"
-	}
 	if p.Timeout <= 0 {
 		p.Timeout = 15 * time.Second
 	}
@@ -98,32 +106,47 @@ func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, e
 		// Accept standalone audio containers, excluding demuxers that load
 		// playlists or references to other files.
 		"-format_whitelist", "aac,aiff,ape,asf,caf,flac,mov,mp4,m4a,mp3,ogg,wav,wv",
-		"-show_error", "-show_format", "-show_streams", "-show_chapters", "-i", input,
+		"-show_format", "-show_streams", "-show_chapters", "-i", input,
 	}
-	cmd := exec.CommandContext(ctx, p.Path, args...) // #nosec G204 -- the executable is configured by the server operator.
+	cmd := p.command(ctx, args...)
 	if file != nil {
 		cmd.ExtraFiles = []*os.File{file}
 	}
+	data, err := cmd.Output()
+	if err := commandError(ctx, err); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return Result{}, ErrInvalidMedia
+		}
+		return Result{}, err
+	}
+	return parse(data)
+}
+
+func (p Prober) command(ctx context.Context, args ...string) *exec.Cmd {
+	if p.Path == "" {
+		p.Path = "ffprobe"
+	}
+	cmd := exec.CommandContext(ctx, p.Path, args...) // #nosec G204 -- the executable is configured by the server operator.
 	cmd.Stderr = io.Discard
 	// A wrapper script can leave FFprobe running after the wrapper is killed.
 	// Kill the whole process group, and stop waiting on its output soon after.
 	configureKill(cmd)
 	cmd.WaitDelay = waitDelay
-	data, err := cmd.Output()
-	if ctx.Err() != nil {
-		return Result{}, ctx.Err()
+	return cmd
+}
+
+func commandError(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
 	}
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-		return Result{}, ErrFFprobeMissing
+		return ErrFFprobeMissing
 	}
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && invalidMediaError(data) {
-			return Result{}, ErrInvalidMedia
-		}
-		return Result{}, fmt.Errorf("run ffprobe: %w", err)
+		return fmt.Errorf("run ffprobe: %w", err)
 	}
-	return parse(data)
+	return nil
 }
 
 // checkReadable reports permission and missing-file problems as such,

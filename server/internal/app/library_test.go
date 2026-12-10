@@ -125,23 +125,33 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 			t.Fatalf("search %q album ID does not match: %+v", query, matches.Items[0])
 		}
 	}
-	// Recreate the music root at the same path to exercise root-change
-	// acceptance through the generated HTTP router.
-	if err := os.Rename(music, music+"-previous"); err != nil {
+	// Empty the music root in place to exercise the removal guard through
+	// the generated HTTP router.
+	entries, err := os.ReadDir(music)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(music, 0o750); err != nil {
-		t.Fatal(err)
+	for _, entry := range entries {
+		if err := os.Rename(filepath.Join(music, entry.Name()), filepath.Join(fixtures, entry.Name())); err != nil {
+			t.Fatal(err)
+		}
 	}
 	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &accepted, fixtures)
-	rejected := waitLibraryScan(t, application, headers.Get("Location"), fixtures)
-	if rejected.State != apigen.Failed || rejected.UnavailableRoots == nil || *rejected.UnavailableRoots != 1 || rejected.Removed != 0 {
-		t.Fatalf("refused root replacement = %+v", rejected)
+	guarded := waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	if guarded.State != apigen.Completed || guarded.Removed != 0 || len(guarded.SuspectRoots) != 1 {
+		t.Fatalf("suspect root scan = %+v", guarded)
 	}
-	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans?acceptRootChanges=true", http.StatusAccepted, &accepted, fixtures)
-	replaced := waitLibraryScan(t, application, headers.Get("Location"), fixtures)
-	if replaced.State != apigen.Completed || replaced.Removed != 3 || replaced.Unchanged != 1 {
-		t.Fatalf("accepted root replacement = %+v", replaced)
+	if root := guarded.SuspectRoots[0]; root.RootId == "" || root.PreviouslyCataloged != 3 || root.Discovered != 0 {
+		t.Fatalf("suspect root = %+v", root)
+	}
+	libraryRequest(t, application, http.MethodGet, APIBase+"/library/albums/"+album.Album.Id, http.StatusOK, &album, fixtures)
+	if album.Album.TrackCount != 2 {
+		t.Fatalf("suspect root album = %+v", album)
+	}
+	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans?acceptLargeRemovals=true", http.StatusAccepted, &accepted, fixtures)
+	pruned := waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	if pruned.State != apigen.Completed || pruned.Removed != 3 || pruned.Unchanged != 1 || len(pruned.SuspectRoots) != 0 {
+		t.Fatalf("accepted large removal = %+v", pruned)
 	}
 	if err := application.Close(t.Context()); err != nil {
 		t.Fatal(err)

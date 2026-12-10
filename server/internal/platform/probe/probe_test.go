@@ -227,17 +227,3 @@ func TestProbeUnreadableFile(t *testing.T) {
 		t.Fatalf("error leaks the path: %v", err)
 	}
 }
-
-func TestProbeFailureToOpenInputIsNotInvalidMedia(t *testing.T) {
-	ffprobe, err := exec.LookPath("ffprobe")
-	if err != nil {
-		t.Skip("ffprobe is unavailable")
-	}
-	prober := Prober{Path: ffprobe}
-	path := filepath.Join(t.TempDir(), "missing.mp3")
-	// Exercise the error from FFprobe itself, after Go's input checks.
-	_, err = prober.run(t.Context(), path, nil)
-	if err == nil || errors.Is(err, ErrInvalidMedia) || strings.Contains(err.Error(), path) {
-		t.Fatalf("FFprobe input-open error: %v", err)
-	}
-}

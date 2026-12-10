@@ -147,18 +147,21 @@ type LibraryScan struct {
 	Skipped   LibraryCount `json:"skipped"`
 	StartedAt time.Time    `json:"startedAt"`
 
-	// State A failed scan can retain committed batches. It does not prune tracks or collections.
+	// State A failed scan can retain committed batches and removals from roots that completed successfully.
 	State LibraryScanState `json:"state"`
+
+	// SuspectRoots Successfully scanned roots held back from pruning because too few audio candidates were discovered.
+	SuspectRoots []LibrarySuspectRoot `json:"suspectRoots,omitempty"`
 
 	// UnavailableRoots Roots unavailable for a normal refresh, including missing or replaced directories. This is a subset of failedRoots.
 	UnavailableRoots *LibraryCount `json:"unavailableRoots,omitempty"`
 	Unchanged        LibraryCount  `json:"unchanged"`
 
-	// Updated Catalog entries refreshed in place or matched to a new location.
+	// Updated Catalog entries refreshed at the same root and relative path.
 	Updated LibraryCount `json:"updated"`
 }
 
-// LibraryScanState A failed scan can retain committed batches. It does not prune tracks or collections.
+// LibraryScanState A failed scan can retain committed batches and removals from roots that completed successfully.
 type LibraryScanState string
 
 // LibrarySearchHit defines model for LibrarySearchHit.
@@ -183,6 +186,15 @@ type LibrarySearchPage struct {
 	NextOffset *LibraryNextOffset `json:"nextOffset,omitempty"`
 }
 
+// LibrarySuspectRoot defines model for LibrarySuspectRoot.
+type LibrarySuspectRoot struct {
+	Discovered          LibraryCount `json:"discovered"`
+	PreviouslyCataloged LibraryCount `json:"previouslyCataloged"`
+
+	// RootId Opaque ID of the configured root.
+	RootId string `json:"rootId"`
+}
+
 // LibraryTrack defines model for LibraryTrack.
 type LibraryTrack struct {
 	Artist     *string          `json:"artist,omitempty"`
@@ -194,7 +206,7 @@ type LibraryTrack struct {
 	DurationMs LibraryDuration `json:"durationMs"`
 	HasCover   bool            `json:"hasCover"`
 
-	// Id Stable, opaque ID of a local audio file.
+	// Id Opaque track ID stable across scans at the same root and relative path.
 	Id          string `json:"id"`
 	Title       string `json:"title"`
 	TrackNumber *int   `json:"trackNumber,omitempty"`
@@ -265,8 +277,8 @@ type StartLibraryScanParams struct {
 	// Full Re-probe all audio files when starting a new scan.
 	Full *bool `form:"full,omitempty" json:"full,omitempty"`
 
-	// AcceptRootChanges When starting a new scan, accept a deliberately replaced library root and remember its new filesystem identity after success.
-	AcceptRootChanges *bool `form:"acceptRootChanges,omitempty" json:"acceptRootChanges,omitempty"`
+	// AcceptLargeRemovals Allow pruning a successfully scanned root even if the walk finds fewer audio candidates than half its previously cataloged tracks.
+	AcceptLargeRemovals *bool `form:"acceptLargeRemovals,omitempty" json:"acceptLargeRemovals,omitempty"`
 }
 
 // SearchLibraryParams defines parameters for SearchLibrary.
@@ -531,15 +543,15 @@ func (siw *ServerInterfaceWrapper) StartLibraryScan(w http.ResponseWriter, r *ht
 		return
 	}
 
-	// ------------- Optional query parameter "acceptRootChanges" -------------
+	// ------------- Optional query parameter "acceptLargeRemovals" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "acceptRootChanges", r.URL.Query(), &params.AcceptRootChanges, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "acceptLargeRemovals", r.URL.Query(), &params.AcceptLargeRemovals, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "acceptRootChanges"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "acceptLargeRemovals"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "acceptRootChanges", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "acceptLargeRemovals", Err: err})
 		}
 		return
 	}

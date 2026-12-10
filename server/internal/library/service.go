@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"os"
 	"sync"
@@ -19,6 +18,7 @@ import (
 
 // Prober reads audio metadata from a local file.
 type Prober interface {
+	Check(context.Context) error
 	ProbeFile(context.Context, *os.File) (probe.Result, error)
 }
 
@@ -36,14 +36,13 @@ const (
 
 // Service owns the local catalog and the single background scan.
 type Service struct {
-	rootIdentity func(*os.Root, fs.FileInfo) (string, error)
-	store        store
-	prober       Prober
-	workers      int
-	roots        []root
-	log          *slog.Logger
-	ctx          context.Context
-	cancel       context.CancelFunc
+	store   store
+	prober  Prober
+	workers int
+	roots   []root
+	log     *slog.Logger
+	ctx     context.Context
+	cancel  context.CancelFunc
 
 	mu    sync.Mutex
 	scans []apigen.LibraryScan
@@ -62,7 +61,7 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 		workers = config.DefaultLibraryWorkers
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &Service{rootIdentity: rootIdentity, store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel}
+	s := &Service{store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel}
 	if len(active) > 0 {
 		_, _ = s.startScan(scanOptions{})
 	}

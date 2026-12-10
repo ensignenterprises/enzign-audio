@@ -107,21 +107,3 @@ func primaryAudio(streams []streamJSON) *streamJSON {
 	}
 	return first
 }
-
-// FFprobe uses exit code 1 for input-open failures and corrupt media alike.
-// Its structured error supplies the FFmpeg code without logging the filename.
-func invalidMediaError(data []byte) bool {
-	var output struct {
-		Error struct {
-			Code int `json:"code"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(data, &output) != nil {
-		return false
-	}
-	const (
-		invalidData = -1094995529 // AVERROR_INVALIDDATA
-		endOfFile   = -541478725  // AVERROR_EOF
-	)
-	return output.Error.Code == invalidData || output.Error.Code == endOfFile
-}

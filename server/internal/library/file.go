@@ -6,8 +6,7 @@ import (
 )
 
 func stampFile(info fs.FileInfo) fileStamp {
-	identity, ctime := changeToken(info)
-	return fileStamp{size: info.Size(), mtime: info.ModTime().UnixNano(), ctime: ctime, identity: identity}
+	return fileStamp{size: info.Size(), mtime: info.ModTime().UnixNano(), ctime: changeTime(info)}
 }
 
 func sameFile(before, after fs.FileInfo) bool {

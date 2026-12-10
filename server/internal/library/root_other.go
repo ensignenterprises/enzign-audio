@@ -1,4 +1,4 @@
-//go:build !unix && !windows
+//go:build !windows
 
 package library
 
@@ -8,5 +8,3 @@ import (
 )
 
 func checkRootPath(path string) (fs.FileInfo, error) { return os.Lstat(path) }
-
-func rootIdentity(*os.Root, fs.FileInfo) (string, error) { return "", nil }

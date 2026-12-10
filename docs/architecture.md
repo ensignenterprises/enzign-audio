@@ -103,27 +103,33 @@ FFprobe runs. On Windows it rejects configured roots with a reparse point
 in any path component at scan start. An ancestor junction swapped in and
 restored between the path checks can still redirect a probe.
 
-The scanner stores each file's root, relative path, size, modification time,
-available filesystem identity and change time, tags, duration, codec,
-chapters and cover presence. Incremental scans reuse metadata when those
-file attributes are unchanged. A full scan probes every audio candidate.
+The scanner identifies a track by its configured root and relative path.
+Its opaque ID stays the same across rescans, remounts and restarts while
+that path stays in the catalog. A rename or move adds a track at the new
+path and makes the old entry eligible for removal. The catalog stores
+tags, duration, codec, chapters and cover presence. Incremental scans reuse
+metadata when size, modification time and change time (where available)
+are unchanged. A full scan probes every audio candidate.
 
 The scanner reads directory entries in batches, uses indexed lookups for
 the prior catalog rows in each batch, and commits at most 128 candidates
 at a time. Set concurrent probes with `ENZIGN_AUDIO_LIBRARY_WORKERS` or
-`-library-workers` (default 2, range 1–8). The scanner marks cataloged files
-with the current scan generation. After every root is walked successfully,
-it removes tracks absent from the generation or confirmed to be invalid
-audio, then removes empty albums, artists and books. A missing, unreadable
-or replaced root, a failed walk, or a probe tool failure fails the scan and
-prevents pruning across all roots. Earlier batch commits remain visible.
+`-library-workers` (default 2, range 1–8). A short FFprobe health check runs
+at the start of each scan. If it fails, the scan ends before writing to the
+catalog. An FFprobe exit status of 1 for an input is treated as invalid
+media. The scanner marks cataloged files with the current scan generation.
+After a root is walked successfully, it removes tracks absent from the
+generation or confirmed to be invalid audio, then removes empty albums,
+artists and books. A missing or unreadable root, a root replaced during the
+scan, a failed walk or a probe tool failure prevents pruning for that root.
+Earlier batch commits and removals from successful roots remain visible.
 
-The scanner records each root directory's filesystem identity on a
-successful scan. A different device or directory at the same path is
-reported as unavailable, even if it contains audio. The administrator can
-accept an intentional replacement with `?acceptRootChanges=true`. A root
-with the same identity can be empty and still be pruned. Removing a root
-from the configuration removes its catalog entries on startup.
+If a successful walk finds fewer audio candidates than half the tracks
+previously cataloged in that root, the scanner preserves its catalog
+entries from pruning. This covers empty share mount points and missing
+nested mounts. The administrator can confirm intentional removals by
+starting a scan with `?acceptLargeRemovals=true`. Removing a root from the
+configuration removes its catalog entries on startup.
 
 Music groups by album artist and album tags, using the track artist when the
 album artist is absent and the folder when album information is incomplete.
@@ -131,19 +137,17 @@ Spoken files group by their immediate folder, with each M4B indexed as its
 own book. Tracks and parts sort by disc and track numbers, then by relative
 filename. Chapter times are relative to the file. Albums, artists and books
 have paged lists. Album and book details include their ordered files and
-opaque IDs that persist across rescans. On Unix the scanner uses device and
-inode to preserve track IDs across renames and same-filesystem moves, including
-moves between configured roots. Copies have their own track IDs. A move can
-also preserve a single-file M4B book or a whole album when its destination
-group is unused. On Windows, a renamed file gets a new track ID. Search
-matches word prefixes in NFC-normalized titles, artist names and collection
-titles. The API keeps filesystem paths and raw metadata private.
+opaque IDs that persist across rescans. Search matches word prefixes in
+NFC-normalized titles, artist names and collection titles. The API keeps
+filesystem paths and raw metadata private.
 
 `POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
 a `Location` for status. Pass `?full=true` when starting a full scan. Status
 reports discovered candidates while the walk runs, catalog changes as each
-batch commits, and unavailable roots. The server keeps the latest 16 scan
-statuses in memory. Scan requests are intended for the local administrator.
+batch commits, and unavailable roots. It lists roots held back from pruning
+in `suspectRoots` with their opaque IDs and the previous and discovered
+counts. The server keeps the latest 16 scan statuses in memory. Scan
+requests are intended for the local administrator.
 The server defaults to `127.0.0.1:8090` and currently accepts requests
 without profiles or roles.
 

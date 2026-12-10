@@ -15,12 +15,11 @@ const errRootChanged serviceError = "library root changed"
 
 type rootScan struct {
 	root
-	dir      *os.Root
-	initial  fs.FileInfo
-	identity string
+	dir     *os.Root
+	initial fs.FileInfo
 }
 
-func (r *rootScan) open(identity func(*os.Root, fs.FileInfo) (string, error)) error {
+func (r *rootScan) open() error {
 	initial, err := checkRootPath(r.Path)
 	if err != nil {
 		return err
@@ -32,13 +31,13 @@ func (r *rootScan) open(identity func(*os.Root, fs.FileInfo) (string, error)) er
 	if err != nil {
 		return err
 	}
-	r.dir, r.initial = dir, initial
 	opened, err := dir.Stat(".")
 	if err != nil || !os.SameFile(initial, opened) {
+		_ = dir.Close()
 		return errRootChanged
 	}
-	r.identity, err = identity(dir, opened)
-	return err
+	r.dir, r.initial = dir, initial
+	return nil
 }
 
 func (r *rootScan) sameRoot() bool {

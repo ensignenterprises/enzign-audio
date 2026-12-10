@@ -24,8 +24,8 @@ func NewHandlers(svc *Service, basePath string) *HTTPHandlers {
 func (h *HTTPHandlers) StartLibraryScan(_ context.Context, req apigen.StartLibraryScanRequestObject) (apigen.StartLibraryScanResponseObject, error) {
 	// TODO(M2 profiles and roles): Require a household administrator.
 	scan, err := h.svc.startScan(scanOptions{
-		full:              req.Params.Full != nil && *req.Params.Full,
-		acceptRootChanges: req.Params.AcceptRootChanges != nil && *req.Params.AcceptRootChanges,
+		full:                req.Params.Full != nil && *req.Params.Full,
+		acceptLargeRemovals: req.Params.AcceptLargeRemovals != nil && *req.Params.AcceptLargeRemovals,
 	})
 	if err != nil {
 		return apigen.StartLibraryScan503ApplicationProblemPlusJSONResponse(problem(http.StatusServiceUnavailable, err)), nil

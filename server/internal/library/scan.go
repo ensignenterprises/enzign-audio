@@ -16,73 +16,66 @@ import (
 const scanBatchSize = 128
 
 type scanOptions struct {
-	full, acceptRootChanges bool
+	full, acceptLargeRemovals bool
 }
 
 func (s *Service) scanLibrary(ctx context.Context, options scanOptions, scan *apigen.LibraryScan) {
+	if err := s.prober.Check(ctx); err != nil {
+		scan.State = apigen.Failed
+		s.log.Debug("ffprobe health check failed", "error", err)
+		return
+	}
 	generation, err := s.store.nextGeneration(ctx)
 	if err != nil {
 		scan.State = apigen.Failed
 		s.log.Debug("could not start library generation", "error", err)
 		return
 	}
-	roots := make([]*rootScan, 0, len(s.roots))
-	byID := make(map[string]*rootScan, len(s.roots))
 	for _, r := range s.roots {
 		if ctx.Err() != nil {
 			return
 		}
-		lastIdentity, err := s.store.rootIdentity(ctx, r.id)
-		if err != nil {
-			s.recordRootError(scan, err, false)
-			continue
-		}
-		opened := &rootScan{root: r}
-		err = opened.open(s.rootIdentity)
-		if opened.dir != nil {
-			defer func() { _ = opened.dir.Close() }()
-		}
-		if err == nil && lastIdentity != "" && opened.identity != lastIdentity && !options.acceptRootChanges {
-			err = errRootChanged
-		}
-		if err != nil {
-			s.recordRootError(scan, err, true)
-			continue
-		}
-		roots = append(roots, opened)
-		byID[r.id] = opened
-	}
-
-	for _, r := range roots {
-		if ctx.Err() != nil {
-			return
-		}
-		unavailable, err := s.scanRoot(ctx, r, byID, generation, options.full, scan)
+		unavailable, err := s.refreshRoot(ctx, r, generation, options, scan)
 		if err != nil && ctx.Err() == nil {
 			s.recordRootError(scan, err, unavailable)
 		}
 	}
-	if ctx.Err() != nil || scan.FailedRoots != 0 {
-		return
-	}
-	for _, r := range roots {
-		if !r.sameRoot() {
-			s.recordRootError(scan, errRootChanged, true)
-		}
-	}
-	if scan.FailedRoots != 0 {
-		return
-	}
-	count, err := s.store.finishScan(ctx, roots, generation)
-	if err != nil {
-		scan.State = apigen.Failed
-		s.log.Debug("could not finalize library generation", "error", err)
-		return
-	}
-	scan.Removed += count
 }
 
-func (s *Service) scanRoot(ctx context.Context, r *rootScan, roots map[string]*rootScan, generation int64, full bool, scan *apigen.LibraryScan) (bool, error) {
+func (s *Service) refreshRoot(ctx context.Context, r root, generation int64, options scanOptions, scan *apigen.LibraryScan) (bool, error) {
+	opened := rootScan{root: r}
+	if err := opened.open(); err != nil {
+		return true, err
+	}
+	defer func() { _ = opened.dir.Close() }()
+	previous, err := s.store.trackCount(ctx, r.id)
+	if err != nil {
+		return false, err
+	}
+	start := *scan.Discovered
+	if unavailable, err := s.scanRoot(ctx, &opened, generation, options.full, scan); err != nil {
+		return unavailable, err
+	}
+	if !opened.sameRoot() {
+		return true, errRootChanged
+	}
+	discovered := *scan.Discovered - start
+	if discovered*2 < previous && !options.acceptLargeRemovals {
+		scan.SuspectRoots = append(scan.SuspectRoots, apigen.LibrarySuspectRoot{
+			RootId: r.id, PreviouslyCataloged: previous, Discovered: discovered,
+		})
+	} else {
+		count, err := s.store.pruneRoot(ctx, r.id, generation)
+		if err != nil {
+			return false, err
+		}
+		scan.Removed += count
+	}
+	s.publishScan(*scan)
+	return false, nil
+}
+
+func (s *Service) scanRoot(ctx context.Context, r *rootScan, generation int64, full bool, scan *apigen.LibraryScan) (bool, error) {
 	batch := make([]candidate, 0, scanBatchSize)
 	var batchErr error
 	err := r.walk(ctx, ".", func(entry candidate) error {
@@ -91,7 +84,7 @@ func (s *Service) scanRoot(ctx context.Context, r *rootScan, roots map[string]*r
 		scan.Discovered = &count
 		s.publishScan(*scan)
 		if len(batch) == cap(batch) {
-			batchErr = s.indexBatch(ctx, r, roots, generation, batch, full, scan)
+			batchErr = s.indexBatch(ctx, r, generation, batch, full, scan)
 			batch = batch[:0]
 		}
 		return batchErr
@@ -100,7 +93,7 @@ func (s *Service) scanRoot(ctx context.Context, r *rootScan, roots map[string]*r
 		return batchErr == nil || errors.Is(err, errRootChanged), err
 	}
 	if len(batch) != 0 {
-		err = s.indexBatch(ctx, r, roots, generation, batch, full, scan)
+		err = s.indexBatch(ctx, r, generation, batch, full, scan)
 	}
 	return errors.Is(err, errRootChanged), err
 }
@@ -111,7 +104,7 @@ type probeOutcome struct {
 	invalid   bool
 }
 
-func (s *Service) indexBatch(ctx context.Context, r *rootScan, roots map[string]*rootScan, generation int64, batch []candidate, full bool, scan *apigen.LibraryScan) error {
+func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64, batch []candidate, full bool, scan *apigen.LibraryScan) error {
 	prior, err := s.store.batchFiles(ctx, r.id, batch)
 	if err != nil {
 		return err
@@ -121,7 +114,6 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, roots map[string]
 		return err
 	}
 	changes := make([]fileChange, 0, len(batch))
-	reserved := make(map[string]bool)
 	var added, updated, unchanged, skipped int
 	for _, result := range results {
 		file := result.file
@@ -136,27 +128,12 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, roots map[string]
 				changes = append(changes, fileChange{seenID: old.id, invalid: true})
 			}
 		default:
-			change := fileChange{file: file}
-			if old.id == "" {
-				change.move, err = s.matchMove(ctx, r, roots, file, reserved)
-				if err != nil {
-					return err
-				}
-			}
-			switch {
-			case change.move != nil:
-				reserved[change.move.id] = true
-				change.moveAlbum, err = s.canMoveAlbum(ctx, r, roots, change)
-				if err != nil {
-					return err
-				}
+			if old.id != "" {
 				updated++
-			case old.id != "":
-				updated++
-			default:
+			} else {
 				added++
 			}
-			changes = append(changes, change)
+			changes = append(changes, fileChange{file: file})
 		}
 	}
 	if !r.sameRoot() {

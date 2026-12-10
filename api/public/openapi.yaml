@@ -62,9 +62,9 @@ paths:
           in: query
           description: Re-probe all audio files when starting a new scan.
           schema: {type: boolean, default: false}
-        - name: acceptRootChanges
+        - name: acceptLargeRemovals
           in: query
-          description: When starting a new scan, accept a deliberately replaced library root and remember its new filesystem identity after success.
+          description: Allow pruning a successfully scanned root even if the walk finds fewer audio candidates than half its previously cataloged tracks.
           schema: {type: boolean, default: false}
       responses:
         "202":
@@ -275,12 +275,12 @@ components:
         state:
           type: string
           enum: [running, completed, failed, canceled]
-          description: A failed scan can retain committed batches. It does not prune tracks or collections.
+          description: A failed scan can retain committed batches and removals from roots that completed successfully.
         startedAt: {type: string, format: date-time}
         finishedAt: {type: string, format: date-time}
         added: {$ref: "#/components/schemas/LibraryCount"}
         updated:
-          description: Catalog entries refreshed in place or matched to a new location.
+          description: Catalog entries refreshed at the same root and relative path.
           $ref: "#/components/schemas/LibraryCount"
         removed: {$ref: "#/components/schemas/LibraryCount"}
         unchanged: {$ref: "#/components/schemas/LibraryCount"}
@@ -296,7 +296,21 @@ components:
         failedRoots:
           description: Roots whose indexes could not be fully refreshed.
           $ref: "#/components/schemas/LibraryCount"
+        suspectRoots:
+          type: array
+          description: Successfully scanned roots held back from pruning because too few audio candidates were discovered.
+          x-go-type-skip-optional-pointer: true
+          items: {$ref: "#/components/schemas/LibrarySuspectRoot"}
     LibraryCount: {type: integer, minimum: 0}
+    LibrarySuspectRoot:
+      type: object
+      required: [rootId, previouslyCataloged, discovered]
+      properties:
+        rootId:
+          type: string
+          description: Opaque ID of the configured root.
+        previouslyCataloged: {$ref: "#/components/schemas/LibraryCount"}
+        discovered: {$ref: "#/components/schemas/LibraryCount"}
     LibraryDuration:
       type: integer
       format: int64
@@ -333,7 +347,7 @@ components:
       properties:
         id:
           type: string
-          description: Stable, opaque ID of a local audio file.
+          description: Opaque track ID stable across scans at the same root and relative path.
         title: {type: string}
         artist: {type: string}
         discNumber: {type: integer, minimum: 1}

@@ -64,6 +64,7 @@ Then:
 ## M5: Port Local Audio features
 - [ ] Playlists, favorites, shuffle by library/album/playlist/folder
 - [ ] Spoken media: progress, chapters, bookmarks
+- [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
 - [ ] Ebook reader with narration and pronunciation overrides
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
 - [ ] Import proposals, duplicates, local artwork

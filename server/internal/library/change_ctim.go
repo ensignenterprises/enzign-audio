@@ -3,14 +3,13 @@
 package library
 
 import (
-	"fmt"
 	"io/fs"
 	"syscall"
 )
 
-func changeToken(info fs.FileInfo) (string, int64) {
+func changeTime(info fs.FileInfo) int64 {
 	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-		return fmt.Sprintf("%x:%x", stat.Dev, stat.Ino), stat.Ctim.Nano()
+		return stat.Ctim.Nano()
 	}
-	return "", 0
+	return 0
 }

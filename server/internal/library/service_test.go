@@ -18,13 +18,9 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 )
 
-type probeFunc func(context.Context, string) (probe.Result, error)
-
-func (p probeFunc) ProbeFile(ctx context.Context, file *os.File) (probe.Result, error) {
-	return p(ctx, file.Name())
-}
-
 type probeFileFunc func(context.Context, *os.File) (probe.Result, error)
+
+func (probeFileFunc) Check(context.Context) error { return nil }
 
 func (p probeFileFunc) ProbeFile(ctx context.Context, file *os.File) (probe.Result, error) {
 	return p(ctx, file)
@@ -129,9 +125,9 @@ func TestIncrementalScanUpdatesAndRemovesFiles(t *testing.T) {
 		}
 	}
 	var calls []string
-	prober := probeFunc(func(_ context.Context, p string) (probe.Result, error) {
-		calls = append(calls, filepath.Base(p))
-		data, err := os.ReadFile(p)
+	prober := probeFileFunc(func(_ context.Context, file *os.File) (probe.Result, error) {
+		calls = append(calls, filepath.Base(file.Name()))
+		data, err := io.ReadAll(file)
 		if err != nil {
 			return probe.Result{}, err
 		}
@@ -162,6 +158,9 @@ func TestIncrementalScanUpdatesAndRemovesFiles(t *testing.T) {
 	if unchanged.Unchanged != 2 || unchanged.Updated != 0 || unchanged.Added != 0 || unchanged.Removed != 0 {
 		t.Fatalf("unchanged scan: %+v", unchanged)
 	}
+	if got := libraryHit(t, svc, "First"); got.Id != first[0].Id {
+		t.Fatalf("unchanged path got track ID %s, want %s", got.Id, first[0].Id)
+	}
 	if err := os.Remove(deleted); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +186,7 @@ func TestUnavailableRootPreservesIndexedTracks(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "mount")
 	putSyntheticFile(t, dir, "chapter.mp3", "part")
 	svc := newTestService(t, testDatabase(t), []config.LibraryRoot{{Kind: config.Spoken, Path: dir}},
-		probeFunc(func(context.Context, string) (probe.Result, error) { return probe.Result{}, nil }))
+		probeFileFunc(syntheticTags))
 	initial := completedScan(t, svc, latestScan(t, svc).Id)
 	if initial.State != apigen.Completed || initial.Added != 1 {
 		t.Fatalf("initial scan: %+v", initial)
@@ -210,7 +209,7 @@ func TestScanCoalescesAndCancelsOnClose(t *testing.T) {
 	putSyntheticFile(t, dir, "slow.wav", "audio")
 	entered := make(chan struct{})
 	svc := newTestService(t, testDatabase(t), []config.LibraryRoot{{Kind: config.Music, Path: dir}},
-		probeFunc(func(ctx context.Context, _ string) (probe.Result, error) {
+		probeFileFunc(func(ctx context.Context, _ *os.File) (probe.Result, error) {
 			close(entered)
 			<-ctx.Done()
 			return probe.Result{}, ctx.Err()
