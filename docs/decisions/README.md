@@ -24,6 +24,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0008](0008-optional-workers.md) | Optional workers over one pull protocol | Accepted |
 | [0009](0009-privacy-and-bridges.md) | Privacy promise and service bridges | Accepted |
 | [0010](0010-license-and-identifiers.md) | Apache-2.0 and permanent identifiers | Accepted |
+| [0011](0011-ios-builds-without-a-mac.md) | Build, sign and test iOS without a Mac | Accepted |
 
 ## Template
 

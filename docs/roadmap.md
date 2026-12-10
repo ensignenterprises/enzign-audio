@@ -24,19 +24,40 @@ usable.
 - [ ] Relay configuration (public relays for setup, self-hosted relay option)
 - [ ] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
 
-## M3: First apps
-- [ ] `transport/`: Go tailcat loopback bridge with C ABI and builds for each platform
-- [ ] Contract client generation for Swift and Kotlin in CI
-- [ ] Android: pair, browse, play, background playback, lock screen
-- [ ] iOS: pair, browse, play, background playback, lock screen
+## M3: First apps (Android and iOS in parallel)
+
+Phones come first; desktop follows. All development works from Linux or
+Windows, and macOS runs only in CI ([ADR 0011](decisions/0011-ios-builds-without-a-mac.md)).
+
+Shared, on Linux:
+- [ ] Contract client generation for Swift and Kotlin, with drift checks on Linux
+- [ ] Shared app fixtures in `tests/fixtures` (queue, progress and sync cases) for both platforms
+- [ ] `transport/`: Go tailcat loopback bridge with C ABI; Android and desktop builds on Linux
+
+Android (Linux runners only):
+- [ ] Project skeleton with ktlint, detekt and unit tests in CI
+- [ ] Pair, browse, play, background playback, lock screen (Media3)
+- [ ] Emulator tests in CI on Linux
+
+iOS (macOS only where unavoidable):
+- [ ] Swift core package (API client, queue, progress) with no Apple UI or media imports; tests on Linux
+- [ ] XcodeGen app with SwiftLint and swift-format; standard hosted macOS job builds and runs iPhone and iPad simulator tests, path-filtered
+- [ ] `transport/` iOS xcframework built on the macOS job
+- [ ] Signing with an App Store Connect API key in a protected `app-store` environment; cloud-managed certificates, no `.p12` or profiles stored
+- [ ] TestFlight upload on iOS-changing merges to `main`; owner's iPhone and iPad as internal testers
+- [ ] Pair, browse, play, background playback, lock screen (AVFoundation); universal iPhone and iPad layout
+- [ ] Optional: Xcode Cloud as a second builder within the included hours, if its first-time setup works without a Mac
+
+Then:
+- [ ] Physical-device proof on Android and through TestFlight: locked-screen playback, carrier NAT, battery
 - [ ] Desktop: pair, browse, play with libmpv, OS media controls
-- [ ] Physical-device proof: locked-screen playback, carrier NAT, battery
 
 ## M4: Updates and releases
 - [ ] Signed multi-arch images and binaries, SBOM, provenance; beta and stable channels
 - [ ] Updater helper for Docker Compose installs, with snapshot and automatic rollback
 - [ ] In-app Update: app only, or app and server
-- [ ] Store pipelines: TestFlight/App Store, Play tracks, desktop feeds
+- [ ] Store pipelines: App Store submission from the TestFlight pipeline, Play internal, beta and production tracks, desktop feeds
+- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI
 
 ## M5: Port Local Audio features
 - [ ] Playlists, favorites, shuffle by library/album/playlist/folder
