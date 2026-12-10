@@ -18,6 +18,9 @@ permissions:
 jobs:
   changes:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists PR files through the API
     outputs:
       server: ${{ steps.filter.outputs.server }}
     steps:
@@ -58,11 +61,12 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+          # Generators and linters run in CI too, so check every scope.
+          fail-on-scopes: runtime, development, unknown
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later
 
   gate:
@@ -77,9 +81,24 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          bad=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled")] | length')
-          if [ "$bad" != 0 ]; then echo "::error::a required job failed or was cancelled"; exit 1; fi
-          server=$(echo "$RESULTS" | jq -r '.server.result')
-          if { [ "$SERVER_CHANGED" = true ] || [ "$EVENT" != pull_request ]; } && [ "$server" != success ]; then
-            echo "::error::server changed but the server job did not succeed ($server)"; exit 1
+          result() { echo "$RESULTS" | jq -r --arg j "$1" '.[$j].result'; }
+          fail() { echo "::error::$*"; exit 1; }
+
+          # Change detection must succeed and give a definite answer.
+          [ "$(result changes)" = success ] || fail "change detection did not succeed"
+          case "$SERVER_CHANGED" in true|false) ;; *) fail "server filter output missing ('$SERVER_CHANGED')" ;; esac
+
+          # A job must succeed when it was expected to run, and be skipped only when it wasn't.
+          expect() { # job, expected (true/false)
+            r=$(result "$1")
+            if [ "$2" = true ]; then [ "$r" = success ] || fail "$1 was required but finished '$r'"
+            else [ "$r" = skipped ] || [ "$r" = success ] || fail "$1 finished '$r'"; fi
+          }
+          if [ "$EVENT" = pull_request ]; then
+            expect server "$SERVER_CHANGED"
+            expect dependency-review true
+          else
+            expect server true
+            expect dependency-review false
           fi
+          echo "All required jobs passed."

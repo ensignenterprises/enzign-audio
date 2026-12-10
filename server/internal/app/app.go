@@ -41,8 +41,5 @@ func New(_ config.Config, log *slog.Logger) http.Handler {
 		BaseRouter:       mux,
 		ErrorHandlerFunc: httpx.BadRequest,
 	})
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.WriteProblem(w, httpx.Problem{Title: "Not found", Status: http.StatusNotFound})
-	})
-	return httpx.LogRequests(log, mux)
+	return httpx.LogRequests(log, httpx.ProblemOnUnmatched(mux))
 }

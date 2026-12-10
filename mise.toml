@@ -15,9 +15,8 @@ dir = "server/internal/apigen"
 run = "go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml"
 
 [tasks."server:gen-check"]
-description = "Fail if generated server code is out of date"
-depends = ["server:gen"]
-run = "git diff --exit-code -- server/internal/apigen || (echo 'Generated code is stale: run `mise run gen` and commit.' >&2; exit 1)"
+description = "Fail if generated server code is missing or out of date (read-only)"
+run = "tools/gen-check.sh server/internal/apigen/apigen.gen.go server/internal/apigen config.yaml ../../../api/public/openapi.yaml"
 
 [tasks."server:fmt"]
 description = "Format Go code"

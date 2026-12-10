@@ -13,8 +13,13 @@ anyone.
   tag publishes **stable**. Users choose their channel (default stable).
 - **Artifacts:** multi-arch server images on GHCR, pinned by digest, plus
   signed binary bundles. Signed with Cosign keyless (pinned workflow
-  identity) with SBOMs and provenance attestations. Channel metadata is
-  signed and expires, which prevents rollback attacks.
+  identity) with SBOMs and provenance attestations.
+- **Channel metadata** is signed, carries a monotonically increasing version
+  number and an expiry date. The updater persists the highest version it
+  has trusted for each channel and rejects anything older or expired. This
+  stops attackers replaying an old, vulnerable release. Restoring the
+  previous local release after a failed update is a separate recovery path
+  and does not use channel metadata.
 - **Server updates** are run by a separate **updater** helper installed next
   to the server. The media server process never gets Docker or root access.
   An admin's Update button asks the updater over authenticated local IPC to

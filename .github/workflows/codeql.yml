@@ -2,7 +2,7 @@ name: codeql
 
 on:
   pull_request:
-    paths: ['server/**', '.github/workflows/codeql.yml']
+    paths: ['server/**', 'mise.toml', '.github/workflows/codeql.yml']
   push:
     branches: [main]
   schedule:

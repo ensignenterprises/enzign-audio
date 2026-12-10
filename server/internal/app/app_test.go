@@ -70,3 +70,25 @@ func TestUnknownRouteIsProblem(t *testing.T) {
 		t.Fatalf("content type %q", ct)
 	}
 }
+
+func TestWrongMethodIs405Problem(t *testing.T) {
+	srv := newServer(t)
+	resp, err := http.Post(srv.URL+APIBase+"/system/health", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("status %d, want 405", resp.StatusCode)
+	}
+	if allow := resp.Header.Get("Allow"); allow == "" {
+		t.Fatal("405 must carry an Allow header")
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
+		t.Fatalf("content type %q", ct)
+	}
+	var p struct{ Status int }
+	if err := json.NewDecoder(resp.Body).Decode(&p); err != nil || p.Status != http.StatusMethodNotAllowed {
+		t.Fatalf("problem body: %+v, %v", p, err)
+	}
+}

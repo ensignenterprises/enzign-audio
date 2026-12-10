@@ -13,10 +13,11 @@ and UDP-blocking networks. tailcat is young and gives no stability
 guarantees. It needs internet access to set up a connection.
 
 ## Decision
-- **Remote access is on by default.** Setup tells the user in one sentence
-  that away-from-home traffic may pass through an encrypted relay whose
-  operator can see that two devices connect and how much data flows, but not
-  what. Users can switch to home-only or use their own relay.
+- **Remote access is on by default**, as an "explained at setup, with an off
+  switch" feature under ADR 0009. Setup tells the user in one sentence that
+  away-from-home traffic may pass through an encrypted relay whose operator
+  can see that two devices connect and how much data flows, but not what.
+  The same screen offers home-only mode and using their own relay.
 - **Pairing:** an admin creates a single-use QR code valid for five minutes.
   It holds a pairing-only tailcat address and a random 128-bit code, and the
   user chooses which profile it's for. The app redeems the code over that

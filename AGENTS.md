@@ -22,9 +22,10 @@ and [docs/roadmap.md](docs/roadmap.md) for what's next.
 These need an accepted decision record (ADR) to change. See [docs/decisions](docs/decisions/).
 
 1. **Privacy.** Library data (files, titles, listening history, transcripts)
-   never leaves the user's devices and server, except through features the
-   user turned on and that are listed in [ADR 0009](docs/decisions/0009-privacy-and-bridges.md).
-   No telemetry, no analytics, no remote logging.
+   never leaves the user's devices and server, except through the features
+   listed in [ADR 0009](docs/decisions/0009-privacy-and-bridges.md). Each is
+   either off until the user turns it on, or explained at setup with an
+   off switch. No telemetry, no analytics, no remote logging.
 2. **No DRM circumvention, ever.** Bridges use official APIs and SDKs only.
 3. **Contract first.** The HTTP API is defined in `api/`, and server stubs and
    app clients are generated from it. Never hand-write a request or response
@@ -101,17 +102,22 @@ Rules:
 
 ## Adding a feature, end to end
 
+Do the steps that apply. Skip parts that don't exist yet: no storage step
+for a feature without data, and no app step until that app exists in `apps/`.
+
 1. If it changes scope, architecture or a non-negotiable, write an ADR first
    and get it accepted.
 2. **Contract:** edit `api/public/openapi.yaml`, then run `mise run gen`.
    Changes are additive within `/api/v1`.
-3. **Server:** add a migration, store, service and handlers in the feature
-   package. Embed its handlers in `internal/app`'s `api` struct, and add the
-   feature to `server/.go-arch-lint.yml`.
-4. **Tests:** service unit tests, store tests against a temp SQLite database,
-   and an HTTP test through the generated router. Use synthetic fixtures only.
-5. **Apps:** regenerate clients, then build the UI in the feature's folder on
-   each platform.
+3. **Server:** create the feature package with a service and handlers. Embed
+   its handlers in `internal/app`'s `api` struct, and add the feature to
+   `server/.go-arch-lint.yml`. If it stores data, add a migration and a `store.go`.
+4. **Tests:** service unit tests and an HTTP test through the generated
+   router; store tests against a temp SQLite database if it stores data.
+   Use synthetic fixtures only.
+5. **Apps (once they exist):** regenerate clients, then build the UI in the
+   feature's folder on each existing platform, or add a roadmap item for
+   platforms you didn't cover.
 6. **Docs:** update `docs/architecture.md` if runtime behaviour changed. Tick
    off or edit the item in `docs/roadmap.md`. Delete any doc your change makes
    stale.
