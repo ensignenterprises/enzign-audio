@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -27,7 +28,9 @@ const busyTimeout = "busy_timeout(10000)"
 // DB is a SQLite pool with exclusive ownership of the server database file.
 type DB struct {
 	*sql.DB
-	lock *flock.Flock
+	bestEffort   *sql.DB
+	bestEffortMu sync.Mutex
+	lock         *flock.Flock
 }
 
 // Open opens a SQLite database, creating it and applying pending migrations.
@@ -105,12 +108,33 @@ func open(path string, source fs.FS) (_ *DB, retErr error) {
 		}
 		return nil, err
 	}
-	return &DB{DB: pool, lock: lock}, nil
+	// WAL mode persists on the file. This pool can use it without setting
+	// journal mode or inheriting the regular pool's writer wait.
+	bestEffort, err := sql.Open("sqlite", fileURI(path, url.Values{
+		"_pragma": {"busy_timeout(0)", "foreign_keys(ON)", "synchronous(FULL)"},
+	}))
+	if err != nil {
+		return nil, fmt.Errorf("open SQLite for best-effort writes: %w", err)
+	}
+	return &DB{DB: pool, bestEffort: bestEffort, lock: lock}, nil
 }
 
-// Close closes the database pool and releases ownership of the database file.
+// Close closes the database pools and releases ownership of the database file.
 func (d *DB) Close() error {
-	return errors.Join(d.DB.Close(), d.lock.Close())
+	if d.bestEffort == nil {
+		return errors.Join(d.DB.Close(), d.lock.Close())
+	}
+	return errors.Join(d.bestEffort.Close(), d.DB.Close(), d.lock.Close())
+}
+
+// ExecBestEffort attempts an optional write without waiting for SQLite's writer
+// lock or another optional write.
+func (d *DB) ExecBestEffort(ctx context.Context, query string, args ...any) {
+	if d.bestEffort == nil || !d.bestEffortMu.TryLock() {
+		return
+	}
+	defer d.bestEffortMu.Unlock()
+	_, _ = d.bestEffort.ExecContext(ctx, query, args...)
 }
 
 // Check verifies that SQLite can read the server's metadata table.
@@ -126,7 +150,7 @@ func lockDatabase(path string) (*flock.Flock, error) {
 		return nil, fmt.Errorf("lock SQLite database: %w", err)
 	}
 	if !locked {
-		return nil, errors.New("SQLite database is already open by another server or restore")
+		return nil, errors.New("SQLite database is already open by another server or maintenance command")
 	}
 	return lock, nil
 }

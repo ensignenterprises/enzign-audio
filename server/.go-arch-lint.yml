@@ -16,6 +16,7 @@ components:
   system:    { in: internal/system }
   library:   { in: internal/library }
   media:     { in: internal/media }
+  household: { in: internal/household }
 commonComponents:
   - platform
   - httpx
@@ -24,13 +25,15 @@ deps:
     mayDependOn: [apigen]
   main:
     # The guarded HTTP integration test decodes generated responses.
-    mayDependOn: [app, apigen]
+    mayDependOn: [app, apigen, household]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, system, library, media]
+    mayDependOn: [apigen, system, library, media, household]
   system:
     mayDependOn: [apigen]
   library:
     mayDependOn: [apigen]
   media:
+    mayDependOn: [apigen]
+  household:
     mayDependOn: [apigen]

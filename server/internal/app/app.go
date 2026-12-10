@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/household"
 	"github.com/ensignenterprises/enzign-audio/server/internal/library"
 	"github.com/ensignenterprises/enzign-audio/server/internal/media"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo"
@@ -27,6 +28,8 @@ type api struct {
 	*system.Handlers
 	*library.HTTPHandlers
 	*media.StreamingHandlers
+	*household.AdminHandlers
+	identities *household.Service
 }
 
 var _ apigen.StrictServerInterface = api{}
@@ -48,13 +51,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		return nil, err
 	}
 
+	identities := household.New(database)
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, func(id string) string { return media.TrackURL(APIBase, id) }),
+		AdminHandlers:     household.NewHandlers(identities),
+		identities:        identities,
 	}, []apigen.StrictMiddlewareFunc{media.PlaybackRequest}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpx.BadRequest,
-		ResponseErrorHandlerFunc: httpx.InternalError,
+		ResponseErrorHandlerFunc: handlerError,
 	})
 
 	mux := http.NewServeMux()
@@ -63,5 +69,5 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		BaseRouter:       mux,
 		ErrorHandlerFunc: httpx.BadRequest,
 	})
-	return &App{Handler: httpx.LogRequests(log, httpx.ProblemOnUnmatched(mux)), library: catalog}, nil
+	return &App{Handler: httpx.LogRequests(log, authorize(mux, identities)), library: catalog}, nil
 }

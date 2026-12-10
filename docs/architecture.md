@@ -31,7 +31,8 @@ and the reasons in [decisions/](decisions/).
     write transactions. Goose applies embedded, numbered SQL migrations at
     startup. The first migration creates `server_meta`. The second creates
     the library catalog and its SQLite FTS5 search index. The third adds
-    detected container and file identity information for playback.
+    detected container and file identity information for playback, and
+    household profiles and device credentials.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -61,6 +62,7 @@ and the reasons in [decisions/](decisions/).
     startup and serves library browse, search and scan status under
     `/api/v1/library`.
   - `internal/media` serves original and transcoded audio under `/api/v1/media`.
+  - `internal/household` manages profiles, roles and device credentials.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -77,8 +79,9 @@ and the reasons in [decisions/](decisions/).
   server process if it tries to open or connect a socket during startup or
   while serving the tested routes. The filter also applies to FFprobe and FFmpeg. With
   FFmpeg and FFprobe available, the test verifies that scans index synthetic
-  music and spoken audio, that those items can be browsed and searched, and
-  that original and transcoded playback complete under the filter.
+  music and spoken audio, that those items can be browsed and searched with a
+  locally issued credential, and that original and transcoded playback
+  complete under the filter.
   The test first verifies the filter with a deliberate socket attempt. It
   skips when the kernel cannot apply the filter, except in CI, where that
   fails the test.
@@ -88,6 +91,45 @@ and the reasons in [decisions/](decisions/).
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
   fixture sources change. An always-run `gate` job is the required check.
+
+## Household access
+
+With the server stopped, run
+`enzign-audio admin create --name 'Household Admin' --device-name 'Setup Terminal'`
+on the server. Use the same `--data-dir` or `ENZIGN_AUDIO_DATA_DIR` as the
+server. The command takes the same exclusive database lock as the server
+and creates the first administrator and its device in one transaction. It
+prints the bearer credential to standard output before committing and rolls
+back if output fails. With the server stopped, run `enzign-audio household list`
+to find profile and device IDs in JSON. To replace a lost credential, use
+`enzign-audio device issue --profile ID --name 'Device Name'` with the
+profile ID from that listing.
+
+The server defaults to plain HTTP on `127.0.0.1:8090`. Binding to a
+non-loopback address requires `-insecure-lan-http` or
+`ENZIGN_AUDIO_INSECURE_LAN_HTTP=1`. The server warns at startup because
+network traffic, including bearer credentials, is unencrypted. The HTTP
+server allows up to 30 seconds to read a request, including its body.
+
+Send device credentials in the `Authorization: Bearer` header. Health and
+system info are public. All other `/api/v1` requests require a valid device
+credential. Administrators manage profiles through `/api/v1/profiles`, list
+and revoke devices through `/api/v1/devices`, and start library scans.
+Members can browse and search the catalog and check scan status.
+Requests without a valid device get HTTP 401. Members get HTTP 403 on
+administrator operations.
+
+The server stores a SHA-256 hash of each credential and checks the profile's
+current role on each request. Administrator writes recheck the role and
+credential in the transaction that performs the write or starts the scan.
+If either has changed and no longer grants access, the write returns HTTP 403.
+A device has a human-readable name and a last-seen timestamp refreshed at
+most once per minute when SQLite can accept the write immediately.
+Revocation blocks subsequent requests and keeps the device visible in the
+administrator's list. Deleting a profile also deletes its device credentials.
+SQLite rejects deletions, demotions, and revocations that would leave the
+household without an active administrator credential. The API returns HTTP
+409 for these conflicts.
 
 ## Library
 
@@ -151,10 +193,7 @@ a `Location` for status. Pass `?full=true` when starting a full scan. Status
 reports discovered candidates while the walk runs, catalog changes as each
 batch commits, and unavailable roots. It lists roots held back from pruning
 in `suspectRoots` with their opaque IDs and the previous and discovered
-counts. The server keeps the latest 16 scan statuses in memory. Scan
-requests are intended for the local administrator.
-The server defaults to `127.0.0.1:8090` and currently accepts requests
-without profiles or roles.
+counts. The server keeps the latest 16 scan statuses in memory.
 
 ## Playback
 

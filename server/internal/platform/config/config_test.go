@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -29,11 +30,12 @@ func TestDefaults(t *testing.T) {
 
 func TestPrecedence(t *testing.T) {
 	e := env(map[string]string{
-		"ENZIGN_AUDIO_LISTEN":    "0.0.0.0:9000",
-		"ENZIGN_AUDIO_DATA_DIR":  "/srv/env",
-		"ENZIGN_AUDIO_LOG_LEVEL": "debug",
-		"ENZIGN_AUDIO_FFPROBE":   "/srv/env/ffprobe",
-		"ENZIGN_AUDIO_FFMPEG":    "/srv/env/ffmpeg",
+		"ENZIGN_AUDIO_LISTEN":            "0.0.0.0:9000",
+		"ENZIGN_AUDIO_INSECURE_LAN_HTTP": "1",
+		"ENZIGN_AUDIO_DATA_DIR":          "/srv/env",
+		"ENZIGN_AUDIO_LOG_LEVEL":         "debug",
+		"ENZIGN_AUDIO_FFPROBE":           "/srv/env/ffprobe",
+		"ENZIGN_AUDIO_FFMPEG":            "/srv/env/ffmpeg",
 	})
 	c, err := Load([]string{"-data-dir", "/srv/flag"}, e)
 	if err != nil {
@@ -63,6 +65,29 @@ func TestPrecedence(t *testing.T) {
 	}
 	if c.FFmpeg != "/srv/flag/ffmpeg" {
 		t.Errorf("ffmpeg flag should beat env: got %q", c.FFmpeg)
+	}
+}
+
+func TestPlaintextListenRequiresLoopbackOrOptIn(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:8090", "127.255.0.1:8090", "[::1]:8090"} {
+		cfg, err := Load([]string{"-listen", addr}, env(nil))
+		if err != nil || !cfg.ListenOnLoopback() || cfg.InsecureLANHTTP {
+			t.Errorf("loopback listener %q was not allowed by default: %v", addr, err)
+		}
+	}
+	for _, addr := range []string{":8090", "0.0.0.0:8090", "[::]:8090", "192.0.2.1:8090", "[2001:db8::1]:8090"} {
+		args := []string{"-listen", addr}
+		if _, err := Load(args, env(nil)); err == nil || !strings.Contains(err.Error(), "-insecure-lan-http") {
+			t.Errorf("non-loopback listener %q was not rejected with opt-in instructions: %v", addr, err)
+		}
+		cfg, err := Load(append(args, "-insecure-lan-http"), env(nil))
+		if err != nil || cfg.ListenOnLoopback() || !cfg.InsecureLANHTTP {
+			t.Errorf("explicitly opted-in listener %q was not allowed: %v", addr, err)
+		}
+		optIn := env(map[string]string{"ENZIGN_AUDIO_INSECURE_LAN_HTTP": "1", "ENZIGN_AUDIO_LISTEN": addr})
+		if _, err := Load([]string{"-insecure-lan-http=false"}, optIn); err == nil {
+			t.Errorf("listener %q was allowed despite explicit opt-out", addr)
+		}
 	}
 }
 

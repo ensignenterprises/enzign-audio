@@ -59,6 +59,7 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
+	token := firstAdminToken(t, database)
 	var logs bytes.Buffer
 	application, err := New(t.Context(), cfg, slog.New(slog.NewTextHandler(&logs, nil)), database)
 	if err != nil {
@@ -67,57 +68,57 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 	t.Cleanup(func() { _ = application.Close(t.Context()) })
 
 	var accepted apigen.LibraryScan
-	headers := libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &accepted, fixtures)
+	headers := libraryRequest(t, application, token, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &accepted, fixtures)
 	location := headers.Get("Location")
 	if accepted.State != apigen.Running || accepted.Id == "" || location != APIBase+"/library/scans/"+accepted.Id {
 		t.Fatalf("accepted = %+v, location = %q", accepted, location)
 	}
-	finished := waitLibraryScan(t, application, location, fixtures)
+	finished := waitLibraryScan(t, application, token, location, fixtures)
 	if finished.State != apigen.Completed || finished.Added+finished.Unchanged != 4 || finished.Skipped != 1 {
 		t.Fatalf("finished = %+v", finished)
 	}
 
 	var full apigen.LibraryScan
-	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans?full=true", http.StatusAccepted, &full, fixtures)
-	full = waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	headers = libraryRequest(t, application, token, http.MethodPost, APIBase+"/library/scans?full=true", http.StatusAccepted, &full, fixtures)
+	full = waitLibraryScan(t, application, token, headers.Get("Location"), fixtures)
 	if full.State != apigen.Completed || full.Updated != 4 || full.Unchanged != 0 || full.Discovered == nil || *full.Discovered != 5 {
 		t.Fatalf("full scan = %+v", full)
 	}
 
 	var albums apigen.LibraryAlbumPage
-	libraryRequest(t, application, http.MethodGet, APIBase+"/library/albums?limit=1", http.StatusOK, &albums, fixtures)
+	libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/albums?limit=1", http.StatusOK, &albums, fixtures)
 	if len(albums.Items) != 1 || albums.Items[0].Title != "A Different Album" || albums.NextOffset == nil || *albums.NextOffset != 1 {
 		t.Fatalf("first album page = %+v", albums)
 	}
 	albums = apigen.LibraryAlbumPage{}
-	libraryRequest(t, application, http.MethodGet, APIBase+"/library/albums?limit=1&offset=1", http.StatusOK, &albums, fixtures)
+	libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/albums?limit=1&offset=1", http.StatusOK, &albums, fixtures)
 	if len(albums.Items) != 1 || albums.Items[0].Title != "Fixture Album" || albums.NextOffset != nil {
 		t.Fatalf("second album page = %+v", albums)
 	}
 	var album apigen.LibraryAlbumDetail
-	libraryRequest(t, application, http.MethodGet, APIBase+"/library/albums/"+albums.Items[0].Id, http.StatusOK, &album, fixtures)
+	libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/albums/"+albums.Items[0].Id, http.StatusOK, &album, fixtures)
 	if len(album.Tracks) != 2 || !album.Album.HasCover || album.Tracks[0].Id == "" || album.Tracks[0].Chapters == nil ||
 		album.Tracks[0].Title != "Échos de 東京" || album.Tracks[0].TrackNumber == nil || *album.Tracks[0].TrackNumber != 3 {
 		t.Fatalf("album = %+v", album)
 	}
 	var artists apigen.LibraryArtistPage
-	libraryRequest(t, application, http.MethodGet, APIBase+"/library/artists", http.StatusOK, &artists, fixtures)
+	libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/artists", http.StatusOK, &artists, fixtures)
 	if len(artists.Items) != 2 || artists.Items[0].Name != "Fixture Artist" || artists.Items[1].Name != "Fixture Ensemble" {
 		t.Fatalf("artists = %+v", artists)
 	}
 	var books apigen.LibraryBookPage
-	libraryRequest(t, application, http.MethodGet, APIBase+"/library/books", http.StatusOK, &books, fixtures)
+	libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/books", http.StatusOK, &books, fixtures)
 	if len(books.Items) != 1 || books.Items[0].Title != "Synthetic Story" {
 		t.Fatalf("books = %+v", books)
 	}
 	var book apigen.LibraryBookDetail
-	libraryRequest(t, application, http.MethodGet, APIBase+"/library/books/"+books.Items[0].Id, http.StatusOK, &book, fixtures)
+	libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/books/"+books.Items[0].Id, http.StatusOK, &book, fixtures)
 	if len(book.Parts) != 1 || len(book.Parts[0].Chapters) != 2 || book.Parts[0].Chapters[1].Title != "夜明け" || book.Parts[0].Chapters[1].StartMs != 1500 {
 		t.Fatalf("book = %+v", book)
 	}
 	for query, wantCount := range map[string]int{"echos albu": 2, "fixture ensemble": 2, "東京": 2, "narr": 1, "synthetic": 1, `no" OR echos`: 0} {
 		var matches apigen.LibrarySearchPage
-		libraryRequest(t, application, http.MethodGet, APIBase+"/library/search?q="+url.QueryEscape(query), http.StatusOK, &matches, fixtures)
+		libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/search?q="+url.QueryEscape(query), http.StatusOK, &matches, fixtures)
 		if matches.Items == nil || len(matches.Items) != wantCount {
 			t.Fatalf("search %q = %+v, want %d hits", query, matches, wantCount)
 		}
@@ -130,11 +131,13 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 	}
 	mp3 := filepath.Join(music, "Original", "one.mp3")
 	t.Run("original audio", func(t *testing.T) {
-		testDirectMedia(t, application, album.Tracks[0], mp3)
-		testDirectMedia(t, application, book.Parts[0], filepath.Join(spoken, "story.m4b"))
+		testDirectMedia(t, withToken(application, token), album.Tracks[0], mp3)
+		testDirectMedia(t, withToken(application, token), book.Parts[0], filepath.Join(spoken, "story.m4b"))
 	})
-	t.Run("transcoded audio", func(t *testing.T) { testTranscodedMedia(t, application, album.Tracks[0].MediaUrl, ffprobe) })
-	t.Run("file replaced", func(t *testing.T) { testSwappedMedia(t, application, album.Tracks[0].MediaUrl, mp3) })
+	t.Run("transcoded audio", func(t *testing.T) {
+		testTranscodedMedia(t, withToken(application, token), album.Tracks[0].MediaUrl, ffprobe)
+	})
+	t.Run("file replaced", func(t *testing.T) { testSwappedMedia(t, withToken(application, token), album.Tracks[0].MediaUrl, mp3) })
 
 	// Empty the music root in place to exercise the removal guard through
 	// the generated HTTP router.
@@ -147,25 +150,28 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &accepted, fixtures)
-	guarded := waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	headers = libraryRequest(t, application, token, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &accepted, fixtures)
+	guarded := waitLibraryScan(t, application, token, headers.Get("Location"), fixtures)
 	if guarded.State != apigen.Completed || guarded.Removed != 0 || len(guarded.SuspectRoots) != 1 {
 		t.Fatalf("suspect root scan = %+v", guarded)
 	}
 	if root := guarded.SuspectRoots[0]; root.RootId == "" || root.PreviouslyCataloged != 3 || root.Discovered != 0 {
 		t.Fatalf("suspect root = %+v", root)
 	}
-	libraryRequest(t, application, http.MethodGet, APIBase+"/library/albums/"+album.Album.Id, http.StatusOK, &album, fixtures)
+	libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/albums/"+album.Album.Id, http.StatusOK, &album, fixtures)
 	if album.Album.TrackCount != 2 {
 		t.Fatalf("suspect root album = %+v", album)
 	}
-	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans?acceptLargeRemovals=true", http.StatusAccepted, &accepted, fixtures)
-	pruned := waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	headers = libraryRequest(t, application, token, http.MethodPost, APIBase+"/library/scans?acceptLargeRemovals=true", http.StatusAccepted, &accepted, fixtures)
+	pruned := waitLibraryScan(t, application, token, headers.Get("Location"), fixtures)
 	if pruned.State != apigen.Completed || pruned.Removed != 3 || pruned.Unchanged != 1 || len(pruned.SuspectRoots) != 0 {
 		t.Fatalf("accepted large removal = %+v", pruned)
 	}
 	if err := application.Close(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), token) {
+		t.Fatal("request logs exposed the device credential")
 	}
 	for _, secret := range []string{fixtures, "Échos de 東京", "Synthetic Story"} {
 		if strings.Contains(logs.String(), secret) {
@@ -176,6 +182,7 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 
 func TestLibraryProblemResponses(t *testing.T) {
 	srv, database := newServer(t)
+	token := firstAdminToken(t, database)
 	for _, tc := range []struct {
 		path string
 		code int
@@ -191,7 +198,7 @@ func TestLibraryProblemResponses(t *testing.T) {
 		{"/library/scans/unknown", http.StatusNotFound},
 	} {
 		var problem apigen.Problem
-		status, header := getJSON(t, srv.URL+APIBase+tc.path, &problem)
+		status, header := getJSON(t, srv.URL+APIBase+tc.path, token, &problem)
 		if status != tc.code || problem.Status != status || problem.Title == "" || header.Get("Content-Type") != "application/problem+json" {
 			t.Fatalf("%s: status %d, headers %v, body %+v", tc.path, status, header, problem)
 		}
@@ -200,16 +207,18 @@ func TestLibraryProblemResponses(t *testing.T) {
 		t.Fatal(err)
 	}
 	var problem apigen.Problem
-	status, header := getJSON(t, srv.URL+APIBase+"/library/albums", &problem)
+	status, header := getJSON(t, srv.URL+APIBase+"/library/albums", token, &problem)
 	if status != http.StatusInternalServerError || problem.Status != status || header.Get("Content-Type") != "application/problem+json" {
 		t.Fatalf("closed database: status %d, headers %v, body %+v", status, header, problem)
 	}
 }
 
-func libraryRequest(t *testing.T, handler http.Handler, method, path string, status int, into any, privatePath string) http.Header {
+func libraryRequest(t *testing.T, handler http.Handler, token, method, path string, status int, into any, privatePath string) http.Header {
 	t.Helper()
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), method, path, nil))
+	req := httptest.NewRequestWithContext(t.Context(), method, path, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	handler.ServeHTTP(w, req)
 	if w.Code != status {
 		t.Fatalf("%s %s: got %d, want %d, body %s", method, path, w.Code, status, w.Body)
 	}
@@ -222,7 +231,7 @@ func libraryRequest(t *testing.T, handler http.Handler, method, path string, sta
 	return w.Header()
 }
 
-func waitLibraryScan(t *testing.T, handler http.Handler, location, privatePath string) apigen.LibraryScan {
+func waitLibraryScan(t *testing.T, handler http.Handler, token, location, privatePath string) apigen.LibraryScan {
 	t.Helper()
 	timeout := time.NewTimer(10 * time.Second)
 	defer timeout.Stop()
@@ -230,7 +239,7 @@ func waitLibraryScan(t *testing.T, handler http.Handler, location, privatePath s
 	defer ticker.Stop()
 	for {
 		var scan apigen.LibraryScan
-		libraryRequest(t, handler, http.MethodGet, location, http.StatusOK, &scan, privatePath)
+		libraryRequest(t, handler, token, http.MethodGet, location, http.StatusOK, &scan, privatePath)
 		if scan.State != apigen.Running {
 			return scan
 		}

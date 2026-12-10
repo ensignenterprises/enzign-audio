@@ -148,21 +148,24 @@ func TestQuickTimeAACTranscodesForMP4Clients(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = application.Close(t.Context()) })
+	token := firstAdminToken(t, database)
 
 	var scan apigen.LibraryScan
-	headers := libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &scan, root)
-	waitLibraryScan(t, application, headers.Get("Location"), root)
+	headers := libraryRequest(t, application, token, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &scan, root)
+	waitLibraryScan(t, application, token, headers.Get("Location"), root)
 	var hits apigen.LibrarySearchPage
-	libraryRequest(t, application, http.MethodGet, APIBase+"/library/search?q=quicktime", http.StatusOK, &hits, root)
+	libraryRequest(t, application, token, http.MethodGet, APIBase+"/library/search?q=quicktime", http.StatusOK, &hits, root)
 	if len(hits.Items) != 1 {
 		t.Fatalf("got %d QuickTime search results", len(hits.Items))
 	}
 	mediaURL := hits.Items[0].MediaUrl
-	direct := mediaRequest(t, application, http.MethodGet, mediaURL+"?formats=mov:aac", nil, http.StatusOK)
+	// Playback needs a device credential like every other library route.
+	assertMediaProblem(t, mediaRequest(t, application, http.MethodGet, mediaURL, nil, http.StatusUnauthorized), http.StatusUnauthorized)
+	direct := mediaRequest(t, withToken(application, token), http.MethodGet, mediaURL+"?formats=mov:aac", nil, http.StatusOK)
 	if direct.Header().Get("Content-Type") != "video/quicktime" || direct.Header().Get("Accept-Ranges") != "bytes" {
 		t.Fatalf("original QuickTime headers = %v", direct.Header())
 	}
-	transcoded := mediaRequest(t, application, http.MethodGet, mediaURL+"?formats=mp4:aac", nil, http.StatusOK)
+	transcoded := mediaRequest(t, withToken(application, token), http.MethodGet, mediaURL+"?formats=mp4:aac", nil, http.StatusOK)
 	if transcoded.Header().Get("Content-Type") != "audio/mp4" || transcoded.Header().Get("Accept-Ranges") != "none" ||
 		!bytes.Contains(transcoded.Body.Bytes(), []byte("moof")) {
 		t.Fatalf("expected fragmented MP4, got headers %v and %d bytes", transcoded.Header(), transcoded.Body.Len())
@@ -261,4 +264,14 @@ func assertMediaProblem(t *testing.T, w *httptest.ResponseRecorder, status int) 
 		w.Header().Get("Content-Type") != "application/problem+json" {
 		t.Fatalf("invalid problem response: %v, headers %v, body %q", err, w.Header(), w.Body.Bytes())
 	}
+}
+
+// withToken adds a device credential to requests that don't carry one.
+func withToken(next http.Handler, token string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		next.ServeHTTP(w, r)
+	})
 }

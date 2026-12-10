@@ -39,7 +39,11 @@ func WriteProblem(w http.ResponseWriter, p apigen.Problem) {
 }
 
 // BadRequest reports a request the contract layer could not parse.
-func BadRequest(w http.ResponseWriter, _ *http.Request, _ error) {
+func BadRequest(w http.ResponseWriter, _ *http.Request, err error) {
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		WriteProblem(w, NewProblem(http.StatusRequestEntityTooLarge, "", ""))
+		return
+	}
 	problem := NewProblem(http.StatusBadRequest, "", "")
 	detail := "The request does not match the API contract."
 	problem.Detail = &detail

@@ -63,7 +63,7 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 	ctx, cancel := context.WithCancel(ctx)
 	s := &Service{store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel}
 	if len(active) > 0 {
-		_, _ = s.startScan(scanOptions{})
+		_, _ = s.startScan(ctx, scanOptions{})
 	}
 	return s, nil
 }
@@ -85,11 +85,16 @@ func (s *Service) Close(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) startScan(options scanOptions) (apigen.LibraryScan, error) {
+func (s *Service) startScan(ctx context.Context, options scanOptions) (apigen.LibraryScan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
 		return apigen.LibraryScan{}, errScanUnavailable
+	}
+	// The admin recheck holds the writer lock while this request waits for mu.
+	// Check for cancellation at registration before creating or joining a job.
+	if err := ctx.Err(); err != nil {
+		return apigen.LibraryScan{}, err
 	}
 	if s.done != nil {
 		return s.scans[len(s.scans)-1], nil

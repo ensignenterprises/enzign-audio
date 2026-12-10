@@ -159,7 +159,7 @@ func TestUnreadableFileDoesNotBlockPruning(t *testing.T) {
 	if err := os.Remove(deleted); err != nil {
 		t.Fatal(err)
 	}
-	started, err := svc.startScan(scanOptions{full: true}) // re-probe even unchanged files
+	started, err := svc.startScan(t.Context(), scanOptions{full: true}) // re-probe even unchanged files
 	if err != nil {
 		t.Fatal(err)
 	}
