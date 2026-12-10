@@ -21,18 +21,26 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:], os.Getenv); err != nil {
 		fmt.Fprintln(os.Stderr, "enzign-audio:", err)
 		os.Exit(1)
 	}
 }
 
-func run() (retErr error) {
-	cfg, err := config.Load(os.Args[1:], os.Getenv)
+func run(args []string, getenv func(string) string) (retErr error) {
+	cfg, err := config.Load(args, getenv)
 	if err != nil {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
+
+	// Bind before opening the database: a server that can't listen must exit
+	// without migrating, so the previous version can still start.
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ln.Close() }()
 
 	database, err := db.Open(filepath.Join(cfg.DataDir, "enzign-audio.db"))
 	if err != nil {
@@ -43,10 +51,6 @@ func run() (retErr error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	ln, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		return err
-	}
 	srv := &http.Server{
 		Handler:           app.New(cfg, log, database),
 		ReadHeaderTimeout: 10 * time.Second,

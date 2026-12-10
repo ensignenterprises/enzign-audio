@@ -28,9 +28,15 @@ and the reasons in [decisions/](decisions/).
   - Before upgrading an existing schema, the server writes a standalone SQLite
     snapshot to `<data-dir>/backups/` with the UTC timestamp and both migration
     versions in its name. It keeps three snapshots and stops startup if it can't
-    save the current schema. With the server stopped, `db.Restore(snapshot,
-    dbPath)` restores the previous schema and data using SQLite's backup API.
-    The server and restore helper use a lock file for exclusive ownership.
+    save the current schema. Old snapshots are pruned only after a migration
+    succeeds. If a migration fails, startup restores the snapshot it just took
+    and exits, leaving the database at the previous version. With the server
+    stopped, `db.Restore(snapshot, dbPath)` verifies the snapshot and swaps it
+    in, moving the current database and its sidecar files aside, so it works
+    even when the current file is damaged. The server and restore helper lock
+    the symlink-resolved path for exclusive ownership. The database files are
+    readable only by the server's user. The server binds its port before
+    opening the database, so a failed start never migrates it.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/app` wires features into the generated router.

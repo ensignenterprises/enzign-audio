@@ -1,0 +1,27 @@
+package main
+
+import (
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// A server that can't bind its port must exit before touching the database,
+// so a failed upgrade never leaves the schema migrated.
+func TestRunDoesNotOpenDatabaseWhenListenFails(t *testing.T) {
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = busy.Close() }()
+	dataDir := filepath.Join(t.TempDir(), "data")
+	err = run([]string{"-listen", busy.Addr().String(), "-data-dir", dataDir}, func(string) string { return "" })
+	if err == nil {
+		t.Fatal("run succeeded on a busy port")
+	}
+	if _, err := os.Stat(dataDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("data directory touched after listen failed: %v", err)
+	}
+}

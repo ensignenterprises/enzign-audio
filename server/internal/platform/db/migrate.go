@@ -22,10 +22,13 @@ func migrationProvider(pool *sql.DB, source fs.FS) (*goose.Provider, error) {
 	)
 }
 
-func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) error {
+// migrate applies pending migrations. When it snapshots an existing database
+// first, it returns the snapshot's path, also on failure, so the caller can
+// roll back.
+func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) (snapshot string, _ error) {
 	provider, err := migrationProvider(pool, source)
 	if err != nil {
-		return fmt.Errorf("load SQLite migrations: %w", err)
+		return "", fmt.Errorf("load SQLite migrations: %w", err)
 	}
 	sources := provider.ListSources()
 	target := sources[len(sources)-1].Version
@@ -37,26 +40,32 @@ func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) error
 		EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?),
 		EXISTS (SELECT 1 FROM sqlite_schema WHERE name <> ? AND name NOT GLOB 'sqlite_*')`,
 		versionTable, versionTable).Scan(&tracked, &hasSchema); err != nil {
-		return fmt.Errorf("inspect SQLite schema: %w", err)
+		return "", fmt.Errorf("inspect SQLite schema: %w", err)
 	}
 	var current int64
 	if tracked {
 		current, err = provider.GetDBVersion(ctx)
 		if err != nil {
-			return fmt.Errorf("read SQLite migration version: %w", err)
+			return "", fmt.Errorf("read SQLite migration version: %w", err)
 		}
 	}
 	if current > target {
-		return fmt.Errorf("SQLite schema version %d is newer than supported version %d", current, target)
+		return "", fmt.Errorf("SQLite schema version %d is newer than supported version %d", current, target)
 	}
+	dir := filepath.Join(filepath.Dir(path), "backups")
 	if target > current && (current > 0 || hasSchema) {
-		dir := filepath.Join(filepath.Dir(path), "backups")
-		if err := snapshotBeforeMigration(ctx, pool, dir, current, target); err != nil {
-			return fmt.Errorf("snapshot SQLite database before migrating from version %d to %d: %w", current, target, err)
+		snapshot, err = snapshotBeforeMigration(ctx, pool, dir, current, target)
+		if err != nil {
+			return "", fmt.Errorf("snapshot SQLite database before migrating from version %d to %d: %w", current, target, err)
 		}
 	}
 	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("migrate SQLite database: %w", err)
+		return snapshot, fmt.Errorf("migrate SQLite database: %w", err)
 	}
-	return nil
+	if snapshot != "" {
+		if err := pruneSnapshots(dir, filepath.Base(snapshot)); err != nil {
+			return "", err
+		}
+	}
+	return "", nil
 }

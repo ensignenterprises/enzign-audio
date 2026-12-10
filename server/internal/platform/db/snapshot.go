@@ -18,13 +18,16 @@ const (
 	keepSnapshots  = 3
 )
 
-func snapshotBeforeMigration(ctx context.Context, pool *sql.DB, dir string, from, to int64) error {
+// snapshotBeforeMigration writes a consistent copy of the database into dir
+// and returns its path. It doesn't prune: old snapshots are pruned only after
+// the migration succeeds, so failed retries can't evict the rollback point.
+func snapshotBeforeMigration(ctx context.Context, pool *sql.DB, dir string, from, to int64) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return "", err
 	}
 	staged, err := os.CreateTemp(dir, ".snapshot-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = os.Remove(staged.Name()) }()
 
@@ -35,23 +38,24 @@ func snapshotBeforeMigration(ctx context.Context, pool *sql.DB, dir string, from
 		syncErr = staged.Sync()
 	}
 	if err := errors.Join(vacuumErr, syncErr, staged.Close()); err != nil {
-		return err
+		return "", err
 	}
 	stamp := time.Now().UTC().Format(snapshotTime)
 	name := fmt.Sprintf("%s%s-v%d-to-v%d.db", snapshotPrefix, stamp, from, to)
-	if err := os.Rename(staged.Name(), filepath.Join(dir, name)); err != nil {
-		return err
+	snapshot := filepath.Join(dir, name)
+	if err := os.Rename(staged.Name(), snapshot); err != nil {
+		return "", err
 	}
-	if err := syncSnapshotDirectory(dir); err != nil {
-		return err
+	if err := syncDirectory(dir); err != nil {
+		return "", err
 	}
-	if err := syncSnapshotDirectory(filepath.Dir(dir)); err != nil {
-		return err
+	if err := syncDirectory(filepath.Dir(dir)); err != nil {
+		return "", err
 	}
-	return pruneSnapshots(dir, name)
+	return snapshot, nil
 }
 
-func syncSnapshotDirectory(path string) error {
+func syncDirectory(path string) error {
 	if runtime.GOOS == "windows" {
 		// Windows does not support syncing directory handles with File.Sync.
 		return nil

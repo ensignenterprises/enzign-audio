@@ -11,10 +11,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
 )
 
 //go:embed migrations/*.sql
@@ -45,6 +47,10 @@ func open(path string, source fs.FS) (_ *DB, retErr error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create database directory: %w", err)
 	}
+	// Lock the real file, so a symlinked path can't take a second lock.
+	if path, err = canonicalPath(path); err != nil {
+		return nil, fmt.Errorf("resolve database path: %w", err)
+	}
 	lock, err := lockDatabase(path)
 	if err != nil {
 		return nil, err
@@ -54,6 +60,10 @@ func open(path string, source fs.FS) (_ *DB, retErr error) {
 			retErr = errors.Join(retErr, lock.Close())
 		}
 	}()
+
+	if err := protectFiles(path); err != nil {
+		return nil, fmt.Errorf("restrict database permissions: %w", err)
+	}
 
 	pool, err := sql.Open("sqlite", fileURI(path, url.Values{
 		"_pragma": {busyTimeout, "journal_mode(WAL)", "foreign_keys(ON)", "synchronous(FULL)"},
@@ -77,8 +87,17 @@ func open(path string, source fs.FS) (_ *DB, retErr error) {
 	if journalMode != "wal" {
 		return nil, fmt.Errorf("open SQLite in WAL mode: SQLite reported %q", journalMode)
 	}
-	if err := migrate(ctx, pool, path, source); err != nil {
-		return nil, err
+	if snapshot, err := migrate(ctx, pool, path, source); err != nil {
+		if snapshot == "" {
+			return nil, err
+		}
+		// Put the database back the way it was, so the previous version can
+		// start and a retry snapshots the same state again.
+		closeErr := pool.Close()
+		if restoreErr := restoreSnapshot(snapshot, path, false); restoreErr != nil {
+			return nil, errors.Join(err, closeErr, fmt.Errorf("roll back failed migration (snapshot kept): %w", restoreErr))
+		}
+		return nil, errors.Join(err, closeErr, os.Remove(snapshot))
 	}
 	return &DB{DB: pool, lock: lock}, nil
 }
@@ -104,6 +123,64 @@ func lockDatabase(path string) (*flock.Flock, error) {
 		return nil, errors.New("SQLite database is already open by another server or restore")
 	}
 	return lock, nil
+}
+
+// canonicalPath resolves symlinks in path. If the file doesn't exist yet, it
+// resolves its directory instead. A dangling symlink is rejected.
+func canonicalPath(path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return resolved, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if info, lerr := os.Lstat(path); lerr == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return "", errors.New("database path is a symlink to a missing file")
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, filepath.Base(path)), nil
+}
+
+// protectFiles makes the database and its sidecars readable only by the
+// server's user, even inside a shared data directory. SQLite gives new
+// sidecars the database file's permissions.
+func protectFiles(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // configured data directory
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		return nil // Windows ignores Unix permission bits; ACLs come from the directory.
+	}
+	for _, sidecar := range sidecars {
+		info, err := os.Lstat(path + sidecar)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 {
+			if err := os.Chmod(path+sidecar, 0o600); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func fileURI(path string, options url.Values) string {
