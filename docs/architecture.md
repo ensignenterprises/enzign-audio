@@ -208,7 +208,10 @@ profile.
 
 Album tracks, book parts and search results include a server-relative
 `mediaUrl`. GET streams the selected audio. HEAD returns representation
-headers without starting FFmpeg. Playback opens the indexed file through
+headers without starting FFmpeg. GET and HEAD accept an omitted or zero
+`Content-Length`. A nonzero length or any `Transfer-Encoding` returns 400
+and closes the HTTP/1.x connection after the response.
+Playback opens the indexed file through
 `os.Root`, checks the opened file's identity and timestamps against the
 catalog, and checks size, modification time and the filesystem change
 token where available before and after each read. Missing files return 404.
