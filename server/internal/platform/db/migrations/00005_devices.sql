@@ -22,9 +22,11 @@ CREATE TABLE remote_identity (
     -- Text form: privkey:<64 hex digits>.
     node_private TEXT NOT NULL CHECK (length(node_private) = 72 AND node_private GLOB 'privkey:*'),
     preshared_key BLOB NOT NULL CHECK (length(preshared_key) = 32),
-    -- The public relay region picked at first start, reused so the address
-    -- apps saved keeps working. NULL until then, or with a custom relay.
-    derp_region_id INTEGER CHECK (derp_region_id > 0),
+    -- The public relay region picked at first start, as tailcfg.DERPRegion
+    -- JSON. Reusing it keeps the address apps saved byte-for-byte the same,
+    -- because tailcat addresses embed the region's nodes but not its ID.
+    -- NULL until then, or with a custom relay.
+    derp_region TEXT CHECK (json_valid(derp_region)),
     created_at_ms INTEGER NOT NULL
 ) STRICT;
 

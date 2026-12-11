@@ -83,6 +83,10 @@ func TestAdminSocketRefusesLiveOrForeignFiles(t *testing.T) {
 	if _, err := listen("unix", adminSocket(dataDir)); err == nil || !strings.Contains(err.Error(), "in use") {
 		t.Fatalf("second server took the live socket: %v", err)
 	}
+	// The refused server left the first one's socket in place and reachable.
+	if out, err := admin(dataDir, "devices"); err != nil || !strings.Contains(out, "No paired devices") {
+		t.Fatalf("first server's socket after a refused start: %q, %v", out, err)
+	}
 
 	other := t.TempDir()
 	path := adminSocket(other)

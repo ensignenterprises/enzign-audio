@@ -1776,6 +1776,20 @@ func (response StartLibraryScan400ApplicationProblemPlusJSONResponse) VisitStart
 	return err
 }
 
+type StartLibraryScan403ApplicationProblemPlusJSONResponse Problem
+
+func (response StartLibraryScan403ApplicationProblemPlusJSONResponse) VisitStartLibraryScanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartLibraryScan503ApplicationProblemPlusJSONResponse Problem
 
 func (response StartLibraryScan503ApplicationProblemPlusJSONResponse) VisitStartLibraryScanResponse(w http.ResponseWriter) error {

@@ -82,7 +82,7 @@ func TestDevicesSchemaConstraints(t *testing.T) {
 		}
 	}
 
-	const identity = `INSERT INTO remote_identity (id, node_private, preshared_key, derp_region_id, created_at_ms) VALUES (?, ?, ?, ?, 1)`
+	const identity = `INSERT INTO remote_identity (id, node_private, preshared_key, derp_region, created_at_ms) VALUES (?, ?, ?, ?, 1)`
 	psk := make([]byte, 32)
 	for _, tc := range []struct {
 		label  string
@@ -94,7 +94,7 @@ func TestDevicesSchemaConstraints(t *testing.T) {
 		{"second row", 2, testNodePrivate, psk, nil},
 		{"public key as private", 1, testNodeKey, psk, nil},
 		{"short pre-shared key", 1, testNodePrivate, psk[:16], nil},
-		{"zero region", 1, testNodePrivate, psk, 0},
+		{"region that is not JSON", 1, testNodePrivate, psk, "{"},
 	} {
 		if _, err := database.ExecContext(ctx, identity, tc.id, tc.key, tc.psk, tc.region); err == nil {
 			t.Fatalf("accepted %s", tc.label)

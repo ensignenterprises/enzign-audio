@@ -21,12 +21,12 @@ import (
 
 // node is the main tailcat listener. It admits only paired devices.
 type node struct {
-	ts       *tailcat.Server
-	ln       *trackingListener
-	http     *http.Server
-	addr     string
-	regionID tailcfg.DERPRegionID
-	served   chan struct{} // closed when http.Serve returns
+	ts     *tailcat.Server
+	ln     *trackingListener
+	http   *http.Server
+	addr   string
+	region *tailcfg.DERPRegion
+	served chan struct{} // closed when http.Serve returns
 }
 
 var errClosed = fmt.Errorf("%w: the server is shutting down", ErrUnavailable)
@@ -51,11 +51,14 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 	if err != nil {
 		return nil, err
 	}
+	region, err := s.region(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	ts := &tailcat.Server{
 		Key:          id.key,
 		PresharedKey: id.psk,
-		Region:       s.opts.Region,
-		RegionID:     id.regionID,
+		Region:       region,
 		Logf:         s.tailcatLogf(),
 		AllowClient:  s.allowClient,
 	}
@@ -65,16 +68,11 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	addr := string(ts.TailcatAddr())
-	n = &node{ts: ts, ln: newTrackingListener(ln, ts), addr: addr, regionID: regionOf(addr), served: make(chan struct{})}
-	if s.opts.Region == nil && id.regionID == 0 && n.regionID != 0 {
-		if err := s.store.saveRegion(ctx, n.regionID); err != nil {
-			_ = ts.Close()
-			return nil, err
-		}
-	}
+	n = &node{ts: ts, ln: newTrackingListener(ln, ts), addr: addr, region: region, served: make(chan struct{})}
 	n.http = &http.Server{
 		Handler:           s.authenticate(api),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return s.life },
 		ConnContext:       withPeerKey,
@@ -102,16 +100,28 @@ func (s *Service) currentNode() *node {
 	return s.node
 }
 
-// regionOf returns the relay region embedded in a tailcat address.
-func regionOf(addr string) tailcfg.DERPRegionID {
-	ci, err := tailcat.ParseAddr(tailcat.Addr(addr))
-	if err != nil {
-		return 0
+// region returns the relay region for the main node: the configured one,
+// else the public region saved at first start, else the nearest public
+// region, which it saves. tailcat addresses embed the region's nodes but not
+// its ID, so the whole region is kept to keep the address stable.
+func (s *Service) region(ctx context.Context, id identity) (*tailcfg.DERPRegion, error) {
+	switch {
+	case s.opts.Region != nil:
+		return s.opts.Region, nil
+	case id.region != nil:
+		return id.region, nil
 	}
-	if len(ci.Region) > 0 {
-		return ci.Region[0].RegionID
+	ci := &tailcat.ConnInfo{RegionID: -1} // -1 picks the nearest region
+	if err := ci.Expand(ctx, tailcat.ExpandForServer); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	return ci.RegionID
+	if len(ci.Region) == 0 {
+		return nil, fmt.Errorf("%w: no relay region", ErrUnavailable)
+	}
+	if err := s.store.saveRegion(ctx, ci.Region[0]); err != nil {
+		return nil, err
+	}
+	return ci.Region[0], nil
 }
 
 func (s *Service) tailcatLogf() func(string, ...any) {
@@ -164,11 +174,24 @@ func (s *Service) authenticate(api http.Handler) http.Handler {
 // before tailcat forgets it and drops its packets.
 const disconnectGrace = 2 * time.Second
 
-// disconnect closes k's connections now and drops k from tailcat shortly
-// after. In between, new requests fail authentication.
-func (n *node) disconnect(k key.NodePublic) {
-	n.ln.closeKey(k)
-	time.AfterFunc(disconnectGrace, func() { n.ts.DisconnectClient(k) })
+// disconnect closes k's connections and, shortly after, drops k from
+// tailcat unless repaired reports that k was paired again meanwhile. In
+// between, new requests fail authentication. With self set, the request
+// revoking k came from k, so its connections close after the grace too,
+// letting that request's response go out.
+func (n *node) disconnect(k key.NodePublic, self bool, repaired func(key.NodePublic) bool) {
+	if !self {
+		n.ln.closeKey(k)
+	}
+	time.AfterFunc(disconnectGrace, func() {
+		if repaired(k) {
+			return
+		}
+		if self {
+			n.ln.closeKey(k)
+		}
+		n.ts.DisconnectClient(k)
+	})
 }
 
 func (n *node) close(ctx context.Context) error {

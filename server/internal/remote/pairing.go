@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base32"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -57,6 +58,8 @@ type session struct {
 	used     bool
 	closed   bool
 	failures int
+	ending   bool // an end is scheduled after the grace period
+	expiry   *time.Timer
 	ts       *tailcat.Server
 	http     *http.Server
 }
@@ -93,7 +96,11 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string) (Pairin
 		s.endSession(sess)
 		return Pairing{}, err
 	}
-	time.AfterFunc(time.Until(sess.expires), func() { s.endSession(sess) })
+	sess.mu.Lock()
+	if !sess.closed {
+		sess.expiry = time.AfterFunc(time.Until(sess.expires), func() { s.endSession(sess) })
+	}
+	sess.mu.Unlock()
 	s.log.Info("pairing code created", "profile", profileID, "expires", sess.expires)
 	return Pairing{
 		Link:      "enzign-audio://pair?" + url.Values{"addr": {addr}, "code": {sess.code}}.Encode(),
@@ -110,7 +117,7 @@ func (s *Service) startSession(ctx context.Context, sess *session, api http.Hand
 		return "", err
 	}
 	// A fresh key per code, in the main node's region so no relay is probed.
-	ts := &tailcat.Server{Region: s.opts.Region, RegionID: n.regionID, Logf: s.tailcatLogf()}
+	ts := &tailcat.Server{Region: n.region, Logf: s.tailcatLogf()}
 	ln, err := ts.Listen(ctx, "tcp", ":80")
 	if err != nil {
 		_ = ts.Close()
@@ -119,6 +126,7 @@ func (s *Service) startSession(ctx context.Context, sess *session, api http.Hand
 	srv := &http.Server{
 		Handler:           pairingHandler(sess, ts, api),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return s.life },
 	}
 	sess.mu.Lock()
@@ -175,12 +183,15 @@ func (s *Service) Redeem(ctx context.Context, code, deviceName string) (PairedDe
 	}
 	if !pr.sess.consume(code) {
 		if pr.sess.lockedOut() {
-			time.AfterFunc(pairingGrace, func() { s.endSession(pr.sess) })
+			s.endSessionSoon(pr.sess)
 		}
 		return PairedDevice{}, ErrInvalidCode
 	}
-	time.AfterFunc(pairingGrace, func() { s.endSession(pr.sess) })
+	s.endSessionSoon(pr.sess)
 	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name)
+	if errors.Is(err, ErrProfileNotFound) {
+		return PairedDevice{}, ErrInvalidCode // the code's profile was deleted
+	}
 	if err != nil {
 		return PairedDevice{}, err
 	}
@@ -217,6 +228,17 @@ func (sess *session) lockedOut() bool {
 	return sess.failures >= maxCodeFailures
 }
 
+// endSessionSoon ends sess after the grace period, once.
+func (s *Service) endSessionSoon(sess *session) {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if sess.ending || sess.closed {
+		return
+	}
+	sess.ending = true
+	time.AfterFunc(pairingGrace, func() { s.endSession(sess) })
+}
+
 // endSession forgets sess and stops its node. It is safe to call twice.
 func (s *Service) endSession(sess *session) {
 	s.mu.Lock()
@@ -233,6 +255,9 @@ func (sess *session) close() {
 	}
 	sess.closed = true
 	ts, srv := sess.ts, sess.http
+	if sess.expiry != nil {
+		sess.expiry.Stop()
+	}
 	sess.mu.Unlock()
 	if srv != nil {
 		_ = srv.Close()

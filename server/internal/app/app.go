@@ -79,7 +79,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		BaseRouter:       mux,
 		ErrorHandlerFunc: httpx.BadRequest,
 	})
-	handler := httpx.LogRequests(log, httpx.ProblemOnUnmatched(mux))
+	handler := httpx.LogRequests(log, httpx.LimitRequestBodies(httpx.ProblemOnUnmatched(mux)))
 	if err := devices.Serve(ctx, handler); err != nil {
 		return nil, errors.Join(err, catalog.Close(ctx))
 	}

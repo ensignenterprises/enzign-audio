@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
@@ -124,14 +125,18 @@ func TestStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.saveRegion(ctx, 7); err != nil {
+	if first.region != nil {
+		t.Fatal("a new identity has a relay region")
+	}
+	if err := s.saveRegion(ctx, &tailcfg.DERPRegion{RegionID: 7, RegionCode: "first"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.saveRegion(ctx, 8); err != nil {
+	if err := s.saveRegion(ctx, &tailcfg.DERPRegion{RegionID: 8, RegionCode: "second"}); err != nil {
 		t.Fatal(err)
 	}
 	again, err := s.identity(ctx)
-	if err != nil || !again.key.Equal(first.key) || !again.psk.Equal(first.psk) || again.regionID != 7 {
+	if err != nil || !again.key.Equal(first.key) || !again.psk.Equal(first.psk) ||
+		again.region == nil || again.region.RegionID != 7 || again.region.RegionCode != "first" {
 		t.Fatalf("identity changed: %v", err)
 	}
 

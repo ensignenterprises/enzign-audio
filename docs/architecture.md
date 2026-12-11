@@ -258,9 +258,10 @@ Each request has a caller, set by the listener that accepted it
 
 - **The TCP listener** is unauthenticated. Device endpoints return 403 there.
 - **`<data-dir>/admin.sock`** acts as the local administrator. On Unix the
-  server creates it with mode 0600. Startup fails if another server answers
-  on it or if the path is something other than a socket; a socket left by a
-  stopped server is replaced. On Windows it relies on the data directory's
+  server creates it with mode 0600 and holds `admin.sock.lock` while
+  running. Startup fails if another server holds the lock or if the path is
+  something other than a socket; a socket left by a stopped server is
+  replaced. On Windows it relies on the data directory's
   permissions.
 - **The tailcat main listener** serves paired devices. Each request acts for
   the device's profile, with admin rights if the profile is an admin.
@@ -281,14 +282,19 @@ wrong one, uses the code up; the pairing address closes ten seconds later.
 A key can be paired only once; revoke it to pair it again.
 
 **The main listener.** `remote_identity` stores the server's tailcat key, its
-pre-shared key and the public relay region it first picked, so the address
-apps saved stays the same across restarts. tailcat admits only keys listed in
+pre-shared key and the whole public relay region it first picked (the nearest
+one). Pairing addresses use the same region. tailcat addresses embed the
+region's nodes but not its ID, so keeping the region keeps the address apps
+saved the same across restarts. tailcat admits only keys listed in
 `devices`. Every request is checked against the device and its profile's
 role; a key without a device gets 401 and the connection closes. Deleting a
-profile deletes its devices.
+profile deletes its devices. Paired members can browse and play; starting a
+library scan needs an admin profile.
 
 **Revoking** deletes the device, closes its open connections, and two seconds
-later drops it from tailcat, once the connections' closing packets are out.
+later drops it from tailcat, once the connections' closing packets are out,
+unless the key was paired again meanwhile. A device revoking itself gets its
+response first; its connections close with the delayed drop.
 
 **Startup and privacy.** Remote access starts when an admin creates a pairing
 code, or at startup in the background once a device is paired, retrying
@@ -296,7 +302,9 @@ from every 5 seconds up to every 5 minutes. A server that has never paired a
 device makes no tailcat connections. `ENZIGN_AUDIO_REMOTE=false` or
 `-remote=false` turns remote access off, and pairing then returns 409.
 tailcat uses Tailscale's public relays. Its own logs appear only at debug
-level. Device names are stored locally and omitted from logs. Tests use an
+level. Device names are stored locally and omitted from logs. Request bodies
+are limited to 64 KiB on every listener, and tailcat listeners allow 30
+seconds to read a request. Tests use an
 in-process relay and STUN server on loopback.
 
 ## Planned shape (summary)

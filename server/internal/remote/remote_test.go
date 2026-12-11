@@ -96,6 +96,13 @@ func testAPI(svc *Service) http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(paired)
 	})
+	mux.HandleFunc("DELETE /devices/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if err := svc.Revoke(r.Context(), r.PathValue("id")); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /whoami", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(caller.From(r.Context()))
 	})
@@ -308,5 +315,97 @@ func TestWrongCodesClosePairingAddress(t *testing.T) {
 	}
 	if devices, _ := svc.List(asAdmin(t)); len(devices) != 0 {
 		t.Fatalf("devices = %+v", devices)
+	}
+}
+
+// With no relay configured, the server reuses the region saved at its first
+// start for both its main and pairing nodes, so its address never changes.
+func TestSavedRegionKeepsAddress(t *testing.T) {
+	database, profiles := openDB(t)
+	s := store{db: database}
+	if _, err := s.identity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveRegion(t.Context(), startRelay(t)); err != nil {
+		t.Fatal(err)
+	}
+	first := New(database, profiles, Options{Enabled: true})
+	if err := first.Serve(t.Context(), testAPI(first)); err != nil {
+		t.Fatal(err)
+	}
+	p, err := first.CreatePairing(asAdmin(t), "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := key.NewNode()
+	paired, status := redeem(t, tunnel(t, p.Address, phone), p.Code, "Phone")
+	if status != http.StatusOK {
+		t.Fatalf("redeem status %d", status)
+	}
+	if err := first.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	second := startService(t, database, profiles, Options{Enabled: true})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if _, err := whoami(ctx, tunnel(t, paired.ServerAddress, phone)); err != nil {
+		t.Fatalf("reconnect after restart: %v", err)
+	}
+	if n := second.currentNode(); n == nil || n.addr != paired.ServerAddress {
+		t.Fatal("the main address changed across a restart")
+	}
+}
+
+func pair(t *testing.T, svc *Service, profile string, phone key.NodePrivate) PairedDevice {
+	t.Helper()
+	p, err := svc.CreatePairing(asAdmin(t), profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paired, status := redeem(t, tunnel(t, p.Address, phone), p.Code, "Phone")
+	if status != http.StatusOK {
+		t.Fatalf("redeem status %d", status)
+	}
+	return paired
+}
+
+// An admin app revoking itself gets its 204 before its connection closes.
+func TestSelfRevokeAnswers(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
+	phone := key.NewNode()
+	paired := pair(t, svc, "owner", phone)
+	client := tunnel(t, paired.ServerAddress, phone)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete, "http://server/devices/"+paired.ID, nil)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("self-revoke: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("self-revoke status %d", resp.StatusCode)
+	}
+	time.Sleep(disconnectGrace + time.Second)
+	mustNotConnect(t, paired.ServerAddress, phone)
+}
+
+// Pairing the same key again right after revoking it keeps the new pairing
+// connected when the revocation's delayed disconnect fires.
+func TestRepairDuringRevokeGrace(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
+	phone := key.NewNode()
+	paired := pair(t, svc, "owner", phone)
+	if err := svc.Revoke(asAdmin(t), paired.ID); err != nil {
+		t.Fatal(err)
+	}
+	pair(t, svc, "member", phone)
+	time.Sleep(disconnectGrace + time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	who, err := whoami(ctx, tunnel(t, paired.ServerAddress, phone))
+	if err != nil || who.ProfileID != "member-id" {
+		t.Fatalf("re-paired device = %+v, %v", who, err)
 	}
 }

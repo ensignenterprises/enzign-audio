@@ -7,7 +7,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"time"
+	"sync"
+
+	"github.com/gofrs/flock"
 )
 
 // adminSocket is the private socket that acts as the local administrator
@@ -24,13 +26,27 @@ func listen(network, address string) (net.Listener, error) {
 }
 
 // listenAdmin binds the admin socket readable only by the server's user.
-// It replaces a socket left by a server that stopped, but refuses one that
-// still answers, so a second server can't take over the first one's socket.
+// A lock file held for the server's lifetime makes it the socket's only
+// owner, so a socket found while holding it was left by a stopped server
+// and is replaced. A second server fails here, before touching the database.
 func listenAdmin(path string) (net.Listener, error) {
-	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
-		_ = c.Close()
+	lock := flock.New(path + ".lock")
+	locked, err := lock.TryLock()
+	if err != nil {
+		return nil, err
+	}
+	if !locked {
 		return nil, fmt.Errorf("%s is in use: is another server running with this data directory?", path)
 	}
+	ln, err := bindAdmin(path)
+	if err != nil {
+		_ = lock.Unlock()
+		return nil, err
+	}
+	return &lockedListener{Listener: ln, lock: lock}, nil
+}
+
+func bindAdmin(path string) (net.Listener, error) {
 	switch info, err := os.Lstat(path); {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
@@ -45,4 +61,18 @@ func listenAdmin(path string) (net.Listener, error) {
 	// The data directory is private when the server creates it; the mode
 	// also covers one created by hand. Windows relies on the directory.
 	return listenPrivate(path)
+}
+
+// lockedListener releases the admin lock after closing (and unlinking) the
+// socket.
+type lockedListener struct {
+	net.Listener
+	lock *flock.Flock
+	once sync.Once
+}
+
+func (l *lockedListener) Close() error {
+	err := l.Listener.Close()
+	l.once.Do(func() { err = errors.Join(err, l.lock.Unlock()) })
+	return err
 }

@@ -60,7 +60,10 @@ paths:
       operationId: startLibraryScan
       tags: [library]
       summary: Start a library scan
-      description: Returns the active scan if one is already running. Reserved for the local administrator until M2 profiles and roles are available.
+      description: |
+        Returns the active scan if one is already running. Paired devices
+        need an admin profile. The plain TCP listener is reserved for the
+        local administrator until home-network mode adds credentials.
       parameters:
         - name: full
           in: query
@@ -82,6 +85,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
         "503": {$ref: "#/components/responses/LibraryProblem"}
   /library/scans/{scanId}:
     get:

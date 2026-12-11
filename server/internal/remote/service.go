@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"tailscale.com/tailcfg"
+	"tailscale.com/types/key"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
@@ -165,7 +168,13 @@ func (s *Service) Revoke(ctx context.Context, id string) error {
 	n := s.node
 	s.mu.Unlock()
 	if n != nil {
-		n.disconnect(k)
+		self := caller.From(ctx).DeviceID == id
+		n.disconnect(k, self, func(k key.NodePublic) bool {
+			ctx, cancel := context.WithTimeout(s.life, 5*time.Second)
+			defer cancel()
+			_, err := s.store.deviceByKey(ctx, k)
+			return err == nil
+		})
 	}
 	return nil
 }

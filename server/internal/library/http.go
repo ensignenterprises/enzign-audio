@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 )
 
@@ -22,8 +23,12 @@ func NewHandlers(svc *Service, basePath string, mediaURL func(string) string) *H
 }
 
 // StartLibraryScan starts or joins the current scan.
-func (h *HTTPHandlers) StartLibraryScan(_ context.Context, req apigen.StartLibraryScanRequestObject) (apigen.StartLibraryScanResponseObject, error) {
-	// TODO(M2 profiles and roles): Require a household administrator.
+func (h *HTTPHandlers) StartLibraryScan(ctx context.Context, req apigen.StartLibraryScanRequestObject) (apigen.StartLibraryScanResponseObject, error) {
+	// Paired devices need an admin profile. The TCP listener stays open to the
+	// local administrator until home-network mode adds credentials.
+	if c := caller.From(ctx); c.Kind == caller.Device && !c.Admin {
+		return apigen.StartLibraryScan403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, errAdminRequired)), nil
+	}
 	scan, err := h.svc.startScan(scanOptions{
 		full:                req.Params.Full != nil && *req.Params.Full,
 		acceptLargeRemovals: req.Params.AcceptLargeRemovals != nil && *req.Params.AcceptLargeRemovals,

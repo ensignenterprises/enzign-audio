@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -21,9 +22,9 @@ type store struct{ db *db.DB }
 
 // identity is the server's persistent tailcat identity.
 type identity struct {
-	key      key.NodePrivate
-	psk      tailcat.PresharedKey
-	regionID tailcfg.DERPRegionID // 0 until a public region is chosen
+	key    key.NodePrivate
+	psk    tailcat.PresharedKey
+	region *tailcfg.DERPRegion // nil until a public region is chosen
 }
 
 func (s store) hasDevices(ctx context.Context) (found bool, err error) {
@@ -104,8 +105,8 @@ func (s store) identity(ctx context.Context) (identity, error) {
 	defer func() { _ = tx.Rollback() }()
 	var priv string
 	var psk []byte
-	var region sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT node_private, preshared_key, derp_region_id
+	var region sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT node_private, preshared_key, derp_region
 		FROM remote_identity WHERE id = 1`).Scan(&priv, &psk, &region)
 	if errors.Is(err, sql.ErrNoRows) {
 		id := identity{key: key.NewNode(), psk: tailcat.NewPresharedKey()}
@@ -123,7 +124,13 @@ func (s store) identity(ctx context.Context) (identity, error) {
 	if err != nil {
 		return identity{}, err
 	}
-	id := identity{regionID: tailcfg.DERPRegionID(region.Int64)}
+	var id identity
+	if region.Valid {
+		id.region = new(tailcfg.DERPRegion)
+		if err := json.Unmarshal([]byte(region.String), id.region); err != nil {
+			return identity{}, err
+		}
+	}
 	if err := id.key.UnmarshalText([]byte(priv)); err != nil {
 		return identity{}, err
 	}
@@ -131,8 +138,12 @@ func (s store) identity(ctx context.Context) (identity, error) {
 }
 
 // saveRegion records the public relay region the server first started in.
-func (s store) saveRegion(ctx context.Context, region tailcfg.DERPRegionID) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE remote_identity SET derp_region_id = ?
-		WHERE id = 1 AND derp_region_id IS NULL`, int64(region))
+func (s store) saveRegion(ctx context.Context, region *tailcfg.DERPRegion) error {
+	data, err := json.Marshal(region)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE remote_identity SET derp_region = ?
+		WHERE id = 1 AND derp_region IS NULL`, string(data))
 	return err
 }
