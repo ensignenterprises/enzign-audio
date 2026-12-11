@@ -140,7 +140,11 @@ and the reasons in [decisions/](decisions/).
   decodes the upload keystore into the runner's temporary directory, builds
   the bundle, checks the signer matches the upload key, deletes the keystore
   and uploads the `.aab` as a workflow artifact. Its versionCode is the workflow
-  run number.
+  run number. When the `android-beta` environment holds
+  `PLAY_SERVICE_ACCOUNT_JSON`, `tools/play-upload.sh` then releases the bundle
+  to Google Play's internal testing track through the Play Developer API.
+  The script can only target the internal track. Without the secret, the step
+  only logs a notice.
 
 ## Library
 
