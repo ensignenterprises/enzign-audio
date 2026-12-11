@@ -1,0 +1,191 @@
+package remote
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"tailscale.com/types/key"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
+)
+
+func TestAdminRequired(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := startService(t, database, profiles, Options{Enabled: true})
+	for name, c := range map[string]caller.Caller{
+		"anonymous": {},
+		"member":    {Kind: caller.Device, DeviceID: "d", ProfileID: "member-id"},
+	} {
+		ctx := caller.With(t.Context(), c)
+		if _, err := svc.List(ctx); !errors.Is(err, ErrAdminRequired) {
+			t.Errorf("%s List: %v", name, err)
+		}
+		if err := svc.Revoke(ctx, "d"); !errors.Is(err, ErrAdminRequired) {
+			t.Errorf("%s Revoke: %v", name, err)
+		}
+		if _, err := svc.CreatePairing(ctx, "owner"); !errors.Is(err, ErrAdminRequired) {
+			t.Errorf("%s CreatePairing: %v", name, err)
+		}
+	}
+	admin := caller.With(t.Context(), caller.Caller{Kind: caller.Device, ProfileID: "owner-id", Admin: true})
+	if devices, err := svc.List(admin); err != nil || len(devices) != 0 {
+		t.Fatalf("admin device List = %+v, %v", devices, err)
+	}
+}
+
+// These checks fail before tailcat starts, so they need no relay.
+func TestPairingRefusedBeforeStartingTailcat(t *testing.T) {
+	database, profiles := openDB(t)
+	off := startService(t, database, profiles, Options{Enabled: false})
+	if _, err := off.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrRemoteDisabled) {
+		t.Fatalf("pairing with remote access off: %v", err)
+	}
+	on := startService(t, database, profiles, Options{Enabled: true})
+	if _, err := on.CreatePairing(asAdmin(t), "nobody"); !errors.Is(err, ErrProfileNotFound) {
+		t.Fatalf("pairing for an unknown profile: %v", err)
+	}
+	if off.currentNode() != nil || on.currentNode() != nil {
+		t.Fatal("a refused pairing started tailcat")
+	}
+	if _, err := on.Redeem(asAdmin(t), "code", "Phone"); !errors.Is(err, ErrNotPairingAddress) {
+		t.Fatalf("redeem outside a pairing address: %v", err)
+	}
+}
+
+func TestRemoteOffDoesNotStartWithPairedDevices(t *testing.T) {
+	database, profiles := openDB(t)
+	if _, err := (store{db: database}).insertDevice(t.Context(), "owner-id", key.NewNode().Public(), "Phone"); err != nil {
+		t.Fatal(err)
+	}
+	svc := startService(t, database, profiles, Options{Enabled: false})
+	time.Sleep(100 * time.Millisecond)
+	if svc.currentNode() != nil {
+		t.Fatal("remote access started while turned off")
+	}
+}
+
+func TestDeviceNames(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"  Living Room Speaker\t", "Living Room Speaker", true},
+		{strings.Repeat("猫", 64), strings.Repeat("猫", 64), true},
+		{"", "", false},
+		{" 　 ", "", false},
+		{strings.Repeat("猫", 65), "", false},
+		{"Phone\x1b[2J", "", false},
+		{"Phone\nTwo", "", false},
+		{"bad\xff", "", false},
+	} {
+		got, ok := normalizeDeviceName(tc.in)
+		if ok != tc.ok || (ok && got != tc.want) {
+			t.Errorf("normalizeDeviceName(%q) = %q, %v", tc.in, got, ok)
+		}
+	}
+}
+
+func TestPairingCodeUse(t *testing.T) {
+	fresh := func() *session { return &session{code: newCode(), expires: time.Now().Add(time.Minute)} }
+
+	sess := fresh()
+	if sess.consume("wrong") || !sess.consume(sess.code) || sess.consume(sess.code) {
+		t.Fatal("a code must work once, after a wrong guess")
+	}
+
+	sess = fresh()
+	for range maxCodeFailures {
+		sess.consume("wrong")
+	}
+	if !sess.lockedOut() || sess.consume(sess.code) {
+		t.Fatal("too many wrong guesses must lock the code")
+	}
+
+	sess = fresh()
+	sess.expires = time.Now().Add(-time.Second)
+	if sess.consume(sess.code) {
+		t.Fatal("an expired code worked")
+	}
+
+	if a, b := newCode(), newCode(); a == b || len(a) != 26 {
+		t.Fatalf("codes %q and %q", a, b)
+	}
+}
+
+func TestStore(t *testing.T) {
+	database, _ := openDB(t)
+	s := store{db: database}
+	ctx := t.Context()
+
+	first, err := s.identity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveRegion(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveRegion(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.identity(ctx)
+	if err != nil || !again.key.Equal(first.key) || !again.psk.Equal(first.psk) || again.regionID != 7 {
+		t.Fatalf("identity changed: %v", err)
+	}
+
+	phone := key.NewNode().Public()
+	dev, err := s.insertDevice(ctx, "owner-id", phone, "Phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.insertDevice(ctx, "member-id", phone, "Phone"); !errors.Is(err, ErrAlreadyPaired) {
+		t.Fatalf("pairing a key twice: %v", err)
+	}
+	if _, err := s.insertDevice(ctx, "gone-id", key.NewNode().Public(), "Phone"); !errors.Is(err, ErrProfileNotFound) {
+		t.Fatalf("pairing for a missing profile: %v", err)
+	}
+	if got, err := s.deviceByKey(ctx, phone); err != nil || got.ID != dev.ID {
+		t.Fatalf("deviceByKey = %+v, %v", got, err)
+	}
+	if k, err := s.deleteDevice(ctx, dev.ID); err != nil || k != phone {
+		t.Fatalf("deleteDevice = %v, %v", k, err)
+	}
+	if _, err := s.deviceByKey(ctx, phone); !errors.Is(err, ErrDeviceNotFound) {
+		t.Fatalf("deleted device still found: %v", err)
+	}
+
+	// Deleting a profile removes its devices.
+	if _, err := s.insertDevice(ctx, "member-id", phone, "Tablet"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ExecContext(ctx, `DELETE FROM profiles WHERE id = 'member-id'`); err != nil {
+		t.Fatal(err)
+	}
+	if devices, err := s.listDevices(ctx); err != nil || len(devices) != 0 {
+		t.Fatalf("devices after deleting their profile = %+v, %v", devices, err)
+	}
+}
+
+func TestPairingLimitAndClose(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := New(database, profiles, Options{Enabled: true, Region: startRelay(t)})
+	if err := svc.Serve(t.Context(), testAPI(svc)); err != nil {
+		t.Fatal(err)
+	}
+	for range maxPairings {
+		if _, err := svc.CreatePairing(asAdmin(t), "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrTooManyPairings) {
+		t.Fatalf("pairing past the limit: %v", err)
+	}
+	if err := svc.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("pairing after Close: %v", err)
+	}
+}

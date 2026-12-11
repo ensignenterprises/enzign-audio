@@ -11,13 +11,19 @@ experimental = true
 # ---- Server -----------------------------------------------------------------
 
 [tasks."server:gen"]
-description = "Generate Go server code from api/public/openapi.yaml"
-dir = "server/internal/apigen"
-run = "go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml"
+description = "Generate Go server and admin client code from api/public/openapi.yaml"
+dir = "server/internal"
+run = [
+  "cd apigen && go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml",
+  "cd apiclient && go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml",
+]
 
 [tasks."server:gen-check"]
 description = "Fail if generated server code is missing or out of date (read-only)"
-run = "tools/gen-check.sh server/internal/apigen/apigen.gen.go server/internal/apigen config.yaml ../../../api/public/openapi.yaml"
+run = [
+  "tools/gen-check.sh server/internal/apigen/apigen.gen.go server/internal/apigen config.yaml ../../../api/public/openapi.yaml",
+  "tools/gen-check.sh server/internal/apiclient/apiclient.gen.go server/internal/apiclient config.yaml ../../../api/public/openapi.yaml",
+]
 
 [tasks."server:fmt"]
 description = "Format Go code"

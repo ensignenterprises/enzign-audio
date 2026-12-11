@@ -1,0 +1,202 @@
+// Package remote pairs apps with household profiles and serves them over
+// tailcat (ADR 0006). It is the only server package that uses tailcat.
+package remote
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"tailscale.com/tailcfg"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
+)
+
+// Device is an app paired with a profile.
+type Device struct {
+	ID        string
+	ProfileID string
+	Name      string
+	PairedAt  time.Time
+}
+
+// Error is a remote-access error that callers can handle by kind.
+type Error string
+
+func (e Error) Error() string { return string(e) }
+
+const (
+	// ErrAdminRequired means the caller is not an admin.
+	ErrAdminRequired Error = "an admin is required"
+	// ErrRemoteDisabled means remote access is turned off.
+	ErrRemoteDisabled Error = "remote access is turned off"
+	// ErrProfileNotFound means no profile matches the request.
+	ErrProfileNotFound Error = "profile not found"
+	// ErrTooManyPairings means too many pairing codes are active.
+	ErrTooManyPairings Error = "too many pairing codes are active"
+	// ErrUnavailable means tailcat could not start, usually for lack of a relay.
+	ErrUnavailable Error = "remote access is unavailable"
+	// ErrDeviceNotFound means there is no device with the requested ID.
+	ErrDeviceNotFound Error = "device not found"
+	// ErrInvalidDeviceName means the device name cannot be stored.
+	ErrInvalidDeviceName Error = "device name must be valid text with 1 to 64 characters"
+	// ErrInvalidCode means the pairing code is wrong, used or expired.
+	ErrInvalidCode Error = "pairing code is invalid or expired"
+	// ErrNotPairingAddress means redeem was called outside a pairing address.
+	ErrNotPairingAddress Error = "pairing codes are redeemed on the pairing address"
+	// ErrAlreadyPaired means the device's key is bound already.
+	ErrAlreadyPaired Error = "this device is already paired"
+)
+
+// Profiles is what remote needs to know about household profiles.
+type Profiles interface {
+	// FindByName returns the ID of the profile named name, or ErrProfileNotFound.
+	FindByName(ctx context.Context, name string) (id string, err error)
+	// IsAdmin reports whether the profile is an admin, or ErrProfileNotFound.
+	IsAdmin(ctx context.Context, profileID string) (bool, error)
+}
+
+// Options configures remote access.
+type Options struct {
+	// Enabled turns remote access on. When off, nothing starts and pairing fails.
+	Enabled bool
+	// Region is a custom relay. Nil uses the public relays.
+	Region *tailcfg.DERPRegion
+	// Log receives service events. Tailcat internals go to it at debug level.
+	Log *slog.Logger
+}
+
+// Service manages paired devices, pairing codes and the tailcat listeners.
+type Service struct {
+	store    store
+	profiles Profiles
+	opts     Options
+	log      *slog.Logger
+
+	startMu sync.Mutex // serializes starting the main node
+
+	mu       sync.Mutex
+	handler  http.Handler
+	node     *node
+	sessions map[*session]struct{}
+	closed   bool
+	life     context.Context // canceled by Close
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+}
+
+// New returns a service. Call Serve to start accepting paired devices.
+func New(database *db.DB, profiles Profiles, opts Options) *Service {
+	if opts.Log == nil {
+		opts.Log = slog.New(slog.DiscardHandler)
+	}
+	life, cancel := context.WithCancel(context.Background())
+	return &Service{
+		store:    store{db: database},
+		profiles: profiles,
+		opts:     opts,
+		log:      opts.Log,
+		sessions: map[*session]struct{}{},
+		life:     life,
+		cancel:   cancel,
+	}
+}
+
+// Serve sets the API handler that paired devices reach. If a device is
+// paired, it starts tailcat in the background, retrying until it succeeds,
+// so a server that has never paired a device makes no outbound connections.
+func (s *Service) Serve(ctx context.Context, api http.Handler) error {
+	s.mu.Lock()
+	s.handler = api
+	s.mu.Unlock()
+	if !s.opts.Enabled {
+		return nil
+	}
+	paired, err := s.store.hasDevices(ctx)
+	if err != nil || !paired {
+		return err
+	}
+	s.wg.Go(s.keepStarting)
+	return nil
+}
+
+func (s *Service) keepStarting() {
+	delay := 5 * time.Second
+	for {
+		ctx, cancel := context.WithTimeout(s.life, time.Minute)
+		_, err := s.ensureNode(ctx)
+		cancel()
+		if err == nil || s.life.Err() != nil {
+			return
+		}
+		s.log.Warn("remote access could not start; retrying", "error", err, "retry", delay)
+		select {
+		case <-s.life.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, 5*time.Minute)
+	}
+}
+
+// List returns all paired devices. It requires an admin.
+func (s *Service) List(ctx context.Context) ([]Device, error) {
+	if err := requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	return s.store.listDevices(ctx)
+}
+
+// Revoke removes a device, then disconnects it and closes its connections.
+// It requires an admin.
+func (s *Service) Revoke(ctx context.Context, id string) error {
+	if err := requireAdmin(ctx); err != nil {
+		return err
+	}
+	k, err := s.store.deleteDevice(ctx, id)
+	if err != nil {
+		return err
+	}
+	s.log.Info("device revoked", "device", id)
+	// Deleting first makes AllowClient reject the key before it is dropped.
+	s.mu.Lock()
+	n := s.node
+	s.mu.Unlock()
+	if n != nil {
+		n.disconnect(k)
+	}
+	return nil
+}
+
+// Close stops pairing and remote access, waiting up to ctx's deadline for
+// requests on the main listener to finish.
+func (s *Service) Close(ctx context.Context) error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	s.cancel()
+	sessions := s.sessions
+	s.sessions = nil
+	s.mu.Unlock()
+
+	for sess := range sessions {
+		sess.close()
+	}
+	// Starting the node holds startMu; once we hold it, none is in progress.
+	s.startMu.Lock()
+	s.mu.Lock()
+	n := s.node
+	s.mu.Unlock()
+	s.startMu.Unlock()
+	var err error
+	if n != nil {
+		err = n.close(ctx)
+	}
+	s.wg.Wait()
+	return err
+}

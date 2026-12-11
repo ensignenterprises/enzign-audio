@@ -10,6 +10,7 @@ components:
   main:      { in: cmd/** }
   app:       { in: internal/app }
   apigen:    { in: internal/apigen }
+  apiclient: { in: internal/apiclient }
   httpx:     { in: internal/platform/httpx }
   platform:  { in: internal/platform/** }
   # features
@@ -17,6 +18,7 @@ components:
   library:   { in: internal/library }
   media:     { in: internal/media }
   profiles:  { in: internal/profiles }
+  remote:    { in: internal/remote }
 commonComponents:
   - platform
   - httpx
@@ -24,11 +26,12 @@ deps:
   httpx:
     mayDependOn: [apigen]
   main:
-    # The guarded HTTP integration test decodes generated responses.
-    mayDependOn: [app, apigen]
+    # The guarded HTTP integration test decodes generated responses; the admin
+    # subcommands call the server through the generated client (ADR 0012).
+    mayDependOn: [app, apigen, apiclient]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, system, library, media, profiles]
+    mayDependOn: [apigen, system, library, media, profiles, remote]
   system:
     mayDependOn: [apigen]
   library:
@@ -37,3 +40,5 @@ deps:
     mayDependOn: [apigen]
   profiles:
     mayDependOn: [platform]
+  remote:
+    mayDependOn: [apigen]

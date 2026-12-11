@@ -1,0 +1,10 @@
+# Generates the Go client the admin subcommands use over the local socket (ADR 0012).
+package: apiclient
+output: apiclient.gen.go
+generate:
+  client: true
+  models: true
+output-options:
+  skip-prune: false
+  # Only what the subcommands call.
+  include-tags: [devices]

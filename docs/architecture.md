@@ -10,6 +10,8 @@ and the reasons in [decisions/](decisions/).
   and returns HTTP 503 when it can't. The info endpoint reports the server name,
   version, supported API versions and capability flags, which apps use to check
   compatibility ([ADR 0007](decisions/0007-updates-and-releases.md)).
+  Device and pairing endpoints live under `/api/v1/devices` (see
+  [Pairing and remote access](#pairing-and-remote-access)).
 - `server/` is one Go binary, `enzign-audio`:
   - `cmd/enzign-audio` loads config, opens `<data-dir>/enzign-audio.db`,
     builds the app and serves HTTP. Shutdown cancels background scans and
@@ -32,7 +34,8 @@ and the reasons in [decisions/](decisions/).
     startup. The first migration creates `server_meta`. The second creates
     the library catalog and its SQLite FTS5 search index. The third adds
     detected container and file identity information for playback. The fourth
-    creates the `profiles` table.
+    creates the `profiles` table. The fifth creates `devices` and
+    `remote_identity`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -56,8 +59,8 @@ and the reasons in [decisions/](decisions/).
   - On Unix the database files are readable only by the server's user. On
     Windows they inherit the data directory's permissions, so that directory
     must be private.
-  - The server binds its port before opening the database, so a failed bind
-    never migrates it. A failure after migrations, such as creating the first
+  - The server binds its port and its admin socket before opening the
+    database, so a failed bind never migrates it. A failure after migrations, such as creating the first
     admin on a full disk, leaves the database at the new version. When that
     start upgraded an existing database, restore its snapshot (see above) to
     return to the previous version.
@@ -75,7 +78,13 @@ and the reasons in [decisions/](decisions/).
     is checked (1–64 characters after trimming) only when that admin is
     created; afterwards the setting is ignored and existing profiles stay
     untouched. Profile names are stored locally and omitted from logs. There is
-    no profile HTTP API or HTTP authentication yet.
+    no profile HTTP API yet.
+  - `internal/platform/caller` records who made each request: the local
+    administrator, a paired device or an unauthenticated caller.
+  - `internal/remote` pairs apps with profiles and serves them over tailcat
+    (pinned to v0.8.0 in `go.mod`). It is the only package that uses tailcat.
+  - `internal/apiclient` holds the Go client generated from the contract's
+    `devices` operations, used by the admin subcommands. Don't edit it.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -90,7 +99,8 @@ and the reasons in [decisions/](decisions/).
 - On Linux (amd64 and arm64), the outbound privacy test starts the server with
   a temporary database and a loopback listener. A kernel filter fails the
   server process if it tries to open or connect a socket during startup or
-  while serving the tested routes. The filter also applies to FFprobe and FFmpeg. With
+  while serving the tested routes. The filter also applies to FFprobe and FFmpeg. The test also lists devices over
+  the admin socket and checks that device endpoints refuse the TCP listener. With
   FFmpeg and FFprobe available, the test verifies that scans index synthetic
   music and spoken audio, that those items can be browsed and searched, and
   that original and transcoded playback complete under the filter.
@@ -184,8 +194,8 @@ batch commits, and unavailable roots. It lists roots held back from pruning
 in `suspectRoots` with their opaque IDs and the previous and discovered
 counts. The server keeps the latest 16 scan statuses in memory. Scan
 requests are intended for the local administrator.
-The server defaults to `127.0.0.1:8090` and currently accepts requests
-without authentication.
+The server defaults to `127.0.0.1:8090`. Its library, media and system
+endpoints accept requests there without authentication.
 
 ## Playback
 
@@ -241,10 +251,58 @@ On Windows and systems without that descriptor path, FFmpeg needs the seekable
 local input protocol in use and only standalone audio containers. Its
 diagnostic output is discarded.
 
+## Pairing and remote access
+
+Each request has a caller, set by the listener that accepted it
+([ADR 0012](decisions/0012-local-admin-socket.md)):
+
+- **The TCP listener** is unauthenticated. Device endpoints return 403 there.
+- **`<data-dir>/admin.sock`** acts as the local administrator. On Unix the
+  server creates it with mode 0600. Startup fails if another server answers
+  on it or if the path is something other than a socket; a socket left by a
+  stopped server is replaced. On Windows it relies on the data directory's
+  permissions.
+- **The tailcat main listener** serves paired devices. Each request acts for
+  the device's profile, with admin rights if the profile is an admin.
+
+`enzign-audio pair -profile NAME`, `enzign-audio devices` and
+`enzign-audio revoke DEVICE-ID` call the API over the admin socket. Each
+takes `-data-dir` (default `ENZIGN_AUDIO_DATA_DIR`, then `data`). `pair`
+prints the pairing link as a QR code and explains the relay.
+
+**Pairing.** An admin's `POST /api/v1/devices/pairings` names a profile.
+The server starts remote access if needed, then a separate tailcat node with
+a fresh key for one code: 128 random bits, valid for five minutes, at most
+three active at once. That pairing address serves only
+`POST /api/v1/devices/pairings/redeem`. Redeeming binds the app's tailcat key
+to the profile, stores the trimmed device name (1–64 characters, no control
+characters) and returns the main address. The correct code, or the fifth
+wrong one, uses the code up; the pairing address closes ten seconds later.
+A key can be paired only once; revoke it to pair it again.
+
+**The main listener.** `remote_identity` stores the server's tailcat key, its
+pre-shared key and the public relay region it first picked, so the address
+apps saved stays the same across restarts. tailcat admits only keys listed in
+`devices`. Every request is checked against the device and its profile's
+role; a key without a device gets 401 and the connection closes. Deleting a
+profile deletes its devices.
+
+**Revoking** deletes the device, closes its open connections, and two seconds
+later drops it from tailcat, once the connections' closing packets are out.
+
+**Startup and privacy.** Remote access starts when an admin creates a pairing
+code, or at startup in the background once a device is paired, retrying
+from every 5 seconds up to every 5 minutes. A server that has never paired a
+device makes no tailcat connections. `ENZIGN_AUDIO_REMOTE=false` or
+`-remote=false` turns remote access off, and pairing then returns 409.
+tailcat uses Tailscale's public relays. Its own logs appear only at debug
+level. Device names are stored locally and omitted from logs. Tests use an
+in-process relay and STUN server on loopback.
+
 ## Planned shape (summary)
 
 See the ADRs for details: native apps that reach the server through a tailcat
-loopback bridge ([0006](decisions/0006-connectivity-tailcat.md)), a separate
+loopback bridge in `transport/` ([0006](decisions/0006-connectivity-tailcat.md)), a separate
 updater ([0007](decisions/0007-updates-and-releases.md)) and optional
 workers ([0008](decisions/0008-optional-workers.md)). Move each into
 "Today" as it lands.

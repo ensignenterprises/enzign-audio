@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 	"github.com/ensignenterprises/enzign-audio/server/internal/profiles"
+	"github.com/ensignenterprises/enzign-audio/server/internal/remote"
 	"github.com/ensignenterprises/enzign-audio/server/internal/system"
 )
 
@@ -29,6 +31,7 @@ type api struct {
 	*system.Handlers
 	*library.HTTPHandlers
 	*media.StreamingHandlers
+	*remote.DeviceHandlers
 }
 
 var _ apigen.StrictServerInterface = api{}
@@ -37,14 +40,19 @@ var _ apigen.StrictServerInterface = api{}
 type App struct {
 	http.Handler
 	library *library.Service
+	remote  *remote.Service
 }
 
-// Close cancels background work and waits up to the caller's deadline.
-func (a *App) Close(ctx context.Context) error { return a.library.Close(ctx) }
+// Close stops remote access and background work, waiting up to the caller's
+// deadline.
+func (a *App) Close(ctx context.Context) error {
+	return errors.Join(a.remote.Close(ctx), a.library.Close(ctx))
+}
 
 // New builds the server's HTTP handler and starts background feature jobs.
 func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB) (*App, error) {
-	if err := profiles.New(database).EnsureOwner(ctx, cfg.OwnerName); err != nil {
+	household := profiles.New(database)
+	if err := household.EnsureOwner(ctx, cfg.OwnerName); err != nil {
 		return nil, fmt.Errorf("initialize local admin profile: %w", err)
 	}
 	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
@@ -53,10 +61,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		return nil, err
 	}
 
+	devices := remote.New(database, remoteProfiles{household}, remote.Options{Enabled: cfg.Remote, Log: log})
+
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, func(id string) string { return media.TrackURL(APIBase, id) }),
+		DeviceHandlers:    remote.NewHandlers(devices),
 	}, []apigen.StrictMiddlewareFunc{media.PlaybackRequest}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpx.BadRequest,
 		ResponseErrorHandlerFunc: httpx.InternalError,
@@ -68,5 +79,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		BaseRouter:       mux,
 		ErrorHandlerFunc: httpx.BadRequest,
 	})
-	return &App{Handler: httpx.LogRequests(log, httpx.ProblemOnUnmatched(mux)), library: catalog}, nil
+	handler := httpx.LogRequests(log, httpx.ProblemOnUnmatched(mux))
+	if err := devices.Serve(ctx, handler); err != nil {
+		return nil, errors.Join(err, catalog.Close(ctx))
+	}
+	return &App{Handler: handler, library: catalog, remote: devices}, nil
 }

@@ -197,3 +197,19 @@ func TestConcurrentEnsureOwner(t *testing.T) {
 		t.Fatalf("profiles after repeated bootstrap = %+v, %v, want %+v", again, err, got)
 	}
 }
+
+func TestFindByNameIgnoresCaseAndSpelling(t *testing.T) {
+	service, _ := openService(t)
+	want := createProfile(t, service, "Ǆemal Café", Admin)
+	for _, name := range []string{"Ǆemal Café", " ǆemal CAFÉ ", "ǅEMAL café", "ǆemal cafe\u0301"} {
+		got, err := service.FindByName(t.Context(), name)
+		if err != nil || got.ID != want.ID {
+			t.Errorf("FindByName(%q) = %+v, %v; want %s", name, got, err, want.ID)
+		}
+	}
+	for _, name := range []string{"Other", "", "\xff"} {
+		if _, err := service.FindByName(t.Context(), name); !errors.Is(err, ErrNotFound) {
+			t.Errorf("FindByName(%q) = %v, want ErrNotFound", name, err)
+		}
+	}
+}
