@@ -67,6 +67,18 @@ type Health struct {
 	Status string `json:"status"`
 }
 
+// LANConnection Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
+type LANConnection struct {
+	// Address LAN HTTPS origin. Append /api/v1 and the API path.
+	Address string `json:"address"`
+
+	// Credential Unpadded base64url bearer credential. Disclosed only at redemption. Store it in device secure storage.
+	Credential string `json:"credential"`
+
+	// Pin Unpadded base64url SHA-256 of the leaf certificate's DER SubjectPublicKeyInfo. Verify it before sending a pairing code or credential.
+	Pin string `json:"pin"`
+}
+
 // LibraryAlbum defines model for LibraryAlbum.
 type LibraryAlbum struct {
 	Artist     *string      `json:"artist,omitempty"`
@@ -239,29 +251,40 @@ type LibraryTrack struct {
 
 // PairedDevice defines model for PairedDevice.
 type PairedDevice struct {
-	DeviceId  string `json:"deviceId"`
-	ProfileId string `json:"profileId"`
+	DeviceId string `json:"deviceId"`
 
-	// ServerAddress Tailcat address for all other API calls. It admits only paired devices.
+	// Lan Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
+	Lan       *LANConnection `json:"lan,omitempty"`
+	ProfileId string         `json:"profileId"`
+
+	// ServerAddress Main tailcat address, or the LAN HTTPS origin for a home-only device.
 	ServerAddress string `json:"serverAddress"`
 }
 
 // Pairing defines model for Pairing.
 type Pairing struct {
-	// Address Pairing-only tailcat address.
+	// Address Pairing-only tailcat address or LAN HTTPS origin.
 	Address string `json:"address"`
 
 	// Code Single-use code with 128 random bits.
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expiresAt"`
 
-	// Link QR code payload: enzign-audio://pair?addr=ADDRESS&code=CODE, with
-	// both values percent-encoded. Apps ignore unknown parameters.
+	// HomeOnly Present and true for an HTTPS pairing link.
+	HomeOnly *bool `json:"homeOnly,omitempty"`
+
+	// Link QR code payload: enzign-audio://pair?addr=ADDRESS&code=CODE.
+	// Home-only links add id (the pairingId) and pin (the TLS public
+	// key pin). Values are percent-encoded. Apps ignore unknown
+	// parameters. For HTTPS addresses, pin and id are mandatory.
 	Link string `json:"link"`
 }
 
 // PairingRequest defines model for PairingRequest.
 type PairingRequest struct {
+	// HomeOnly Create a LAN-only pairing without starting tailcat. Always used if remote access is off.
+	HomeOnly *bool `json:"homeOnly,omitempty"`
+
 	// ProfileName Display name of the profile the device will act for, matched ignoring case.
 	ProfileName string `json:"profileName"`
 }
@@ -285,6 +308,9 @@ type RedeemPairingRequest struct {
 
 	// DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
 	DeviceName DeviceName `json:"deviceName"`
+
+	// PairingId Required for HTTPS redeem. Use the id value from the QR link.
+	PairingId *string `json:"pairingId,omitempty"`
 }
 
 // SystemInfo defines model for SystemInfo.
@@ -315,6 +341,9 @@ type LibraryOffset = int
 
 // DeviceProblem RFC 9457 problem details.
 type DeviceProblem = Problem
+
+// LANUnauthorized RFC 9457 problem details.
+type LANUnauthorized = Problem
 
 // LibraryProblem RFC 9457 problem details.
 type LibraryProblem = Problem
@@ -1195,6 +1224,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 type DeviceProblemApplicationProblemPlusJSONResponse Problem
 
+type LANUnauthorizedResponseHeaders struct {
+	WWWAuthenticate *string
+}
+type LANUnauthorizedApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers LANUnauthorizedResponseHeaders
+}
+
 type LibraryProblemApplicationProblemPlusJSONResponse Problem
 
 type MediaNotModifiedResponseHeaders struct {
@@ -1228,6 +1266,31 @@ func (response ListDevices200JSONResponse) VisitListDevicesResponse(w http.Respo
 	return err
 }
 
+type ListDevices401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListDevices401ApplicationProblemPlusJSONResponse) VisitListDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListDevices403ApplicationProblemPlusJSONResponse struct {
 	DeviceProblemApplicationProblemPlusJSONResponse
 }
@@ -1252,15 +1315,29 @@ type CreatePairingResponseObject interface {
 	VisitCreatePairingResponse(w http.ResponseWriter) error
 }
 
-type CreatePairing201JSONResponse Pairing
+type CreatePairing201ResponseHeaders struct {
+	CacheControl string
+}
+
+type CreatePairing201JSONResponse struct {
+	Body    Pairing
+	Headers CreatePairing201ResponseHeaders
+}
 
 func (response CreatePairing201JSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
 	w.WriteHeader(201)
 	_, err := buf.WriteTo(w)
 	return err
@@ -1278,6 +1355,31 @@ func (response CreatePairing400ApplicationProblemPlusJSONResponse) VisitCreatePa
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePairing401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePairing401ApplicationProblemPlusJSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1434,6 +1536,31 @@ func (response RevokeDevice204Response) VisitRevokeDeviceResponse(w http.Respons
 	return nil
 }
 
+type RevokeDevice401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeDevice401ApplicationProblemPlusJSONResponse) VisitRevokeDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeDevice403ApplicationProblemPlusJSONResponse struct {
 	DeviceProblemApplicationProblemPlusJSONResponse
 }
@@ -1502,6 +1629,31 @@ func (response ListLibraryAlbums400ApplicationProblemPlusJSONResponse) VisitList
 	return err
 }
 
+type ListLibraryAlbums401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryAlbums401ApplicationProblemPlusJSONResponse) VisitListLibraryAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListLibraryAlbums500ApplicationProblemPlusJSONResponse Problem
 
 func (response ListLibraryAlbums500ApplicationProblemPlusJSONResponse) VisitListLibraryAlbumsResponse(w http.ResponseWriter) error {
@@ -1534,6 +1686,31 @@ func (response GetLibraryAlbum200JSONResponse) VisitGetLibraryAlbumResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryAlbum401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibraryAlbum401ApplicationProblemPlusJSONResponse) VisitGetLibraryAlbumResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1606,6 +1783,31 @@ func (response ListLibraryArtists400ApplicationProblemPlusJSONResponse) VisitLis
 	return err
 }
 
+type ListLibraryArtists401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryArtists401ApplicationProblemPlusJSONResponse) VisitListLibraryArtistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListLibraryArtists500ApplicationProblemPlusJSONResponse Problem
 
 func (response ListLibraryArtists500ApplicationProblemPlusJSONResponse) VisitListLibraryArtistsResponse(w http.ResponseWriter) error {
@@ -1658,6 +1860,31 @@ func (response ListLibraryBooks400ApplicationProblemPlusJSONResponse) VisitListL
 	return err
 }
 
+type ListLibraryBooks401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryBooks401ApplicationProblemPlusJSONResponse) VisitListLibraryBooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListLibraryBooks500ApplicationProblemPlusJSONResponse Problem
 
 func (response ListLibraryBooks500ApplicationProblemPlusJSONResponse) VisitListLibraryBooksResponse(w http.ResponseWriter) error {
@@ -1690,6 +1917,31 @@ func (response GetLibraryBook200JSONResponse) VisitGetLibraryBookResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryBook401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibraryBook401ApplicationProblemPlusJSONResponse) VisitGetLibraryBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1776,6 +2028,31 @@ func (response StartLibraryScan400ApplicationProblemPlusJSONResponse) VisitStart
 	return err
 }
 
+type StartLibraryScan401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response StartLibraryScan401ApplicationProblemPlusJSONResponse) VisitStartLibraryScanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartLibraryScan403ApplicationProblemPlusJSONResponse Problem
 
 func (response StartLibraryScan403ApplicationProblemPlusJSONResponse) VisitStartLibraryScanResponse(w http.ResponseWriter) error {
@@ -1822,6 +2099,31 @@ func (response GetLibraryScan200JSONResponse) VisitGetLibraryScanResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryScan401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibraryScan401ApplicationProblemPlusJSONResponse) VisitGetLibraryScanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1876,6 +2178,31 @@ func (response SearchLibrary400ApplicationProblemPlusJSONResponse) VisitSearchLi
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLibrary401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SearchLibrary401ApplicationProblemPlusJSONResponse) VisitSearchLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2321,6 +2648,31 @@ func (response GetTrackMedia400ApplicationProblemPlusJSONResponse) VisitGetTrack
 	return err
 }
 
+type GetTrackMedia401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTrackMedia401ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTrackMedia404ApplicationProblemPlusJSONResponse Problem
 
 func (response GetTrackMedia404ApplicationProblemPlusJSONResponse) VisitGetTrackMediaResponse(w http.ResponseWriter) error {
@@ -2535,6 +2887,31 @@ func (response HeadTrackMedia400Response) VisitHeadTrackMediaResponse(w http.Res
 	return nil
 }
 
+type HeadTrackMedia401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response HeadTrackMedia401ApplicationProblemPlusJSONResponse) VisitHeadTrackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type HeadTrackMedia404Response struct {
 }
 
@@ -2604,6 +2981,31 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
+type GetHealth401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetHealth401ApplicationProblemPlusJSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealth503ApplicationProblemPlusJSONResponse Problem
 
 func (response GetHealth503ApplicationProblemPlusJSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
@@ -2635,6 +3037,31 @@ func (response GetSystemInfo200JSONResponse) VisitGetSystemInfoResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemInfo401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetSystemInfo401ApplicationProblemPlusJSONResponse) VisitGetSystemInfoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }

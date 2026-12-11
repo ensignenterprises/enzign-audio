@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,8 +19,10 @@ import (
 
 // Config is the server's runtime configuration.
 type Config struct {
-	// Listen is the HTTP listen address, host:port.
+	// Listen is the HTTPS listen address, host:port.
 	Listen string
+	// LANAdvertise overrides the IP used in home-network pairing links.
+	LANAdvertise netip.Addr
 	// DataDir holds the database and other server state.
 	DataDir string
 	// LogLevel is the minimum level logged.
@@ -34,7 +37,7 @@ type Config struct {
 	LibraryWorkers int
 	// OwnerName is the display name used when creating the first profile.
 	OwnerName string
-	// Remote allows pairing apps and reaching them over tailcat (ADR 0006).
+	// Remote allows tailcat pairing and away-from-home access (ADR 0006).
 	Remote bool
 }
 
@@ -62,6 +65,7 @@ const envPrefix = "ENZIGN_AUDIO_"
 func Load(args []string, getenv func(string) string) (Config, error) {
 	c := Defaults()
 	level := c.LogLevel.String()
+	advertise := getenv(envPrefix + "LAN_ADVERTISE")
 
 	if v := getenv(envPrefix + "LISTEN"); v != "" {
 		c.Listen = v
@@ -98,13 +102,14 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTP listen address (IP:port)")
+	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTPS listen address (IP:port)")
+	fs.StringVar(&advertise, "lan-advertise", advertise, "IP to advertise for LAN pairing (required for wildcard binds)")
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
 	fs.StringVar(&c.FFmpeg, "ffmpeg", c.FFmpeg, "FFmpeg executable name or path")
 	fs.StringVar(&c.OwnerName, "owner-name", c.OwnerName, "display name for the first admin profile")
-	fs.BoolVar(&c.Remote, "remote", c.Remote, "allow pairing apps and reaching them away from home over tailcat")
+	fs.BoolVar(&c.Remote, "remote", c.Remote, "allow tailcat pairing and away-from-home access")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
 	var roots []string
 	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {
@@ -121,7 +126,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if err := c.LogLevel.UnmarshalText([]byte(strings.ToUpper(level))); err != nil {
 		return Config{}, fmt.Errorf("config: log level %q: %w", level, err)
 	}
-	if err := c.validate(); err != nil {
+	if err := c.validate(advertise); err != nil {
 		return Config{}, err
 	}
 	if len(roots) == 0 {
@@ -139,18 +144,54 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	return c, nil
 }
 
-func (c Config) validate() error {
+// LANAddress combines the advertised IP with the actual listening port.
+func (c Config) LANAddress(bound netip.AddrPort) netip.AddrPort {
+	ip := c.LANAdvertise
+	if !ip.IsValid() {
+		ip = bound.Addr().Unmap()
+	}
+	return netip.AddrPortFrom(ip, bound.Port())
+}
+
+func (c *Config) setLANAdvertise(bind netip.Addr, value string) error {
+	if value == "" {
+		if !bind.IsValid() || bind.IsUnspecified() {
+			return errors.New("config: wildcard listen address requires -lan-advertise with a LAN IP")
+		}
+		if !usableLANIP(bind) {
+			return errors.New("config: listen address requires a usable IP for LAN pairing")
+		}
+		return nil
+	}
+	ip, err := netip.ParseAddr(value)
+	ip = ip.Unmap()
+	if err != nil || !usableLANIP(ip) {
+		return errors.New("config: lan-advertise must be a unicast IP without a zone")
+	}
+	c.LANAdvertise = ip
+	return nil
+}
+
+func usableLANIP(ip netip.Addr) bool {
+	return ip.Zone() == "" && (ip.IsGlobalUnicast() || ip.IsLoopback())
+}
+
+func (c *Config) validate(advertise string) error {
 	host, port, err := net.SplitHostPort(c.Listen)
 	if err != nil {
 		return fmt.Errorf("config: listen address %q: %w", c.Listen, err)
 	}
 	// Only IP literals: binding to a hostname would need a DNS lookup, which
 	// can leave the machine (AGENTS.md privacy rule).
-	if host != "" && net.ParseIP(host) == nil {
+	bind, err := netip.ParseAddr(host)
+	if host != "" && (err != nil || bind.Zone() != "") {
 		return fmt.Errorf("config: listen address %q: host must be an IP address, such as 127.0.0.1 or 0.0.0.0", c.Listen)
 	}
 	if n, err := strconv.ParseUint(port, 10, 16); err != nil || (n == 0 && port != "0") {
 		return fmt.Errorf("config: listen address %q: port must be a number", c.Listen)
+	}
+	if err := c.setLANAdvertise(bind.Unmap(), advertise); err != nil {
+		return err
 	}
 	if strings.TrimSpace(c.DataDir) == "" {
 		return errors.New("config: data dir must not be empty")

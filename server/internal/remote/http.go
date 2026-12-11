@@ -49,15 +49,20 @@ func (h *DeviceHandlers) RevokeDevice(ctx context.Context, req apigen.RevokeDevi
 
 // CreatePairing opens a pairing address for a profile.
 func (h *DeviceHandlers) CreatePairing(ctx context.Context, req apigen.CreatePairingRequestObject) (apigen.CreatePairingResponseObject, error) {
-	pairing, err := h.svc.CreatePairing(ctx, req.Body.ProfileName)
+	pairing, err := h.svc.CreatePairing(ctx, req.Body.ProfileName, req.Body.HomeOnly != nil && *req.Body.HomeOnly)
 	p, ok := problemFor(err)
 	if !ok {
 		if err != nil {
 			return nil, err
 		}
-		return apigen.CreatePairing201JSONResponse{
-			Link: pairing.Link, Address: pairing.Address, Code: pairing.Code, ExpiresAt: pairing.ExpiresAt,
-		}, nil
+		response := apigen.CreatePairing201JSONResponse{
+			Body:    apigen.Pairing{Link: pairing.Link, Address: pairing.Address, Code: pairing.Code, ExpiresAt: pairing.ExpiresAt},
+			Headers: apigen.CreatePairing201ResponseHeaders{CacheControl: "private, no-store"},
+		}
+		if pairing.HomeOnly {
+			response.Body.HomeOnly = &pairing.HomeOnly
+		}
+		return response, nil
 	}
 	switch p.Status {
 	case http.StatusForbidden:
@@ -75,14 +80,18 @@ func (h *DeviceHandlers) CreatePairing(ctx context.Context, req apigen.CreatePai
 
 // RedeemPairing binds the calling app to the pairing's profile.
 func (h *DeviceHandlers) RedeemPairing(ctx context.Context, req apigen.RedeemPairingRequestObject) (apigen.RedeemPairingResponseObject, error) {
-	paired, err := h.svc.Redeem(ctx, req.Body.Code, req.Body.DeviceName)
+	var id string
+	if req.Body.PairingId != nil {
+		id = *req.Body.PairingId
+	}
+	paired, err := h.svc.Redeem(ctx, req.Body.Code, req.Body.DeviceName, id)
 	p, ok := problemFor(err)
 	if !ok {
 		if err != nil {
 			return nil, err
 		}
 		return apigen.RedeemPairing200JSONResponse{
-			DeviceId: paired.ID, ProfileId: paired.ProfileID, ServerAddress: paired.ServerAddress,
+			DeviceId: paired.ID, ProfileId: paired.ProfileID, ServerAddress: paired.ServerAddress, Lan: paired.LAN,
 		}, nil
 	}
 	switch p.Status {
@@ -101,7 +110,7 @@ var problems = map[Error]struct {
 	slug   string
 }{
 	ErrAdminRequired:     {http.StatusForbidden, "admin-required"},
-	ErrRemoteDisabled:    {http.StatusConflict, "remote-access-off"},
+	ErrLANUnavailable:    {http.StatusConflict, "home-network-unavailable"},
 	ErrProfileNotFound:   {http.StatusNotFound, "profile-not-found"},
 	ErrTooManyPairings:   {http.StatusTooManyRequests, "too-many-pairings"},
 	ErrUnavailable:       {http.StatusServiceUnavailable, "remote-access-unavailable"},

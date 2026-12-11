@@ -4,10 +4,12 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/library"
@@ -38,9 +40,13 @@ var _ apigen.StrictServerInterface = api{}
 
 // App serves HTTP and owns the lifetime of background feature jobs.
 type App struct {
+	// Handler is the router for listeners that already authenticate the caller.
 	http.Handler
-	library *library.Service
-	remote  *remote.Service
+	// LAN authenticates devices and serves the pairing exchange. Serve it with TLSConfig.
+	LAN       http.Handler
+	TLSConfig *tls.Config
+	library   *library.Service
+	remote    *remote.Service
 }
 
 // Close stops remote access and background work, waiting up to the caller's
@@ -50,18 +56,26 @@ func (a *App) Close(ctx context.Context) error {
 }
 
 // New builds the server's HTTP handler and starts background feature jobs.
-func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB) (*App, error) {
+func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB, lanAddr netip.AddrPort) (*App, error) {
 	household := profiles.New(database)
 	if err := household.EnsureOwner(ctx, cfg.OwnerName); err != nil {
 		return nil, fmt.Errorf("initialize local admin profile: %w", err)
 	}
+	devices := remote.New(database, remoteProfiles{household}, remote.Options{Enabled: cfg.Remote, Log: log})
+	var tlsConfig *tls.Config
+	if lanAddr.IsValid() {
+		var err error
+		tlsConfig, err = devices.EnableLAN(ctx, lanAddr)
+		if err != nil {
+			return nil, fmt.Errorf("initialize LAN TLS identity: %w", err)
+		}
+	}
+
 	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
 	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe}, cfg.LibraryWorkers, log)
 	if err != nil {
 		return nil, err
 	}
-
-	devices := remote.New(database, remoteProfiles{household}, remote.Options{Enabled: cfg.Remote, Log: log})
 
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		Handlers:          system.NewHandlers(sys),
@@ -83,5 +97,5 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	if err := devices.Serve(ctx, handler); err != nil {
 		return nil, errors.Join(err, catalog.Close(ctx))
 	}
-	return &App{Handler: handler, library: catalog, remote: devices}, nil
+	return &App{Handler: handler, LAN: devices.LANHandler(handler), TLSConfig: tlsConfig, library: catalog, remote: devices}, nil
 }

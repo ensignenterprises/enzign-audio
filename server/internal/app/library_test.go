@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -60,7 +61,7 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	var logs bytes.Buffer
-	application, err := New(t.Context(), cfg, slog.New(slog.NewTextHandler(&logs, nil)), database)
+	application, err := New(t.Context(), cfg, slog.New(slog.NewTextHandler(&logs, nil)), database, netip.AddrPort{})
 	if err != nil {
 		t.Fatal(err)
 	}

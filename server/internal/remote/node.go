@@ -15,9 +15,6 @@ import (
 	"tailscale.com/types/key"
 
 	"github.com/tailscale/tailcat"
-
-	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
-	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 )
 
 // node is the main tailcat listener. It admits only paired devices.
@@ -74,7 +71,7 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 	addr := string(ts.TailcatAddr())
 	n = &node{ts: ts, ln: newTrackingListener(ln, ts), addr: addr, region: region, served: make(chan struct{})}
 	n.http = &http.Server{
-		Handler:           s.authenticate(api),
+		Handler:           s.authenticate(api, s.tailcatDevice, ""),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
@@ -145,57 +142,13 @@ func (s *Service) allowClient(k key.NodePublic) bool {
 	return err == nil
 }
 
-const deviceNotPairedType = "https://github.com/ensignenterprises/enzign-audio/problems/device-not-paired"
-
-// authenticate checks every request against the device table, so a device
-// removed while connected loses access on its next request.
-func (s *Service) authenticate(api http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		dev, err := Device{}, error(ErrDeviceNotFound)
-		if k, ok := ctx.Value(peerKeyContext{}).(key.NodePublic); ok {
-			dev, err = s.store.deviceByKey(ctx, k)
-		}
-		admin := false
-		if err == nil {
-			admin, err = s.profiles.IsAdmin(ctx, dev.ProfileID)
-		}
-		if errors.Is(err, ErrDeviceNotFound) || errors.Is(err, ErrProfileNotFound) {
-			w.Header().Set("Connection", "close")
-			httpx.WriteProblem(w, httpx.NewProblem(http.StatusUnauthorized, deviceNotPairedType, "Device not paired"))
-			return
-		}
-		if err != nil {
-			httpx.InternalError(w, r, err)
-			return
-		}
-		// Revoking the device cancels this request, even mid-way. The request
-		// context derives from the pairing's, so revoking cancels it before
-		// Revoke returns; the connection's end cancels it asynchronously.
-		pairing, release := s.grants.acquire(dev.ID)
-		defer release()
-		reqCtx, cancel := context.WithCancel(pairing)
-		defer cancel()
-		defer context.AfterFunc(ctx, cancel)()
-		ctx = valuesFrom{Context: reqCtx, values: ctx}
-		if ctx.Err() != nil {
-			w.Header().Set("Connection", "close")
-			httpx.WriteProblem(w, httpx.NewProblem(http.StatusUnauthorized, deviceNotPairedType, "Device not paired"))
-			return
-		}
-		ctx = caller.With(ctx, caller.Caller{Kind: caller.Device, DeviceID: dev.ID, ProfileID: dev.ProfileID, Admin: admin})
-		api.ServeHTTP(w, r.WithContext(ctx))
-	})
+func (s *Service) tailcatDevice(r *http.Request) (Device, error) {
+	k, ok := r.Context().Value(peerKeyContext{}).(key.NodePublic)
+	if !ok {
+		return Device{}, ErrDeviceNotFound
+	}
+	return s.store.deviceByKey(r.Context(), k)
 }
-
-// valuesFrom is a context whose cancellation comes from Context and whose
-// values come from values.
-type valuesFrom struct {
-	context.Context
-	values context.Context
-}
-
-func (c valuesFrom) Value(key any) any { return c.values.Value(key) }
 
 // disconnectGrace lets the FINs of closed connections reach the device
 // before tailcat forgets it and drops its packets.

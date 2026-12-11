@@ -22,7 +22,7 @@ usable.
 ## M2: Households and pairing
 - [x] Profiles and roles; first admin created locally
 - [x] tailcat connectivity package: pairing listener, QR, AllowClient, revoke
-- [ ] Home-network mode: HTTPS with pinned identity, per-device credentials
+- [x] Home-network mode: HTTPS with pinned identity, per-device credentials
 - [ ] Relay configuration (public relays for setup, self-hosted relay option)
 - [ ] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
 

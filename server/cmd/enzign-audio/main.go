@@ -49,6 +49,10 @@ func run(args []string, getenv func(string) string, listen func(network, address
 		return err
 	}
 	defer func() { _ = ln.Close() }()
+	bound, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return errors.New("listen did not return a TCP address")
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
@@ -66,17 +70,18 @@ func run(args []string, getenv func(string) string, listen func(network, address
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	application, err := app.New(ctx, cfg, log, database)
+	application, err := app.New(ctx, cfg, log, database, cfg.LANAddress(bound.AddrPort()))
 	if err != nil {
 		return err
 	}
-	servers := []*http.Server{newServer(ctx, application), newServer(ctx, app.LocalAdmin(application))}
+	lan := newLANServer(ctx, application)
+	admin := newServer(ctx, app.LocalAdmin(application))
+	servers := []*http.Server{lan, admin}
 	log.Info("server started", "version", buildinfo.Version, "listen", ln.Addr().String())
 
 	errc := make(chan error, len(servers))
-	for i, l := range []net.Listener{ln, adminLn} {
-		go func() { errc <- servers[i].Serve(l) }()
-	}
+	go func() { errc <- lan.ServeTLS(ln, "", "") }()
+	go func() { errc <- admin.Serve(adminLn) }()
 	var serveErr error
 	select {
 	case serveErr = <-errc:
@@ -99,6 +104,15 @@ func run(args []string, getenv func(string) string, listen func(network, address
 		}
 	}
 	return retErr
+}
+
+func newLANServer(ctx context.Context, application *app.App) *http.Server {
+	server := newServer(ctx, application.LAN)
+	server.TLSConfig = application.TLSConfig
+	// Go's HTTP/2 frame tracing can emit credentials and pairing responses.
+	server.Protocols = new(http.Protocols)
+	server.Protocols.SetHTTP1(true)
+	return server
 }
 
 func newServer(ctx context.Context, h http.Handler) *http.Server {

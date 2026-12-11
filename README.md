@@ -40,8 +40,11 @@ Install [mise](https://mise.jdx.dev), then:
 ```sh
 mise install
 mise run check        # format, lint, architecture rules, tests
-mise run server:dev   # server on http://127.0.0.1:8090
+mise run server:dev   # server on https://127.0.0.1:8090
 ```
+
+The HTTPS API requires a paired device. The pairing CLI uses the private
+admin socket. See [Pairing and remote access](docs/architecture.md#pairing-and-remote-access).
 
 Contributors and AI agents: read [AGENTS.md](AGENTS.md) first.
 Security issues: see [SECURITY.md](SECURITY.md).

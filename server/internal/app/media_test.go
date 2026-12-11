@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,27 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
+
+func TestPlaybackRejectsRequestBodies(t *testing.T) {
+	srv, _ := newServer(t)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, chunked := range []bool{false, true} {
+			r := httptest.NewRequestWithContext(t.Context(), method, APIBase+"/media/tracks/missing", strings.NewReader("unexpected body"))
+			if chunked {
+				r.ContentLength = -1
+				r.TransferEncoding = []string{"chunked"}
+			}
+			w := httptest.NewRecorder()
+			srv.Config.Handler.ServeHTTP(w, r)
+			if w.Code != http.StatusBadRequest || w.Header().Get("Connection") != "close" {
+				t.Errorf("%s, chunked=%t returned %d and Connection %q, want 400 and close", method, chunked, w.Code, w.Header().Get("Connection"))
+			}
+			if method == http.MethodHead && w.Body.Len() != 0 {
+				t.Error("HEAD wrote a problem body")
+			}
+		}
+	}
+}
 
 func testDirectMedia(t *testing.T, handler http.Handler, track apigen.LibraryTrack, filename string) {
 	t.Helper()
@@ -143,7 +165,7 @@ func TestQuickTimeAACTranscodesForMP4Clients(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database)
+	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database, netip.AddrPort{})
 	if err != nil {
 		t.Fatal(err)
 	}

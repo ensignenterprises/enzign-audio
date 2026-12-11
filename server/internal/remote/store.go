@@ -2,7 +2,10 @@ package remote
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -27,8 +30,8 @@ type identity struct {
 	region *tailcfg.DERPRegion // nil until a public region is chosen
 }
 
-func (s store) hasDevices(ctx context.Context) (found bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM devices)`).Scan(&found)
+func (s store) hasRemoteDevices(ctx context.Context) (found bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE node_key IS NOT NULL)`).Scan(&found)
 	return found, err
 }
 
@@ -54,10 +57,19 @@ func (s store) listDevices(ctx context.Context) ([]Device, error) {
 
 // deviceByKey returns the device bound to k, or ErrDeviceNotFound.
 func (s store) deviceByKey(ctx context.Context, k key.NodePublic) (Device, error) {
+	return scanDevice(s.db.QueryRowContext(ctx, `SELECT id, profile_id, name, paired_at_ms
+		FROM devices WHERE node_key = ?`, k.String()))
+}
+
+func (s store) deviceByDigest(ctx context.Context, digest [32]byte) (Device, error) {
+	return scanDevice(s.db.QueryRowContext(ctx, `SELECT id, profile_id, name, paired_at_ms
+		FROM devices WHERE lan_digest = ?`, digest[:]))
+}
+
+func scanDevice(row *sql.Row) (Device, error) {
 	var d Device
 	var paired int64
-	err := s.db.QueryRowContext(ctx, `SELECT id, profile_id, name, paired_at_ms
-		FROM devices WHERE node_key = ?`, k.String()).Scan(&d.ID, &d.ProfileID, &d.Name, &paired)
+	err := row.Scan(&d.ID, &d.ProfileID, &d.Name, &paired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, ErrDeviceNotFound
 	}
@@ -65,35 +77,72 @@ func (s store) deviceByKey(ctx context.Context, k key.NodePublic) (Device, error
 	return d, err
 }
 
-// insertDevice binds k to profileID. It returns ErrAlreadyPaired if k is
-// bound already and ErrProfileNotFound if the profile is gone.
-func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePublic, name string) (Device, error) {
+// insertDevice binds the available transport credentials to one profile.
+func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePublic, name string, digest []byte) (Device, error) {
 	d := Device{ID: rand.Text(), ProfileID: profileID, Name: name, PairedAt: time.UnixMilli(time.Now().UnixMilli()).UTC()}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO devices (id, profile_id, node_key, name, paired_at_ms)
-		VALUES (?, ?, ?, ?, ?)`, d.ID, profileID, k.String(), name, d.PairedAt.UnixMilli())
-	if constraint, ok := errors.AsType[*sqlite.Error](err); ok {
-		switch constraint.Code() {
-		case sqlite3.SQLITE_CONSTRAINT_UNIQUE:
-			return Device{}, ErrAlreadyPaired
-		case sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
-			return Device{}, ErrProfileNotFound
-		}
+	var nodeKey, lanDigest any
+	if !k.IsZero() {
+		nodeKey = k.String()
+	}
+	if digest != nil {
+		lanDigest = digest
+	}
+	var id string
+	err := s.db.QueryRowContext(ctx, `INSERT INTO devices (id, profile_id, node_key, name, paired_at_ms, lan_digest)
+		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (node_key) DO NOTHING RETURNING id`,
+		d.ID, profileID, nodeKey, name, d.PairedAt.UnixMilli(), lanDigest).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Device{}, ErrAlreadyPaired
+	}
+	if constraint, ok := errors.AsType[*sqlite.Error](err); ok && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY {
+		return Device{}, ErrProfileNotFound
 	}
 	return d, err
 }
 
-// deleteDevice removes a device and returns its key.
+// deleteDevice removes a device and returns its tailcat key, if it has one.
 func (s store) deleteDevice(ctx context.Context, id string) (key.NodePublic, error) {
-	var text string
+	var text sql.NullString
 	err := s.db.QueryRowContext(ctx, `DELETE FROM devices WHERE id = ? RETURNING node_key`, id).Scan(&text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return key.NodePublic{}, ErrDeviceNotFound
 	}
-	if err != nil {
+	if err != nil || !text.Valid {
 		return key.NodePublic{}, err
 	}
 	var k key.NodePublic
-	return k, k.UnmarshalText([]byte(text))
+	err = k.UnmarshalText([]byte(text.String))
+	return k, err
+}
+
+// lanKey returns the durable TLS key, creating it on first use.
+func (s store) lanKey(ctx context.Context) (*ecdsa.PrivateKey, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var der []byte
+	err = tx.QueryRowContext(ctx, `SELECT private_key FROM lan_identity WHERE id = 1`).Scan(&der)
+	if errors.Is(err, sql.ErrNoRows) {
+		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		der, err = x509.MarshalECPrivateKey(k)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO lan_identity (id, private_key) VALUES (1, ?)`, der); err != nil {
+			return nil, err
+		}
+		return k, tx.Commit()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return x509.ParseECPrivateKey(der)
 }
 
 // identity returns the server's tailcat identity, creating it on first use.

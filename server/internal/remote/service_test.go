@@ -30,7 +30,7 @@ func TestAdminRequired(t *testing.T) {
 		if err := svc.Revoke(ctx, "d"); !errors.Is(err, ErrAdminRequired) {
 			t.Errorf("%s Revoke: %v", name, err)
 		}
-		if _, err := svc.CreatePairing(ctx, "owner"); !errors.Is(err, ErrAdminRequired) {
+		if _, err := svc.CreatePairing(ctx, "owner", false); !errors.Is(err, ErrAdminRequired) {
 			t.Errorf("%s CreatePairing: %v", name, err)
 		}
 	}
@@ -44,24 +44,24 @@ func TestAdminRequired(t *testing.T) {
 func TestPairingRefusedBeforeStartingTailcat(t *testing.T) {
 	database, profiles := openDB(t)
 	off := startService(t, database, profiles, Options{Enabled: false})
-	if _, err := off.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrRemoteDisabled) {
+	if _, err := off.CreatePairing(asAdmin(t), "owner", false); !errors.Is(err, ErrLANUnavailable) {
 		t.Fatalf("pairing with remote access off: %v", err)
 	}
 	on := startService(t, database, profiles, Options{Enabled: true})
-	if _, err := on.CreatePairing(asAdmin(t), "nobody"); !errors.Is(err, ErrProfileNotFound) {
+	if _, err := on.CreatePairing(asAdmin(t), "nobody", false); !errors.Is(err, ErrProfileNotFound) {
 		t.Fatalf("pairing for an unknown profile: %v", err)
 	}
 	if off.currentNode() != nil || on.currentNode() != nil {
 		t.Fatal("a refused pairing started tailcat")
 	}
-	if _, err := on.Redeem(asAdmin(t), "code", "Phone"); !errors.Is(err, ErrNotPairingAddress) {
+	if _, err := on.Redeem(asAdmin(t), "code", "Phone", ""); !errors.Is(err, ErrNotPairingAddress) {
 		t.Fatalf("redeem outside a pairing address: %v", err)
 	}
 }
 
 func TestRemoteOffDoesNotStartWithPairedDevices(t *testing.T) {
 	database, profiles := openDB(t)
-	if _, err := (store{db: database}).insertDevice(t.Context(), "owner-id", key.NewNode().Public(), "Phone"); err != nil {
+	if _, err := (store{db: database}).insertDevice(t.Context(), "owner-id", key.NewNode().Public(), "Phone", nil); err != nil {
 		t.Fatal(err)
 	}
 	svc := startService(t, database, profiles, Options{Enabled: false})
@@ -144,14 +144,14 @@ func TestStore(t *testing.T) {
 	}
 
 	phone := key.NewNode().Public()
-	dev, err := s.insertDevice(ctx, "owner-id", phone, "Phone")
+	dev, err := s.insertDevice(ctx, "owner-id", phone, "Phone", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.insertDevice(ctx, "member-id", phone, "Phone"); !errors.Is(err, ErrAlreadyPaired) {
+	if _, err := s.insertDevice(ctx, "member-id", phone, "Phone", nil); !errors.Is(err, ErrAlreadyPaired) {
 		t.Fatalf("pairing a key twice: %v", err)
 	}
-	if _, err := s.insertDevice(ctx, "gone-id", key.NewNode().Public(), "Phone"); !errors.Is(err, ErrProfileNotFound) {
+	if _, err := s.insertDevice(ctx, "gone-id", key.NewNode().Public(), "Phone", nil); !errors.Is(err, ErrProfileNotFound) {
 		t.Fatalf("pairing for a missing profile: %v", err)
 	}
 	if got, err := s.deviceByKey(ctx, phone); err != nil || got.ID != dev.ID {
@@ -165,7 +165,7 @@ func TestStore(t *testing.T) {
 	}
 
 	// Deleting a profile removes its devices.
-	if _, err := s.insertDevice(ctx, "member-id", phone, "Tablet"); err != nil {
+	if _, err := s.insertDevice(ctx, "member-id", phone, "Tablet", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.ExecContext(ctx, `DELETE FROM profiles WHERE id = 'member-id'`); err != nil {
@@ -183,17 +183,17 @@ func TestPairingLimitAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range maxPairings {
-		if _, err := svc.CreatePairing(asAdmin(t), "owner"); err != nil {
+		if _, err := svc.CreatePairing(asAdmin(t), "owner", false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := svc.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrTooManyPairings) {
+	if _, err := svc.CreatePairing(asAdmin(t), "owner", false); !errors.Is(err, ErrTooManyPairings) {
 		t.Fatalf("pairing past the limit: %v", err)
 	}
 	if err := svc.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrUnavailable) {
+	if _, err := svc.CreatePairing(asAdmin(t), "owner", false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("pairing after Close: %v", err)
 	}
 }
@@ -247,7 +247,7 @@ func TestDebugAddrLoggingBlocksRemoteAccess(t *testing.T) {
 	svc := startService(t, database, profiles, Options{Enabled: true})
 	envknob.Setenv("TS_DEBUG_ADDR", "true")
 	defer envknob.Setenv("TS_DEBUG_ADDR", "")
-	if _, err := svc.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrUnavailable) {
+	if _, err := svc.CreatePairing(asAdmin(t), "owner", false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("pairing with TS_DEBUG_ADDR set: %v", err)
 	}
 }
@@ -258,7 +258,7 @@ func TestRevokeCancelsRequestsSynchronously(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := startService(t, database, profiles, Options{Enabled: true})
 	phone := key.NewNode().Public()
-	dev, err := svc.store.insertDevice(t.Context(), "owner-id", phone, "Phone")
+	dev, err := svc.store.insertDevice(t.Context(), "owner-id", phone, "Phone", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestRevokeCancelsRequestsSynchronously(t *testing.T) {
 		inside <- r.Context()
 		<-proceed
 		done <- r.Context().Err()
-	}))
+	}), svc.tailcatDevice, "")
 	req := httptest.NewRequestWithContext(context.WithValue(t.Context(), peerKeyContext{}, phone), http.MethodGet, "/", nil)
 	go h.ServeHTTP(httptest.NewRecorder(), req)
 	ctx := <-inside

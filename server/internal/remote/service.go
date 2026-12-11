@@ -1,5 +1,5 @@
-// Package remote pairs apps with household profiles and serves them over
-// tailcat (ADR 0006). It is the only server package that uses tailcat.
+// Package remote pairs apps with household profiles over HTTPS and tailcat
+// (ADR 0006). It is the only server package that uses tailcat.
 package remote
 
 import (
@@ -33,8 +33,8 @@ func (e Error) Error() string { return string(e) }
 const (
 	// ErrAdminRequired means the caller is not an admin.
 	ErrAdminRequired Error = "an admin is required"
-	// ErrRemoteDisabled means remote access is turned off.
-	ErrRemoteDisabled Error = "remote access is turned off"
+	// ErrLANUnavailable means there is no LAN pairing address.
+	ErrLANUnavailable Error = "home-network pairing is unavailable"
 	// ErrProfileNotFound means no profile matches the request.
 	ErrProfileNotFound Error = "profile not found"
 	// ErrTooManyPairings means too many pairing codes are active.
@@ -63,7 +63,7 @@ type Profiles interface {
 
 // Options configures remote access.
 type Options struct {
-	// Enabled turns remote access on. When off, nothing starts and pairing fails.
+	// Enabled turns remote access on. When off, all pairing uses HTTPS.
 	Enabled bool
 	// Region is a custom relay. Nil uses the public relays.
 	Region *tailcfg.DERPRegion
@@ -77,6 +77,7 @@ type Service struct {
 	profiles Profiles
 	opts     Options
 	log      *slog.Logger
+	lan      lanEndpoint // set before Serve
 
 	startMu sync.Mutex // serializes starting the main node
 
@@ -108,9 +109,8 @@ func New(database *db.DB, profiles Profiles, opts Options) *Service {
 	}
 }
 
-// Serve sets the API handler that paired devices reach. If a device is
-// paired, it starts tailcat in the background, retrying until it succeeds,
-// so a server that has never paired a device makes no outbound connections.
+// Serve sets the API handler that paired devices reach. With a remote-capable
+// device, it starts tailcat in the background and retries failures.
 func (s *Service) Serve(ctx context.Context, api http.Handler) error {
 	s.mu.Lock()
 	s.handler = api
@@ -118,7 +118,7 @@ func (s *Service) Serve(ctx context.Context, api http.Handler) error {
 	if !s.opts.Enabled {
 		return nil
 	}
-	paired, err := s.store.hasDevices(ctx)
+	paired, err := s.store.hasRemoteDevices(ctx)
 	if err != nil || !paired {
 		return err
 	}
@@ -169,7 +169,7 @@ func (s *Service) Revoke(ctx context.Context, id string) error {
 	s.mu.Lock()
 	n := s.node
 	s.mu.Unlock()
-	if n != nil {
+	if n != nil && !k.IsZero() {
 		self := caller.From(ctx).DeviceID == id
 		n.disconnect(k, self, func(k key.NodePublic) bool {
 			ctx, cancel := context.WithTimeout(s.life, 5*time.Second)

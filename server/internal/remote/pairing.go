@@ -17,13 +17,14 @@ import (
 
 	"github.com/tailscale/tailcat"
 
+	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 )
 
 const (
 	// PairingTTL is how long a pairing code stays valid (ADR 0006).
 	PairingTTL = 5 * time.Minute
-	// maxPairings caps active codes; each runs its own tailcat node.
+	// maxPairings caps active codes across both transports.
 	maxPairings = 3
 	// maxCodeFailures closes a pairing address after this many wrong codes.
 	maxCodeFailures = 5
@@ -38,6 +39,7 @@ const (
 type Pairing struct {
 	Link      string
 	Address   string
+	HomeOnly  bool
 	Code      string
 	ExpiresAt time.Time
 }
@@ -46,10 +48,12 @@ type Pairing struct {
 type PairedDevice struct {
 	Device
 	ServerAddress string
+	LAN           *apigen.LANConnection
 }
 
-// session is one active pairing code and its tailcat node.
+// session is one active pairing code and, for remote pairing, its tailcat node.
 type session struct {
+	lanID     string // only set for home-only codes on the shared HTTPS listener
 	code      string
 	profileID string
 	expires   time.Time
@@ -64,20 +68,24 @@ type session struct {
 	http     *http.Server
 }
 
-// CreatePairing starts remote access if needed and opens a pairing-only
-// address for profileName. It requires an admin.
-func (s *Service) CreatePairing(ctx context.Context, profileName string) (Pairing, error) {
+// CreatePairing opens a pairing for profileName. Home-only pairings use
+// the HTTPS listener and leave remote access alone. It requires an admin.
+func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnly bool) (Pairing, error) {
 	if err := requireAdmin(ctx); err != nil {
 		return Pairing{}, err
 	}
-	if !s.opts.Enabled {
-		return Pairing{}, ErrRemoteDisabled
+	homeOnly = homeOnly || !s.opts.Enabled
+	if homeOnly && s.lan.address == "" {
+		return Pairing{}, ErrLANUnavailable
 	}
 	profileID, err := s.profiles.FindByName(ctx, profileName)
 	if err != nil {
 		return Pairing{}, err
 	}
 	sess := &session{code: newCode(), profileID: profileID, expires: time.Now().Add(PairingTTL)}
+	if homeOnly {
+		sess.lanID = rand.Text()
+	}
 	s.mu.Lock()
 	switch {
 	case s.closed:
@@ -91,7 +99,10 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string) (Pairin
 	api := s.handler
 	s.mu.Unlock()
 
-	addr, err := s.startSession(ctx, sess, api)
+	addr := s.lan.address
+	if !homeOnly {
+		addr, err = s.startSession(ctx, sess, api)
+	}
 	if err == nil {
 		err = ctx.Err() // the request was canceled, e.g. its device revoked
 	}
@@ -105,9 +116,15 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string) (Pairin
 	}
 	sess.mu.Unlock()
 	s.log.Info("pairing code created", "profile", profileID, "expires", sess.expires)
+	link := url.Values{"addr": {addr}, "code": {sess.code}}
+	if homeOnly {
+		link.Set("id", sess.lanID)
+		link.Set("pin", s.lan.pin)
+	}
 	return Pairing{
-		Link:      "enzign-audio://pair?" + url.Values{"addr": {addr}, "code": {sess.code}}.Encode(),
+		Link:      "enzign-audio://pair?" + link.Encode(),
 		Address:   addr,
+		HomeOnly:  homeOnly,
 		Code:      sess.code,
 		ExpiresAt: sess.expires,
 	}, nil
@@ -160,6 +177,7 @@ func pairingHandler(sess *session, ts *tailcat.Server, api http.Handler) http.Ha
 			httpx.WriteProblem(w, httpx.NewProblem(http.StatusNotFound, "", ""))
 			return
 		}
+		w.Header().Set("Cache-Control", "private, no-store")
 		ctx := context.WithValue(r.Context(), pairingContext{}, pairingRequest{sess: sess, key: k})
 		api.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -173,37 +191,71 @@ func addrOf(remote string) net.Addr {
 	return a
 }
 
-// Redeem binds the caller's tailcat key to the code's profile. Only a
-// pairing address can call it, and the first correct code consumes it.
-func (s *Service) Redeem(ctx context.Context, code, deviceName string) (PairedDevice, error) {
+// Redeem binds a device to the code's profile. Its first correct use
+// consumes the code and returns the credentials for the enabled transports.
+func (s *Service) Redeem(ctx context.Context, code, deviceName, pairingID string) (PairedDevice, error) {
 	pr, ok := ctx.Value(pairingContext{}).(pairingRequest)
 	if !ok {
 		return PairedDevice{}, ErrNotPairingAddress
+	}
+	if pr.sess == nil {
+		pr.sess = s.lanSession(pairingID)
+		if pr.sess == nil {
+			return PairedDevice{}, ErrInvalidCode
+		}
 	}
 	name, ok := normalizeDeviceName(deviceName)
 	if !ok {
 		return PairedDevice{}, ErrInvalidDeviceName
 	}
-	if !pr.sess.consume(code) {
-		if pr.sess.lockedOut() {
+	consumed := pr.sess.consume(code)
+	if consumed || pr.sess.lockedOut() {
+		if pr.sess.lanID != "" {
+			s.endSession(pr.sess)
+		} else {
 			s.endSessionSoon(pr.sess)
 		}
+	}
+	if !consumed {
 		return PairedDevice{}, ErrInvalidCode
 	}
-	s.endSessionSoon(pr.sess)
-	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name)
+
+	address := s.lan.address
+	if !pr.key.IsZero() {
+		n := s.currentNode()
+		if n == nil {
+			return PairedDevice{}, errClosed
+		}
+		address = n.addr
+	}
+	var lan *apigen.LANConnection
+	var digest []byte
+	if pr.sess.lanID != "" || s.lan.nonLoopback {
+		lan, digest = s.lan.newCredential()
+	}
+	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name, digest)
 	if errors.Is(err, ErrProfileNotFound) {
 		return PairedDevice{}, ErrInvalidCode // the code's profile was deleted
 	}
 	if err != nil {
 		return PairedDevice{}, err
 	}
-	n := s.currentNode()
-	if n == nil {
-		return PairedDevice{}, errClosed
-	}
 	s.log.Info("device paired", "device", dev.ID, "profile", dev.ProfileID)
-	return PairedDevice{Device: dev, ServerAddress: n.addr}, nil
+	return PairedDevice{Device: dev, ServerAddress: address, LAN: lan}, nil
+}
+
+func (s *Service) lanSession(id string) *session {
+	if id == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for sess := range s.sessions {
+		if sess.lanID == id {
+			return sess
+		}
+	}
+	return nil
 }
 
 // consume reports whether code is this session's unused, unexpired code,

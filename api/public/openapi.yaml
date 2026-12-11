@@ -6,6 +6,11 @@ info:
     App-facing API of the Enzign Audio server. This file is the source of
     truth: server stubs and app clients are generated from it (ADR 0004).
     Changes within /api/v1 must be additive.
+    On the LAN HTTPS listener, send a paired device credential as
+    Authorization: Bearer <credential>. Every operation on that listener
+    requires it except POST /devices/pairings/redeem, which uses the QR code.
+    Missing or invalid credentials there produce a 401 Problem response.
+    Tailcat authenticates by node key and the private admin socket by OS access.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -28,6 +33,7 @@ paths:
       summary: Server health
       description: Checks that the server is running and can read its database.
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: The server is running and the database is reachable.
           content:
@@ -49,6 +55,7 @@ paths:
         Apps call this after connecting to decide what they can use and to
         tell the user when the server needs an update.
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: Server build, supported API versions and capabilities.
           content:
@@ -62,8 +69,7 @@ paths:
       summary: Start a library scan
       description: |
         Returns the active scan if one is already running. Paired devices
-        need an admin profile. The plain TCP listener is reserved for the
-        local administrator until home-network mode adds credentials.
+        need an admin profile.
       parameters:
         - name: full
           in: query
@@ -74,6 +80,7 @@ paths:
           description: Allow pruning a successfully scanned root even if the walk finds fewer audio candidates than half its previously cataloged tracks.
           schema: {type: boolean, default: false}
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "202":
           description: The scan was accepted or is already running.
           headers:
@@ -98,6 +105,7 @@ paths:
           required: true
           schema: {type: string}
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: Scan progress. Recent scans are retained until the server restarts.
           content:
@@ -113,6 +121,7 @@ paths:
         - $ref: "#/components/parameters/LibraryLimit"
         - $ref: "#/components/parameters/LibraryOffset"
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: A page of albums.
           content:
@@ -131,6 +140,7 @@ paths:
           required: true
           schema: {type: string}
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: An album with its tracks and their embedded chapters.
           content:
@@ -147,6 +157,7 @@ paths:
         - $ref: "#/components/parameters/LibraryLimit"
         - $ref: "#/components/parameters/LibraryOffset"
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: A page of artists credited on albums or tracks.
           content:
@@ -163,6 +174,7 @@ paths:
         - $ref: "#/components/parameters/LibraryLimit"
         - $ref: "#/components/parameters/LibraryOffset"
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: A page of books.
           content:
@@ -181,6 +193,7 @@ paths:
           required: true
           schema: {type: string}
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: A book with its parts and their embedded chapters. Chapter times are relative to each part.
           content:
@@ -202,6 +215,7 @@ paths:
         - $ref: "#/components/parameters/LibraryLimit"
         - $ref: "#/components/parameters/LibraryOffset"
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: A page of matching audio files with their album or book IDs.
           content:
@@ -243,12 +257,15 @@ paths:
         response. If-Match and If-None-Match apply to the original and accept
         ETag lists across multiple field lines. Transcoded output starts at
         the beginning and streams without a fixed length, validators or
-        byte-range support.
+        byte-range support. Omit Content-Length or set it to zero. A nonzero
+        Content-Length or any Transfer-Encoding returns 400 and closes an
+        HTTP/1.x connection after the response.
       parameters:
         - name: Range
           in: header
           schema: {type: string}
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: Full original file or a live transcode.
           headers:
@@ -309,7 +326,11 @@ paths:
         Returns the headers for a full GET of the representation. If-Match and
         If-None-Match apply to the original and accept ETag lists across multiple
         field lines. HEAD ignores Range and does not launch a transcoder.
+        Omit Content-Length or set it to zero. A nonzero Content-Length or any
+        Transfer-Encoding returns 400 and closes an HTTP/1.x connection after
+        the response.
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: Headers of the selected audio.
           headers:
@@ -332,6 +353,7 @@ paths:
       summary: List paired devices
       description: Requires an admin. Devices are ordered by pairing time.
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
           description: All paired devices.
           content:
@@ -344,14 +366,15 @@ paths:
       tags: [devices]
       summary: Revoke a paired device
       description: |
-        Requires an admin. The device can no longer connect, and its open
-        connections are closed.
+        Requires an admin. Revokes access on both transports and cancels
+        active requests from the device.
       parameters:
         - name: deviceId
           in: path
           required: true
           schema: {type: string}
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "204":
           description: The device was revoked.
         "403": {$ref: "#/components/responses/DeviceProblem"}
@@ -362,17 +385,23 @@ paths:
       tags: [devices]
       summary: Create a single-use pairing code
       description: |
-        Requires an admin. Starts remote access if it isn't running, then
-        opens a pairing-only tailcat address for five minutes. Show `link`
-        as a QR code; the app redeems it once.
+        Requires an admin. Creates a code valid for five minutes. With remote
+        access enabled, it starts tailcat on demand unless homeOnly is true.
+        Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+        code; the app redeems it once.
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: "#/components/schemas/PairingRequest"}
       responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
         "201":
           description: The pairing code and the address that accepts it.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {type: string}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Pairing"}
@@ -388,9 +417,9 @@ paths:
       tags: [devices]
       summary: Redeem a pairing code
       description: |
-        Only the pairing-only address from the pairing link serves this
-        operation. The server binds the calling tailcat key to the pairing's
-        profile and returns the address for everything else. The code is
+        Redeem a tailcat code on its pairing-only tailcat address, or a
+        home-only code on the advertised HTTPS origin after verifying the
+        QR code's pin. Send pairingId for home-only codes. The code is
         consumed by its first correct use.
       requestBody:
         required: true
@@ -433,6 +462,14 @@ components:
       in: query
       schema: {type: integer, minimum: 0, default: 0}
   responses:
+    LANUnauthorized:
+      description: The LAN HTTPS request did not provide a valid device credential.
+      headers:
+        WWW-Authenticate:
+          schema: {type: string}
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     MediaNotModified:
       description: The original file is unchanged.
       headers:
@@ -477,6 +514,9 @@ components:
         profileName:
           type: string
           description: Display name of the profile the device will act for, matched ignoring case.
+        homeOnly:
+          type: boolean
+          description: Create a LAN-only pairing without starting tailcat. Always used if remote access is off.
     Pairing:
       type: object
       required: [link, address, code, expiresAt]
@@ -484,11 +524,16 @@ components:
         link:
           type: string
           description: |
-            QR code payload: enzign-audio://pair?addr=ADDRESS&code=CODE, with
-            both values percent-encoded. Apps ignore unknown parameters.
+            QR code payload: enzign-audio://pair?addr=ADDRESS&code=CODE.
+            Home-only links add id (the pairingId) and pin (the TLS public
+            key pin). Values are percent-encoded. Apps ignore unknown
+            parameters. For HTTPS addresses, pin and id are mandatory.
         address:
           type: string
-          description: Pairing-only tailcat address.
+          description: Pairing-only tailcat address or LAN HTTPS origin.
+        homeOnly:
+          type: boolean
+          description: Present and true for an HTTPS pairing link.
         code:
           type: string
           description: Single-use code with 128 random bits.
@@ -499,6 +544,9 @@ components:
       properties:
         code: {type: string}
         deviceName: {$ref: "#/components/schemas/DeviceName"}
+        pairingId:
+          type: string
+          description: Required for HTTPS redeem. Use the id value from the QR link.
     PairedDevice:
       type: object
       required: [deviceId, profileId, serverAddress]
@@ -507,7 +555,22 @@ components:
         profileId: {type: string}
         serverAddress:
           type: string
-          description: Tailcat address for all other API calls. It admits only paired devices.
+          description: Main tailcat address, or the LAN HTTPS origin for a home-only device.
+        lan: {$ref: "#/components/schemas/LANConnection"}
+    LANConnection:
+      type: object
+      description: Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
+      required: [address, pin, credential]
+      properties:
+        address:
+          type: string
+          description: LAN HTTPS origin. Append /api/v1 and the API path.
+        pin:
+          type: string
+          description: Unpadded base64url SHA-256 of the leaf certificate's DER SubjectPublicKeyInfo. Verify it before sending a pairing code or credential.
+        credential:
+          type: string
+          description: Unpadded base64url bearer credential. Disclosed only at redemption. Store it in device secure storage.
     Problem:
       type: object
       description: RFC 9457 problem details.
