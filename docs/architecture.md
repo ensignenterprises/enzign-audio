@@ -54,8 +54,10 @@ and the reasons in [decisions/](decisions/).
   - On Unix the database files are readable only by the server's user. On
     Windows they inherit the data directory's permissions, so that directory
     must be private.
-  - The server binds its port before opening the database, so a failed start
-    never migrates it.
+  - The server binds its port before opening the database, so a failed bind
+    never migrates it. A failure after migrations, such as creating the first
+    admin on a full disk, leaves the database at the new version; restore the
+    snapshot from `<data-dir>/backups/` to return to the previous version.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/library` scans configured music and spoken audio folders at
@@ -66,8 +68,9 @@ and the reasons in [decisions/](decisions/).
     unique under Unicode case folding, timestamps, and `admin` or `member`
     roles. Profile operations preserve at least one admin once a profile exists.
     On startup, an empty profile table gets one admin. Set its display name
-    with `ENZIGN_AUDIO_OWNER_NAME` or `-owner-name` (default `Owner`, 1–64
-    characters after trimming). Changing the setting leaves existing profiles
+    with `ENZIGN_AUDIO_OWNER_NAME` or `-owner-name` (default `Owner`). The name
+    is checked (1–64 characters after trimming) only when that admin is
+    created; afterwards the setting is ignored and existing profiles stay
     untouched. Profile names are stored locally and omitted from logs. There is
     no profile HTTP API or HTTP authentication yet.
   - `internal/app` wires features into the generated router.

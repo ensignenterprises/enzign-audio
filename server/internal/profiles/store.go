@@ -7,8 +7,6 @@ import (
 	"errors"
 	"time"
 
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
@@ -98,10 +96,6 @@ func (w writeTx) delete(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return err
-}
-
-func nameKey(name string) string {
-	return norm.NFC.String(cases.Fold().String(norm.NFC.String(name)))
 }
 
 func scanProfile(row interface{ Scan(...any) error }) (Profile, error) {

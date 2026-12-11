@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
-	"github.com/ensignenterprises/enzign-audio/server/internal/platform/profilename"
 )
 
 // Role is a profile's household role.
@@ -68,7 +67,7 @@ func (s *Service) Get(ctx context.Context, id string) (Profile, error) {
 
 // Create adds a profile. An empty household can only start with an admin.
 func (s *Service) Create(ctx context.Context, name string, role Role) (Profile, error) {
-	name, valid := profilename.Normalize(name)
+	name, valid := normalizeName(name)
 	if !valid {
 		return Profile{}, ErrInvalidName
 	}
@@ -98,7 +97,7 @@ func (s *Service) Create(ctx context.Context, name string, role Role) (Profile, 
 
 // Rename sets the display name of a profile.
 func (s *Service) Rename(ctx context.Context, id, name string) (Profile, error) {
-	name, valid := profilename.Normalize(name)
+	name, valid := normalizeName(name)
 	if !valid {
 		return Profile{}, ErrInvalidName
 	}
@@ -144,7 +143,7 @@ func (s *Service) EnsureOwner(ctx context.Context, name string) error {
 		if err != nil || populated {
 			return err
 		}
-		name, valid := profilename.Normalize(name)
+		name, valid := normalizeName(name)
 		if !valid {
 			return ErrInvalidName
 		}

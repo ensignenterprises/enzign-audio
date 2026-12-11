@@ -78,3 +78,25 @@ func TestStartupFailsWhenOwnerCannotBeCreated(t *testing.T) {
 		t.Fatalf("failed startup left profiles %+v, %v", got, err)
 	}
 }
+
+func TestUnusedOwnerNameDoesNotBlockRestart(t *testing.T) {
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if err := profiles.New(database).EnsureOwner(t.Context(), "Test Owner"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load([]string{"-owner-name", " "}, func(string) string { return "" })
+	if err != nil {
+		t.Fatalf("config rejected an owner name it may never use: %v", err)
+	}
+	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database)
+	if err != nil {
+		t.Fatalf("restart with an unused invalid owner name: %v", err)
+	}
+	if err := application.Close(t.Context()); err != nil {
+		t.Error(err)
+	}
+}

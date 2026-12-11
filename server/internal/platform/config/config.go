@@ -14,8 +14,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/ensignenterprises/enzign-audio/server/internal/platform/profilename"
 )
 
 // Config is the server's runtime configuration.
@@ -115,11 +113,6 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if err := c.validate(); err != nil {
 		return Config{}, err
 	}
-	ownerName, valid := profilename.Normalize(c.OwnerName)
-	if !valid {
-		return Config{}, errors.New("config: owner name must be valid text with 1 to 64 characters")
-	}
-	c.OwnerName = ownerName
 	if len(roots) == 0 {
 		for line := range strings.SplitSeq(getenv(envPrefix+"LIBRARY"), "\n") {
 			if strings.TrimSpace(line) != "" {

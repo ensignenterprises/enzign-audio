@@ -1,4 +1,6 @@
 -- +goose Up
+-- Only internal/profiles writes this table. It validates display names
+-- (including UTF-8) and derives name_key, which these constraints cannot check.
 CREATE TABLE profiles (
     id TEXT PRIMARY KEY NOT NULL,
     -- Unicode White_Space, matching Go's strings.TrimSpace.
