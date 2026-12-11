@@ -211,8 +211,9 @@ run_case() {
     echo 'TLS: server rejected an untrusted DERP certificate'
 
     start_server "$case_dir" ca.pem "${server[@]}" -derp-host "$WRONG_RELAY_NAME" "${ports[@]}"
-    if nsx cli "${lab_env[@]}" timeout 10s "${pair[@]}" >"$case_dir/wrong-name.log" 2>&1 ||
-      ! grep -Fq "certificate is valid for $RELAY_NAME, not $WRONG_RELAY_NAME" "$case_dir/server.log"; then
+    if nsx cli "${lab_env[@]}" timeout 10s "$OUT/netlab" pair "$case_dir/data/admin.sock" \
+      "$case_dir/device.json" "$WRONG_RELAY_NAME" "$DERP_PORT" "$STUN_PORT" >"$case_dir/wrong-name.log" 2>&1 ||
+      ! grep -Fq "server cert for \"$WRONG_RELAY_NAME\" failed both system roots" "$case_dir/server.log"; then
       echo "expected pairing to fail when the DERP certificate is for a different DNS name" >&2
       exit 1
     fi
