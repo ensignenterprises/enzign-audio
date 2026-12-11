@@ -1,0 +1,123 @@
+package com.ensignenterprises.audio.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.ensignenterprises.audio.AudioApplication
+import com.ensignenterprises.audio.MainActivity
+import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.pairing.PairingState
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var player: ExoPlayer
+    private lateinit var session: MediaSession
+    private var connection: DeviceConnection? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val pairing = (application as AudioApplication).pairing
+        connection = pairing.connection
+        player = playbackEngine(this, connection)
+        session =
+            MediaSession
+                .Builder(this, player)
+                .setSessionActivity(
+                    PendingIntent.getActivity(
+                        this,
+                        0,
+                        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                ).setCallback(PlaybackCommands())
+                .build()
+        scope.launch {
+            pairing.state
+                .map { (it as? PairingState.Connected)?.connection }
+                .distinctUntilChanged()
+                .collect { updated ->
+                    if (connection !== updated) {
+                        val previous = player
+                        connection = updated
+                        player = playbackEngine(this@PlaybackService, updated)
+                        session.setPlayer(player)
+                        previous.release()
+                    }
+                }
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted }
+
+    override fun onDestroy() {
+        scope.cancel()
+        session.release()
+        player.release()
+        super.onDestroy()
+    }
+
+    private inner class PlaybackCommands : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            val commands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+            val available =
+                if (controller.uid == applicationInfo.uid) {
+                    commands
+                } else {
+                    commands
+                        .buildUpon()
+                        .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                        .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                        .build()
+                }
+            return result.setAvailablePlayerCommands(available).build()
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> {
+            val server = connection?.server
+            if (controller.uid != applicationInfo.uid || server == null) {
+                return Futures.immediateFailedFuture(IllegalStateException("No active playback connection"))
+            }
+            val resolved =
+                mediaItems.mapNotNull { item ->
+                    val url =
+                        item.requestMetadata.mediaUri
+                            ?.toString()
+                            ?.toHttpUrlOrNull()
+                    url
+                        ?.takeIf { server.sameOrigin(it) && it.fragment == null }
+                        ?.let { item.buildUpon().setUri(it.toString()).build() }
+                }
+            return if (resolved.size == mediaItems.size) {
+                Futures.immediateFuture(resolved)
+            } else {
+                Futures.immediateFailedFuture(IllegalArgumentException("Media URL is outside the paired server"))
+            }
+        }
+    }
+}
