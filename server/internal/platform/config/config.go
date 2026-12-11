@@ -39,6 +39,8 @@ type Config struct {
 	OwnerName string
 	// Remote allows tailcat pairing and away-from-home access (ADR 0006).
 	Remote bool
+	// Relay overrides the public DERP/STUN region when Host is set.
+	Relay Relay
 }
 
 // DefaultLibraryWorkers is the normal limit on concurrent library probes.
@@ -66,6 +68,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	c := Defaults()
 	level := c.LogLevel.String()
 	advertise := getenv(envPrefix + "LAN_ADVERTISE")
+	relayHost := getenv(envPrefix + "DERP_HOST")
+	derpPort := getenv(envPrefix + "DERP_PORT")
+	stunPort := getenv(envPrefix + "STUN_PORT")
 
 	if v := getenv(envPrefix + "LISTEN"); v != "" {
 		c.Listen = v
@@ -110,6 +115,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&c.FFmpeg, "ffmpeg", c.FFmpeg, "FFmpeg executable name or path")
 	fs.StringVar(&c.OwnerName, "owner-name", c.OwnerName, "display name for the first admin profile")
 	fs.BoolVar(&c.Remote, "remote", c.Remote, "allow tailcat pairing and away-from-home access")
+	relayFlag(fs, &relayHost, "derp-host", "custom DERP and STUN hostname or IP address")
+	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
+	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
 	var roots []string
 	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {
@@ -137,6 +145,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		}
 	}
 	var err error
+	if c.Relay, err = parseRelay(relayHost, derpPort, stunPort); err != nil {
+		return Config{}, err
+	}
 	if c.LibraryRoots, err = parseLibraryRoots(roots); err != nil {
 		return Config{}, err
 	}

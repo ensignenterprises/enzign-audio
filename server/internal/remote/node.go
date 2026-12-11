@@ -46,6 +46,10 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 	case envknob.Bool("TS_DEBUG_ADDR"):
 		// tailcat would log every address, pre-shared key included.
 		return nil, fmt.Errorf("%w: unset TS_DEBUG_ADDR, which logs secret tailcat addresses", ErrUnavailable)
+	case envknob.String("TS_DEBUG_USE_DERP_ADDR") != "":
+		// This upstream debug override can replace the selected relay and
+		// allows plaintext DERP. It is incompatible with the server's policy.
+		return nil, fmt.Errorf("%w: unset TS_DEBUG_USE_DERP_ADDR, which overrides the configured relay", ErrUnavailable)
 	}
 
 	id, err := s.store.identity(ctx)
