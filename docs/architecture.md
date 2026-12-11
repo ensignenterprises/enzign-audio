@@ -57,7 +57,9 @@ and the reasons in [decisions/](decisions/).
   - The server binds its port before opening the database, so a failed bind
     never migrates it. A failure after migrations, such as creating the first
     admin on a full disk, leaves the database at the new version; restore the
-    snapshot from `<data-dir>/backups/` to return to the previous version.
+    snapshot from `<data-dir>/backups/` to return to the previous version. If
+    the server couldn't move the snapshot there, it stays next to the database
+    as `enzign-audio.db.install-<name>`.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/library` scans configured music and spoken audio folders at
