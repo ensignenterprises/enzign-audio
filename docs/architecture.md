@@ -121,11 +121,15 @@ and the reasons in [decisions/](decisions/).
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
   fixture sources change. An always-run `gate` job is the required check.
-- `apps/android` is a Kotlin/Compose app skeleton
-  (`com.ensignenterprises.audio`, min SDK 29) with one screen showing the
-  installed version. `mise run android:check` runs ktlint, detekt, unit tests
-  and a release bundle build. CI runs it when the app changes, and
-  `mise run check` includes it when an Android SDK is configured.
+- `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
+  Android 10 and newer). It scans the home-only QR with an on-device
+  scanner and uses the generated Kotlin client to redeem it and browse
+  albums and tracks. `mise run gen` regenerates the app client from the
+  OpenAPI contract. `mise run android:check` checks generation drift,
+  ktlint, detekt and unit tests, then builds the release bundle and device
+  tests. Contract, fixture and app changes run these checks in CI.
+  `mise run check` includes them when an Android SDK is configured.
+  `mise run android:apk` builds the debug-signed APK.
 - Release builds sign when `ANDROID_KEYSTORE_PATH`,
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
   are all set, build unsigned when none are, and fail when only some are.
@@ -211,6 +215,14 @@ Album tracks, book parts and search results include a server-relative
 headers without starting FFmpeg. GET and HEAD accept an omitted or zero
 `Content-Length`. A nonzero length or any `Transfer-Encoding` returns 400
 and closes the HTTP/1.x connection after the response.
+
+On Android, selecting a track queues its album in order at that track.
+Media3 plays the original audio from the API's relative media URL, including
+byte-range requests for seeking. The service uses the same origin, TLS pin
+and bearer as the library client. It owns the player and presents Android
+media controls during foreground playback, including when the screen
+locks. The queue stays in memory. `mise run android:device-tests` exercises
+Media3 with synthetic audio on a dedicated emulator or test phone.
 Playback opens the indexed file through
 `os.Root`, checks the opened file's identity and timestamps against the
 catalog, and checks size, modification time and the filesystem change
@@ -316,6 +328,14 @@ To add LAN access for one of those devices, revoke it and pair it again.
 SQLite stores the SHA-256 digest of the credential
 and the server discloses the credential only in the redemption response.
 Device names and pairing secrets are omitted from request logs.
+
+Android checks the certificate's public-key pin and IP address in the TLS
+handshake before sending the QR code. It encrypts the LAN connection
+record with an Android Keystore key and saves it in the app's private
+directory excluded from backup. The app restores that connection on
+launch. A 401 from the paired server clears the record and playback session
+and offers a new scan. Android 17 and newer ask for local-network access
+before connecting.
 
 **Restart and revocation.** The TLS key persists in `lan_identity` and
 the server reissues the self-signed leaf certificate with the configured

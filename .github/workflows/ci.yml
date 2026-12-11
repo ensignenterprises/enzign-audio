@@ -38,6 +38,8 @@ jobs:
               - '.github/workflows/ci.yml'
             android:
               - 'apps/android/**'
+              - 'api/**'
+              - 'tests/fixtures/**'
               - '.editorconfig' # ktlint reads it
               - 'mise.toml'
               - '.github/workflows/ci.yml'
@@ -77,7 +79,7 @@ jobs:
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          install_args: java
+          install_args: java go
           cache: true
       - name: Gradle cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -87,6 +89,10 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
+      - name: Install FFmpeg for Android playback fixture tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: mise run android:check
 
   dependency-review:

@@ -31,6 +31,7 @@ android {
         applicationId = "com.ensignenterprises.audio"
         minSdk = 29
         targetSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The release workflow sets these; local builds use the defaults.
         versionCode = env("ANDROID_VERSION_CODE")?.toInt() ?: 1
         versionName = env("ANDROID_VERSION_NAME") ?: "0.0.0-dev"
@@ -58,19 +59,57 @@ android {
     buildFeatures {
         compose = true
     }
+
+    sourceSets.named("main") {
+        kotlin.directories.add("src/generated/kotlin")
+    }
+
+    sourceSets.named("androidTest") {
+        assets.directories.add(rootProject.file("../../out/fixtures").absolutePath)
+    }
 }
 
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    source.setFrom("src/main/kotlin", "src/test/kotlin")
+    source.setFrom("src/main/kotlin", "src/test/kotlin", "src/androidTest/kotlin")
+}
+
+ktlint {
+    filter {
+        exclude { it.file.toPath().startsWith(project.file("src/generated").toPath()) }
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    val mediaFixture = rootProject.file("../../out/fixtures/tagged.wav")
+    inputs.file(mediaFixture)
+    systemProperty("enzign.fixture.wav", mediaFixture.absolutePath)
 }
 
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.icons)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.media3.datasource.okhttp)
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.moshi)
+    implementation(libs.retrofit.scalars)
+    implementation(libs.moshi.kotlin)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
+    implementation(libs.scanner)
+    implementation(libs.zxing)
 
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.okhttp.tls)
 }

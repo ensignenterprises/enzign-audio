@@ -60,7 +60,29 @@ run = "tests/netlab/run.sh"
 [tasks."android:check"]
 description = "Lint and unit-test the Android app, then build a release bundle"
 dir = "apps/android"
-run = "./gradlew --no-daemon ktlintCheck detekt :app:testDebugUnitTest :app:bundleRelease"
+depends = ["fixtures"]
+run = "./gradlew --no-daemon checkAndroidApi ktlintCheck detekt :app:testDebugUnitTest :app:bundleRelease :app:assembleDebugAndroidTest"
+
+[tasks."android:gen"]
+description = "Generate the Android Kotlin API client"
+dir = "apps/android"
+run = "./gradlew --no-daemon generateAndroidApi"
+
+[tasks."android:gen-check"]
+description = "Check the generated Android Kotlin client for drift"
+dir = "apps/android"
+run = "./gradlew --no-daemon checkAndroidApi"
+
+[tasks."android:apk"]
+description = "Build a debug-signed, sideloadable Android APK"
+dir = "apps/android"
+run = "./gradlew --no-daemon :app:assembleDebug"
+
+[tasks."android:device-tests"]
+description = "Run Media3 tests on a dedicated Android test device or emulator"
+dir = "apps/android"
+depends = ["fixtures"]
+run = "./gradlew --no-daemon :app:connectedDebugAndroidTest"
 
 [tasks."android:fmt"]
 description = "Format Kotlin code in the Android app"
@@ -89,7 +111,7 @@ run = [
 
 [tasks.gen]
 description = "Regenerate all code from api/ contracts"
-depends = ["server:gen"]
+depends = ["server:gen", "android:gen"]
 
 [tasks.fmt]
 description = "Format everything"

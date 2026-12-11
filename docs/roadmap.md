@@ -32,14 +32,18 @@ Phones come first; desktop follows. All development works from Linux or
 Windows, and macOS runs only in CI ([ADR 0011](decisions/0011-ios-builds-without-a-mac.md)).
 
 Shared, on Linux:
-- [ ] Contract client generation for Swift and Kotlin, with drift checks on Linux
+- [x] Kotlin contract client generation and drift checks on Linux
+- [ ] Swift contract client generation and drift checks on Linux
 - [ ] Shared app fixtures in `tests/fixtures` (queue, progress and sync cases) for both platforms
 - [ ] `transport/`: Go tailcat loopback bridge with C ABI; Android and desktop builds on Linux
 
 Android (Linux runners only):
 - [x] Project skeleton with ktlint, detekt and unit tests in CI
 - [x] Signed release bundle (`.aab`) workflow with the upload key in the `android-beta` environment
-- [ ] Pair, browse, play, background playback, lock screen (Media3)
+- [x] Home Wi-Fi QR pairing and reconnection, album and track browsing, play, pause and seek with Media3
+- [x] Background playback and Android media controls, including on the lock screen
+- [x] Debug-signed APK task and automated pairing and playback tests with synthetic fixtures
+- [ ] Samsung proof on home Wi-Fi: QR pairing, browsing, play and seek, lock screen, relaunch and battery
 - [ ] Emulator tests in CI on Linux
 
 iOS (macOS only where unavoidable):
@@ -52,7 +56,8 @@ iOS (macOS only where unavoidable):
 - [ ] Optional: Xcode Cloud as a second builder within the included hours, if its first-time setup works without a Mac
 
 Then:
-- [ ] Physical-device proof on Android and through TestFlight: locked-screen playback, carrier NAT, battery
+- [ ] Android remote pairing over tailcat and physical-device carrier-data testing
+- [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
 - [ ] Desktop: pair, browse, play with libmpv, OS media controls
 
 ## M4: Updates and releases
