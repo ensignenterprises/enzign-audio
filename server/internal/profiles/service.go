@@ -65,6 +65,16 @@ func (s *Service) Get(ctx context.Context, id string) (Profile, error) {
 	return s.store.get(ctx, id)
 }
 
+// FindByName returns the profile whose display name matches name, ignoring
+// case and Unicode spelling differences, as uniqueness does.
+func (s *Service) FindByName(ctx context.Context, name string) (Profile, error) {
+	name, ok := normalizeName(name)
+	if !ok {
+		return Profile{}, ErrNotFound
+	}
+	return s.store.getByKey(ctx, nameKey(name))
+}
+
 // Create adds a profile. An empty household can only start with an admin.
 func (s *Service) Create(ctx context.Context, name string, role Role) (Profile, error) {
 	name, valid := normalizeName(name)

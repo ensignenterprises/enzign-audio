@@ -74,10 +74,21 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 	}
 	defer func() { _ = file.Close() }()
 	base := "http://" + listener.Addr().String()
+	adminPath := filepath.Join(t.TempDir(), "admin.sock")
+	admin, err := net.ListenUnix("unix", &net.UnixAddr{Name: adminPath, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = admin.Close() }()
+	adminFile, err := admin.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = adminFile.Close() }()
 
 	cmd := command("server")
 	cmd.Env = append(cmd.Env, "ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR="+t.TempDir(), privacyLibrary+"="+fixtures)
-	cmd.ExtraFiles = []*os.File{file}
+	cmd.ExtraFiles = []*os.File{file, adminFile}
 	var serverLog bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &serverLog, &serverLog
 	if err := cmd.Start(); err != nil {
@@ -89,9 +100,12 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 			t.Errorf("guarded server exit: %v\n%s", err, &serverLog)
 		}
 	}()
-	// Leave the listener open only in the child so an early exit fails the client.
+	// Leave the listeners open only in the child so an early exit fails the client.
+	admin.SetUnlinkOnClose(false)
 	_ = listener.Close()
 	_ = file.Close()
+	_ = admin.Close()
+	_ = adminFile.Close()
 
 	transport := &http.Transport{}
 	defer transport.CloseIdleConnections()
@@ -103,6 +117,7 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 		},
 	}
 	exercisePrivacyRoutes(t, client, base)
+	t.Run("admin socket", func(t *testing.T) { exercisePrivacyAdmin(t, adminPath) })
 	if fixtures != "" {
 		t.Run("library scan, browse and playback", func(t *testing.T) { exercisePrivacyLibrary(t, client, base) })
 	}
@@ -120,6 +135,10 @@ func exercisePrivacyRoutes(t *testing.T, client *http.Client, base string) {
 		{http.MethodGet, "/api/v1/system/info", "", http.StatusOK},
 		{http.MethodGet, "/api/v1/unknown", "", http.StatusNotFound},
 		{http.MethodPost, "/api/v1/system/health", "", http.StatusMethodNotAllowed},
+		// Device administration needs the admin socket or a paired admin app.
+		{http.MethodGet, "/api/v1/devices", "", http.StatusForbidden},
+		{http.MethodPost, "/api/v1/devices/pairings", `{"profileName":"Owner"}`, http.StatusForbidden},
+		{http.MethodPost, "/api/v1/devices/pairings/redeem", `{"code":"x","deviceName":"Phone"}`, http.StatusForbidden},
 	} {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
 			req, err := http.NewRequestWithContext(t.Context(), test.method, base+test.path, strings.NewReader(test.body))
@@ -141,6 +160,26 @@ func exercisePrivacyRoutes(t *testing.T, client *http.Client, base string) {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, test.status)
 			}
 		})
+	}
+}
+
+// exercisePrivacyAdmin lists devices as the local administrator. With no
+// device paired, remote access must stay off, so the guard stays quiet.
+func exercisePrivacyAdmin(t *testing.T, socket string) {
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", socket)
+	}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	resp, err := client.Get("http://admin/api/v1/devices")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var list apigen.DeviceList
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || resp.StatusCode != http.StatusOK || len(list.Items) != 0 {
+		t.Fatalf("admin device list = %d %+v, %v", resp.StatusCode, list, err)
 	}
 }
 
@@ -285,19 +324,23 @@ func TestPrivacyChild(t *testing.T) {
 	// which never resolves names: config accepts only IP literals.
 	// Every server thread and descendant inherits the filter, including any
 	// FFprobe and FFmpeg processes.
-	file := os.NewFile(3, "privacy-test-listener")
-	listener, err := net.FileListener(file)
-	_ = file.Close()
-	if err != nil {
-		t.Fatal(err)
+	listeners := map[string]net.Listener{}
+	for fd, network := range map[uintptr]string{3: "tcp", 4: "unix"} {
+		file := os.NewFile(fd, "privacy-test-"+network)
+		listener, err := net.FileListener(file)
+		_ = file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = listener.Close() }()
+		listeners[network] = listener
 	}
-	defer func() { _ = listener.Close() }()
 	args := []string{"-data-dir", os.Getenv("ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR")}
 	if dir := os.Getenv(privacyLibrary); dir != "" {
 		args = append(args, "-library", "music="+filepath.Join(dir, "music"), "-library", "spoken="+filepath.Join(dir, "spoken"))
 	}
-	if err := run(args, func(string) string { return "" }, func(string, string) (net.Listener, error) {
-		return listener, nil
+	if err := run(args, func(string) string { return "" }, func(network, _ string) (net.Listener, error) {
+		return listeners[network], nil
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -25,6 +25,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0009](0009-privacy-and-bridges.md) | Privacy promise and service bridges | Accepted |
 | [0010](0010-license-and-identifiers.md) | Apache-2.0 and permanent identifiers | Accepted |
 | [0011](0011-ios-builds-without-a-mac.md) | Build, sign and test iOS without a Mac | Accepted |
+| [0012](0012-local-admin-socket.md) | Administer the server through a local socket | Accepted |
 
 ## Template
 

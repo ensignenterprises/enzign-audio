@@ -154,3 +154,31 @@ func TestOwnerNamePrecedence(t *testing.T) {
 		})
 	}
 }
+
+func TestRemotePrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name, envValue string
+		args           []string
+		want           bool
+		wantErr        bool
+	}{
+		{name: "default on", want: true},
+		{name: "environment off", envValue: "false", want: false},
+		{name: "flag on over environment", envValue: "false", args: []string{"-remote"}, want: true},
+		{name: "flag off", args: []string{"-remote=false"}, want: false},
+		{name: "invalid environment", envValue: "maybe", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(tc.args, env(map[string]string{"ENZIGN_AUDIO_REMOTE": tc.envValue}))
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("Load accepted an invalid remote setting")
+				}
+				return
+			}
+			if err != nil || cfg.Remote != tc.want {
+				t.Fatalf("remote = %v, %v, want %v", cfg.Remote, err, tc.want)
+			}
+		})
+	}
+}

@@ -1,4 +1,5 @@
-// Command enzign-audio runs the Enzign Audio server.
+// Command enzign-audio runs the Enzign Audio server. The pair, devices and
+// revoke subcommands administer a running server (ADR 0012).
 package main
 
 import (
@@ -21,7 +22,14 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:], os.Getenv, net.Listen); err != nil {
+	args := os.Args[1:]
+	var err error
+	if len(args) > 0 && isAdminCommand(args[0]) {
+		err = runAdmin(args, os.Getenv, os.Stdout)
+	} else {
+		err = run(args, os.Getenv, listen)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "enzign-audio:", err)
 		os.Exit(1)
 	}
@@ -41,6 +49,14 @@ func run(args []string, getenv func(string) string, listen func(network, address
 		return err
 	}
 	defer func() { _ = ln.Close() }()
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return err
+	}
+	adminLn, err := listen("unix", adminSocket(cfg.DataDir))
+	if err != nil {
+		return fmt.Errorf("admin socket: %w", err)
+	}
+	defer func() { _ = adminLn.Close() }()
 
 	database, err := db.Open(filepath.Join(cfg.DataDir, "enzign-audio.db"))
 	if err != nil {
@@ -54,16 +70,13 @@ func run(args []string, getenv func(string) string, listen func(network, address
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{
-		Handler:           application,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
-	}
+	servers := []*http.Server{newServer(ctx, application), newServer(ctx, app.LocalAdmin(application))}
 	log.Info("server started", "version", buildinfo.Version, "listen", ln.Addr().String())
 
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
+	errc := make(chan error, len(servers))
+	for i, l := range []net.Listener{ln, adminLn} {
+		go func() { errc <- servers[i].Serve(l) }()
+	}
 	var serveErr error
 	select {
 	case serveErr = <-errc:
@@ -73,15 +86,29 @@ func run(args []string, getenv func(string) string, listen func(network, address
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancelShutdown()
 	defer func() { retErr = errors.Join(retErr, application.Close(shutdownCtx)) }()
+	for _, srv := range servers {
+		retErr = errors.Join(retErr, srv.Shutdown(shutdownCtx))
+	}
 	if serveErr != nil {
-		return serveErr
+		return errors.Join(serveErr, retErr)
 	}
 	log.Info("shutting down")
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
+	for range servers {
+		if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
+			retErr = errors.Join(retErr, err)
+		}
 	}
-	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
-		return err
+	return retErr
+}
+
+func newServer(ctx context.Context, h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		// Bounds reading a request body, which handlers decode before they
+		// check the caller. Responses, such as streams, are not limited.
+		ReadTimeout: 30 * time.Second,
+		IdleTimeout: 2 * time.Minute,
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-	return nil
 }

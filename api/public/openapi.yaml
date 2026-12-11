@@ -18,6 +18,8 @@ tags:
     description: Scan and browse the local audio library.
   - name: media
     description: Play tracks and book parts from the local library.
+  - name: devices
+    description: Pair apps with a household profile and revoke them.
 paths:
   /system/health:
     get:
@@ -58,7 +60,10 @@ paths:
       operationId: startLibraryScan
       tags: [library]
       summary: Start a library scan
-      description: Returns the active scan if one is already running. Reserved for the local administrator until M2 profiles and roles are available.
+      description: |
+        Returns the active scan if one is already running. Paired devices
+        need an admin profile. The plain TCP listener is reserved for the
+        local administrator until home-network mode adds credentials.
       parameters:
         - name: full
           in: query
@@ -80,6 +85,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
         "503": {$ref: "#/components/responses/LibraryProblem"}
   /library/scans/{scanId}:
     get:
@@ -319,6 +325,87 @@ paths:
         "412": {$ref: "#/components/responses/MediaProblemHeaders"}
         "500": {$ref: "#/components/responses/MediaProblemHeaders"}
         "503": {$ref: "#/components/responses/MediaProblemHeaders"}
+  /devices:
+    get:
+      operationId: listDevices
+      tags: [devices]
+      summary: List paired devices
+      description: Requires an admin. Devices are ordered by pairing time.
+      responses:
+        "200":
+          description: All paired devices.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeviceList"}
+        "403": {$ref: "#/components/responses/DeviceProblem"}
+  /devices/{deviceId}:
+    delete:
+      operationId: revokeDevice
+      tags: [devices]
+      summary: Revoke a paired device
+      description: |
+        Requires an admin. The device can no longer connect, and its open
+        connections are closed.
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "204":
+          description: The device was revoked.
+        "403": {$ref: "#/components/responses/DeviceProblem"}
+        "404": {$ref: "#/components/responses/DeviceProblem"}
+  /devices/pairings:
+    post:
+      operationId: createPairing
+      tags: [devices]
+      summary: Create a single-use pairing code
+      description: |
+        Requires an admin. Starts remote access if it isn't running, then
+        opens a pairing-only tailcat address for five minutes. Show `link`
+        as a QR code; the app redeems it once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PairingRequest"}
+      responses:
+        "201":
+          description: The pairing code and the address that accepts it.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Pairing"}
+        "400": {$ref: "#/components/responses/DeviceProblem"}
+        "403": {$ref: "#/components/responses/DeviceProblem"}
+        "404": {$ref: "#/components/responses/DeviceProblem"}
+        "409": {$ref: "#/components/responses/DeviceProblem"}
+        "429": {$ref: "#/components/responses/DeviceProblem"}
+        "503": {$ref: "#/components/responses/DeviceProblem"}
+  /devices/pairings/redeem:
+    post:
+      operationId: redeemPairing
+      tags: [devices]
+      summary: Redeem a pairing code
+      description: |
+        Only the pairing-only address from the pairing link serves this
+        operation. The server binds the calling tailcat key to the pairing's
+        profile and returns the address for everything else. The code is
+        consumed by its first correct use.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RedeemPairingRequest"}
+      responses:
+        "200":
+          description: The device is paired.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PairedDevice"}
+        "400": {$ref: "#/components/responses/DeviceProblem"}
+        "403": {$ref: "#/components/responses/DeviceProblem"}
+        "409": {$ref: "#/components/responses/DeviceProblem"}
 components:
   headers:
     MediaAcceptRanges:
@@ -352,12 +439,75 @@ components:
         ETag: {$ref: "#/components/headers/MediaETag"}
     MediaProblemHeaders:
       description: Headers of an RFC 9457 problem response.
+    DeviceProblem:
+      description: RFC 9457 problem details.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     LibraryProblem:
       description: RFC 9457 problem details.
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
   schemas:
+    DeviceName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Name shown to admins, 1 to 64 characters after trimming, without control characters.
+    Device:
+      type: object
+      required: [id, name, profileId, pairedAt]
+      properties:
+        id: {type: string}
+        name: {$ref: "#/components/schemas/DeviceName"}
+        profileId: {type: string}
+        pairedAt: {type: string, format: date-time}
+    DeviceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Device"}
+    PairingRequest:
+      type: object
+      required: [profileName]
+      properties:
+        profileName:
+          type: string
+          description: Display name of the profile the device will act for, matched ignoring case.
+    Pairing:
+      type: object
+      required: [link, address, code, expiresAt]
+      properties:
+        link:
+          type: string
+          description: |
+            QR code payload: enzign-audio://pair?addr=ADDRESS&code=CODE, with
+            both values percent-encoded. Apps ignore unknown parameters.
+        address:
+          type: string
+          description: Pairing-only tailcat address.
+        code:
+          type: string
+          description: Single-use code with 128 random bits.
+        expiresAt: {type: string, format: date-time}
+    RedeemPairingRequest:
+      type: object
+      required: [code, deviceName]
+      properties:
+        code: {type: string}
+        deviceName: {$ref: "#/components/schemas/DeviceName"}
+    PairedDevice:
+      type: object
+      required: [deviceId, profileId, serverAddress]
+      properties:
+        deviceId: {type: string}
+        profileId: {type: string}
+        serverAddress:
+          type: string
+          description: Tailcat address for all other API calls. It admits only paired devices.
     Problem:
       type: object
       description: RFC 9457 problem details.

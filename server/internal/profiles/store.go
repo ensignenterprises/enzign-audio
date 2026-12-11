@@ -54,6 +54,10 @@ func (s store) get(ctx context.Context, id string) (Profile, error) {
 	return scanProfile(s.db.QueryRowContext(ctx, `SELECT `+profileColumns+` FROM profiles WHERE id = ?`, id))
 }
 
+func (s store) getByKey(ctx context.Context, key string) (Profile, error) {
+	return scanProfile(s.db.QueryRowContext(ctx, `SELECT `+profileColumns+` FROM profiles WHERE name_key = ?`, key))
+}
+
 func (s store) rename(ctx context.Context, id, name string) (Profile, error) {
 	return scanProfile(s.db.QueryRowContext(ctx, `UPDATE profiles
 		SET display_name = ?, name_key = ?, updated_at_ms = max(updated_at_ms, ?)

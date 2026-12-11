@@ -41,6 +41,24 @@ func (e LibraryScanState) Valid() bool {
 	}
 }
 
+// Device defines model for Device.
+type Device struct {
+	Id string `json:"id"`
+
+	// Name Name shown to admins, 1 to 64 characters after trimming, without control characters.
+	Name      DeviceName `json:"name"`
+	PairedAt  time.Time  `json:"pairedAt"`
+	ProfileId string     `json:"profileId"`
+}
+
+// DeviceList defines model for DeviceList.
+type DeviceList struct {
+	Items []Device `json:"items"`
+}
+
+// DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
+type DeviceName = string
+
 // Health defines model for Health.
 type Health struct {
 	// Status Always "ok" in a successful response.
@@ -219,6 +237,35 @@ type LibraryTrack struct {
 	TrackNumber *int   `json:"trackNumber,omitempty"`
 }
 
+// PairedDevice defines model for PairedDevice.
+type PairedDevice struct {
+	DeviceId  string `json:"deviceId"`
+	ProfileId string `json:"profileId"`
+
+	// ServerAddress Tailcat address for all other API calls. It admits only paired devices.
+	ServerAddress string `json:"serverAddress"`
+}
+
+// Pairing defines model for Pairing.
+type Pairing struct {
+	// Address Pairing-only tailcat address.
+	Address string `json:"address"`
+
+	// Code Single-use code with 128 random bits.
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Link QR code payload: enzign-audio://pair?addr=ADDRESS&code=CODE, with
+	// both values percent-encoded. Apps ignore unknown parameters.
+	Link string `json:"link"`
+}
+
+// PairingRequest defines model for PairingRequest.
+type PairingRequest struct {
+	// ProfileName Display name of the profile the device will act for, matched ignoring case.
+	ProfileName string `json:"profileName"`
+}
+
 // Problem RFC 9457 problem details.
 type Problem struct {
 	Detail *string `json:"detail,omitempty"`
@@ -230,6 +277,14 @@ type Problem struct {
 
 	// Type URI reference identifying the problem type. Defaults to about:blank.
 	Type *string `json:"type,omitempty"`
+}
+
+// RedeemPairingRequest defines model for RedeemPairingRequest.
+type RedeemPairingRequest struct {
+	Code string `json:"code"`
+
+	// DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
+	DeviceName DeviceName `json:"deviceName"`
 }
 
 // SystemInfo defines model for SystemInfo.
@@ -257,6 +312,9 @@ type LibraryLimit = int
 
 // LibraryOffset defines model for LibraryOffset.
 type LibraryOffset = int
+
+// DeviceProblem RFC 9457 problem details.
+type DeviceProblem = Problem
 
 // LibraryProblem RFC 9457 problem details.
 type LibraryProblem = Problem
@@ -328,8 +386,26 @@ type HeadTrackMediaParams struct {
 	IfUnmodifiedSince *string `json:"If-Unmodified-Since,omitempty"`
 }
 
+// CreatePairingJSONRequestBody defines body for CreatePairing for application/json ContentType.
+type CreatePairingJSONRequestBody = PairingRequest
+
+// RedeemPairingJSONRequestBody defines body for RedeemPairing for application/json ContentType.
+type RedeemPairingJSONRequestBody = RedeemPairingRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListDevices List paired devices
+	// (GET /devices)
+	ListDevices(w http.ResponseWriter, r *http.Request)
+	// CreatePairing Create a single-use pairing code
+	// (POST /devices/pairings)
+	CreatePairing(w http.ResponseWriter, r *http.Request)
+	// RedeemPairing Redeem a pairing code
+	// (POST /devices/pairings/redeem)
+	RedeemPairing(w http.ResponseWriter, r *http.Request)
+	// RevokeDevice Revoke a paired device
+	// (DELETE /devices/{deviceId})
+	RevokeDevice(w http.ResponseWriter, r *http.Request, deviceId string)
 	// ListLibraryAlbums List albums in title order
 	// (GET /library/albums)
 	ListLibraryAlbums(w http.ResponseWriter, r *http.Request, params ListLibraryAlbumsParams)
@@ -376,6 +452,74 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListDevices operation middleware
+func (siw *ServerInterfaceWrapper) ListDevices(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDevices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePairing operation middleware
+func (siw *ServerInterfaceWrapper) CreatePairing(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePairing(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RedeemPairing operation middleware
+func (siw *ServerInterfaceWrapper) RedeemPairing(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RedeemPairing(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeDevice operation middleware
+func (siw *ServerInterfaceWrapper) RevokeDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "deviceId" -------------
+	var deviceId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "deviceId", r.PathValue("deviceId"), &deviceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "deviceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeDevice(w, r, deviceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListLibraryAlbums operation middleware
 func (siw *ServerInterfaceWrapper) ListLibraryAlbums(w http.ResponseWriter, r *http.Request) {
@@ -1041,9 +1185,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/search", wrapper.SearchLibrary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.GetTrackMedia)
 	m.HandleFunc(http.MethodHead+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.HeadTrackMedia)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices", wrapper.ListDevices)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/devices/{deviceId}", wrapper.RevokeDevice)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/pairings", wrapper.CreatePairing)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/pairings/redeem", wrapper.RedeemPairing)
 
 	return m
 }
+
+type DeviceProblemApplicationProblemPlusJSONResponse Problem
 
 type LibraryProblemApplicationProblemPlusJSONResponse Problem
 
@@ -1055,6 +1205,263 @@ type MediaNotModifiedResponse struct {
 }
 
 type MediaProblemHeadersResponse struct {
+}
+
+type ListDevicesRequestObject struct {
+}
+
+type ListDevicesResponseObject interface {
+	VisitListDevicesResponse(w http.ResponseWriter) error
+}
+
+type ListDevices200JSONResponse DeviceList
+
+func (response ListDevices200JSONResponse) VisitListDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDevices403ApplicationProblemPlusJSONResponse struct {
+	DeviceProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListDevices403ApplicationProblemPlusJSONResponse) VisitListDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.DeviceProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePairingRequestObject struct {
+	Body *CreatePairingJSONRequestBody
+}
+
+type CreatePairingResponseObject interface {
+	VisitCreatePairingResponse(w http.ResponseWriter) error
+}
+
+type CreatePairing201JSONResponse Pairing
+
+func (response CreatePairing201JSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePairing400ApplicationProblemPlusJSONResponse struct {
+	DeviceProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePairing400ApplicationProblemPlusJSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.DeviceProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePairing403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreatePairing403ApplicationProblemPlusJSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePairing404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreatePairing404ApplicationProblemPlusJSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePairing409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreatePairing409ApplicationProblemPlusJSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePairing429ApplicationProblemPlusJSONResponse Problem
+
+func (response CreatePairing429ApplicationProblemPlusJSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePairing503ApplicationProblemPlusJSONResponse Problem
+
+func (response CreatePairing503ApplicationProblemPlusJSONResponse) VisitCreatePairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemPairingRequestObject struct {
+	Body *RedeemPairingJSONRequestBody
+}
+
+type RedeemPairingResponseObject interface {
+	VisitRedeemPairingResponse(w http.ResponseWriter) error
+}
+
+type RedeemPairing200JSONResponse PairedDevice
+
+func (response RedeemPairing200JSONResponse) VisitRedeemPairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemPairing400ApplicationProblemPlusJSONResponse struct {
+	DeviceProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RedeemPairing400ApplicationProblemPlusJSONResponse) VisitRedeemPairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.DeviceProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemPairing403ApplicationProblemPlusJSONResponse Problem
+
+func (response RedeemPairing403ApplicationProblemPlusJSONResponse) VisitRedeemPairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemPairing409ApplicationProblemPlusJSONResponse Problem
+
+func (response RedeemPairing409ApplicationProblemPlusJSONResponse) VisitRedeemPairingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeDeviceRequestObject struct {
+	DeviceId string `json:"deviceId"`
+}
+
+type RevokeDeviceResponseObject interface {
+	VisitRevokeDeviceResponse(w http.ResponseWriter) error
+}
+
+type RevokeDevice204Response struct {
+}
+
+func (response RevokeDevice204Response) VisitRevokeDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeDevice403ApplicationProblemPlusJSONResponse struct {
+	DeviceProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeDevice403ApplicationProblemPlusJSONResponse) VisitRevokeDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.DeviceProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeDevice404ApplicationProblemPlusJSONResponse Problem
+
+func (response RevokeDevice404ApplicationProblemPlusJSONResponse) VisitRevokeDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListLibraryAlbumsRequestObject struct {
@@ -1365,6 +1772,20 @@ func (response StartLibraryScan400ApplicationProblemPlusJSONResponse) VisitStart
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartLibraryScan403ApplicationProblemPlusJSONResponse Problem
+
+func (response StartLibraryScan403ApplicationProblemPlusJSONResponse) VisitStartLibraryScanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2220,6 +2641,18 @@ func (response GetSystemInfo200JSONResponse) VisitGetSystemInfoResponse(w http.R
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListDevices List paired devices
+	// (GET /devices)
+	ListDevices(ctx context.Context, request ListDevicesRequestObject) (ListDevicesResponseObject, error)
+	// CreatePairing Create a single-use pairing code
+	// (POST /devices/pairings)
+	CreatePairing(ctx context.Context, request CreatePairingRequestObject) (CreatePairingResponseObject, error)
+	// RedeemPairing Redeem a pairing code
+	// (POST /devices/pairings/redeem)
+	RedeemPairing(ctx context.Context, request RedeemPairingRequestObject) (RedeemPairingResponseObject, error)
+	// RevokeDevice Revoke a paired device
+	// (DELETE /devices/{deviceId})
+	RevokeDevice(ctx context.Context, request RevokeDeviceRequestObject) (RevokeDeviceResponseObject, error)
 	// ListLibraryAlbums List albums in title order
 	// (GET /library/albums)
 	ListLibraryAlbums(ctx context.Context, request ListLibraryAlbumsRequestObject) (ListLibraryAlbumsResponseObject, error)
@@ -2298,6 +2731,118 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListDevices operation middleware
+func (sh *strictHandler) ListDevices(w http.ResponseWriter, r *http.Request) {
+	var request ListDevicesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDevices(ctx, request.(ListDevicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDevices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDevicesResponseObject); ok {
+		if err := validResponse.VisitListDevicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePairing operation middleware
+func (sh *strictHandler) CreatePairing(w http.ResponseWriter, r *http.Request) {
+	var request CreatePairingRequestObject
+
+	var body CreatePairingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePairing(ctx, request.(CreatePairingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePairing")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePairingResponseObject); ok {
+		if err := validResponse.VisitCreatePairingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RedeemPairing operation middleware
+func (sh *strictHandler) RedeemPairing(w http.ResponseWriter, r *http.Request) {
+	var request RedeemPairingRequestObject
+
+	var body RedeemPairingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RedeemPairing(ctx, request.(RedeemPairingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RedeemPairing")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RedeemPairingResponseObject); ok {
+		if err := validResponse.VisitRedeemPairingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeDevice operation middleware
+func (sh *strictHandler) RevokeDevice(w http.ResponseWriter, r *http.Request, deviceId string) {
+	var request RevokeDeviceRequestObject
+
+	request.DeviceId = deviceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RevokeDevice(ctx, request.(RevokeDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeDeviceResponseObject); ok {
+		if err := validResponse.VisitRevokeDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListLibraryAlbums operation middleware

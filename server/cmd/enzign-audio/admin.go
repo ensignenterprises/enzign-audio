@@ -1,0 +1,186 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+	"time"
+	"unicode"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/apiclient"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
+)
+
+type adminCommand struct {
+	usage string
+	run   func(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error
+}
+
+var adminCommands = map[string]adminCommand{
+	"pair":    {"pair -profile NAME", runPair},
+	"devices": {"devices", runDevices},
+	"revoke":  {"revoke DEVICE-ID", runRevoke},
+}
+
+func isAdminCommand(name string) bool {
+	_, ok := adminCommands[name]
+	return ok
+}
+
+// runAdmin runs a subcommand against the server's admin socket (ADR 0012).
+func runAdmin(args []string, getenv func(string) string, out io.Writer) error {
+	cmd := adminCommands[args[0]]
+	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dataDir := fs.String("data-dir", cmp.Or(getenv("ENZIGN_AUDIO_DATA_DIR"), config.Defaults().DataDir),
+		"the running server's data directory")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	client, err := apiclient.NewClientWithResponses("http://admin/api/v1", apiclient.WithHTTPClient(&http.Client{
+		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			socket := adminSocket(*dataDir) // read after the subcommand parsed its flags
+			if !filepath.IsAbs(socket) {
+				return nil, fmt.Errorf("admin socket path %q must be absolute", socket)
+			}
+			c, err := d.DialContext(ctx, "unix", socket)
+			if err != nil {
+				return nil, fmt.Errorf("cannot reach the server at %s (is it running with this data directory?): %w", socket, err)
+			}
+			return c, nil
+		}},
+	}))
+	if err != nil {
+		return err
+	}
+	err = cmd.run(ctx, client, fs, args[1:], out)
+	if errors.Is(err, flag.ErrHelp) || errors.Is(err, errUsage) {
+		return fmt.Errorf("usage: enzign-audio %s [-data-dir DIR]", cmd.usage)
+	}
+	return err
+}
+
+var errUsage = errors.New("usage")
+
+// parse reads flags before and after positional arguments, so both
+// "revoke ID -data-dir DIR" and "revoke -data-dir DIR ID" work, and checks
+// the number of positional arguments.
+func parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, error) {
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		positional = append(positional, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if len(positional) != wantArgs {
+		return nil, errUsage
+	}
+	return positional, nil
+}
+
+func runPair(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
+	profile := fs.String("profile", "", "display name of the profile the app will act for")
+	if _, err := parse(fs, args, 0); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*profile) == "" {
+		return errUsage
+	}
+	resp, err := c.CreatePairingWithResponse(ctx, apiclient.CreatePairingJSONRequestBody{ProfileName: *profile})
+	if err != nil {
+		return err
+	}
+	if resp.JSON201 == nil {
+		return problemError(resp.HTTPResponse, resp.Body)
+	}
+	p := resp.JSON201
+	if err := writeQR(out, p.Link); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, `
+Scan this code with the Enzign Audio app before %s. It works once.
+Pairing link: %s
+
+Away from home, the app's traffic may pass through an encrypted relay. The
+relay's operator can see that two devices connect and how much data flows,
+but not what. Start the server with -remote=false to turn this off.
+`, p.ExpiresAt.Local().Format(time.Kitchen), p.Link)
+	return err
+}
+
+func runDevices(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
+	if _, err := parse(fs, args, 0); err != nil {
+		return err
+	}
+	resp, err := c.ListDevicesWithResponse(ctx)
+	if err != nil {
+		return err
+	}
+	if resp.JSON200 == nil {
+		return problemError(resp.HTTPResponse, resp.Body)
+	}
+	if len(resp.JSON200.Items) == 0 {
+		_, err := fmt.Fprintln(out, "No paired devices. Pair one with: enzign-audio pair -profile NAME")
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "ID\tNAME\tPROFILE ID\tPAIRED")
+	for _, d := range resp.JSON200.Items {
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", printable(d.Id), printable(d.Name), printable(d.ProfileId),
+			d.PairedAt.Local().Format(time.DateTime))
+	}
+	return w.Flush()
+}
+
+func runRevoke(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
+	rest, err := parse(fs, args, 1)
+	if err != nil {
+		return err
+	}
+	resp, err := c.RevokeDeviceWithResponse(ctx, rest[0])
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode() != http.StatusNoContent {
+		return problemError(resp.HTTPResponse, resp.Body)
+	}
+	_, err = fmt.Fprintln(out, "Revoked. The device was disconnected and can no longer connect.")
+	return err
+}
+
+// problemError turns an RFC 9457 response into an error message.
+func problemError(resp *http.Response, body []byte) error {
+	var p apiclient.Problem
+	if json.Unmarshal(body, &p) == nil && p.Detail != nil {
+		return errors.New(printable(*p.Detail))
+	}
+	if json.Unmarshal(body, &p) == nil && p.Title != "" {
+		return errors.New(printable(p.Title))
+	}
+	return fmt.Errorf("server answered %s", resp.Status)
+}
+
+// printable keeps server-supplied text from moving the cursor or
+// reordering the terminal's output.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, s)
+}

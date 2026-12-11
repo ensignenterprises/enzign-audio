@@ -28,6 +28,7 @@ func (e serviceError) Error() string { return string(e) }
 
 const (
 	errNotFound        serviceError = "Library item not found"
+	errAdminRequired   serviceError = "Starting a scan requires an admin"
 	errScanUnavailable serviceError = "Library scanner is shutting down"
 	errInvalidPage     serviceError = "Limit must be between 1 and 100 and offset must be nonnegative"
 	errInvalidSearch   serviceError = "Search must contain a word and have at most 200 characters"

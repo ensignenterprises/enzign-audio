@@ -34,6 +34,8 @@ type Config struct {
 	LibraryWorkers int
 	// OwnerName is the display name used when creating the first profile.
 	OwnerName string
+	// Remote allows pairing apps and reaching them over tailcat (ADR 0006).
+	Remote bool
 }
 
 // DefaultLibraryWorkers is the normal limit on concurrent library probes.
@@ -49,6 +51,7 @@ func Defaults() Config {
 		FFmpeg:         "ffmpeg",
 		LibraryWorkers: DefaultLibraryWorkers,
 		OwnerName:      "Owner",
+		Remote:         true,
 	}
 }
 
@@ -78,6 +81,13 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if v := getenv(envPrefix + "OWNER_NAME"); v != "" {
 		c.OwnerName = v
 	}
+	if v := getenv(envPrefix + "REMOTE"); v != "" {
+		on, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, errors.New("config: remote must be true or false")
+		}
+		c.Remote = on
+	}
 	if v := getenv(envPrefix + "LIBRARY_WORKERS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -94,6 +104,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
 	fs.StringVar(&c.FFmpeg, "ffmpeg", c.FFmpeg, "FFmpeg executable name or path")
 	fs.StringVar(&c.OwnerName, "owner-name", c.OwnerName, "display name for the first admin profile")
+	fs.BoolVar(&c.Remote, "remote", c.Remote, "allow pairing apps and reaching them away from home over tailcat")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
 	var roots []string
 	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {

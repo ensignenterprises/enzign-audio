@@ -1,0 +1,290 @@
+package remote
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base32"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+
+	"tailscale.com/types/key"
+
+	"github.com/tailscale/tailcat"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
+)
+
+const (
+	// PairingTTL is how long a pairing code stays valid (ADR 0006).
+	PairingTTL = 5 * time.Minute
+	// maxPairings caps active codes; each runs its own tailcat node.
+	maxPairings = 3
+	// maxCodeFailures closes a pairing address after this many wrong codes.
+	maxCodeFailures = 5
+	// pairingGrace keeps a used or locked pairing address up while its last
+	// response reaches the app.
+	pairingGrace = 10 * time.Second
+	// RedeemPath is the only path a pairing address serves.
+	RedeemPath = "/api/v1/devices/pairings/redeem"
+)
+
+// Pairing is a single-use code and the pairing-only address that accepts it.
+type Pairing struct {
+	Link      string
+	Address   string
+	Code      string
+	ExpiresAt time.Time
+}
+
+// PairedDevice is what an app learns when it redeems a code.
+type PairedDevice struct {
+	Device
+	ServerAddress string
+}
+
+// session is one active pairing code and its tailcat node.
+type session struct {
+	code      string
+	profileID string
+	expires   time.Time
+
+	mu       sync.Mutex
+	used     bool
+	closed   bool
+	failures int
+	ending   bool // an end is scheduled after the grace period
+	expiry   *time.Timer
+	ts       *tailcat.Server
+	http     *http.Server
+}
+
+// CreatePairing starts remote access if needed and opens a pairing-only
+// address for profileName. It requires an admin.
+func (s *Service) CreatePairing(ctx context.Context, profileName string) (Pairing, error) {
+	if err := requireAdmin(ctx); err != nil {
+		return Pairing{}, err
+	}
+	if !s.opts.Enabled {
+		return Pairing{}, ErrRemoteDisabled
+	}
+	profileID, err := s.profiles.FindByName(ctx, profileName)
+	if err != nil {
+		return Pairing{}, err
+	}
+	sess := &session{code: newCode(), profileID: profileID, expires: time.Now().Add(PairingTTL)}
+	s.mu.Lock()
+	switch {
+	case s.closed:
+		s.mu.Unlock()
+		return Pairing{}, errClosed
+	case len(s.sessions) >= maxPairings:
+		s.mu.Unlock()
+		return Pairing{}, ErrTooManyPairings
+	}
+	s.sessions[sess] = struct{}{}
+	api := s.handler
+	s.mu.Unlock()
+
+	addr, err := s.startSession(ctx, sess, api)
+	if err == nil {
+		err = ctx.Err() // the request was canceled, e.g. its device revoked
+	}
+	if err != nil {
+		s.endSession(sess)
+		return Pairing{}, err
+	}
+	sess.mu.Lock()
+	if !sess.closed {
+		sess.expiry = time.AfterFunc(time.Until(sess.expires), func() { s.expireSession(sess) })
+	}
+	sess.mu.Unlock()
+	s.log.Info("pairing code created", "profile", profileID, "expires", sess.expires)
+	return Pairing{
+		Link:      "enzign-audio://pair?" + url.Values{"addr": {addr}, "code": {sess.code}}.Encode(),
+		Address:   addr,
+		Code:      sess.code,
+		ExpiresAt: sess.expires,
+	}, nil
+}
+
+// startSession starts the main node, then sess's own tailcat node.
+func (s *Service) startSession(ctx context.Context, sess *session, api http.Handler) (string, error) {
+	n, err := s.ensureNode(ctx)
+	if err != nil {
+		return "", err
+	}
+	// A fresh key per code, in the main node's region so no relay is probed.
+	ts := &tailcat.Server{Region: n.region, Logf: s.tailcatLogf()}
+	ln, err := ts.Listen(ctx, "tcp", ":80")
+	if err != nil {
+		_ = ts.Close()
+		return "", fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	srv := &http.Server{
+		Handler:           pairingHandler(sess, ts, api),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return s.life },
+	}
+	sess.mu.Lock()
+	if sess.closed {
+		sess.mu.Unlock()
+		_ = ts.Close()
+		return "", errClosed
+	}
+	sess.ts, sess.http = ts, srv
+	sess.mu.Unlock()
+	go func() { _ = srv.Serve(ln) }()
+	return string(ts.TailcatAddr()), nil
+}
+
+type pairingContext struct{}
+
+type pairingRequest struct {
+	sess *session
+	key  key.NodePublic
+}
+
+// pairingHandler passes only the redeem operation to the API, tagged with
+// the session and the caller's tailcat key.
+func pairingHandler(sess *session, ts *tailcat.Server, api http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		k, ok := ts.PeerKey(addrOf(r.RemoteAddr))
+		if r.URL.Path != RedeemPath || !ok {
+			httpx.WriteProblem(w, httpx.NewProblem(http.StatusNotFound, "", ""))
+			return
+		}
+		ctx := context.WithValue(r.Context(), pairingContext{}, pairingRequest{sess: sess, key: k})
+		api.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func addrOf(remote string) net.Addr {
+	a, err := net.ResolveTCPAddr("tcp", remote)
+	if err != nil {
+		return nil
+	}
+	return a
+}
+
+// Redeem binds the caller's tailcat key to the code's profile. Only a
+// pairing address can call it, and the first correct code consumes it.
+func (s *Service) Redeem(ctx context.Context, code, deviceName string) (PairedDevice, error) {
+	pr, ok := ctx.Value(pairingContext{}).(pairingRequest)
+	if !ok {
+		return PairedDevice{}, ErrNotPairingAddress
+	}
+	name, ok := normalizeDeviceName(deviceName)
+	if !ok {
+		return PairedDevice{}, ErrInvalidDeviceName
+	}
+	if !pr.sess.consume(code) {
+		if pr.sess.lockedOut() {
+			s.endSessionSoon(pr.sess)
+		}
+		return PairedDevice{}, ErrInvalidCode
+	}
+	s.endSessionSoon(pr.sess)
+	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name)
+	if errors.Is(err, ErrProfileNotFound) {
+		return PairedDevice{}, ErrInvalidCode // the code's profile was deleted
+	}
+	if err != nil {
+		return PairedDevice{}, err
+	}
+	n := s.currentNode()
+	if n == nil {
+		return PairedDevice{}, errClosed
+	}
+	s.log.Info("device paired", "device", dev.ID, "profile", dev.ProfileID)
+	return PairedDevice{Device: dev, ServerAddress: n.addr}, nil
+}
+
+// consume reports whether code is this session's unused, unexpired code,
+// and marks it used if so.
+func (sess *session) consume(code string) bool {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if sess.used || sess.closed || time.Now().After(sess.expires) {
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(code), []byte(sess.code)) != 1 {
+		sess.failures++
+		if sess.failures >= maxCodeFailures {
+			sess.used = true
+		}
+		return false
+	}
+	sess.used = true
+	return true
+}
+
+func (sess *session) lockedOut() bool {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	return sess.failures >= maxCodeFailures
+}
+
+// expireSession ends sess at its expiry unless its code was already used
+// up. Using it up (consume) and the grace-period end that follows happen in
+// the redeeming request, which must still get its response out.
+func (s *Service) expireSession(sess *session) {
+	sess.mu.Lock()
+	used := sess.used
+	sess.mu.Unlock()
+	if !used {
+		s.endSession(sess)
+	}
+}
+
+// endSessionSoon ends sess after the grace period, once.
+func (s *Service) endSessionSoon(sess *session) {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if sess.ending || sess.closed {
+		return
+	}
+	sess.ending = true
+	time.AfterFunc(pairingGrace, func() { s.endSession(sess) })
+}
+
+// endSession forgets sess and stops its node. It is safe to call twice.
+func (s *Service) endSession(sess *session) {
+	s.mu.Lock()
+	delete(s.sessions, sess)
+	s.mu.Unlock()
+	sess.close()
+}
+
+func (sess *session) close() {
+	sess.mu.Lock()
+	if sess.closed {
+		sess.mu.Unlock()
+		return
+	}
+	sess.closed = true
+	ts, srv := sess.ts, sess.http
+	if sess.expiry != nil {
+		sess.expiry.Stop()
+	}
+	sess.mu.Unlock()
+	if srv != nil {
+		_ = srv.Close()
+	}
+	if ts != nil {
+		_ = ts.Close()
+	}
+}
+
+// newCode returns 128 random bits as 26 base32 characters.
+func newCode() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)
+}
