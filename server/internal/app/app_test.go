@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"testing"
 
@@ -24,7 +25,7 @@ func newServer(t *testing.T) (*httptest.Server, *db.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	application, err := New(t.Context(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), database)
+	application, err := New(t.Context(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), database, netip.AddrPort{})
 	if err != nil {
 		t.Fatal(err)
 	}

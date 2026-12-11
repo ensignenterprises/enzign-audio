@@ -49,6 +49,10 @@ func run(args []string, getenv func(string) string, listen func(network, address
 		return err
 	}
 	defer func() { _ = ln.Close() }()
+	bound, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return errors.New("listen did not return a TCP address")
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
@@ -66,17 +70,19 @@ func run(args []string, getenv func(string) string, listen func(network, address
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	application, err := app.New(ctx, cfg, log, database)
+	application, err := app.New(ctx, cfg, log, database, cfg.LANAddress(bound.AddrPort()))
 	if err != nil {
 		return err
 	}
-	servers := []*http.Server{newServer(ctx, application), newServer(ctx, app.LocalAdmin(application))}
+	lan := newServer(ctx, application.LAN)
+	lan.TLSConfig = application.TLSConfig
+	admin := newServer(ctx, app.LocalAdmin(application))
+	servers := []*http.Server{lan, admin}
 	log.Info("server started", "version", buildinfo.Version, "listen", ln.Addr().String())
 
 	errc := make(chan error, len(servers))
-	for i, l := range []net.Listener{ln, adminLn} {
-		go func() { errc <- servers[i].Serve(l) }()
-	}
+	go func() { errc <- lan.ServeTLS(ln, "", "") }()
+	go func() { errc <- admin.Serve(adminLn) }()
 	var serveErr error
 	select {
 	case serveErr = <-errc:

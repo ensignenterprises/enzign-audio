@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +32,7 @@ func serveAdmin(t *testing.T, dataDir string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	application, err := app.New(t.Context(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), database)
+	application, err := app.New(t.Context(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), database, netip.MustParseAddrPort("127.0.0.1:8090"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +65,8 @@ func TestAdminCommands(t *testing.T) {
 	if out, err := admin(dataDir, "devices"); err != nil || !strings.Contains(out, "No paired devices") {
 		t.Fatalf("devices = %q, %v", out, err)
 	}
-	if _, err := admin(dataDir, "pair", "-profile", "Owner"); err == nil || !strings.Contains(err.Error(), "remote access is turned off") {
+	if output, err := admin(dataDir, "pair", "-profile", "Owner"); err != nil ||
+		!strings.Contains(output, "home network") || !strings.Contains(output, "pin=") {
 		t.Fatalf("pair with remote access off: %v", err)
 	}
 	if _, err := admin(dataDir, "revoke", "missing"); err == nil || !strings.Contains(err.Error(), "device not found") {

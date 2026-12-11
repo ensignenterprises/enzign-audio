@@ -26,7 +26,7 @@ type adminCommand struct {
 }
 
 var adminCommands = map[string]adminCommand{
-	"pair":    {"pair -profile NAME", runPair},
+	"pair":    {"pair -profile NAME [-home-only]", runPair},
 	"devices": {"devices", runDevices},
 	"revoke":  {"revoke DEVICE-ID", runRevoke},
 }
@@ -94,13 +94,14 @@ func parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, error) {
 
 func runPair(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
 	profile := fs.String("profile", "", "display name of the profile the app will act for")
+	homeOnly := fs.Bool("home-only", false, "pair the app for home-network access only")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*profile) == "" {
 		return errUsage
 	}
-	resp, err := c.CreatePairingWithResponse(ctx, apiclient.CreatePairingJSONRequestBody{ProfileName: *profile})
+	resp, err := c.CreatePairingWithResponse(ctx, apiclient.CreatePairingJSONRequestBody{ProfileName: *profile, HomeOnly: homeOnly})
 	if err != nil {
 		return err
 	}
@@ -111,14 +112,22 @@ func runPair(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.Fla
 	if err := writeQR(out, p.Link); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, `
+	if _, err := fmt.Fprintf(out, `
 Scan this code with the Enzign Audio app before %s. It works once.
 Pairing link: %s
-
+`, p.ExpiresAt.Local().Format(time.Kitchen), p.Link); err != nil {
+		return err
+	}
+	if p.HomeOnly != nil && *p.HomeOnly {
+		_, err := fmt.Fprintln(out, "\nConnect your app to the server's home network to pair and use it.")
+		return err
+	}
+	_, err = fmt.Fprint(out, `
 Away from home, the app's traffic may pass through an encrypted relay. The
 relay's operator can see that two devices connect and how much data flows,
-but not what. Start the server with -remote=false to turn this off.
-`, p.ExpiresAt.Local().Format(time.Kitchen), p.Link)
+but not what. Pair with -home-only for home-network access only. Start the
+server with -remote=false to turn off remote access for everyone.
+`)
 	return err
 }
 

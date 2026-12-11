@@ -8,11 +8,11 @@ import "context"
 type Kind int
 
 const (
-	// Anonymous requests arrive on the plain TCP listener without credentials.
+	// Anonymous is the default when no caller has been authenticated.
 	Anonymous Kind = iota
 	// LocalAdmin requests arrive on the private admin socket.
 	LocalAdmin
-	// Device requests come from a paired app over tailcat.
+	// Device requests come from a paired app over HTTPS or tailcat.
 	Device
 	// Pairing requests come from an app on a pairing-only tailcat address.
 	Pairing

@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -17,7 +18,7 @@ func (s *Service) serveOriginal(w http.ResponseWriter, r *http.Request, id, cont
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("ETag", etag)
-	output := &originalWriter{ResponseWriter: w, stream: newStreamWriter(w, s.writeTimeout)}
+	output := &originalWriter{ResponseWriter: w, ctx: r.Context(), stream: newStreamWriter(w, s.writeTimeout)}
 	http.ServeContent(output, r, "", source.Modified, source.File)
 	if !source.File.Unchanged() {
 		if output.started {
@@ -80,6 +81,7 @@ func clearOriginalHeaders(h http.Header) {
 // Hold that status until the first verified write, and replace its text errors.
 type originalWriter struct {
 	http.ResponseWriter
+	ctx     context.Context
 	stream  streamWriter
 	status  int
 	started bool
@@ -95,7 +97,7 @@ func (w *originalWriter) Write(p []byte) (int, error) {
 		w.ResponseWriter.WriteHeader(w.status)
 		w.started = true
 	}
-	n, err := w.stream.Write(p)
+	n, err := w.stream.writeContext(w.ctx, p)
 	if err != nil {
 		panic(http.ErrAbortHandler)
 	}

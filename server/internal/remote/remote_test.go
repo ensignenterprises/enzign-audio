@@ -89,7 +89,7 @@ func testAPI(svc *Service) http.Handler {
 	mux.HandleFunc("POST "+RedeemPath, func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Code, DeviceName string }
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		paired, err := svc.Redeem(r.Context(), body.Code, body.DeviceName)
+		paired, err := svc.Redeem(r.Context(), body.Code, body.DeviceName, "")
 		if p, ok := problemFor(err); ok {
 			w.WriteHeader(p.Status)
 			return
@@ -188,7 +188,7 @@ func TestPairConnectAndRevoke(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
 
-	p, err := svc.CreatePairing(asAdmin(t), "Owner")
+	p, err := svc.CreatePairing(asAdmin(t), "Owner", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestPairedDeviceReconnectsAfterRestart(t *testing.T) {
 	if err := first.Serve(t.Context(), testAPI(first)); err != nil {
 		t.Fatal(err)
 	}
-	p, err := first.CreatePairing(asAdmin(t), "member")
+	p, err := first.CreatePairing(asAdmin(t), "member", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestPairedDeviceReconnectsAfterRestart(t *testing.T) {
 func TestWrongCodesClosePairingAddress(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
-	p, err := svc.CreatePairing(asAdmin(t), "owner")
+	p, err := svc.CreatePairing(asAdmin(t), "owner", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestSavedRegionKeepsAddress(t *testing.T) {
 	if err := first.Serve(t.Context(), testAPI(first)); err != nil {
 		t.Fatal(err)
 	}
-	p, err := first.CreatePairing(asAdmin(t), "owner")
+	p, err := first.CreatePairing(asAdmin(t), "owner", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestSavedRegionKeepsAddress(t *testing.T) {
 
 func pair(t *testing.T, svc *Service, profile string, phone key.NodePrivate) PairedDevice {
 	t.Helper()
-	p, err := svc.CreatePairing(asAdmin(t), profile)
+	p, err := svc.CreatePairing(asAdmin(t), profile, false)
 	if err != nil {
 		t.Fatal(err)
 	}

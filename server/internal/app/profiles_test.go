@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,7 +34,7 @@ func TestStartupBootstrapsLocalAdminOnce(t *testing.T) {
 				t.Error(err)
 			}
 		}()
-		application, err := New(t.Context(), cfg, log, database)
+		application, err := New(t.Context(), cfg, log, database, netip.AddrPort{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +71,7 @@ func TestStartupFailsWhenOwnerCannotBeCreated(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	cfg := config.Defaults()
 	cfg.OwnerName = " "
-	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database)
+	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database, netip.AddrPort{})
 	if application != nil || !errors.Is(err, profiles.ErrInvalidName) {
 		t.Fatalf("New = %v, %v, want no app and ErrInvalidName", application, err)
 	}
@@ -92,7 +93,7 @@ func TestUnusedOwnerNameDoesNotBlockRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config rejected an owner name it may never use: %v", err)
 	}
-	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database)
+	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database, netip.AddrPort{})
 	if err != nil {
 		t.Fatalf("restart with an unused invalid owner name: %v", err)
 	}

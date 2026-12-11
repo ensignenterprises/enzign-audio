@@ -34,7 +34,6 @@ func PlaybackRequest(next apigen.StrictHandlerFunc, operation string) apigen.Str
 
 // GetTrackMedia streams the selected representation.
 func (h *StreamingHandlers) GetTrackMedia(ctx context.Context, req apigen.GetTrackMediaRequestObject) (apigen.GetTrackMediaResponseObject, error) {
-	// TODO(M2 profiles and roles): Require household playback access on GET and HEAD.
 	return h.response(ctx, req.TrackId, req.Params.Formats)
 }
 

@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"net/netip"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -29,11 +30,12 @@ func TestDefaults(t *testing.T) {
 
 func TestPrecedence(t *testing.T) {
 	e := env(map[string]string{
-		"ENZIGN_AUDIO_LISTEN":    "0.0.0.0:9000",
-		"ENZIGN_AUDIO_DATA_DIR":  "/srv/env",
-		"ENZIGN_AUDIO_LOG_LEVEL": "debug",
-		"ENZIGN_AUDIO_FFPROBE":   "/srv/env/ffprobe",
-		"ENZIGN_AUDIO_FFMPEG":    "/srv/env/ffmpeg",
+		"ENZIGN_AUDIO_LISTEN":        "0.0.0.0:9000",
+		"ENZIGN_AUDIO_LAN_ADVERTISE": "192.0.2.10",
+		"ENZIGN_AUDIO_DATA_DIR":      "/srv/env",
+		"ENZIGN_AUDIO_LOG_LEVEL":     "debug",
+		"ENZIGN_AUDIO_FFPROBE":       "/srv/env/ffprobe",
+		"ENZIGN_AUDIO_FFMPEG":        "/srv/env/ffmpeg",
 	})
 	c, err := Load([]string{"-data-dir", "/srv/flag"}, e)
 	if err != nil {
@@ -69,6 +71,13 @@ func TestPrecedence(t *testing.T) {
 func TestInvalid(t *testing.T) {
 	cases := map[string][]string{
 		"bad listen":     {"-listen", "nonsense"},
+		"wildcard":       {"-listen", ":8090"},
+		"ipv4 wildcard":  {"-listen", "0.0.0.0:8090"},
+		"ipv6 wildcard":  {"-listen", "[::]:8090"},
+		"advertise name": {"-lan-advertise", "nas.example"},
+		"advertise port": {"-lan-advertise", "127.0.0.1:8090"},
+		"advertise any":  {"-lan-advertise", "0.0.0.0"},
+		"advertise zone": {"-lan-advertise", "fe80::1%eth0"},
 		"hostname":       {"-listen", "nas.example:8090"},
 		"named port":     {"-listen", "127.0.0.1:http"},
 		"bad log level":  {"-log-level", "loud"},
@@ -180,5 +189,24 @@ func TestRemotePrecedence(t *testing.T) {
 				t.Fatalf("remote = %v, %v, want %v", cfg.Remote, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLANAdvertisedAddress(t *testing.T) {
+	for _, tc := range []struct {
+		args        []string
+		bound, want string
+	}{
+		{nil, "127.0.0.1:49152", "127.0.0.1:49152"},
+		{[]string{"-listen", "0.0.0.0:0", "-lan-advertise", "192.0.2.10"}, "0.0.0.0:49152", "192.0.2.10:49152"},
+		{[]string{"-listen", "[::]:0", "-lan-advertise", "fd00::1"}, "[::]:49152", "[fd00::1]:49152"},
+	} {
+		cfg, err := Load(tc.args, env(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.LANAddress(netip.MustParseAddrPort(tc.bound)).String(); got != tc.want {
+			t.Errorf("advertise %s, want %s", got, tc.want)
+		}
 	}
 }

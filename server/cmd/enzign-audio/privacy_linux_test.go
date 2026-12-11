@@ -73,8 +73,9 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = file.Close() }()
-	base := "http://" + listener.Addr().String()
-	adminPath := filepath.Join(t.TempDir(), "admin.sock")
+	base := "https://" + listener.Addr().String()
+	dataDir := t.TempDir()
+	adminPath := adminSocket(dataDir)
 	admin, err := net.ListenUnix("unix", &net.UnixAddr{Name: adminPath, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
@@ -87,9 +88,10 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 	defer func() { _ = adminFile.Close() }()
 
 	cmd := command("server")
-	cmd.Env = append(cmd.Env, "ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR="+t.TempDir(), privacyLibrary+"="+fixtures)
+	cmd.Env = append(cmd.Env, "ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR="+dataDir, privacyLibrary+"="+fixtures)
 	cmd.ExtraFiles = []*os.File{file, adminFile}
 	var serverLog bytes.Buffer
+	var sensitive []string
 	cmd.Stdout, cmd.Stderr = &serverLog, &serverLog
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -97,7 +99,12 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 	defer func() {
 		_ = cmd.Process.Signal(os.Interrupt)
 		if err := cmd.Wait(); err != nil {
-			t.Errorf("guarded server exit: %v\n%s", err, &serverLog)
+			t.Errorf("guarded server exit: %v", err)
+		}
+		for _, value := range sensitive {
+			if value != "" && strings.Contains(serverLog.String(), value) {
+				t.Error("guarded server logged private pairing data")
+			}
 		}
 	}()
 	// Leave the listeners open only in the child so an early exit fails the client.
@@ -107,17 +114,16 @@ func TestServerMakesNoOutboundConnections(t *testing.T) {
 	_ = admin.Close()
 	_ = adminFile.Close()
 
-	transport := &http.Transport{}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   5 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+	qr := readHomeQR(t, dataDir, "-home-only") // remote access is enabled in the guarded child
+	if qr.Get("addr") != base {
+		t.Fatal("guarded server did not advertise its bound port")
 	}
+	sensitive = append(sensitive, qr.Get("code"), qr.Get("id"))
+	paired := redeemLAN(t, pinnedLANClient(t, base, qr.Get("pin"), ""), qr, http.StatusOK)
+	sensitive = append(sensitive, paired.Lan.Credential, "Test Phone")
+	t.Run("admin socket", func(t *testing.T) { exercisePrivacyAdmin(t, adminPath, paired.DeviceId) })
+	client := pinnedLANClient(t, base, paired.Lan.Pin, paired.Lan.Credential)
 	exercisePrivacyRoutes(t, client, base)
-	t.Run("admin socket", func(t *testing.T) { exercisePrivacyAdmin(t, adminPath) })
 	if fixtures != "" {
 		t.Run("library scan, browse and playback", func(t *testing.T) { exercisePrivacyLibrary(t, client, base) })
 	}
@@ -135,9 +141,8 @@ func exercisePrivacyRoutes(t *testing.T, client *http.Client, base string) {
 		{http.MethodGet, "/api/v1/system/info", "", http.StatusOK},
 		{http.MethodGet, "/api/v1/unknown", "", http.StatusNotFound},
 		{http.MethodPost, "/api/v1/system/health", "", http.StatusMethodNotAllowed},
-		// Device administration needs the admin socket or a paired admin app.
-		{http.MethodGet, "/api/v1/devices", "", http.StatusForbidden},
-		{http.MethodPost, "/api/v1/devices/pairings", `{"profileName":"Owner"}`, http.StatusForbidden},
+		{http.MethodGet, "/api/v1/devices", "", http.StatusOK},
+		{http.MethodPost, "/api/v1/devices/pairings", `{"profileName":"Owner","homeOnly":true}`, http.StatusCreated},
 		{http.MethodPost, "/api/v1/devices/pairings/redeem", `{"code":"x","deviceName":"Phone"}`, http.StatusForbidden},
 	} {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -163,9 +168,8 @@ func exercisePrivacyRoutes(t *testing.T, client *http.Client, base string) {
 	}
 }
 
-// exercisePrivacyAdmin lists devices as the local administrator. With no
-// device paired, remote access must stay off, so the guard stays quiet.
-func exercisePrivacyAdmin(t *testing.T, socket string) {
+// exercisePrivacyAdmin lists the home-only device as the local administrator.
+func exercisePrivacyAdmin(t *testing.T, socket, deviceID string) {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "unix", socket)
@@ -178,7 +182,7 @@ func exercisePrivacyAdmin(t *testing.T, socket string) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var list apigen.DeviceList
-	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || resp.StatusCode != http.StatusOK || len(list.Items) != 0 {
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || resp.StatusCode != http.StatusOK || len(list.Items) != 1 || list.Items[0].Id != deviceID {
 		t.Fatalf("admin device list = %d %+v, %v", resp.StatusCode, list, err)
 	}
 }
@@ -335,7 +339,7 @@ func TestPrivacyChild(t *testing.T) {
 		defer func() { _ = listener.Close() }()
 		listeners[network] = listener
 	}
-	args := []string{"-data-dir", os.Getenv("ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR")}
+	args := []string{"-data-dir", os.Getenv("ENZIGN_AUDIO_PRIVACY_TEST_DATA_DIR"), "-log-level", "debug"}
 	if dir := os.Getenv(privacyLibrary); dir != "" {
 		args = append(args, "-library", "music="+filepath.Join(dir, "music"), "-library", "spoken="+filepath.Join(dir, "spoken"))
 	}

@@ -33,31 +33,54 @@ type DeviceList struct {
 // DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
 type DeviceName = string
 
+// LANConnection Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
+type LANConnection struct {
+	// Address LAN HTTPS origin. Append /api/v1 and the API path.
+	Address string `json:"address"`
+
+	// Credential Unpadded base64url bearer credential. Disclosed only at redemption. Store it in device secure storage.
+	Credential string `json:"credential"`
+
+	// Pin Unpadded base64url SHA-256 of the leaf certificate's DER SubjectPublicKeyInfo. Verify it before sending a pairing code or credential.
+	Pin string `json:"pin"`
+}
+
 // PairedDevice defines model for PairedDevice.
 type PairedDevice struct {
-	DeviceId  string `json:"deviceId"`
-	ProfileId string `json:"profileId"`
+	DeviceId string `json:"deviceId"`
 
-	// ServerAddress Tailcat address for all other API calls. It admits only paired devices.
+	// Lan Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
+	Lan       *LANConnection `json:"lan,omitempty"`
+	ProfileId string         `json:"profileId"`
+
+	// ServerAddress Main tailcat address, or the LAN HTTPS origin for a home-only device.
 	ServerAddress string `json:"serverAddress"`
 }
 
 // Pairing defines model for Pairing.
 type Pairing struct {
-	// Address Pairing-only tailcat address.
+	// Address Pairing-only tailcat address or LAN HTTPS origin.
 	Address string `json:"address"`
 
 	// Code Single-use code with 128 random bits.
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expiresAt"`
 
-	// Link QR code payload: enzign-audio://pair?addr=ADDRESS&code=CODE, with
-	// both values percent-encoded. Apps ignore unknown parameters.
+	// HomeOnly Present and true for an HTTPS pairing link.
+	HomeOnly *bool `json:"homeOnly,omitempty"`
+
+	// Link QR code payload: enzign-audio://pair?addr=ADDRESS&code=CODE.
+	// Home-only links add id (the pairingId) and pin (the TLS public
+	// key pin). Values are percent-encoded. Apps ignore unknown
+	// parameters. For HTTPS addresses, pin and id are mandatory.
 	Link string `json:"link"`
 }
 
 // PairingRequest defines model for PairingRequest.
 type PairingRequest struct {
+	// HomeOnly Create a LAN-only pairing without starting tailcat. Always used if remote access is off.
+	HomeOnly *bool `json:"homeOnly,omitempty"`
+
 	// ProfileName Display name of the profile the device will act for, matched ignoring case.
 	ProfileName string `json:"profileName"`
 }
@@ -81,10 +104,16 @@ type RedeemPairingRequest struct {
 
 	// DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
 	DeviceName DeviceName `json:"deviceName"`
+
+	// PairingId Required for HTTPS redeem. Use the id value from the QR link.
+	PairingId *string `json:"pairingId,omitempty"`
 }
 
 // DeviceProblem RFC 9457 problem details.
 type DeviceProblem = Problem
+
+// LANUnauthorized RFC 9457 problem details.
+type LANUnauthorized = Problem
 
 // CreatePairingJSONRequestBody defines body for CreatePairing for application/json ContentType.
 type CreatePairingJSONRequestBody = PairingRequest
@@ -175,9 +204,10 @@ type ClientInterface interface {
 
 	// CreatePairingWithBody Create a single-use pairing code
 	//
-	// Requires an admin. Starts remote access if it isn't running, then
-	// opens a pairing-only tailcat address for five minutes. Show `link`
-	// as a QR code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes. With remote
+	// access enabled, it starts tailcat on demand unless homeOnly is true.
+	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+	// code; the app redeems it once.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -186,9 +216,10 @@ type ClientInterface interface {
 
 	// CreatePairing Create a single-use pairing code
 	//
-	// Requires an admin. Starts remote access if it isn't running, then
-	// opens a pairing-only tailcat address for five minutes. Show `link`
-	// as a QR code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes. With remote
+	// access enabled, it starts tailcat on demand unless homeOnly is true.
+	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+	// code; the app redeems it once.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -197,9 +228,9 @@ type ClientInterface interface {
 
 	// RedeemPairingWithBody Redeem a pairing code
 	//
-	// Only the pairing-only address from the pairing link serves this
-	// operation. The server binds the calling tailcat key to the pairing's
-	// profile and returns the address for everything else. The code is
+	// Redeem a tailcat code on its pairing-only tailcat address, or a
+	// home-only code on the advertised HTTPS origin after verifying the
+	// QR code's pin. Send pairingId for home-only codes. The code is
 	// consumed by its first correct use.
 	//
 	// Takes any type of body and a specified content type.
@@ -209,9 +240,9 @@ type ClientInterface interface {
 
 	// RedeemPairing Redeem a pairing code
 	//
-	// Only the pairing-only address from the pairing link serves this
-	// operation. The server binds the calling tailcat key to the pairing's
-	// profile and returns the address for everything else. The code is
+	// Redeem a tailcat code on its pairing-only tailcat address, or a
+	// home-only code on the advertised HTTPS origin after verifying the
+	// QR code's pin. Send pairingId for home-only codes. The code is
 	// consumed by its first correct use.
 	//
 	// Takes a body of the `application/json` content type.
@@ -221,8 +252,8 @@ type ClientInterface interface {
 
 	// RevokeDevice Revoke a paired device
 	//
-	// Requires an admin. The device can no longer connect, and its open
-	// connections are closed.
+	// Requires an admin. Revokes access on both transports and cancels
+	// active requests from the device.
 	//
 	// Corresponds with DELETE /devices/{deviceId} (the `RevokeDevice` operationId).
 	RevokeDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -247,9 +278,10 @@ func (c *Client) ListDevices(ctx context.Context, reqEditors ...RequestEditorFn)
 
 // CreatePairingWithBody Create a single-use pairing code
 //
-// Requires an admin. Starts remote access if it isn't running, then
-// opens a pairing-only tailcat address for five minutes. Show `link`
-// as a QR code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes. With remote
+// access enabled, it starts tailcat on demand unless homeOnly is true.
+// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+// code; the app redeems it once.
 //
 // Takes any type of body and a specified content type.
 //
@@ -268,9 +300,10 @@ func (c *Client) CreatePairingWithBody(ctx context.Context, contentType string, 
 
 // CreatePairing Create a single-use pairing code
 //
-// Requires an admin. Starts remote access if it isn't running, then
-// opens a pairing-only tailcat address for five minutes. Show `link`
-// as a QR code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes. With remote
+// access enabled, it starts tailcat on demand unless homeOnly is true.
+// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+// code; the app redeems it once.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -289,9 +322,9 @@ func (c *Client) CreatePairing(ctx context.Context, body CreatePairingJSONReques
 
 // RedeemPairingWithBody Redeem a pairing code
 //
-// Only the pairing-only address from the pairing link serves this
-// operation. The server binds the calling tailcat key to the pairing's
-// profile and returns the address for everything else. The code is
+// Redeem a tailcat code on its pairing-only tailcat address, or a
+// home-only code on the advertised HTTPS origin after verifying the
+// QR code's pin. Send pairingId for home-only codes. The code is
 // consumed by its first correct use.
 //
 // Takes any type of body and a specified content type.
@@ -311,9 +344,9 @@ func (c *Client) RedeemPairingWithBody(ctx context.Context, contentType string, 
 
 // RedeemPairing Redeem a pairing code
 //
-// Only the pairing-only address from the pairing link serves this
-// operation. The server binds the calling tailcat key to the pairing's
-// profile and returns the address for everything else. The code is
+// Redeem a tailcat code on its pairing-only tailcat address, or a
+// home-only code on the advertised HTTPS origin after verifying the
+// QR code's pin. Send pairingId for home-only codes. The code is
 // consumed by its first correct use.
 //
 // Takes a body of the `application/json` content type.
@@ -333,8 +366,8 @@ func (c *Client) RedeemPairing(ctx context.Context, body RedeemPairingJSONReques
 
 // RevokeDevice Revoke a paired device
 //
-// Requires an admin. The device can no longer connect, and its open
-// connections are closed.
+// Requires an admin. Revokes access on both transports and cancels
+// active requests from the device.
 //
 // Corresponds with DELETE /devices/{deviceId} (the `RevokeDevice` operationId).
 func (c *Client) RevokeDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -545,9 +578,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePairingWithBodyWithResponse Create a single-use pairing code
 	//
-	// Requires an admin. Starts remote access if it isn't running, then
-	// opens a pairing-only tailcat address for five minutes. Show `link`
-	// as a QR code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes. With remote
+	// access enabled, it starts tailcat on demand unless homeOnly is true.
+	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+	// code; the app redeems it once.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -556,9 +590,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePairingWithResponse Create a single-use pairing code
 	//
-	// Requires an admin. Starts remote access if it isn't running, then
-	// opens a pairing-only tailcat address for five minutes. Show `link`
-	// as a QR code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes. With remote
+	// access enabled, it starts tailcat on demand unless homeOnly is true.
+	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+	// code; the app redeems it once.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -567,9 +602,9 @@ type ClientWithResponsesInterface interface {
 
 	// RedeemPairingWithBodyWithResponse Redeem a pairing code
 	//
-	// Only the pairing-only address from the pairing link serves this
-	// operation. The server binds the calling tailcat key to the pairing's
-	// profile and returns the address for everything else. The code is
+	// Redeem a tailcat code on its pairing-only tailcat address, or a
+	// home-only code on the advertised HTTPS origin after verifying the
+	// QR code's pin. Send pairingId for home-only codes. The code is
 	// consumed by its first correct use.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -579,9 +614,9 @@ type ClientWithResponsesInterface interface {
 
 	// RedeemPairingWithResponse Redeem a pairing code
 	//
-	// Only the pairing-only address from the pairing link serves this
-	// operation. The server binds the calling tailcat key to the pairing's
-	// profile and returns the address for everything else. The code is
+	// Redeem a tailcat code on its pairing-only tailcat address, or a
+	// home-only code on the advertised HTTPS origin after verifying the
+	// QR code's pin. Send pairingId for home-only codes. The code is
 	// consumed by its first correct use.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -591,8 +626,8 @@ type ClientWithResponsesInterface interface {
 
 	// RevokeDeviceWithResponse Revoke a paired device
 	//
-	// Requires an admin. The device can no longer connect, and its open
-	// connections are closed.
+	// Requires an admin. Revokes access on both transports and cancels
+	// active requests from the device.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -600,18 +635,32 @@ type ClientWithResponsesInterface interface {
 	RevokeDeviceWithResponse(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*RevokeDeviceResponse, error)
 }
 
+// ListDevicesResponse401Headers the declared response headers of an HTTP 401 response for ListDevices
+type ListDevicesResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
 type ListDevicesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DeviceList
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
 	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
 	ApplicationproblemJSON403 *DeviceProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ListDevicesResponse401Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListDevicesResponse) GetJSON200() *DeviceList {
 	return r.JSON200
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListDevicesResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
 }
 
 // GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
@@ -648,6 +697,16 @@ func (r ListDevicesResponse) ContentType() string {
 	return ""
 }
 
+// CreatePairingResponse201Headers the declared response headers of an HTTP 201 response for CreatePairing
+type CreatePairingResponse201Headers struct {
+	CacheControl string
+}
+
+// CreatePairingResponse401Headers the declared response headers of an HTTP 401 response for CreatePairing
+type CreatePairingResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
 type CreatePairingResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -655,6 +714,8 @@ type CreatePairingResponse struct {
 	JSON201 *Pairing
 	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
 	ApplicationproblemJSON400 *DeviceProblem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
 	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
 	ApplicationproblemJSON403 *DeviceProblem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
@@ -665,6 +726,10 @@ type CreatePairingResponse struct {
 	ApplicationproblemJSON429 *DeviceProblem
 	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
 	ApplicationproblemJSON503 *DeviceProblem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreatePairingResponse201Headers
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *CreatePairingResponse401Headers
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -675,6 +740,11 @@ func (r CreatePairingResponse) GetJSON201() *Pairing {
 // GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
 func (r CreatePairingResponse) GetApplicationproblemJSON400() *DeviceProblem {
 	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreatePairingResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
 }
 
 // GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
@@ -793,13 +863,27 @@ func (r RedeemPairingResponse) ContentType() string {
 	return ""
 }
 
+// RevokeDeviceResponse401Headers the declared response headers of an HTTP 401 response for RevokeDevice
+type RevokeDeviceResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
 type RevokeDeviceResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
 	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
 	ApplicationproblemJSON403 *DeviceProblem
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *DeviceProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RevokeDeviceResponse401Headers
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokeDeviceResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
 }
 
 // GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
@@ -858,9 +942,10 @@ func (c *ClientWithResponses) ListDevicesWithResponse(ctx context.Context, reqEd
 
 // CreatePairingWithBodyWithResponse Create a single-use pairing code
 //
-// Requires an admin. Starts remote access if it isn't running, then
-// opens a pairing-only tailcat address for five minutes. Show `link`
-// as a QR code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes. With remote
+// access enabled, it starts tailcat on demand unless homeOnly is true.
+// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+// code; the app redeems it once.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -875,9 +960,10 @@ func (c *ClientWithResponses) CreatePairingWithBodyWithResponse(ctx context.Cont
 
 // CreatePairingWithResponse Create a single-use pairing code
 //
-// Requires an admin. Starts remote access if it isn't running, then
-// opens a pairing-only tailcat address for five minutes. Show `link`
-// as a QR code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes. With remote
+// access enabled, it starts tailcat on demand unless homeOnly is true.
+// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
+// code; the app redeems it once.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -892,9 +978,9 @@ func (c *ClientWithResponses) CreatePairingWithResponse(ctx context.Context, bod
 
 // RedeemPairingWithBodyWithResponse Redeem a pairing code
 //
-// Only the pairing-only address from the pairing link serves this
-// operation. The server binds the calling tailcat key to the pairing's
-// profile and returns the address for everything else. The code is
+// Redeem a tailcat code on its pairing-only tailcat address, or a
+// home-only code on the advertised HTTPS origin after verifying the
+// QR code's pin. Send pairingId for home-only codes. The code is
 // consumed by its first correct use.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -910,9 +996,9 @@ func (c *ClientWithResponses) RedeemPairingWithBodyWithResponse(ctx context.Cont
 
 // RedeemPairingWithResponse Redeem a pairing code
 //
-// Only the pairing-only address from the pairing link serves this
-// operation. The server binds the calling tailcat key to the pairing's
-// profile and returns the address for everything else. The code is
+// Redeem a tailcat code on its pairing-only tailcat address, or a
+// home-only code on the advertised HTTPS origin after verifying the
+// QR code's pin. Send pairingId for home-only codes. The code is
 // consumed by its first correct use.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -928,8 +1014,8 @@ func (c *ClientWithResponses) RedeemPairingWithResponse(ctx context.Context, bod
 
 // RevokeDeviceWithResponse Revoke a paired device
 //
-// Requires an admin. The device can no longer connect, and its open
-// connections are closed.
+// Requires an admin. Revokes access on both transports and cancels
+// active requests from the device.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -963,6 +1049,13 @@ func ParseListDevicesResponse(rsp *http.Response) (*ListDevicesResponse, error) 
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest DeviceProblem
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -970,6 +1063,19 @@ func ParseListDevicesResponse(rsp *http.Response) (*ListDevicesResponse, error) 
 		}
 		response.ApplicationproblemJSON403 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ListDevicesResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
 	}
 
 	return response, nil
@@ -1002,6 +1108,13 @@ func ParseCreatePairingResponse(rsp *http.Response) (*CreatePairingResponse, err
 			return nil, err
 		}
 		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest DeviceProblem
@@ -1038,6 +1151,29 @@ func ParseCreatePairingResponse(rsp *http.Response) (*CreatePairingResponse, err
 		}
 		response.ApplicationproblemJSON503 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreatePairingResponse201Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = value
+		}
+		response.Headers201 = &headers
+	case rsp.StatusCode == 401:
+		var headers CreatePairingResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
 	}
 
 	return response, nil
@@ -1107,6 +1243,13 @@ func ParseRevokeDeviceResponse(rsp *http.Response) (*RevokeDeviceResponse, error
 	case rsp.StatusCode == 204:
 		break // No content-type
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest DeviceProblem
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -1121,6 +1264,19 @@ func ParseRevokeDeviceResponse(rsp *http.Response) (*RevokeDeviceResponse, error
 		}
 		response.ApplicationproblemJSON404 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RevokeDeviceResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
 	}
 
 	return response, nil
