@@ -66,6 +66,14 @@ func (f mediaResponse) VisitHeadTrackMediaResponse(w http.ResponseWriter) error 
 
 func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id string, formats *string) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	// An unread body could stall an HTTP/1 response before the first audio write.
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		if r.ProtoMajor == 1 {
+			w.Header().Set("Connection", "close")
+		}
+		writeProblem(w, r.Method, httpx.NewProblem(http.StatusBadRequest, "", "Playback does not accept a request body"))
+		return
+	}
 	source, err := h.service.tracks.OpenTrack(r.Context(), id)
 	if err != nil {
 		writeMediaError(w, r, err)

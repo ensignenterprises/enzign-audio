@@ -257,7 +257,7 @@ paths:
         response. If-Match and If-None-Match apply to the original and accept
         ETag lists across multiple field lines. Transcoded output starts at
         the beginning and streams without a fixed length, validators or
-        byte-range support.
+        byte-range support. Playback requests must have an empty body.
       parameters:
         - name: Range
           in: header
@@ -324,6 +324,7 @@ paths:
         Returns the headers for a full GET of the representation. If-Match and
         If-None-Match apply to the original and accept ETag lists across multiple
         field lines. HEAD ignores Range and does not launch a transcoder.
+        Playback requests must have an empty body.
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
