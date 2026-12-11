@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
+	"github.com/ensignenterprises/enzign-audio/server/internal/profiles"
 	"github.com/ensignenterprises/enzign-audio/server/internal/system"
 )
 
@@ -42,6 +44,9 @@ func (a *App) Close(ctx context.Context) error { return a.library.Close(ctx) }
 
 // New builds the server's HTTP handler and starts background feature jobs.
 func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB) (*App, error) {
+	if err := profiles.New(database).EnsureOwner(ctx, cfg.OwnerName); err != nil {
+		return nil, fmt.Errorf("initialize local admin profile: %w", err)
+	}
 	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
 	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe}, cfg.LibraryWorkers, log)
 	if err != nil {

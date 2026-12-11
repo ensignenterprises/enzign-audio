@@ -31,7 +31,8 @@ and the reasons in [decisions/](decisions/).
     write transactions. Goose applies embedded, numbered SQL migrations at
     startup. The first migration creates `server_meta`. The second creates
     the library catalog and its SQLite FTS5 search index. The third adds
-    detected container and file identity information for playback.
+    detected container and file identity information for playback. The fourth
+    creates the `profiles` table.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -42,8 +43,10 @@ and the reasons in [decisions/](decisions/).
     If a migration fails, or the server stops mid-migration, the install
     rolls the database back to the snapshot; moving a file on the same
     filesystem needs no free space. After a successful migration the server
-    clears the install and moves the snapshot to `<data-dir>/backups/`, named
-    with the UTC timestamp and both versions, keeping the newest three.
+    clears the install and then tries to move the snapshot to
+    `<data-dir>/backups/`, named with the UTC timestamp and both versions,
+    keeping the newest three. If that move fails, the snapshot stays next to
+    the database as `enzign-audio.db.install-<name>`.
   - With the server stopped, `db.Restore(snapshot, dbPath)` verifies the
     snapshot, keeps the current database and sidecar files under a
     `.before-restore-` suffix (hard links, or copies), and installs the
@@ -53,14 +56,26 @@ and the reasons in [decisions/](decisions/).
   - On Unix the database files are readable only by the server's user. On
     Windows they inherit the data directory's permissions, so that directory
     must be private.
-  - The server binds its port before opening the database, so a failed start
-    never migrates it.
+  - The server binds its port before opening the database, so a failed bind
+    never migrates it. A failure after migrations, such as creating the first
+    admin on a full disk, leaves the database at the new version. When that
+    start upgraded an existing database, restore its snapshot (see above) to
+    return to the previous version.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/library` scans configured music and spoken audio folders at
     startup and serves library browse, search and scan status under
     `/api/v1/library`.
   - `internal/media` serves original and transcoded audio under `/api/v1/media`.
+  - `internal/profiles` stores household profiles with opaque IDs, display names
+    unique under Unicode case folding, timestamps, and `admin` or `member`
+    roles. Profile operations preserve at least one admin once a profile exists.
+    On startup, an empty profile table gets one admin. Set its display name
+    with `ENZIGN_AUDIO_OWNER_NAME` or `-owner-name` (default `Owner`). The name
+    is checked (1–64 characters after trimming) only when that admin is
+    created; afterwards the setting is ignored and existing profiles stay
+    untouched. Profile names are stored locally and omitted from logs. There is
+    no profile HTTP API or HTTP authentication yet.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -170,7 +185,7 @@ in `suspectRoots` with their opaque IDs and the previous and discovered
 counts. The server keeps the latest 16 scan statuses in memory. Scan
 requests are intended for the local administrator.
 The server defaults to `127.0.0.1:8090` and currently accepts requests
-without profiles or roles.
+without authentication.
 
 ## Playback
 

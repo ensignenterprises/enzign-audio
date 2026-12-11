@@ -133,3 +133,24 @@ func TestLibraryWorkerLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnerNamePrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name, envValue string
+		args           []string
+		want           string
+	}{
+		{name: "default", want: "Owner"},
+		{name: "environment", envValue: "\tTest Owner\u3000", want: "\tTest Owner\u3000"},
+		{name: "flag", envValue: "Test Owner", args: []string{"-owner-name", "Flag Owner"}, want: "Flag Owner"},
+		{name: "flag overrides invalid environment", envValue: " ", args: []string{"-owner-name=Valid"}, want: "Valid"},
+		{name: "environment unvalidated", envValue: " ", args: nil, want: " "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(tc.args, env(map[string]string{"ENZIGN_AUDIO_OWNER_NAME": tc.envValue}))
+			if err != nil || cfg.OwnerName != tc.want {
+				t.Fatalf("owner name = %q, %v, want %q", cfg.OwnerName, err, tc.want)
+			}
+		})
+	}
+}

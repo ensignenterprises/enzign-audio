@@ -106,6 +106,27 @@ func TestOpenAndRestoreRequireExclusiveOwnership(t *testing.T) {
 	}
 }
 
+func migrationsThrough(t *testing.T, last string) fs.FS {
+	t.Helper()
+	source := fstest.MapFS{}
+	entries, err := migrations.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := migrations.ReadFile("migrations/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		source[entry.Name()] = &fstest.MapFile{Data: data}
+		if entry.Name() == last {
+			return source
+		}
+	}
+	t.Fatalf("migration %q not found", last)
+	return nil
+}
+
 func testMigrations(t *testing.T) (fs.FS, fs.FS) {
 	t.Helper()
 	const initial = "00001_server_meta.sql"
