@@ -43,8 +43,10 @@ and the reasons in [decisions/](decisions/).
     If a migration fails, or the server stops mid-migration, the install
     rolls the database back to the snapshot; moving a file on the same
     filesystem needs no free space. After a successful migration the server
-    clears the install and moves the snapshot to `<data-dir>/backups/`, named
-    with the UTC timestamp and both versions, keeping the newest three.
+    clears the install and then tries to move the snapshot to
+    `<data-dir>/backups/`, named with the UTC timestamp and both versions,
+    keeping the newest three. If that move fails, the snapshot stays next to
+    the database as `enzign-audio.db.install-<name>`.
   - With the server stopped, `db.Restore(snapshot, dbPath)` verifies the
     snapshot, keeps the current database and sidecar files under a
     `.before-restore-` suffix (hard links, or copies), and installs the
@@ -56,10 +58,9 @@ and the reasons in [decisions/](decisions/).
     must be private.
   - The server binds its port before opening the database, so a failed bind
     never migrates it. A failure after migrations, such as creating the first
-    admin on a full disk, leaves the database at the new version; restore the
-    snapshot from `<data-dir>/backups/` to return to the previous version. If
-    the server couldn't move the snapshot there, it stays next to the database
-    as `enzign-audio.db.install-<name>`.
+    admin on a full disk, leaves the database at the new version. When that
+    start upgraded an existing database, restore its snapshot (see above) to
+    return to the previous version.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/library` scans configured music and spoken audio folders at

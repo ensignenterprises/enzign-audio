@@ -20,23 +20,30 @@ func TestCanonicallyEquivalentNamesCollide(t *testing.T) {
 	}
 }
 
-func TestRejectLongCombiningRuns(t *testing.T) {
-	// Past 30 non-starters Go's normalizer inserts U+034F, so these canonically
+func TestRejectNamesTheNormalizerWouldSplit(t *testing.T) {
+	// Past 30 non-starters Go's normalizer inserts U+034F, so canonically
 	// equivalent names would get different keys, and a literal U+034F would
-	// collide with the inserted one.
-	marks := strings.Repeat("\u0305", 30)
+	// collide with an inserted one. U+1161 counts as a non-starter there even
+	// though its combining class is zero.
+	marks, jamo := strings.Repeat("\u0305", 30), strings.Repeat("\u1161", 29)
 	service := New(nil)
 	for _, name := range []string{
 		"x" + marks + "\u0316",
 		"x\u0316" + marks,
-		"x" + marks + "\u034f\u0316",
-		"x" + strings.Repeat("\u0301", maxCombiningRun+1),
+		jamo + "\u0305\u0316",
+		jamo + "\u0316\u0305",
+		strings.Repeat("\u1161", 31),
 	} {
 		if _, err := service.Create(t.Context(), name, Admin); !errors.Is(err, ErrInvalidName) {
-			t.Errorf("Create with %d combining marks: %v, want ErrInvalidName", len([]rune(name))-1, err)
+			t.Errorf("Create with %q: %v, want ErrInvalidName", name, err)
 		}
 	}
-	if _, ok := normalizeName("x" + strings.Repeat("\u0301", maxCombiningRun)); !ok {
-		t.Errorf("rejected a name with %d combining marks", maxCombiningRun)
+	// A literal joiner the normalizer didn't add is fine. Its look-alike
+	// without the joiner is rejected above, so the two can't collide.
+	if _, ok := normalizeName(strings.Repeat("\u1161", 30) + "\u034f\u1161"); !ok {
+		t.Error("rejected a name whose joiner is literal")
+	}
+	if _, ok := normalizeName("x" + strings.Repeat("\u0301", 16)); !ok {
+		t.Error("rejected a name with ordinary stacked marks")
 	}
 }
