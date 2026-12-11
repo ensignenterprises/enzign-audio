@@ -26,7 +26,10 @@ func NewHandlers(svc *Service, basePath string, mediaURL func(string) string) *H
 func (h *HTTPHandlers) StartLibraryScan(ctx context.Context, req apigen.StartLibraryScanRequestObject) (apigen.StartLibraryScanResponseObject, error) {
 	// Paired devices need an admin profile. The TCP listener stays open to the
 	// local administrator until home-network mode adds credentials.
-	if c := caller.From(ctx); c.Kind == caller.Device && !c.Admin {
+	// A revoked device's request is canceled before revocation returns.
+	revoked := ctx.Err() != nil
+	if c := caller.From(ctx); c.Kind == caller.Device && (!c.Admin || revoked) {
+		//nolint:nilerr // a canceled device request is answered with the 403 problem
 		return apigen.StartLibraryScan403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, errAdminRequired)), nil
 	}
 	scan, err := h.svc.startScan(scanOptions{

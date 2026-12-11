@@ -231,13 +231,14 @@ func (sess *session) lockedOut() bool {
 	return sess.failures >= maxCodeFailures
 }
 
-// expireSession ends sess at its expiry unless a redemption already
-// scheduled the end, so the app still receives its response.
+// expireSession ends sess at its expiry unless its code was already used
+// up. Using it up (consume) and the grace-period end that follows happen in
+// the redeeming request, which must still get its response out.
 func (s *Service) expireSession(sess *session) {
 	sess.mu.Lock()
-	ending := sess.ending
+	used := sess.used
 	sess.mu.Unlock()
-	if !ending {
+	if !used {
 		s.endSession(sess)
 	}
 }

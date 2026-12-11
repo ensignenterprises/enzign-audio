@@ -169,12 +169,15 @@ func (s *Service) authenticate(api http.Handler) http.Handler {
 			httpx.InternalError(w, r, err)
 			return
 		}
-		// Revoking the device cancels this request, even mid-way.
+		// Revoking the device cancels this request, even mid-way. The request
+		// context derives from the pairing's, so revoking cancels it before
+		// Revoke returns; the connection's end cancels it asynchronously.
 		pairing, release := s.grants.acquire(dev.ID)
 		defer release()
-		ctx, cancel := context.WithCancel(ctx)
+		reqCtx, cancel := context.WithCancel(pairing)
 		defer cancel()
-		defer context.AfterFunc(pairing, cancel)()
+		defer context.AfterFunc(ctx, cancel)()
+		ctx = valuesFrom{Context: reqCtx, values: ctx}
 		if ctx.Err() != nil {
 			w.Header().Set("Connection", "close")
 			httpx.WriteProblem(w, httpx.NewProblem(http.StatusUnauthorized, deviceNotPairedType, "Device not paired"))
@@ -184,6 +187,15 @@ func (s *Service) authenticate(api http.Handler) http.Handler {
 		api.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
+
+// valuesFrom is a context whose cancellation comes from Context and whose
+// values come from values.
+type valuesFrom struct {
+	context.Context
+	values context.Context
+}
+
+func (c valuesFrom) Value(key any) any { return c.values.Value(key) }
 
 // disconnectGrace lets the FINs of closed connections reach the device
 // before tailcat forgets it and drops its packets.

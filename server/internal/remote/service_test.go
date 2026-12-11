@@ -3,6 +3,8 @@ package remote
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -247,5 +249,49 @@ func TestDebugAddrLoggingBlocksRemoteAccess(t *testing.T) {
 	defer envknob.Setenv("TS_DEBUG_ADDR", "")
 	if _, err := svc.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("pairing with TS_DEBUG_ADDR set: %v", err)
+	}
+}
+
+// Revoking cancels an in-flight request's context before Revoke returns, so
+// a handler checking ctx.Err() afterwards never acts for the revoked device.
+func TestRevokeCancelsRequestsSynchronously(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := startService(t, database, profiles, Options{Enabled: true})
+	phone := key.NewNode().Public()
+	dev, err := svc.store.insertDevice(t.Context(), "owner-id", phone, "Phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inside, proceed, done := make(chan context.Context), make(chan struct{}), make(chan error, 1)
+	h := svc.authenticate(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		inside <- r.Context()
+		<-proceed
+		done <- r.Context().Err()
+	}))
+	req := httptest.NewRequestWithContext(context.WithValue(t.Context(), peerKeyContext{}, phone), http.MethodGet, "/", nil)
+	go h.ServeHTTP(httptest.NewRecorder(), req)
+	ctx := <-inside
+	if caller.From(ctx).DeviceID != dev.ID {
+		t.Fatal("request lost its caller")
+	}
+	if err := svc.Revoke(asAdmin(t), dev.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(proceed)
+	if err := <-done; err == nil {
+		t.Fatal("request still live right after Revoke returned")
+	}
+}
+
+func TestExpiryWaitsForAConsumedCode(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := startService(t, database, profiles, Options{Enabled: true})
+	sess := &session{code: newCode(), expires: time.Now().Add(time.Minute)}
+	if !sess.consume(sess.code) {
+		t.Fatal("code not accepted")
+	}
+	svc.expireSession(sess) // fires before the redemption schedules its end
+	if sess.closed {
+		t.Fatal("expiry closed a session whose redemption is still answering")
 	}
 }
