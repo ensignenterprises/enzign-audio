@@ -44,7 +44,8 @@ mise run server:dev   # server on https://127.0.0.1:8090
 ```
 
 The HTTPS API requires a paired device. The pairing CLI uses the private
-admin socket. See [Pairing and remote access](docs/architecture.md#pairing-and-remote-access).
+admin socket. For pairing, self-hosted relays and the Linux NAT lab, see
+[Pairing and remote access](docs/architecture.md#pairing-and-remote-access).
 
 Contributors and AI agents: read [AGENTS.md](AGENTS.md) first.
 Security issues: see [SECURITY.md](SECURITY.md).

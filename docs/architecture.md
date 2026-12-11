@@ -88,8 +88,8 @@ and the reasons in [decisions/](decisions/).
   - `internal/platform/caller` records who made each request: the local
     administrator, a paired device or an unauthenticated caller.
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS
-    and tailcat requests. It is the only package that uses tailcat (pinned
-    to v0.8.0 in `go.mod`).
+    and tailcat requests. Production use of tailcat (pinned to v0.8.0 in
+    `go.mod`) stays in this package.
   - `internal/apiclient` holds the Go client generated from the contract's
     `devices` operations, used by the admin subcommands. Don't edit it.
   - `internal/app` wires features into the generated router.
@@ -321,8 +321,9 @@ Device names and pairing secrets are omitted from request logs.
 the server reissues the self-signed leaf certificate with the configured
 LAN IP on startup. The pin survives restarts and IP changes. The app needs
 the new origin if the address changes. The `remote_identity` table stores
-the tailcat server key, the pre-shared key and the relay region to keep
-tailcat addresses stable. Revoking a device deletes its row, invalidates
+the tailcat server key, the pre-shared key and the selected public region.
+Tailcat addresses embed the relay endpoint. Keeping the database and relay
+settings preserves the address across restarts. Revoking a device deletes its row, invalidates
 both credentials and cancels active requests and streams. For tailcat it
 also closes the device's connections and drops its key two seconds later,
 unless the key has been paired again. A tailcat device revoking itself can
@@ -332,11 +333,74 @@ finish sending its response before its connections close.
 remote access enabled, tailcat starts on demand when creating a tailcat
 pairing or in the background at startup when a device still has a tailcat
 key. Startup retries use intervals from five seconds to five minutes.
-Tailcat uses Tailscale's public relays. It refuses to start when
-`TS_DEBUG_ADDR` is enabled because that setting logs secret addresses.
-The relay and STUN integration tests run entirely on loopback. HTTP
+Tailcat uses Tailscale's public relays by default. It refuses to start if
+`TS_DEBUG_ADDR` would log secret addresses, `TS_DEBUG_USE_DERP_ADDR` would
+override the relay, or `TS_DEBUG_USE_DERP_HTTP` would disable relay TLS.
+The in-process relay tests run entirely on loopback. HTTP
 request bodies are capped at 64 KiB, and each listener allows 30 seconds to
 read a request.
+
+### Self-hosted relay
+
+By default the server uses Tailscale's public DERP relays. To use your own
+relay, run Tailscale's [`derper`][derper] on a host your server and devices
+can reach on TCP 443 (DERP over TLS) and UDP 3478 (STUN). Give it a certificate
+valid for the advertised DNS name, issued by a CA trusted by
+the server and each device. Follow the upstream setup for certificate
+issuance and renewal. Tailcat clients use their own node keys, so tailnet
+membership verification with `derper -verify-clients` is unsuitable for them.
+A relay operator can see connection metadata and bandwidth usage. The relay
+carries encrypted tunnel traffic.
+
+Start Enzign Audio with the relay's address, for example:
+
+```sh
+enzign-audio -derp-host derp.example.net
+```
+
+Use `-derp-port` and `-stun-port` if the same host serves those protocols
+on different ports from the defaults. The environment equivalents are
+`ENZIGN_AUDIO_DERP_HOST`, `ENZIGN_AUDIO_DERP_PORT`, and
+`ENZIGN_AUDIO_STUN_PORT`. Flags override the corresponding variables.
+Supply a DNS name without a URL scheme or port. Port values must be in
+1–65535. The server validates settings before startup and uses upstream
+DERP TLS verification for the configured hostname. A custom address
+contains only that relay, so relay
+failure can interrupt connections until it comes back.
+
+To change the advertised host or either port, or to switch between public
+and custom relays, restart Enzign Audio with the new settings. Devices save
+the relay in their main address. Revoke their old registrations locally
+(`enzign-audio devices`, then `enzign-audio revoke DEVICE-ID`) and pair them
+again to pick up the new address. Keeping the advertised name and ports
+allows DNS changes and certificate renewals without re-pairing, as long as
+the name stays valid and trusted. Removing the custom settings reuses any
+previously saved public region.
+
+[derper]: https://github.com/tailscale/tailscale/tree/main/cmd/derper
+
+### Local network lab
+
+Run `mise run netlab` on Linux with `ip` (iproute2), `nft`, util-linux
+(`unshare`, `nsenter`, `mount`), OpenSSL, FFmpeg, FFprobe and curl. The
+kernel must allow user and network namespaces, veth, bridges, nftables and
+NAT. Unprivileged user namespaces let the lab run without root. Install
+the pinned Go toolchain and populate its module cache (for example, by
+running `mise run server:check`) before running the lab offline.
+
+The lab builds the production server and uses separate private Linux
+network namespaces for the server, a stand-in app and their NAT routers.
+A local DERP/STUN fixture uses a generated CA trusted only by the test
+processes. The lab first verifies rejection of an untrusted certificate
+and a trusted certificate issued for a different hostname. Then the stand-in
+app redeems a pairing QR payload over the real API, finds generated audio
+in the library, streams it and checks four HTTP Range seeks byte for byte.
+`Client.DiscoPing` must show a direct endpoint with ordinary NATs and a
+relay with UDP blocked. Strict NAT on either the phone router alone or
+both routers must still carry traffic, and the lab reports the observed
+path. Each case also checks playback after restarting the server with the
+same pairing and relay settings. Logs and synthetic data stay under `out/netlab/`.
+The lab bridge is disconnected from the host network.
 
 ## Planned shape (summary)
 

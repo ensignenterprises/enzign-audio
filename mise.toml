@@ -50,6 +50,10 @@ description = "Run the server locally on 127.0.0.1:8090"
 dir = "server"
 run = "go run ./cmd/enzign-audio -data-dir ../out/dev-data -log-level debug"
 
+[tasks.netlab]
+description = "Pair, stream and seek through simulated NATs and a private TLS relay (Linux)"
+run = "tests/netlab/run.sh"
+
 # ---- Android ----------------------------------------------------------------
 # These need the Android SDK (set ANDROID_HOME); Gradle installs missing platforms.
 

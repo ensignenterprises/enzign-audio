@@ -23,8 +23,8 @@ usable.
 - [x] Profiles and roles; first admin created locally
 - [x] tailcat connectivity package: pairing listener, QR, AllowClient, revoke
 - [x] Home-network mode: HTTPS with pinned identity, per-device credentials
-- [ ] Relay configuration (public relays for setup, self-hosted relay option)
-- [ ] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
+- [x] Relay configuration (public relays for setup, self-hosted relay option)
+- [x] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
 
 ## M3: First apps (Android and iOS in parallel)
 

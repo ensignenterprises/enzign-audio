@@ -242,13 +242,21 @@ func TestExpiryWaitsForARedeemedCode(t *testing.T) {
 	}
 }
 
-func TestDebugAddrLoggingBlocksRemoteAccess(t *testing.T) {
-	database, profiles := openDB(t)
-	svc := startService(t, database, profiles, Options{Enabled: true})
-	envknob.Setenv("TS_DEBUG_ADDR", "true")
-	defer envknob.Setenv("TS_DEBUG_ADDR", "")
-	if _, err := svc.CreatePairing(asAdmin(t), "owner", false); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("pairing with TS_DEBUG_ADDR set: %v", err)
+func TestUnsafeDebugOverridesBlockRemoteAccess(t *testing.T) {
+	for name, value := range map[string]string{
+		"TS_DEBUG_ADDR":          "true",
+		"TS_DEBUG_USE_DERP_ADDR": "127.0.0.1",
+		"TS_DEBUG_USE_DERP_HTTP": "true",
+	} {
+		t.Run(name, func(t *testing.T) {
+			database, profiles := openDB(t)
+			svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
+			envknob.Setenv(name, value)
+			t.Cleanup(func() { envknob.Setenv(name, "") })
+			if _, err := svc.CreatePairing(asAdmin(t), "owner", false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), name) {
+				t.Fatalf("pairing with %s set: %v", name, err)
+			}
+		})
 	}
 }
 

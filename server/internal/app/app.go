@@ -61,7 +61,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	if err := household.EnsureOwner(ctx, cfg.OwnerName); err != nil {
 		return nil, fmt.Errorf("initialize local admin profile: %w", err)
 	}
-	devices := remote.New(database, remoteProfiles{household}, remote.Options{Enabled: cfg.Remote, Log: log})
+	devices := remote.New(database, remoteProfiles{household}, remote.Options{
+		Enabled: cfg.Remote,
+		Region:  remote.RelayRegion(cfg.Relay),
+		Log:     log,
+	})
 	var tlsConfig *tls.Config
 	if lanAddr.IsValid() {
 		var err error
