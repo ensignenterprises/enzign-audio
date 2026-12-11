@@ -115,7 +115,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&c.FFmpeg, "ffmpeg", c.FFmpeg, "FFmpeg executable name or path")
 	fs.StringVar(&c.OwnerName, "owner-name", c.OwnerName, "display name for the first admin profile")
 	fs.BoolVar(&c.Remote, "remote", c.Remote, "allow tailcat pairing and away-from-home access")
-	relayFlag(fs, &relayHost, "derp-host", "custom DERP and STUN hostname or IP address")
+	relayFlag(fs, &relayHost, "derp-host", "custom DERP and STUN DNS name")
 	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")

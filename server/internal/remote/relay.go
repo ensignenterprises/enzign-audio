@@ -1,8 +1,6 @@
 package remote
 
 import (
-	"net/netip"
-
 	"tailscale.com/tailcfg"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
@@ -21,16 +19,6 @@ func RelayRegion(relay config.Relay) *tailcfg.DERPRegion {
 		HostName: relay.Host,
 		DERPPort: int(relay.DERPPort),
 		STUNPort: int(relay.STUNPort),
-	}
-	if ip, err := netip.ParseAddr(relay.Host); err == nil {
-		// With a literal, disable the other family and supply the STUN IP
-		// explicitly. DNS names resolve on each device instead.
-		node.IPv4, node.IPv6 = "none", "none"
-		if ip.Is4() {
-			node.IPv4 = relay.Host
-		} else {
-			node.IPv6 = relay.Host
-		}
 	}
 	return &tailcfg.DERPRegion{
 		RegionID:   id,

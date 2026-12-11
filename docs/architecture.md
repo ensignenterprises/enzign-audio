@@ -345,7 +345,7 @@ read a request.
 By default the server uses Tailscale's public DERP relays. To use your own
 relay, run Tailscale's [`derper`][derper] on a host your server and devices
 can reach on TCP 443 (DERP over TLS) and UDP 3478 (STUN). Give it a certificate
-valid for the advertised DNS name or IP address, issued by a CA trusted by
+valid for the advertised DNS name, issued by a CA trusted by
 the server and each device. Follow the upstream setup for certificate
 issuance and renewal. Tailcat clients use their own node keys, so tailnet
 membership verification with `derper -verify-clients` is unsuitable for them.
@@ -362,10 +362,10 @@ Use `-derp-port` and `-stun-port` if the same host serves those protocols
 on different ports from the defaults. The environment equivalents are
 `ENZIGN_AUDIO_DERP_HOST`, `ENZIGN_AUDIO_DERP_PORT`, and
 `ENZIGN_AUDIO_STUN_PORT`. Flags override the corresponding variables.
-Supply a DNS name or a bare IP address without brackets, a URL scheme or a
-port. Port values must be in 1–65535. The server validates settings before
-startup. The server and apps use upstream DERP TLS verification for the
-configured host. A custom address contains only that relay, so relay
+Supply a DNS name without a URL scheme or port. Port values must be in
+1–65535. The server validates settings before startup and uses upstream
+DERP TLS verification for the configured hostname. A custom address
+contains only that relay, so relay
 failure can interrupt connections until it comes back.
 
 To change the advertised host or either port, or to switch between public
@@ -391,7 +391,8 @@ running `mise run server:check`) before running the lab offline.
 The lab builds the production server and uses separate private Linux
 network namespaces for the server, a stand-in app and their NAT routers.
 A local DERP/STUN fixture uses a generated CA trusted only by the test
-processes. The lab first verifies certificate rejection. Then the stand-in
+processes. The lab first verifies rejection of an untrusted certificate
+and a trusted certificate issued for a different hostname. Then the stand-in
 app redeems a pairing QR payload over the real API, finds generated audio
 in the library, streams it and checks four HTTP Range seeks byte for byte.
 `Client.DiscoPing` must show a direct endpoint with ordinary NATs and a

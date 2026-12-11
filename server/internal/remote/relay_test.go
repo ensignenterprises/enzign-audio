@@ -73,26 +73,15 @@ func TestRelayRegion(t *testing.T) {
 	if got := RelayRegion(config.Relay{}); got != nil {
 		t.Fatal("unset relay should select the public region")
 	}
-	for _, tc := range []struct {
-		host, v4, v6 string
-	}{
-		{host: "derp.example"},
-		{host: "192.0.2.1", v4: "192.0.2.1", v6: "none"},
-		{host: "2001:db8::1", v4: "none", v6: "2001:db8::1"},
-	} {
-		t.Run(tc.host, func(t *testing.T) {
-			region := RelayRegion(config.Relay{Host: tc.host, DERPPort: 8443, STUNPort: 3479})
-			if region.RegionID == 0 || len(region.Nodes) != 1 {
-				t.Fatal("expected a single custom relay node")
-			}
-			node := region.Nodes[0]
-			if node.RegionID != region.RegionID || node.HostName != tc.host ||
-				node.IPv4 != tc.v4 || node.IPv6 != tc.v6 ||
-				node.DERPPort != 8443 || node.STUNPort != 3479 ||
-				node.InsecureForTests || node.CertName != "" || node.STUNOnly {
-				t.Fatalf("wrong relay node: %+v", node)
-			}
-		})
+	region := RelayRegion(config.Relay{Host: "derp.example", DERPPort: 8443, STUNPort: 3479})
+	if region.RegionID == 0 || len(region.Nodes) != 1 {
+		t.Fatal("expected a single custom relay node")
+	}
+	node := region.Nodes[0]
+	if node.RegionID != region.RegionID || node.HostName != "derp.example" ||
+		node.IPv4 != "" || node.IPv6 != "" || node.DERPPort != 8443 || node.STUNPort != 3479 ||
+		node.InsecureForTests || node.CertName != "" || node.STUNOnly {
+		t.Fatalf("wrong relay node: %+v", node)
 	}
 }
 

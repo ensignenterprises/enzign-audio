@@ -11,6 +11,7 @@ umask 077
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RELAY=203.0.113.10
 RELAY_NAME=relay.netlab.test
+WRONG_RELAY_NAME=wrong.netlab.test
 DERP_PORT=8443
 STUN_PORT=3479
 
@@ -64,7 +65,7 @@ ip link add br0 type bridge
 ip addr add 203.0.113.1/24 dev br0
 ip addr add "$RELAY/24" dev br0
 ip link set br0 up
-printf '127.0.0.1 localhost\n%s %s\n' "$RELAY" "$RELAY_NAME" >"$OUT/hosts"
+printf '127.0.0.1 localhost\n%s %s %s\n' "$RELAY" "$RELAY_NAME" "$WRONG_RELAY_NAME" >"$OUT/hosts"
 mount --bind "$OUT/hosts" /etc/hosts
 
 # Strip proxy/debug and application settings from every tested process.
@@ -75,7 +76,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
   -keyout "$OUT/ca.key" -out "$OUT/ca.pem" >"$OUT/cert.log" 2>&1
 openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
   -subj '/CN=Enzign netlab relay' -keyout "$OUT/relay.key" -out "$OUT/relay.csr" >>"$OUT/cert.log" 2>&1
-printf 'subjectAltName=IP:%s,DNS:%s\nextendedKeyUsage=serverAuth\n' "$RELAY" "$RELAY_NAME" >"$OUT/relay.ext"
+printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$RELAY_NAME" >"$OUT/relay.ext"
 openssl x509 -req -in "$OUT/relay.csr" -CA "$OUT/ca.pem" -CAkey "$OUT/ca.key" -CAcreateserial \
   -days 1 -extfile "$OUT/relay.ext" -out "$OUT/relay.pem" >>"$OUT/cert.log" 2>&1
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
@@ -99,7 +100,7 @@ trap 'exit 143' TERM
   >"$OUT/relay.log" 2>&1 &
 relay_pid=$!
 if ! "${lab_env[@]}" curl --silent --show-error --fail --output /dev/null --retry 10 --retry-max-time 10 --retry-connrefused \
-  --max-time 2 "https://$RELAY:$DERP_PORT/ready" 2>"$OUT/relay-ready.log"; then
+  --max-time 2 "https://$RELAY_NAME:$DERP_PORT/ready" 2>"$OUT/relay-ready.log"; then
   cat "$OUT/relay-ready.log" "$OUT/relay.log" >&2
   exit 1
 fi
@@ -195,13 +196,11 @@ run_case() {
   make_site rh srv 203.0.113.2 10.1.0 "$home_nat" no
   make_site rc cli 203.0.113.3 10.2.0 "$phone_nat" "$block"
   local server=("$OUT/enzign-audio" -data-dir "$case_dir/data" -library "music=$OUT/music" -log-level debug)
-  local flags=(-derp-host "$RELAY" -derp-port "$DERP_PORT" -stun-port "$STUN_PORT")
-  local host=$RELAY
-  if [[ $name == udp-blocked ]]; then host=$RELAY_NAME; fi
-  local pair=("$OUT/netlab" pair "$case_dir/data/admin.sock" "$case_dir/device.json" "$host" "$DERP_PORT" "$STUN_PORT")
+  local ports=(-derp-port "$DERP_PORT" -stun-port "$STUN_PORT")
+  local pair=("$OUT/netlab" pair "$case_dir/data/admin.sock" "$case_dir/device.json" "$RELAY_NAME" "$DERP_PORT" "$STUN_PORT")
 
   if [[ $name == easy-nat ]]; then
-    start_server "$case_dir" unrelated.pem "${server[@]}" "${flags[@]}"
+    start_server "$case_dir" unrelated.pem "${server[@]}" -derp-host "$RELAY_NAME" "${ports[@]}"
     if nsx cli "${lab_env[@]}" timeout 10s "${pair[@]}" >"$case_dir/untrusted.log" 2>&1 ||
       ! grep -q 'certificate signed by unknown authority' "$case_dir/server.log"; then
       echo "expected pairing to fail with an untrusted relay certificate" >&2
@@ -210,14 +209,24 @@ run_case() {
     stop_server
     mv "$case_dir/server.log" "$case_dir/untrusted-server.log"
     echo 'TLS: server rejected an untrusted DERP certificate'
+
+    start_server "$case_dir" ca.pem "${server[@]}" -derp-host "$WRONG_RELAY_NAME" "${ports[@]}"
+    if nsx cli "${lab_env[@]}" timeout 10s "${pair[@]}" >"$case_dir/wrong-name.log" 2>&1 ||
+      ! grep -Fq "certificate is valid for $RELAY_NAME, not $WRONG_RELAY_NAME" "$case_dir/server.log"; then
+      echo "expected pairing to fail when the DERP certificate is for a different DNS name" >&2
+      exit 1
+    fi
+    stop_server
+    mv "$case_dir/server.log" "$case_dir/wrong-name-server.log"
+    echo 'TLS: server rejected a DERP certificate for a different hostname'
   fi
 
   local launch
   if [[ $name == udp-blocked ]]; then
-    launch=("ENZIGN_AUDIO_DERP_HOST=$host" "ENZIGN_AUDIO_DERP_PORT=$DERP_PORT" \
+    launch=("ENZIGN_AUDIO_DERP_HOST=$RELAY_NAME" "ENZIGN_AUDIO_DERP_PORT=$DERP_PORT" \
       "ENZIGN_AUDIO_STUN_PORT=$STUN_PORT" "${server[@]}")
   else
-    launch=("${server[@]}" "${flags[@]}")
+    launch=("${server[@]}" -derp-host "$RELAY_NAME" "${ports[@]}")
   fi
   start_server "$case_dir" ca.pem "${launch[@]}"
   nsx cli "${lab_env[@]}" timeout 60s "${pair[@]}"

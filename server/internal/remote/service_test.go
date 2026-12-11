@@ -250,10 +250,10 @@ func TestUnsafeDebugOverridesBlockRemoteAccess(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			database, profiles := openDB(t)
-			svc := startService(t, database, profiles, Options{Enabled: true})
+			svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
 			envknob.Setenv(name, value)
 			t.Cleanup(func() { envknob.Setenv(name, "") })
-			if _, err := svc.CreatePairing(asAdmin(t), "owner", false); !errors.Is(err, ErrUnavailable) {
+			if _, err := svc.CreatePairing(asAdmin(t), "owner", false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), name) {
 				t.Fatalf("pairing with %s set: %v", name, err)
 			}
 		})

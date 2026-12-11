@@ -4,7 +4,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/netip"
 	"strconv"
 	"strings"
 )
@@ -34,17 +33,9 @@ func parseRelay(host, derpPort, stunPort string) (Relay, error) {
 		return Relay{}, nil
 	}
 
-	if ip, err := netip.ParseAddr(host); err == nil {
-		unmapped := ip.Unmap()
-		if ip.Zone() != "" || (!unmapped.IsGlobalUnicast() && !unmapped.IsLoopback()) {
-			return Relay{}, errors.New("config: derp-host must be an unscoped unicast address")
-		}
-		host = unmapped.String()
-	} else {
-		host = strings.ToLower(strings.TrimSuffix(host, "."))
-		if !isRelayDNSName(host) {
-			return Relay{}, errors.New("config: derp-host must be a DNS name or an IP address")
-		}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if !isRelayDNSName(host) {
+		return Relay{}, errors.New("config: derp-host must be a DNS name")
 	}
 
 	derp, err := parseRelayPort("derp-port", derpPort, 443)
