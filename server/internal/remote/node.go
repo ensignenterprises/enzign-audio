@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"tailscale.com/envknob"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
@@ -45,6 +46,9 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 		return n, nil
 	case api == nil:
 		return nil, errors.New("remote: Serve has not been called")
+	case envknob.Bool("TS_DEBUG_ADDR"):
+		// tailcat would log every address, pre-shared key included.
+		return nil, fmt.Errorf("%w: unset TS_DEBUG_ADDR, which logs secret tailcat addresses", ErrUnavailable)
 	}
 
 	id, err := s.store.identity(ctx)
@@ -165,6 +169,17 @@ func (s *Service) authenticate(api http.Handler) http.Handler {
 			httpx.InternalError(w, r, err)
 			return
 		}
+		// Revoking the device cancels this request, even mid-way.
+		pairing, release := s.grants.acquire(dev.ID)
+		defer release()
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(pairing, cancel)()
+		if ctx.Err() != nil {
+			w.Header().Set("Connection", "close")
+			httpx.WriteProblem(w, httpx.NewProblem(http.StatusUnauthorized, deviceNotPairedType, "Device not paired"))
+			return
+		}
 		ctx = caller.With(ctx, caller.Caller{Kind: caller.Device, DeviceID: dev.ID, ProfileID: dev.ProfileID, Admin: admin})
 		api.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -184,13 +199,12 @@ func (n *node) disconnect(k key.NodePublic, self bool, repaired func(key.NodePub
 		n.ln.closeKey(k)
 	}
 	time.AfterFunc(disconnectGrace, func() {
-		if repaired(k) {
-			return
-		}
 		if self {
 			n.ln.closeKey(k)
 		}
-		n.ts.DisconnectClient(k)
+		if !repaired(k) {
+			n.ts.DisconnectClient(k)
+		}
 	})
 }
 

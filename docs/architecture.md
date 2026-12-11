@@ -257,7 +257,8 @@ Each request has a caller, set by the listener that accepted it
 ([ADR 0012](decisions/0012-local-admin-socket.md)):
 
 - **The TCP listener** is unauthenticated. Device endpoints return 403 there.
-- **`<data-dir>/admin.sock`** acts as the local administrator. On Unix the
+- **`<data-dir>/admin.sock`** acts as the local administrator. Its path is
+  made absolute, so it is always a file, never a Linux abstract socket. On Unix the
   server creates it with mode 0600 and holds `admin.sock.lock` while
   running. Startup fails if another server holds the lock or if the path is
   something other than a socket; a socket left by a stopped server is
@@ -291,7 +292,8 @@ role; a key without a device gets 401 and the connection closes. Deleting a
 profile deletes its devices. Paired members can browse and play; starting a
 library scan needs an admin profile.
 
-**Revoking** deletes the device, closes its open connections, and two seconds
+**Revoking** deletes the device, cancels its requests in progress, closes its
+open connections, and two seconds
 later drops it from tailcat, once the connections' closing packets are out,
 unless the key was paired again meanwhile. A device revoking itself gets its
 response first; its connections close with the delayed drop.
@@ -303,8 +305,9 @@ device makes no tailcat connections. `ENZIGN_AUDIO_REMOTE=false` or
 `-remote=false` turns remote access off, and pairing then returns 409.
 tailcat uses Tailscale's public relays. Its own logs appear only at debug
 level. Device names are stored locally and omitted from logs. Request bodies
-are limited to 64 KiB on every listener, and tailcat listeners allow 30
-seconds to read a request. Tests use an
+are limited to 64 KiB, and every listener allows 30 seconds to read a
+request. Remote access refuses to start while tailcat's `TS_DEBUG_ADDR`
+debug setting is on, because it logs secret addresses. Tests use an
 in-process relay and STUN server on loopback.
 
 ## Planned shape (summary)

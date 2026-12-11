@@ -92,13 +92,16 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string) (Pairin
 	s.mu.Unlock()
 
 	addr, err := s.startSession(ctx, sess, api)
+	if err == nil {
+		err = ctx.Err() // the request was canceled, e.g. its device revoked
+	}
 	if err != nil {
 		s.endSession(sess)
 		return Pairing{}, err
 	}
 	sess.mu.Lock()
 	if !sess.closed {
-		sess.expiry = time.AfterFunc(time.Until(sess.expires), func() { s.endSession(sess) })
+		sess.expiry = time.AfterFunc(time.Until(sess.expires), func() { s.expireSession(sess) })
 	}
 	sess.mu.Unlock()
 	s.log.Info("pairing code created", "profile", profileID, "expires", sess.expires)
@@ -226,6 +229,17 @@ func (sess *session) lockedOut() bool {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	return sess.failures >= maxCodeFailures
+}
+
+// expireSession ends sess at its expiry unless a redemption already
+// scheduled the end, so the app still receives its response.
+func (s *Service) expireSession(sess *session) {
+	sess.mu.Lock()
+	ending := sess.ending
+	sess.mu.Unlock()
+	if !ending {
+		s.endSession(sess)
+	}
 }
 
 // endSessionSoon ends sess after the grace period, once.

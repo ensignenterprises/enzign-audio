@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"tailscale.com/envknob"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
@@ -192,5 +193,59 @@ func TestPairingLimitAndClose(t *testing.T) {
 	}
 	if _, err := svc.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("pairing after Close: %v", err)
+	}
+}
+
+func TestGrantsCancelRevokedDevices(t *testing.T) {
+	var g grants
+	first, releaseFirst := g.acquire("phone")
+	second, releaseSecond := g.acquire("phone")
+	other, releaseOther := g.acquire("tablet")
+	defer releaseOther()
+	g.revoke("phone")
+	if first.Err() == nil || second.Err() == nil {
+		t.Fatal("revoking left a request running")
+	}
+	if other.Err() != nil {
+		t.Fatal("revoking one device canceled another")
+	}
+	releaseFirst()
+	releaseSecond()
+	// A request authenticated just before the revoke, but registered after it.
+	if late, release := g.acquire("phone"); late.Err() == nil {
+		release()
+		t.Fatal("a revoked device got a live request")
+	}
+	if ctx, release := g.acquire("tablet"); ctx.Err() != nil {
+		t.Fatal("an unrevoked device was refused")
+	} else {
+		release()
+	}
+}
+
+func TestExpiryWaitsForARedeemedCode(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := startService(t, database, profiles, Options{Enabled: true})
+	sess := &session{code: newCode(), expires: time.Now().Add(time.Minute)}
+	if !sess.consume(sess.code) {
+		t.Fatal("code not accepted")
+	}
+	svc.endSessionSoon(sess)
+	svc.expireSession(sess)
+	sess.mu.Lock()
+	closed := sess.closed
+	sess.mu.Unlock()
+	if closed {
+		t.Fatal("expiry closed a session whose redemption is still answering")
+	}
+}
+
+func TestDebugAddrLoggingBlocksRemoteAccess(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := startService(t, database, profiles, Options{Enabled: true})
+	envknob.Setenv("TS_DEBUG_ADDR", "true")
+	defer envknob.Setenv("TS_DEBUG_ADDR", "")
+	if _, err := svc.CreatePairing(asAdmin(t), "owner"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("pairing with TS_DEBUG_ADDR set: %v", err)
 	}
 }

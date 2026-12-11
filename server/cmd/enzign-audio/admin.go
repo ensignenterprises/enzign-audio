@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -48,6 +49,9 @@ func runAdmin(args []string, getenv func(string) string, out io.Writer) error {
 		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			socket := adminSocket(*dataDir) // read after the subcommand parsed its flags
+			if !filepath.IsAbs(socket) {
+				return nil, fmt.Errorf("admin socket path %q must be absolute", socket)
+			}
 			c, err := d.DialContext(ctx, "unix", socket)
 			if err != nil {
 				return nil, fmt.Errorf("cannot reach the server at %s (is it running with this data directory?): %w", socket, err)

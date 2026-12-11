@@ -13,8 +13,14 @@ import (
 )
 
 // adminSocket is the private socket that acts as the local administrator
-// (ADR 0012).
-func adminSocket(dataDir string) string { return filepath.Join(dataDir, "admin.sock") }
+// (ADR 0012). The path is absolute: on Linux a relative name starting with
+// "@" would otherwise bind an abstract socket, which has no file permissions.
+func adminSocket(dataDir string) string {
+	if abs, err := filepath.Abs(dataDir); err == nil {
+		dataDir = abs
+	}
+	return filepath.Join(dataDir, "admin.sock")
+}
 
 // listen binds TCP addresses with net.Listen and the admin socket with
 // listenAdmin.
@@ -30,6 +36,9 @@ func listen(network, address string) (net.Listener, error) {
 // owner, so a socket found while holding it was left by a stopped server
 // and is replaced. A second server fails here, before touching the database.
 func listenAdmin(path string) (net.Listener, error) {
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("admin socket path %q must be absolute", path)
+	}
 	lock := flock.New(path + ".lock")
 	locked, err := lock.TryLock()
 	if err != nil {

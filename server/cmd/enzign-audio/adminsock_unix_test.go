@@ -30,3 +30,21 @@ func TestAdminSocketKeepsLiveSocketItCannotProbe(t *testing.T) {
 		t.Fatalf("the live socket was removed: %v", err)
 	}
 }
+
+// A relative data directory starting with "@" still gets a socket file with
+// permissions, not a Linux abstract socket.
+func TestAdminSocketIsAFileForAtNames(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("@data", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := listen("unix", adminSocket("@data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	info, err := os.Lstat("@data/admin.sock")
+	if err != nil || info.Mode().Type() != os.ModeSocket || info.Mode().Perm() != 0o600 {
+		t.Fatalf("admin socket file = %v, %v", info, err)
+	}
+}

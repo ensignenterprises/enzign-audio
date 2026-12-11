@@ -82,6 +82,7 @@ type Service struct {
 
 	mu       sync.Mutex
 	handler  http.Handler
+	grants   grants
 	node     *node
 	sessions map[*session]struct{}
 	closed   bool
@@ -162,6 +163,7 @@ func (s *Service) Revoke(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	s.grants.revoke(id)
 	s.log.Info("device revoked", "device", id)
 	// Deleting first makes AllowClient reject the key before it is dropped.
 	s.mu.Lock()
