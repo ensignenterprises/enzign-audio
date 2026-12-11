@@ -66,7 +66,10 @@ and the reasons in [decisions/](decisions/).
     database, so a failed bind never migrates it. A failure after migrations, such as creating the first
     admin on a full disk, leaves the database at the new version. When that
     start upgraded an existing database, restore its snapshot (see above) to
-    return to the previous version.
+    return to the previous version. Before restarting a version that predates
+    home-network HTTPS, set `-listen` or `ENZIGN_AUDIO_LISTEN` back to a
+    loopback address. That version serves library and media over plain HTTP
+    without device credentials.
   - `internal/apigen` holds code generated from the contract. Don't edit it.
   - `internal/system` is the first feature package: health and info.
   - `internal/library` scans configured music and spoken audio folders at
@@ -259,7 +262,8 @@ diagnostic output is discarded.
 
 The listener determines how a request is authenticated.
 
-- The **HTTPS listener** defaults to `127.0.0.1:8090`. To pair a phone on
+- The **HTTPS listener** uses HTTP/1.1 over TLS and defaults to
+  `127.0.0.1:8090`. To pair a phone on
   the home network, bind to the server's LAN IP with `-listen` or
   `ENZIGN_AUDIO_LISTEN`. For example, on a server whose LAN IP is
   `192.168.1.10`, use `-listen 192.168.1.10:8090`. A wildcard bind such

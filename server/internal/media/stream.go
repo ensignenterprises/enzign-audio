@@ -18,22 +18,15 @@ func newStreamWriter(w http.ResponseWriter, timeout time.Duration) streamWriter 
 	return streamWriter{writer: w, controller: http.NewResponseController(w), timeout: timeout}
 }
 
-func (w streamWriter) Write(p []byte) (int, error) {
-	return w.writeContext(context.Background(), p)
-}
-
-func (w streamWriter) writeContext(ctx context.Context, p []byte) (int, error) {
+func (w streamWriter) writeContext(ctx context.Context, p []byte, flush bool) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	err := w.controller.SetWriteDeadline(time.Now().Add(w.timeout))
 	if err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return 0, err
 	}
-	if ctx.Done() == nil {
-		return w.writer.Write(p)
-	}
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	// Revocation can happen while a client is stalled in Write.
+	// Revocation can happen while a client is stalled in Write or Flush.
 	done := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		_ = w.controller.SetWriteDeadline(time.Now())
@@ -44,5 +37,12 @@ func (w streamWriter) writeContext(ctx context.Context, p []byte) (int, error) {
 			<-done
 		}
 	}()
-	return w.writer.Write(p)
+	n, err := w.writer.Write(p)
+	if err == nil && flush {
+		err = w.controller.Flush()
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	return n, err
 }

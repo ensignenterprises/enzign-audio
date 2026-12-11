@@ -52,6 +52,7 @@ func pinnedLANClient(t *testing.T, origin, pin, credential string) *http.Client 
 		t.Fatal("pairing link does not contain a valid HTTPS origin")
 	}
 	transport := &http.Transport{
+		ForceAttemptHTTP2: true,
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12,
 			// The QR pin supplies trust for the self-signed certificate.
@@ -165,8 +166,7 @@ func serveTestLAN(t *testing.T, dataDir string, enabled bool) (origin string, st
 		_ = database.Close()
 		t.Fatal(err)
 	}
-	lan := newServer(t.Context(), application.LAN)
-	lan.TLSConfig = application.TLSConfig
+	lan := newLANServer(t.Context(), application)
 	control := newServer(t.Context(), app.LocalAdmin(application))
 	go func() { _ = lan.ServeTLS(ln, "", "") }()
 	go func() { _ = control.Serve(socket) }()
@@ -222,6 +222,9 @@ func TestHomePairingHTTPSAndRestart(t *testing.T) {
 	_ = resp.Body.Close()
 	device := pinnedLANClient(t, origin, pin, paired.Lan.Credential)
 	resp = lanRequest(t, device, http.MethodGet, origin+deviceListPath, "", http.StatusOK)
+	if resp.ProtoMajor != 1 {
+		t.Errorf("LAN protocol = %s, want HTTPS with HTTP/1.1", resp.Proto)
+	}
 	var list apigen.DeviceList
 	err := json.NewDecoder(resp.Body).Decode(&list)
 	_ = resp.Body.Close()

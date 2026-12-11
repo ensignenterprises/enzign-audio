@@ -74,8 +74,7 @@ func run(args []string, getenv func(string) string, listen func(network, address
 	if err != nil {
 		return err
 	}
-	lan := newServer(ctx, application.LAN)
-	lan.TLSConfig = application.TLSConfig
+	lan := newLANServer(ctx, application)
 	admin := newServer(ctx, app.LocalAdmin(application))
 	servers := []*http.Server{lan, admin}
 	log.Info("server started", "version", buildinfo.Version, "listen", ln.Addr().String())
@@ -105,6 +104,15 @@ func run(args []string, getenv func(string) string, listen func(network, address
 		}
 	}
 	return retErr
+}
+
+func newLANServer(ctx context.Context, application *app.App) *http.Server {
+	server := newServer(ctx, application.LAN)
+	server.TLSConfig = application.TLSConfig
+	// Go's HTTP/2 frame tracing can emit credentials and pairing responses.
+	server.Protocols = new(http.Protocols)
+	server.Protocols.SetHTTP1(true)
+	return server
 }
 
 func newServer(ctx context.Context, h http.Handler) *http.Server {

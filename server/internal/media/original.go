@@ -97,7 +97,7 @@ func (w *originalWriter) Write(p []byte) (int, error) {
 		w.ResponseWriter.WriteHeader(w.status)
 		w.started = true
 	}
-	n, err := w.stream.writeContext(w.ctx, p)
+	n, err := w.stream.writeContext(w.ctx, p, false)
 	if err != nil {
 		panic(http.ErrAbortHandler)
 	}

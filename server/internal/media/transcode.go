@@ -50,16 +50,16 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 		defer close(watchDone)
 		watchTranscodeInput(ctx, source.File, cancel)
 	}()
-	output := &transcodeOutput{stream: newStreamWriter(w, s.writeTimeout), source: source.File, cancel: cancel}
+	output := &transcodeOutput{stream: newStreamWriter(w, s.writeTimeout), source: source.File, ctx: ctx, cancel: cancel}
 	output.progress.Store(time.Now().UnixNano())
-	// Write deadlines may not interrupt a blocked write (HTTP/2 queues the
-	// stream reset behind it). Cancel independently when output stalls;
-	// the command's WaitDelay then stops waiting on the blocked writer, so
-	// the slot is always released.
+	// Cancel FFmpeg if it stops producing output or the client stalls.
 	go watchTranscodeProgress(ctx, output, s.writeTimeout, cancel)
 	cmd := transcodeCommand(ctx, binary, input, source.AudioStream, descriptor)
 	cmd.Stdout = output
 	err = cmd.Run()
+	if err == nil {
+		err = ctx.Err()
+	}
 	cancel(nil)
 	<-watchDone
 	changed := errors.Is(context.Cause(ctx), ErrChanged) || !source.File.Unchanged()
@@ -109,6 +109,7 @@ func transcodeCommand(ctx context.Context, binary string, file *os.File, audioSt
 type transcodeOutput struct {
 	stream   streamWriter
 	source   VerifiedFile
+	ctx      context.Context
 	cancel   context.CancelCauseFunc
 	started  bool
 	progress atomic.Int64 // UnixNano of the last write that completed
@@ -133,6 +134,9 @@ func watchTranscodeProgress(ctx context.Context, o *transcodeOutput, timeout tim
 }
 
 func (o *transcodeOutput) Write(p []byte) (int, error) {
+	if err := o.ctx.Err(); err != nil {
+		return 0, err
+	}
 	if !o.source.Unchanged() {
 		o.cancel(ErrChanged)
 		return 0, ErrChanged
@@ -142,10 +146,7 @@ func (o *transcodeOutput) Write(p []byte) (int, error) {
 		o.stream.writer.Header().Set("Accept-Ranges", "none")
 		o.started = true
 	}
-	n, err := o.stream.Write(p)
-	if err == nil {
-		err = o.stream.controller.Flush()
-	}
+	n, err := o.stream.writeContext(o.ctx, p, true)
 	if err == nil {
 		o.progress.Store(time.Now().UnixNano())
 	}
