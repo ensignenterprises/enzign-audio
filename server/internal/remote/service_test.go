@@ -246,6 +246,7 @@ func TestUnsafeDebugOverridesBlockRemoteAccess(t *testing.T) {
 	for name, value := range map[string]string{
 		"TS_DEBUG_ADDR":          "true",
 		"TS_DEBUG_USE_DERP_ADDR": "192.0.2.1",
+		"TS_DEBUG_USE_DERP_HTTP": "true",
 	} {
 		t.Run(name, func(t *testing.T) {
 			database, profiles := openDB(t)

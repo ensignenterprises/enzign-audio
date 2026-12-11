@@ -50,6 +50,8 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 		// This upstream debug override can replace the selected relay and
 		// allows plaintext DERP. It is incompatible with the server's policy.
 		return nil, fmt.Errorf("%w: unset TS_DEBUG_USE_DERP_ADDR, which overrides the configured relay", ErrUnavailable)
+	case envknob.Bool("TS_DEBUG_USE_DERP_HTTP"):
+		return nil, fmt.Errorf("%w: unset TS_DEBUG_USE_DERP_HTTP, which disables relay TLS", ErrUnavailable)
 	}
 
 	id, err := s.store.identity(ctx)

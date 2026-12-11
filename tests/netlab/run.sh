@@ -175,7 +175,7 @@ start_server() {
     >"$case_dir/server.log" 2>&1 &
   server_pid=$!
   if ! nsx srv "${lab_env[@]}" curl --silent --show-error --fail --output /dev/null --retry 10 --retry-max-time 10 \
-    --retry-connrefused --max-time 2 http://127.0.0.1:8090/api/v1/system/health \
+    --retry-all-errors --max-time 2 --unix-socket "$case_dir/data/admin.sock" http://admin/api/v1/system/health \
     2>"$case_dir/server-ready.log"; then
     cat "$case_dir/server-ready.log" "$case_dir/server.log" >&2
     exit 1
@@ -212,25 +212,25 @@ run_case() {
     echo 'TLS: server rejected an untrusted DERP certificate'
   fi
 
+  local launch
   if [[ $name == udp-blocked ]]; then
-    start_server "$case_dir" ca.pem "ENZIGN_AUDIO_DERP_HOST=$host" "ENZIGN_AUDIO_DERP_PORT=$DERP_PORT" \
-      "ENZIGN_AUDIO_STUN_PORT=$STUN_PORT" "${server[@]}"
+    launch=("ENZIGN_AUDIO_DERP_HOST=$host" "ENZIGN_AUDIO_DERP_PORT=$DERP_PORT" \
+      "ENZIGN_AUDIO_STUN_PORT=$STUN_PORT" "${server[@]}")
   else
-    start_server "$case_dir" ca.pem "${server[@]}" "${flags[@]}"
+    launch=("${server[@]}" "${flags[@]}")
   fi
+  start_server "$case_dir" ca.pem "${launch[@]}"
   nsx cli "${lab_env[@]}" timeout 60s "${pair[@]}"
   local play=("$OUT/netlab" play "$case_dir/device.json" "$OUT/music/netlab.wav" "$expected")
   printf '%s: ' "$name"
   nsx cli "${lab_env[@]}" timeout 60s "${play[@]}"
   stop_server
 
-  if [[ $name == easy-nat ]]; then
-    mv "$case_dir/server.log" "$case_dir/before-restart.log"
-    start_server "$case_dir" ca.pem "${server[@]}" "${flags[@]}"
-    printf 'same pairing after restart: '
-    nsx cli "${lab_env[@]}" timeout 60s "${play[@]}"
-    stop_server
-  fi
+  mv "$case_dir/server.log" "$case_dir/before-restart.log"
+  start_server "$case_dir" ca.pem "${launch[@]}"
+  printf '%s after restart: ' "$name"
+  nsx cli "${lab_env[@]}" timeout 60s "${play[@]}"
+  stop_server
   teardown
 }
 

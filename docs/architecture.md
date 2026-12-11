@@ -334,8 +334,9 @@ remote access enabled, tailcat starts on demand when creating a tailcat
 pairing or in the background at startup when a device still has a tailcat
 key. Startup retries use intervals from five seconds to five minutes.
 Tailcat uses Tailscale's public relays by default. It refuses to start if
-`TS_DEBUG_ADDR` would log secret addresses or `TS_DEBUG_USE_DERP_ADDR` would
-override the relay. The in-process relay tests run entirely on loopback. HTTP
+`TS_DEBUG_ADDR` would log secret addresses, `TS_DEBUG_USE_DERP_ADDR` would
+override the relay, or `TS_DEBUG_USE_DERP_HTTP` would disable relay TLS.
+The in-process relay tests run entirely on loopback. HTTP
 request bodies are capped at 64 KiB, and each listener allows 30 seconds to
 read a request.
 
@@ -396,8 +397,8 @@ in the library, streams it and checks four HTTP Range seeks byte for byte.
 `Client.DiscoPing` must show a direct endpoint with ordinary NATs and a
 relay with UDP blocked. Strict NAT on either the phone router alone or
 both routers must still carry traffic, and the lab reports the observed
-path. It also checks playback after restarting the server with the same
-pairing and relay settings. Logs and synthetic data stay under `out/netlab/`.
+path. Each case also checks playback after restarting the server with the
+same pairing and relay settings. Logs and synthetic data stay under `out/netlab/`.
 The lab bridge is disconnected from the host network.
 
 ## Planned shape (summary)
