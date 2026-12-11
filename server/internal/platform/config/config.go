@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/profilename"
 )
 
 // Config is the server's runtime configuration.
@@ -32,6 +34,8 @@ type Config struct {
 	LibraryRoots []LibraryRoot
 	// LibraryWorkers is the maximum number of concurrent FFprobe invocations.
 	LibraryWorkers int
+	// OwnerName is the display name used when creating the first profile.
+	OwnerName string
 }
 
 // DefaultLibraryWorkers is the normal limit on concurrent library probes.
@@ -46,6 +50,7 @@ func Defaults() Config {
 		FFprobe:        "ffprobe",
 		FFmpeg:         "ffmpeg",
 		LibraryWorkers: DefaultLibraryWorkers,
+		OwnerName:      "Owner",
 	}
 }
 
@@ -72,6 +77,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if v := getenv(envPrefix + "FFMPEG"); v != "" {
 		c.FFmpeg = v
 	}
+	if v := getenv(envPrefix + "OWNER_NAME"); v != "" {
+		c.OwnerName = v
+	}
 	if v := getenv(envPrefix + "LIBRARY_WORKERS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -87,6 +95,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
 	fs.StringVar(&c.FFmpeg, "ffmpeg", c.FFmpeg, "FFmpeg executable name or path")
+	fs.StringVar(&c.OwnerName, "owner-name", c.OwnerName, "display name for the first admin profile")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
 	var roots []string
 	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {
@@ -106,6 +115,11 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if err := c.validate(); err != nil {
 		return Config{}, err
 	}
+	ownerName, valid := profilename.Normalize(c.OwnerName)
+	if !valid {
+		return Config{}, errors.New("config: owner name must be valid text with 1 to 64 characters")
+	}
+	c.OwnerName = ownerName
 	if len(roots) == 0 {
 		for line := range strings.SplitSeq(getenv(envPrefix+"LIBRARY"), "\n") {
 			if strings.TrimSpace(line) != "" {

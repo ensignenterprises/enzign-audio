@@ -16,6 +16,7 @@ components:
   system:    { in: internal/system }
   library:   { in: internal/library }
   media:     { in: internal/media }
+  profiles:  { in: internal/profiles }
 commonComponents:
   - platform
   - httpx
@@ -27,10 +28,12 @@ deps:
     mayDependOn: [app, apigen]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, system, library, media]
+    mayDependOn: [apigen, system, library, media, profiles]
   system:
     mayDependOn: [apigen]
   library:
     mayDependOn: [apigen]
   media:
     mayDependOn: [apigen]
+  profiles:
+    mayDependOn: [platform]

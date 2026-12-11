@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -131,5 +132,41 @@ func TestLibraryWorkerLimit(t *testing.T) {
 		if _, err := Load([]string{"-library-workers", value}, e); err == nil {
 			t.Errorf("worker count %q was accepted", value)
 		}
+	}
+}
+
+func TestOwnerNamePrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name, envValue string
+		args           []string
+		want           string
+	}{
+		{name: "default", want: "Owner"},
+		{name: "environment", envValue: "\tTest Owner\u3000", want: "Test Owner"},
+		{name: "flag", envValue: "Test Owner", args: []string{"-owner-name", " Flag Owner "}, want: "Flag Owner"},
+		{name: "flag overrides invalid environment", envValue: " ", args: []string{"-owner-name=Valid"}, want: "Valid"},
+		{name: "64 Unicode characters", envValue: " " + strings.Repeat("猫", 64), want: strings.Repeat("猫", 64)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(tc.args, env(map[string]string{"ENZIGN_AUDIO_OWNER_NAME": tc.envValue}))
+			if err != nil || cfg.OwnerName != tc.want {
+				t.Fatalf("owner name = %q, %v, want %q", cfg.OwnerName, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRejectInvalidOwnerName(t *testing.T) {
+	for _, name := range []string{"", " \t", strings.Repeat("猫", 65), "test\x00name", "test\xff"} {
+		_, err := Load([]string{"-owner-name", name}, env(nil))
+		if err == nil || !strings.Contains(err.Error(), "owner name") {
+			t.Errorf("owner name %q: %v, want validation error", name, err)
+		}
+		if strings.TrimSpace(name) != "" && err != nil && strings.Contains(err.Error(), name) {
+			t.Errorf("validation error includes owner name %q: %v", name, err)
+		}
+	}
+	if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_OWNER_NAME": "\u3000"})); err == nil {
+		t.Error("whitespace owner name from the environment was accepted")
 	}
 }

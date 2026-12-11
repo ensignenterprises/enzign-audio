@@ -31,7 +31,8 @@ and the reasons in [decisions/](decisions/).
     write transactions. Goose applies embedded, numbered SQL migrations at
     startup. The first migration creates `server_meta`. The second creates
     the library catalog and its SQLite FTS5 search index. The third adds
-    detected container and file identity information for playback.
+    detected container and file identity information for playback. The fourth
+    creates the `profiles` table.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -61,6 +62,14 @@ and the reasons in [decisions/](decisions/).
     startup and serves library browse, search and scan status under
     `/api/v1/library`.
   - `internal/media` serves original and transcoded audio under `/api/v1/media`.
+  - `internal/profiles` stores household profiles with opaque IDs, display names
+    unique under Unicode case folding, timestamps, and `admin` or `member`
+    roles. Profile operations preserve at least one admin once a profile exists.
+    On startup, an empty profile table gets one admin. Set its display name
+    with `ENZIGN_AUDIO_OWNER_NAME` or `-owner-name` (default `Owner`, 1–64
+    characters after trimming). Changing the setting leaves existing profiles
+    untouched. Profile names are stored locally and omitted from logs. There is
+    no profile HTTP API or HTTP authentication yet.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -170,7 +179,7 @@ in `suspectRoots` with their opaque IDs and the previous and discovered
 counts. The server keeps the latest 16 scan statuses in memory. Scan
 requests are intended for the local administrator.
 The server defaults to `127.0.0.1:8090` and currently accepts requests
-without profiles or roles.
+without authentication.
 
 ## Playback
 

@@ -1,16 +1,14 @@
 package db
 
 import (
-	"io/fs"
 	"path/filepath"
 	"testing"
-	"testing/fstest"
 )
 
 func TestUpgradeToLibrarySchemaAndRestoreVersionOne(t *testing.T) {
 	old, _ := testMigrations(t)
 	path := seedVersionOne(t, old)
-	upgraded, err := open(path, libraryMigrations(t))
+	upgraded, err := open(path, migrationsThrough(t, "00002_library.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,21 +35,8 @@ func TestUpgradeToLibrarySchemaAndRestoreVersionOne(t *testing.T) {
 	}
 }
 
-func libraryMigrations(t *testing.T) fs.FS {
-	t.Helper()
-	source := fstest.MapFS{}
-	for _, migration := range []string{"00001_server_meta.sql", "00002_library.sql"} {
-		data, err := migrations.ReadFile("migrations/" + migration)
-		if err != nil {
-			t.Fatal(err)
-		}
-		source[migration] = &fstest.MapFile{Data: data}
-	}
-	return source
-}
-
 func TestUpgradeToMediaSchemaAndRestoreLibraryCatalog(t *testing.T) {
-	previous := libraryMigrations(t)
+	previous := migrationsThrough(t, "00002_library.sql")
 	path := seedVersionOne(t, previous)
 	database := openWithMigrations(t, path, previous)
 	for _, statement := range []string{
@@ -69,7 +54,7 @@ func TestUpgradeToMediaSchemaAndRestoreLibraryCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upgraded, err := Open(path)
+	upgraded, err := open(path, migrationsThrough(t, "00003_media.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
