@@ -142,6 +142,29 @@ and the reasons in [decisions/](decisions/).
   and uploads the `.aab` as a workflow artifact. Its versionCode is the workflow
   run number.
 
+## Desktop
+
+`apps/desktop` is a Compose Desktop JVM app. It and Android compile the
+same generated Retrofit client from Android's generated source tree and
+the same `shared/kotlin` pairing repository, link parser and pinned OkHttp
+transport. Desktop takes the printed home link. The self-signed LAN
+certificate uses Enzign Audio as its issuer so Java can parse it. The
+IP address and public-key pin remain the identity checks. Windows encrypts the record
+with user DPAPI under LocalAppData. Linux uses Secret Service through
+secret-tool. On a 401 the repository forgets the device and drops playback.
+
+Albums and books are paged. Selecting a track or part starts its collection
+there. A single worker serializes playback, polls time and advances at EOF.
+libmpv reads through JNA stream callbacks. The client sends the credential
+only over pinned HTTPS and validates partial responses on byte seeks. No
+listening port is opened. Linux publishes MPRIS playback state and metadata
+on the session bus. Windows registers available media keys during playback.
+
+The CI gate includes unsigned Windows MSI and Linux AppImage jobs for
+desktop changes. Tag builds use the same workflow. See the
+[install instructions](../README.md#desktop-preview) and
+[player provenance](decisions/0013-desktop-packages.md).
+
 ## Library
 
 Configure roots with repeatable `-library` flags, for example

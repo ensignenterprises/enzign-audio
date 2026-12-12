@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"math/big"
 	"net"
@@ -40,6 +41,7 @@ func (s *Service) EnableLAN(ctx context.Context, addr netip.AddrPort) (*tls.Conf
 	}
 	now := time.Now()
 	leaf := &x509.Certificate{
+		Subject:      pkix.Name{CommonName: "Enzign Audio"},
 		SerialNumber: serial.Add(serial, big.NewInt(1)),
 		NotBefore:    now.Add(-5 * time.Minute),
 		NotAfter:     now.AddDate(10, 0, 0),

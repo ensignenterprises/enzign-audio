@@ -89,6 +89,20 @@ description = "Format Kotlin code in the Android app"
 dir = "apps/android"
 run = "./gradlew --no-daemon ktlintFormat"
 
+# ---- Desktop ----------------------------------------------------------------
+
+[tasks."desktop:check"]
+run = "apps/android/gradlew -p apps/desktop --no-daemon test"
+run_windows = "apps\\android\\gradlew.bat -p apps/desktop --no-daemon test"
+
+[tasks."desktop:package"]
+run = "apps/android/gradlew -p apps/desktop --no-daemon test packageDesktop"
+run_windows = "apps\\android\\gradlew.bat -p apps/desktop --no-daemon test packageDesktop"
+
+[tasks."desktop:run"]
+run = "apps/android/gradlew -p apps/desktop --no-daemon run"
+run_windows = "apps\\android\\gradlew.bat -p apps/desktop --no-daemon run"
+
 # ---- Repo-wide --------------------------------------------------------------
 
 [tasks.fixtures]
@@ -125,6 +139,7 @@ run = "tools/size-report.sh"
 description = "Run every check that applies locally"
 depends = ["server:check", "size"]
 run = """
+mise run desktop:check
 if [ -d "${ANDROID_HOME:-}" ] || [ -d "${ANDROID_SDK_ROOT:-}" ] || grep -qs '^sdk[.]dir=' apps/android/local.properties; then
   mise run android:check
 else

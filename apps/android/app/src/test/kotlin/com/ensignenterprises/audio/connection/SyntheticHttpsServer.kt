@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.connection
 
 import com.ensignenterprises.audio.api.models.LANConnection
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -32,6 +33,10 @@ internal class SyntheticHttpsServer(
     fun qr(tlsPin: String = pin): String {
         val encoded = URLEncoder.encode(address, Charsets.UTF_8.name())
         return "enzign-audio://pair?addr=$encoded&code=SYNTHETIC&pin=$tlsPin&id=PAIRINGID&future=ignored"
+    }
+
+    fun dispatch(dispatcher: Dispatcher) {
+        server.dispatcher = dispatcher
     }
 
     fun enqueue(response: MockResponse) = server.enqueue(response)

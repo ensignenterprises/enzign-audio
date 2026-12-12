@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -154,5 +155,22 @@ func TestHomePairingDoesNotCreateTailcatIdentity(t *testing.T) {
 	var count int
 	if err := database.QueryRowContext(t.Context(), "SELECT count(*) FROM remote_identity").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("home pairing or restart created %d tailcat identities: %v", count, err)
+	}
+}
+
+func TestLANCertificateHasIssuerForJVM(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := New(database, profiles, Options{})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	cfg, err := svc.EnableLAN(t.Context(), netip.MustParseAddrPort("127.0.0.1:8090"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaf.Issuer.String() == "" {
+		t.Fatal("JVM certificate parsing rejects an empty issuer before pin verification")
 	}
 }

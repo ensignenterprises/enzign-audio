@@ -1,0 +1,32 @@
+# 0013. Native desktop previews for Windows and Linux
+
+Status: Proposed
+Date: 2026-12-12
+
+## Context
+ADR 0005 already picks Compose Desktop and libmpv. Tauri would wrap a web
+UI and a second native toolkit would duplicate Kotlin work. Media3 needs
+Android. JavaFX Media has narrower codec support and VLC or GStreamer
+would introduce a different native stack.
+
+## Decision
+Use a separate JVM build with the Android Gradle wrapper, generated client
+and shared Kotlin home pairing code. Paste the whole single-use home link
+so the HTTPS origin and key pin travel together (ADR 0006). Feed libmpv
+through the same authenticated client for seeking. Use Linux MPRIS and
+Windows media keys, with full Windows SMTC left on the roadmap.
+
+Package a runtime with jpackage for x86-64 MSI and AppImage. For the
+preview, bundle replaceable audio-only LGPL-3.0-or-later libraries from
+[mpv_audio_kit libmpv-r27](https://github.com/ales-drnz/mpv_audio_kit/releases/tag/libmpv-r27)
+(mpv 0.42.0, FFmpeg 9.0.2). Verify each binary and licenses.zip by SHA-256
+at build time. Ship the target's license files and source manifest including
+[the build scripts and patches](https://github.com/ales-drnz/libmpv-scripts/tree/49d1845eb1e135ab0650b561d79b00c7d445e105).
+No runtime library downloads.
+
+## Consequences
+Users need neither Java nor a separate player. Hashes detect changed assets,
+but we still trust a third-party build. **Open owner decision before release**
+is whether to keep these builds, compile from pinned sources in CI on both
+platforms, or require a compatible LGPL system libmpv on Linux. Source builds
+cost CI time. System packages vary in licensing, configuration and availability.

@@ -24,6 +24,7 @@ jobs:
     outputs:
       server: ${{ steps.filter.outputs.server }}
       android: ${{ steps.filter.outputs.android }}
+      desktop: ${{ steps.filter.outputs.desktop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -36,7 +37,17 @@ jobs:
               - 'tests/fixtures/**'
               - 'mise.toml'
               - '.github/workflows/ci.yml'
+            desktop:
+              - 'apps/desktop/**'
+              - 'apps/android/**'
+              - 'shared/kotlin/**'
+              - 'api/**'
+              - 'tools/appimage.sh'
+              - 'mise.toml'
+              - '.github/workflows/desktop.yml'
+              - '.github/workflows/ci.yml'
             android:
+              - 'shared/kotlin/**'
               - 'apps/android/**'
               - 'api/**'
               - 'tests/fixtures/**'
@@ -95,6 +106,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
       - run: mise run android:check
 
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true' || github.event_name != 'pull_request'
+    uses: ./.github/workflows/desktop.yml
+
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -110,13 +126,14 @@ jobs:
 
   gate:
     if: always()
-    needs: [changes, server, android, dependency-review]
+    needs: [changes, server, android, desktop, dependency-review]
     runs-on: ubuntu-24.04
     steps:
       - name: Check required jobs
         env:
           RESULTS: ${{ toJSON(needs) }}
           SERVER_CHANGED: ${{ needs.changes.outputs.server }}
+          DESKTOP_CHANGED: ${{ needs.changes.outputs.desktop }}
           ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -127,6 +144,7 @@ jobs:
           # Change detection must succeed and give a definite answer.
           [ "$(result changes)" = success ] || fail "change detection did not succeed"
           case "$SERVER_CHANGED" in true|false) ;; *) fail "server filter output missing ('$SERVER_CHANGED')" ;; esac
+          case "$DESKTOP_CHANGED" in true|false) ;; *) fail "desktop filter output missing" ;; esac
           case "$ANDROID_CHANGED" in true|false) ;; *) fail "android filter output missing ('$ANDROID_CHANGED')" ;; esac
 
           # A job must succeed when it was expected to run, and be skipped only when it wasn't.
@@ -138,10 +156,12 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             expect server "$SERVER_CHANGED"
             expect android "$ANDROID_CHANGED"
+            expect desktop "$DESKTOP_CHANGED"
             expect dependency-review true
           else
             expect server true
             expect android true
+            expect desktop true
             expect dependency-review false
           fi
           echo "All required jobs passed."
