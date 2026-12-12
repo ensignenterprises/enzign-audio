@@ -1,0 +1,200 @@
+package com.ensignenterprises.audio.reader
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
+import android.provider.OpenableColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+
+internal class ReaderStore(
+    private val context: Context,
+    private val directory: File = context.noBackupFilesDir,
+) {
+    private val lock = Mutex()
+
+    suspend fun books(): List<ReaderBook> =
+        withDatabase { database ->
+            database
+                .query("books", bookColumns, null, null, null, null, "last_opened DESC, id DESC")
+                .use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) add(cursor.readBook())
+                    }
+                }
+        }
+
+    suspend fun import(uri: Uri) {
+        val resolver = context.contentResolver
+        withContext(Dispatchers.IO) {
+            val name = resolver.displayName(uri)
+            resolver.openInputStream(uri)?.use { import(name, it) } ?: throw IOException()
+        }
+    }
+
+    suspend fun import(
+        name: String,
+        input: InputStream,
+    ) {
+        withDatabase { database ->
+            val text = readBookText(input)
+            database.beginTransaction()
+            try {
+                if (DatabaseUtils.queryNumEntries(database, "books") >= MAX_READER_BOOKS) {
+                    throw ReaderImportException.LibraryFull()
+                }
+                database.insertOrThrow(
+                    "books",
+                    null,
+                    ContentValues().apply {
+                        put("title", readerTitle(name))
+                        put("body", text.toByteArray())
+                    },
+                )
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
+        }
+    }
+
+    suspend fun document(id: Long): ReaderDocument? =
+        withDatabase { database ->
+            database
+                .query(
+                    "books",
+                    bookColumns + "body",
+                    "id = ?",
+                    arrayOf(id.toString()),
+                    null,
+                    null,
+                    null,
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val text = cursor.getBlob(cursor.getColumnIndexOrThrow("body")).decodeToString()
+                        ReaderDocument(cursor.readBook(), readerChapters(text))
+                    } else {
+                        null
+                    }
+                }
+        }
+
+    suspend fun savePosition(
+        id: Long,
+        position: ReaderPosition,
+        opened: Long,
+    ) {
+        withDatabase { database ->
+            database.update(
+                "books",
+                ContentValues().apply {
+                    put("chapter", position.chapter)
+                    put("item", position.item)
+                    put("offset", position.offset)
+                    put("percent", position.percent)
+                    put("last_opened", opened)
+                },
+                "id = ?",
+                arrayOf(id.toString()),
+            )
+        }
+    }
+
+    suspend fun remove(id: Long) {
+        withDatabase { database -> database.delete("books", "id = ?", arrayOf(id.toString())) }
+    }
+
+    suspend fun settings(): ReaderSettings =
+        withDatabase { database ->
+            database.rawQuery("SELECT font, text_size FROM settings WHERE id = 1", null).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    ReaderSettings(ReaderFont.valueOf(cursor.getString(0)), ReaderTextSize.valueOf(cursor.getString(1)))
+                } else {
+                    ReaderSettings()
+                }
+            }
+        }
+
+    suspend fun saveSettings(settings: ReaderSettings) {
+        withDatabase { database ->
+            database.replaceOrThrow(
+                "settings",
+                null,
+                ContentValues().apply {
+                    put("id", 1)
+                    put("font", settings.font.name)
+                    put("text_size", settings.size.name)
+                },
+            )
+        }
+    }
+
+    private suspend fun <T> withDatabase(operation: (SQLiteDatabase) -> T): T =
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                ReaderDatabase(context, File(directory, "reader.db")).use { operation(it.writableDatabase) }
+            }
+        }
+}
+
+private val bookColumns = arrayOf("id", "title", "chapter", "item", "offset", "percent", "last_opened")
+
+private fun Cursor.readBook(): ReaderBook =
+    ReaderBook(
+        id = getLong(getColumnIndexOrThrow("id")),
+        title = getString(getColumnIndexOrThrow("title")),
+        position =
+            ReaderPosition(
+                chapter = getInt(getColumnIndexOrThrow("chapter")),
+                item = getInt(getColumnIndexOrThrow("item")),
+                offset = getInt(getColumnIndexOrThrow("offset")),
+                percent = getInt(getColumnIndexOrThrow("percent")),
+            ),
+        lastOpened = getLong(getColumnIndexOrThrow("last_opened")),
+    )
+
+private fun ContentResolver.displayName(uri: Uri): String =
+    query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    } ?: "Untitled"
+
+private class ReaderDatabase(
+    context: Context,
+    file: File,
+) : SQLiteOpenHelper(context, file.absolutePath, null, 1) {
+    override fun onCreate(database: SQLiteDatabase) {
+        database.execSQL(
+            """
+            CREATE TABLE books (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                body BLOB NOT NULL,
+                chapter INTEGER NOT NULL DEFAULT 0,
+                item INTEGER NOT NULL DEFAULT 0,
+                offset INTEGER NOT NULL DEFAULT 0,
+                percent INTEGER NOT NULL DEFAULT 0,
+                last_opened INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        database.execSQL("CREATE TABLE settings (id INTEGER PRIMARY KEY, font TEXT NOT NULL, text_size TEXT NOT NULL)")
+    }
+
+    override fun onUpgrade(
+        database: SQLiteDatabase,
+        oldVersion: Int,
+        newVersion: Int,
+    ) {
+        error("Unsupported reader database upgrade")
+    }
+}

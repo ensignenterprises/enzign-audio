@@ -43,6 +43,9 @@ Android (Linux runners only):
 - [x] Home Wi-Fi QR pairing and reconnection, album and track browsing, play, pause and seek with Media3
 - [x] Background playback and Android media controls, including on the lock screen
 - [x] Debug-signed APK task and automated pairing and playback tests with synthetic fixtures
+- [x] Native library shelves, album carousel, artists, search, local favorites and recents
+- [x] Audiobook queues, chapter seeks, speed controls and device-local resume
+- [x] Local UTF-8 bookshelf, animated preview, chapter reader and saved positions
 - [ ] Samsung proof on home Wi-Fi: QR pairing, browsing, play and seek, lock screen, relaunch and battery
 - [ ] Emulator tests in CI on Linux
 
@@ -71,7 +74,7 @@ Then:
 - [ ] Playlists, favorites, shuffle by library/album/playlist/folder
 - [ ] Spoken media: progress, chapters, bookmarks
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
-- [ ] Ebook reader with narration and pronunciation overrides
+- [ ] Server-backed ebooks, EPUB reading, narration and pronunciation overrides
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
 - [ ] Import proposals, duplicates, local artwork
 - [ ] Migrate the owner's NAS from Local Audio, then retire Local Audio

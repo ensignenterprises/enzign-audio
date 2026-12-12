@@ -28,4 +28,6 @@
     <string name="playback_unavailable">Playback controls are unavailable</string>
     <string name="playback_failed">Couldn’t play this track</string>
     <string name="invalid_media">The server returned an invalid media link</string>
+    <string name="library_unavailable">Couldn’t load the library.</string>
+    <string name="empty_shelf">Nothing here yet</string>
 </resources>

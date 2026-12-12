@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -29,13 +30,20 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
+    private var positions: BookPositions? = null
     private var connection: DeviceConnection? = null
 
     override fun onCreate() {
         super.onCreate()
         val pairing = (application as AudioApplication).pairing
         connection = pairing.connection
-        player = playbackEngine(this, connection)
+        player = createPlayer(connection)
+        scope.launch {
+            while (true) {
+                delay(POSITION_INTERVAL)
+                if (player.isPlaying) positions?.save(player)
+            }
+        }
         session =
             MediaSession
                 .Builder(this, player)
@@ -55,8 +63,9 @@ class PlaybackService : MediaSessionService() {
                 .collect { updated ->
                     if (connection !== updated) {
                         val previous = player
+                        positions?.detach(previous)
                         connection = updated
-                        player = playbackEngine(this@PlaybackService, updated)
+                        player = createPlayer(updated)
                         session.setPlayer(player)
                         previous.release()
                     }
@@ -64,11 +73,19 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun createPlayer(paired: DeviceConnection?): ExoPlayer {
+        val engine = playbackEngine(this, paired)
+        positions = paired?.let { BookPositions(getSharedPreferences("shelf-" + it.libraryKey, 0)) }
+        positions?.let(engine::addListener)
+        return engine
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted }
 
     override fun onDestroy() {
         scope.cancel()
+        positions?.detach(player)
         session.release()
         player.release()
         super.onDestroy()
@@ -121,3 +138,5 @@ class PlaybackService : MediaSessionService() {
         }
     }
 }
+
+private const val POSITION_INTERVAL = 5000L
