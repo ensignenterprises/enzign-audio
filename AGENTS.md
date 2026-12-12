@@ -46,8 +46,9 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
 | `api/public/` | OpenAPI 3.1 contract for apps. `api/worker/` comes with the first worker. |
 | `server/` | Go server. `cmd/` holds binaries; `internal/<feature>/` holds features. |
 | `apps/android` | Native Android app. |
-| `apps/ios`, `apps/desktop` | Planned native apps (see roadmap). |
-| `shared/kotlin` | Kotlin code shared by Android and desktop (not created yet). |
+| `apps/ios` | Planned native app (see roadmap). |
+| `apps/desktop` | Compose Desktop app for Windows and Linux. |
+| `shared/kotlin` | Kotlin code shared by Android and desktop. |
 | `transport/` | The tailcat bridge embedded in the apps (not created yet). |
 | `workers/<name>` | Optional add-ons, such as GPU lyrics and narration (not created yet). |
 | `deploy/` | Install files: Compose, packaging (not created yet). |

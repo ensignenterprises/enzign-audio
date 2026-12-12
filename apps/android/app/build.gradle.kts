@@ -62,6 +62,7 @@ android {
 
     sourceSets.named("main") {
         kotlin.directories.add("src/generated/kotlin")
+        kotlin.directories.add(rootProject.file("../../shared/kotlin/src/main/kotlin").absolutePath)
     }
 
     sourceSets.named("androidTest") {

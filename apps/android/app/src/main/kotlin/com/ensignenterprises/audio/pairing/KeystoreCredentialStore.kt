@@ -15,14 +15,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal interface CredentialStore {
-    fun read(): LANConnection?
-
-    fun write(record: LANConnection)
-
-    fun clear()
-}
-
 internal class KeystoreCredentialStore(
     context: Context,
 ) : CredentialStore {

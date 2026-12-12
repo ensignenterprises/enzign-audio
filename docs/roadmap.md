@@ -26,9 +26,9 @@ usable.
 - [x] Relay configuration (public relays for setup, self-hosted relay option)
 - [x] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
 
-## M3: First apps (Android and iOS in parallel)
+## M3: First apps
 
-Phones come first; desktop follows. All development works from Linux or
+Development works from Linux or
 Windows, and macOS runs only in CI ([ADR 0011](decisions/0011-ios-builds-without-a-mac.md)).
 
 Shared, on Linux:
@@ -55,10 +55,15 @@ iOS (macOS only where unavoidable):
 - [ ] Pair, browse, play, background playback, lock screen (AVFoundation); universal iPhone and iPad layout
 - [ ] Optional: Xcode Cloud as a second builder within the included hours, if its first-time setup works without a Mac
 
+Desktop:
+- [x] Windows and Linux home pairing, album and audiobook browsing, libmpv queue and seeking
+- [x] Linux MPRIS, Windows media keys, unsigned AppImage and MSI CI artifacts
+- [ ] Windows SMTC, physical device audio and key tests, macOS and remote pairing
+- [ ] Confirm LGPL player provenance or build from pinned source before release
+
 Then:
 - [ ] Android remote pairing over tailcat and physical-device carrier-data testing
 - [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
-- [ ] Desktop: pair, browse, play with libmpv, OS media controls
 
 ## M4: Updates and releases
 - [ ] Signed multi-arch images and binaries, SBOM, provenance; beta and stable channels

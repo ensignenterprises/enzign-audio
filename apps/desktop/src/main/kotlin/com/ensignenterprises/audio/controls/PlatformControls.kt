@@ -1,0 +1,49 @@
+package com.ensignenterprises.audio.controls
+
+import com.ensignenterprises.audio.playback.PlaybackQueue
+import com.sun.jna.Platform
+import com.sun.jna.platform.win32.User32
+import com.sun.jna.platform.win32.WinUser.MSG
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
+
+internal suspend fun platformControls(queue: PlaybackQueue) {
+    try {
+        if (Platform.isWindows()) {
+            // RegisterHotKey and the message queue belong to the same OS thread.
+            Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+                withContext(dispatcher) { windowsKeys(queue) }
+            }
+        } else {
+            withContext(Dispatchers.IO) { serveMpris(queue) }
+        }
+    } catch (_: Exception) {
+        // A missing session bus or unavailable hotkey must not disable playback.
+    }
+}
+
+private suspend fun windowsKeys(queue: PlaybackQueue) {
+    val user = User32.INSTANCE
+    val keys = mapOf(0xB0 to queue::next, 0xB1 to queue::previous, 0xB2 to queue::stop, 0xB3 to { queue.toggle() })
+    val message = MSG()
+    queue.state.collect { state ->
+        if (state.active) {
+            val registered = keys.keys.filter { user.RegisterHotKey(null, it, 0x4000, it) }
+            try {
+                while (currentCoroutineContext().isActive && queue.state.value.active) {
+                    while (user.PeekMessage(message, null, 0x0312, 0x0312, 1)) {
+                        keys[message.wParam.toInt()]?.invoke()
+                    }
+                    delay(60)
+                }
+            } finally {
+                registered.forEach { user.UnregisterHotKey(null, it) }
+            }
+        }
+    }
+}
