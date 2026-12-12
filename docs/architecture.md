@@ -124,7 +124,8 @@ and the reasons in [decisions/](decisions/).
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
   Android 10 and newer). It scans the home-only QR with an on-device
   scanner and uses the generated Kotlin client to redeem it and browse
-  albums and tracks. `mise run gen` regenerates the app client from the
+  albums, artists, tracks and spoken books. Search opens the matching album or book.
+  Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
   OpenAPI contract. `mise run android:check` checks generation drift,
   ktlint, detekt and unit tests, then builds the release bundle and device
   tests. Contract, fixture and app changes run these checks in CI.
@@ -217,6 +218,17 @@ headers without starting FFmpeg. GET and HEAD accept an omitted or zero
 and closes the HTTP/1.x connection after the response.
 
 On Android, selecting a track queues its album in order at that track.
+Selecting an audiobook part queues the book. The full player offers a queue,
+chapter seeks, spoken playback speed and skip controls. The app saves the
+last 40 selected collections, favorites and audiobook resume points in private
+preferences scoped to the pairing. These stay on the device.
+
+Stories also opens a local text reader. Android's local document picker copies
+UTF-8 plain text into a private SQLite database excluded from backups. The app
+accepts up to 100 books of at most 1 MiB each. The shelf, chapter positions
+and typography settings belong to the device and survive re-pairing. Removing
+a book deletes the imported copy and its position, leaving the source intact.
+
 Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same origin, TLS pin
 and bearer as the library client. It owns the player and presents Android

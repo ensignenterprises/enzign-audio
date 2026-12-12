@@ -9,6 +9,12 @@ internal class DeviceConnection(
 ) {
     val server = PinnedServer(record.address, record.pin)
     private val credential = record.credential.also { decodeConnectionSecret(it) }
+    val libraryKey =
+        java.security.MessageDigest
+            .getInstance(
+                "SHA-256",
+            ).digest(credential.toByteArray())
+            .joinToString("") { "%02x".format(it) }
     val client by lazy { server.client(credential) { unauthorized(this) } }
     val library: LibraryApi by lazy { server.api(client).createService(LibraryApi::class.java) }
 }

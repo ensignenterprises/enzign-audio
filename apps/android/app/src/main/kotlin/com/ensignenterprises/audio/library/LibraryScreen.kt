@@ -1,38 +1,44 @@
 package com.ensignenterprises.audio.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.playback.NowPlayingBar
-import com.ensignenterprises.audio.playback.playAlbum
 import com.ensignenterprises.audio.playback.rememberPlaybackController
+import com.ensignenterprises.audio.reader.ReaderLibrary
 
 @Composable
 internal fun LibraryScreen(
@@ -40,93 +46,97 @@ internal fun LibraryScreen(
     onForget: () -> Unit,
     forgetFailed: Boolean,
 ) {
-    var albumId by rememberSaveable { mutableStateOf<String?>(null) }
-    var albumTitle by rememberSaveable { mutableStateOf<String?>(null) }
-    var confirmForget by remember { mutableStateOf(false) }
-    var controllerAttempt by remember { mutableIntStateOf(0) }
-    var invalidMedia by remember { mutableStateOf(false) }
-    val playback by rememberPlaybackController(controllerAttempt)
-    val controller = playback.controller
-    val back = {
-        albumId = null
-        albumTitle = null
-        invalidMedia = false
+    val context = LocalContext.current.applicationContext
+    val history =
+        remember(connection) {
+            ListeningHistory(context.getSharedPreferences("shelf-" + connection.libraryKey, 0))
+        }
+    var attempt by remember { mutableIntStateOf(0) }
+    val playback by rememberPlaybackController(attempt)
+    val player = playback.controller
+    var confirm by remember { mutableStateOf(false) }
+    val nav = rememberNavigation()
+    val holder = rememberSaveableStateHolder()
+    val page = nav.page
+    val detail = nav.selected
+    BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
+    val albums = rememberShelf(connection, false)
+    val books = rememberShelf(connection, true)
+    if (page == Destination.READER) {
+        ReaderLibrary(Modifier.safeDrawingPadding())
+        return
     }
-
-    BackHandler(enabled = albumId != null, onBack = back)
-    Scaffold(
-        topBar = { LibraryTopBar(albumTitle, back, onForget = { confirmForget = true }) },
-        bottomBar = {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-                if (playback.failed) LibraryMessage(R.string.playback_unavailable, { controllerAttempt++ })
-                val error = if (forgetFailed) R.string.pairing_removal_failed else R.string.invalid_media
-                if (invalidMedia || forgetFailed) {
-                    Text(
-                        stringResource(error),
-                        Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+    Scaffold(topBar = {
+        LibraryHeader(
+            if (detail == null) page.label else nav.title,
+            if (nav.showBack) nav::back else null,
+            if (page == Destination.SEARCH) null else ({ nav.search() }),
+        )
+    }, bottomBar = {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            if (playback.failed) LibraryMessage(R.string.playback_unavailable, { attempt++ })
+            if (forgetFailed) Text(stringResource(R.string.pairing_removal_failed), Modifier.padding(16.dp))
+            if (player != null) NowPlayingBar(player)
+            LibraryTabs(page, nav::navigate)
+        }
+    }) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (detail != null) {
+                CollectionDetail(detail, connection, player, history)
+            } else {
+                holder.SaveableStateProvider(page.name) {
+                    LibraryPage(nav, albums, books, connection, history) { confirm = true }
                 }
-                if (controller != null) NowPlayingBar(controller)
             }
-        },
-    ) { padding ->
-        val selected = albumId
-        val content = Modifier.fillMaxWidth().padding(padding)
-        if (selected == null) {
-            Albums(connection, onAlbum = {
-                albumId = it.id
-                albumTitle = it.title
-            }, modifier = content)
-        } else {
-            AlbumTracks(
-                selected,
-                connection,
-                onPlay = { detail, index ->
-                    invalidMedia =
-                        try {
-                            controller?.playAlbum(detail, index, connection.server)
-                            false
-                        } catch (_: IllegalArgumentException) {
-                            true
-                        }
-                },
-                modifier = content,
-                canPlay = controller != null,
-            )
         }
     }
-    if (confirmForget) ForgetDialog(onForget, dismiss = { confirmForget = false })
+    if (confirm) ForgetDialog(onForget) { confirm = false }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryTopBar(
-    albumTitle: String?,
-    back: () -> Unit,
-    onForget: () -> Unit,
+@Suppress("LongParameterList")
+private fun LibraryPage(
+    nav: LibraryNavigation,
+    albums: ShelfPage,
+    books: ShelfPage,
+    connection: DeviceConnection,
+    history: ListeningHistory,
+    forget: () -> Unit,
 ) {
-    TopAppBar(
-        title = {
-            Text(
-                albumTitle ?: stringResource(R.string.albums),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        navigationIcon = {
-            if (albumTitle != null) {
-                IconButton(onClick = back) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back_to_albums))
-                }
-            }
-        },
-        actions = {
-            IconButton(onClick = onForget) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, stringResource(R.string.pair_again))
-            }
-        },
-    )
+    when (nav.page) {
+        Destination.HOME -> HomeShelf(albums, books, history, nav::open, nav::navigate)
+        Destination.ALBUMS -> AlbumShelf(albums, nav::open)
+        Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
+        Destination.RECENT -> SavedShelf(history.recent, nav::open)
+        Destination.FAVORITES -> SavedShelf(history.favorites, nav::open)
+        Destination.MORE -> MoreScreen(nav::navigate, forget)
+        Destination.ARTISTS -> Artists(connection, nav::search)
+        Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
+        Destination.READER -> Unit
+    }
+}
+
+@Composable
+private fun LibraryHeader(
+    title: String,
+    back: (() -> Unit)?,
+    search: (() -> Unit)?,
+) {
+    Row(
+        Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        Text(
+            title,
+            Modifier.weight(1f).padding(6.dp),
+            fontFamily = FontFamily.Serif,
+            fontSize = if (back == null) 36.sp else 26.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (search != null) IconButton(onClick = search) { Icon(Icons.Default.Search, "Search") }
+    }
 }
 
 @Composable

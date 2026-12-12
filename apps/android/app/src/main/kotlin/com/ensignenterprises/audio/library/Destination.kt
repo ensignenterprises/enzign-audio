@@ -1,0 +1,72 @@
+package com.ensignenterprises.audio.library
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+
+internal enum class Destination(
+    val label: String,
+) {
+    HOME("Library"),
+    ALBUMS("Albums"),
+    STORIES("Stories"),
+    RECENT("Recents"),
+    MORE("More"),
+    SEARCH("Search"),
+    ARTISTS("Artists"),
+    FAVORITES("Favorites"),
+    READER("Reader"),
+}
+
+internal class LibraryNavigation(
+    current: MutableState<Destination>,
+    last: MutableState<Destination>,
+    search: MutableState<String>,
+    selection: MutableState<String?>,
+    heading: MutableState<String>,
+) {
+    var page by current
+    private var previous by last
+    var query by search
+    var selected by selection
+    var title by heading
+    val showBack get() = selected != null || page > Destination.MORE
+
+    fun navigate(next: Destination) {
+        if (page != next) previous = page
+        selected = null
+        page = next
+    }
+
+    fun open(entry: ShelfEntry) {
+        selected = entry.key
+        title = entry.title
+    }
+
+    fun back() {
+        when {
+            selected != null -> selected = null
+            page == Destination.READER || page == Destination.SEARCH -> page = previous
+            page == Destination.ARTISTS || page == Destination.FAVORITES -> page = Destination.MORE
+            else -> page = Destination.HOME
+        }
+    }
+
+    fun search(value: String = "") {
+        query = value
+        navigate(Destination.SEARCH)
+    }
+}
+
+@Composable
+internal fun rememberNavigation() =
+    LibraryNavigation(
+        rememberSaveable { mutableStateOf(Destination.HOME) },
+        rememberSaveable { mutableStateOf(Destination.HOME) },
+        rememberSaveable { mutableStateOf("") },
+        rememberSaveable { mutableStateOf<String?>(null) },
+        rememberSaveable { mutableStateOf("") },
+    )
