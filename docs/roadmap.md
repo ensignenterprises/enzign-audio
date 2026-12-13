@@ -1,6 +1,6 @@
 # Roadmap
 
-The single plan for Enzign Audio. Tick items when they merge, and edit this
+The single plan for Enzign Archive. Tick items when they merge, and edit this
 file in the PR that changes the plan. Each milestone should leave something
 usable.
 

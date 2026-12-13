@@ -2,7 +2,7 @@
 
 ## The product
 
-**Enzign Audio is the one place for everything you listen to and read**, running
+**Enzign Archive is the one place for everything you listen to and read**, running
 on hardware you own.
 
 - **Your music:** browse, shuffle, playlists, favorites, gapless playback,

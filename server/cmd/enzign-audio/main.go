@@ -1,4 +1,4 @@
-// Command enzign-audio runs the Enzign Audio server. The pair, devices and
+// Command enzign-audio runs the Enzign Archive server. The pair, devices and
 // revoke subcommands administer a running server (ADR 0012).
 package main
 

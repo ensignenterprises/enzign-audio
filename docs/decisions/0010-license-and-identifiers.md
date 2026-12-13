@@ -11,7 +11,11 @@ the first store release.
 ## Decision
 - License: Apache-2.0. Copyright notices name ENZIGN ENTERPRISES LLC.
   Contributions are accepted under the same license (inbound = outbound).
-- Product name: Enzign Audio. Repository: `ensignenterprises/enzign-audio`.
+- Product name: Enzign Archive (renamed from Enzign Audio on 2026-12-13,
+  because it covers books as well as audio). Repository:
+  `ensignenterprises/enzign-audio`. The rename changed only the name people
+  see; the repository, module, package, application ID and environment
+  variable identifiers below keep `audio`.
 - Go module root: `github.com/ensignenterprises/enzign-audio/server`.
 - App identifiers, following the company domain `ensignenterprises.com`:
   iOS bundle ID and Android application ID `com.ensignenterprises.audio`.
