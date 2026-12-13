@@ -32,6 +32,7 @@ type catalogFile struct {
 	path, id, identity string
 	fileStamp
 	invalid bool
+	reprobe bool // set when grouping rules change; the next scan re-reads the file
 }
 
 type fileChange struct {

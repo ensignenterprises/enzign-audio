@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestRegroupAlbumsRescansOnlyMusicAndRestores(t *testing.T) {
+func TestRegroupAlbumsFlagsOnlyMusicAndRestores(t *testing.T) {
 	ctx := t.Context()
 	previous := migrationsThrough(t, "00006_home_network.sql")
 	path := seedVersionOne(t, previous)
@@ -38,8 +38,15 @@ func TestRegroupAlbumsRescansOnlyMusicAndRestores(t *testing.T) {
 	}
 	upgraded := openWithMigrations(t, path, migrationsThrough(t, "00007_regroup_albums.sql"))
 	checkState(t, upgraded, 7, "before")
-	if song, part := identities(upgraded); song != "" || part != "id-part" {
-		t.Fatalf("identities after regroup = %q, %q", song, part)
+	// Flagged tracks keep their identity so they stay playable until rescanned.
+	if song, part := identities(upgraded); song != "id-song" || part != "id-part" {
+		t.Fatalf("identities after upgrade = %q, %q", song, part)
+	}
+	var song, part int
+	if err := upgraded.QueryRowContext(ctx, `SELECT
+		(SELECT needs_reprobe FROM library_tracks WHERE id = 'song'),
+		(SELECT needs_reprobe FROM library_tracks WHERE id = 'part')`).Scan(&song, &part); err != nil || song != 1 || part != 0 {
+		t.Fatalf("reprobe flags = %d, %d, %v", song, part, err)
 	}
 	if err := upgraded.Close(); err != nil {
 		t.Fatal(err)
@@ -56,5 +63,10 @@ func TestRegroupAlbumsRescansOnlyMusicAndRestores(t *testing.T) {
 	checkState(t, rolledBack, 6, "before")
 	if song, part := identities(rolledBack); song != "id-song" || part != "id-part" {
 		t.Fatalf("identities after restore = %q, %q", song, part)
+	}
+	var columns int
+	if err := rolledBack.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('library_tracks')
+		WHERE name = 'needs_reprobe'`).Scan(&columns); err != nil || columns != 0 {
+		t.Fatalf("restored schema has needs_reprobe: %d, %v", columns, err)
 	}
 }

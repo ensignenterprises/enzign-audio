@@ -195,6 +195,8 @@ with the same album tag in one folder form one album even when their track
 artists differ; `CD1` or `Disc 2` subfolders count as their parent folder. Such
 an album shows "Various Artists" when its tracks name more than one artist.
 Tracks without an album tag group by folder.
+When grouping rules change, a migration flags affected tracks so the next scan
+re-reads them; flagged tracks stay playable until then.
 Spoken files group by their immediate folder, with each M4B indexed as its
 own book. Tracks and parts sort by disc and track numbers, then by relative
 filename. Chapter times are relative to the file. Albums, artists and books
