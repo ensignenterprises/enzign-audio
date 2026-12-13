@@ -216,7 +216,8 @@ func pruneGroups(ctx context.Context, tx catalogWriter) error {
 
 const albumSummary = `SELECT a.id,
 	(SELECT collection FROM library_tracks WHERE album_id = a.id ORDER BY ` + partOrder + ` LIMIT 1) AS title,
-	(SELECT collection_artist FROM library_tracks WHERE album_id = a.id ORDER BY ` + partOrder + ` LIMIT 1),
+	CASE WHEN count(DISTINCT lower(t.collection_artist)) > 1 THEN '` + variousArtists + `'
+		ELSE (SELECT collection_artist FROM library_tracks WHERE album_id = a.id ORDER BY ` + partOrder + ` LIMIT 1) END,
 	count(t.id), max(t.has_cover)
 FROM library_albums a JOIN library_tracks t ON t.album_id = a.id`
 
