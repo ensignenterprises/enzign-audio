@@ -2,11 +2,15 @@
 <resources>
     <string name="app_name">Enzign Audio</string>
     <string name="scan_qr">Scan pairing QR</string>
-    <string name="scan_prompt">Scan the server’s home Wi-Fi pairing QR</string>
-    <string name="invalid_qr">Scan a home Wi-Fi pairing QR from Enzign Audio.</string>
+    <string name="scan_prompt">Scan the pairing QR from your Enzign Audio server</string>
+    <string name="invalid_qr">Scan or paste a pairing link from Enzign Audio.</string>
     <string name="pairing_tls_failure">Couldn’t verify the server. Generate and scan a fresh QR on the server.</string>
     <string name="pairing_rejected">Pairing was rejected. Generate a new QR.</string>
-    <string name="pairing_unavailable">Couldn’t complete pairing. Check home Wi-Fi and scan a fresh QR.</string>
+    <string name="pairing_unavailable">Couldn’t complete pairing. Check your connection and ask for a fresh invite.</string>
+    <string name="paste_invite">Paste invite link</string>
+    <string name="paste_empty">Copy the invite link first, then tap Paste.</string>
+    <string name="awaiting_approval">Ask the server’s owner to approve this phone. They’ll see this code:</string>
+    <string name="cancel_pairing">Cancel</string>
     <string name="pairing_revoked">This device’s access was revoked.</string>
     <string name="pairing_storage">Couldn’t open the saved pairing.</string>
     <string name="pairing_removal_failed">Couldn’t remove the saved pairing. Try Pair again.</string>
@@ -19,8 +23,8 @@
     <string name="back_to_albums">Back to albums</string>
     <string name="no_albums">No albums yet</string>
     <string name="more_albums">More albums</string>
-    <string name="albums_unavailable">Couldn’t load albums. Check home Wi-Fi.</string>
-    <string name="tracks_unavailable">Couldn’t load tracks. Check home Wi-Fi.</string>
+    <string name="albums_unavailable">Couldn’t load albums. Check your connection.</string>
+    <string name="tracks_unavailable">Couldn’t load tracks. Check your connection.</string>
     <string name="retry">Retry</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>

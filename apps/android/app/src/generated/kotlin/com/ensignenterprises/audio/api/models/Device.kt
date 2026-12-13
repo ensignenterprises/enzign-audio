@@ -23,6 +23,7 @@
 
 package com.ensignenterprises.audio.api.models
 
+import com.ensignenterprises.audio.api.models.DeviceStatus
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -32,6 +33,8 @@ import com.squareup.moshi.JsonClass
  * @param name Name shown to admins, 1 to 64 characters after trimming, without control characters.
  * @param profileId
  * @param pairedAt
+ * @param status
+ * @param fingerprint Short code derived from the device's tailcat key, shown by the app and the server so an admin can match a pending device to a phone. Present for devices paired over tailcat.
  */
 
 
@@ -48,7 +51,14 @@ data class Device (
     val profileId: kotlin.String,
 
     @Json(name = "pairedAt")
-    val pairedAt: java.time.OffsetDateTime
+    val pairedAt: java.time.OffsetDateTime,
+
+    @Json(name = "status")
+    val status: DeviceStatus? = null,
+
+    /* Short code derived from the device's tailcat key, shown by the app and the server so an admin can match a pending device to a phone. Present for devices paired over tailcat.  */
+    @Json(name = "fingerprint")
+    val fingerprint: kotlin.String? = null
 
 ) {
 

@@ -1,18 +1,19 @@
 package com.ensignenterprises.audio.pairing
 
-import com.ensignenterprises.audio.api.apis.DevicesApi
-import com.ensignenterprises.audio.api.models.RedeemPairingRequest
 import com.ensignenterprises.audio.connection.DeviceConnection
-import com.ensignenterprises.audio.connection.PinnedServer
+import com.ensignenterprises.audio.connection.PairedOrigin
+import com.ensignenterprises.audio.connection.Tunnels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import java.io.IOException
 
 internal sealed interface PairingState {
@@ -20,6 +21,12 @@ internal sealed interface PairingState {
 
     data class Unpaired(
         val reason: LostConnection? = null,
+    ) : PairingState
+
+    /** Paired over tailcat; the server's admin has not approved this device yet (ADR 0014). */
+    data class AwaitingApproval(
+        val connection: DeviceConnection,
+        val fingerprint: String,
     ) : PairingState
 
     data class Connected(
@@ -32,19 +39,32 @@ internal enum class LostConnection { REVOKED, STORAGE }
 internal class PairingRepository(
     private val store: CredentialStore,
     private val scope: CoroutineScope,
+    private val tunnels: Tunnels,
+    private val approvalPollMillis: Long = APPROVAL_POLL_MILLIS,
 ) {
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow<PairingState>(PairingState.Restoring)
     val state = mutableState.asStateFlow()
+
+    /** The approved connection, if any. */
     val connection: DeviceConnection?
         get() = (state.value as? PairingState.Connected)?.connection
+
+    /** The saved connection, approved or not. */
+    private val current: DeviceConnection?
+        get() =
+            when (val s = state.value) {
+                is PairingState.Connected -> s.connection
+                is PairingState.AwaitingApproval -> s.connection
+                else -> null
+            }
 
     init {
         scope.launch {
             changeState {
-                val stored = storageResult { store.read()?.let { DeviceConnection(it, ::revoked) } }
+                val stored = storageResult { store.read()?.let { DeviceConnection(it, tunnels, ::revoked) } }
                 stored.fold(
-                    onSuccess = { it?.let(PairingState::Connected) ?: PairingState.Unpaired() },
+                    onSuccess = { it?.let(::stateFor) ?: PairingState.Unpaired() },
                     onFailure = { PairingState.Unpaired(LostConnection.STORAGE) },
                 )
             }
@@ -55,27 +75,67 @@ internal class PairingRepository(
         text: String,
         deviceName: String,
     ) {
-        val qr = HomePairingCode.parse(text)
+        val qr = PairingCode.parse(text)
+        if (qr is RemotePairingCode) tunnels.checkAddress(qr.address)
         changeState {
-            if (connection != null) return@changeState state.value
-            val device =
-                qr.server
-                    .api(qr.server.client())
-                    .createService(DevicesApi::class.java)
-                    .redeemPairing(RedeemPairingRequest(code = qr.code, deviceName = deviceName, pairingId = qr.id))
+            if (current != null) return@changeState state.value
             val record =
-                device.lan?.takeIf {
-                    val returned = PinnedServer(it.address, it.pin)
-                    qr.server.origin == returned.origin && qr.server.pin == returned.pin
-                } ?: throw IOException("Server did not return the pinned home connection")
-            val paired = DeviceConnection(record, ::revoked)
-            storageResult { store.write(record) }.onFailure { throw IOException("Pairing storage failed", it) }
-            PairingState.Connected(paired)
+                when (qr) {
+                    is HomePairingCode -> redeemHome(qr, deviceName)
+                    is RemotePairingCode -> redeemRemote(qr, deviceName, tunnels)
+                }
+            val paired = DeviceConnection(record, tunnels, ::revoked)
+            storageResult { store.write(record) }.onFailure {
+                paired.close()
+                throw IOException("Pairing storage failed", it)
+            }
+            stateFor(paired)
         }
     }
 
     suspend fun forget(connection: DeviceConnection) {
         disconnect(connection, null)
+    }
+
+    /** The device changed networks, so the next request tries home first. */
+    fun networkChanged() {
+        current?.networkChanged()
+    }
+
+    private fun stateFor(connection: DeviceConnection): PairingState {
+        val fingerprint = connection.record.pendingFingerprint ?: return PairingState.Connected(connection)
+        scope.launch(Dispatchers.IO) { awaitApproval(connection) }
+        return PairingState.AwaitingApproval(connection, fingerprint)
+    }
+
+    /** Polls until the server answers as for an approved device. A 401 revokes through the client. */
+    private suspend fun awaitApproval(connection: DeviceConnection) {
+        val health = Request.Builder().url(PairedOrigin.mediaUrl(HEALTH_PATH)).build()
+        while (state.value.isWaitingFor(connection)) {
+            val approved =
+                try {
+                    connection.client
+                        .newCall(health)
+                        .execute()
+                        .use { it.isSuccessful }
+                } catch (_: IOException) {
+                    false
+                }
+            if (approved) {
+                approve(connection)
+                return
+            }
+            delay(approvalPollMillis)
+        }
+    }
+
+    private suspend fun approve(connection: DeviceConnection) {
+        changeState {
+            if (!state.value.isWaitingFor(connection)) return@changeState state.value
+            // The server holds the approval; a failed save only means asking it again after a restart.
+            storageResult { store.write(connection.record.copy(pendingFingerprint = null)) }
+            PairingState.Connected(connection)
+        }
     }
 
     private fun revoked(connection: DeviceConnection) {
@@ -87,11 +147,12 @@ internal class PairingRepository(
         reason: LostConnection?,
     ) {
         changeState {
-            if (this.connection !== connection) return@changeState state.value
+            if (current !== connection) return@changeState state.value
             val cleared = storageResult(store::clear)
             if (reason == null && cleared.isFailure) {
                 throw IOException("Pairing storage removal failed", cleared.exceptionOrNull())
             }
+            storageResult(connection::close)
             PairingState.Unpaired(if (cleared.isSuccess) reason else LostConnection.STORAGE)
         }
     }
@@ -106,4 +167,12 @@ internal class PairingRepository(
         runCatching(block).onFailure { error ->
             if (error is CancellationException || error !is Exception) throw error
         }
+
+    private companion object {
+        const val HEALTH_PATH = "/api/v1/system/health"
+        const val APPROVAL_POLL_MILLIS = 5_000L
+    }
 }
+
+private fun PairingState.isWaitingFor(connection: DeviceConnection): Boolean =
+    (this as? PairingState.AwaitingApproval)?.connection === connection

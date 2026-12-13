@@ -73,6 +73,17 @@ func pair(ctx context.Context, socket, stateFile, host, derpPort, stunPort strin
 	if redeemed.JSON200 == nil {
 		return fmt.Errorf("redeem pairing: %s", redeemed.Status())
 	}
+	// Remote pairings wait for the admin, as Rain approves a friend's phone.
+	if redeemed.JSON200.Status == nil || *redeemed.JSON200.Status != apiclient.Pending || redeemed.JSON200.Fingerprint == nil {
+		return errors.New("redeem pairing: expected a pending device with a fingerprint")
+	}
+	approved, err := admin.ApproveDeviceWithResponse(ctx, redeemed.JSON200.DeviceId)
+	if err != nil {
+		return fmt.Errorf("approve device: %w", err)
+	}
+	if approved.StatusCode() != http.StatusNoContent {
+		return fmt.Errorf("approve device: %s", approved.Status())
+	}
 	addr = tailcat.Addr(redeemed.JSON200.ServerAddress)
 	if err := checkRelay(addr, host, derpPort, stunPort); err != nil {
 		return fmt.Errorf("main address: %w", err)

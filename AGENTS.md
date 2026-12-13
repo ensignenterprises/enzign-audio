@@ -48,7 +48,7 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
 | `apps/android` | Native Android app. |
 | `apps/ios`, `apps/desktop` | Planned native apps (see roadmap). |
 | `shared/kotlin` | Kotlin code shared by Android and desktop (not created yet). |
-| `transport/` | The tailcat bridge embedded in the apps (not created yet). |
+| `transport/` | The tailcat bridge embedded in the apps (Go; Android via gomobile). |
 | `workers/<name>` | Optional add-ons, such as GPU lyrics and narration (not created yet). |
 | `deploy/` | Install files: Compose, packaging (not created yet). |
 | `docs/` | Vision, architecture, roadmap, decision records. Nothing else. |

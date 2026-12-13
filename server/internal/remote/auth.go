@@ -9,7 +9,10 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 )
 
-const deviceNotPairedType = "https://github.com/ensignenterprises/enzign-audio/problems/device-not-paired"
+const (
+	deviceNotPairedType       = "https://github.com/ensignenterprises/enzign-audio/problems/device-not-paired"
+	devicePendingApprovalType = "https://github.com/ensignenterprises/enzign-audio/problems/device-pending-approval"
+)
 
 // authenticate checks every request against the device table, so a device
 // removed while connected loses access on its next request.
@@ -27,6 +30,11 @@ func (s *Service) authenticate(api http.Handler, lookup func(*http.Request) (Dev
 		}
 		if err != nil {
 			httpx.InternalError(w, r, err)
+			return
+		}
+		if !dev.Approved {
+			w.Header().Set("Cache-Control", "no-store")
+			httpx.WriteProblem(w, httpx.NewProblem(http.StatusForbidden, devicePendingApprovalType, "Device waiting for approval"))
 			return
 		}
 		// Revoking the device cancels this request, even mid-way. The request

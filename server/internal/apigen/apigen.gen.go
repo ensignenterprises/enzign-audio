@@ -17,6 +17,24 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for DeviceStatus.
+const (
+	Approved DeviceStatus = "approved"
+	Pending  DeviceStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the DeviceStatus enum.
+func (e DeviceStatus) Valid() bool {
+	switch e {
+	case Approved:
+		return true
+	case Pending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LibraryScanState.
 const (
 	Canceled  LibraryScanState = "canceled"
@@ -43,13 +61,27 @@ func (e LibraryScanState) Valid() bool {
 
 // Device defines model for Device.
 type Device struct {
-	Id string `json:"id"`
+	// Fingerprint Short code derived from the device's tailcat key, shown by the app
+	// and the server so an admin can match a pending device to a phone.
+	// Present for devices paired over tailcat.
+	Fingerprint *DeviceFingerprint `json:"fingerprint,omitempty"`
+	Id          string             `json:"id"`
 
 	// Name Name shown to admins, 1 to 64 characters after trimming, without control characters.
 	Name      DeviceName `json:"name"`
 	PairedAt  time.Time  `json:"pairedAt"`
 	ProfileId string     `json:"profileId"`
+
+	// Status pending until an admin approves a device paired over tailcat. A
+	// pending device that is not approved within 24 hours is removed.
+	// Servers always send it; older servers omit it, which means approved.
+	Status *DeviceStatus `json:"status,omitempty"`
 }
+
+// DeviceFingerprint Short code derived from the device's tailcat key, shown by the app
+// and the server so an admin can match a pending device to a phone.
+// Present for devices paired over tailcat.
+type DeviceFingerprint = string
 
 // DeviceList defines model for DeviceList.
 type DeviceList struct {
@@ -58,6 +90,11 @@ type DeviceList struct {
 
 // DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
 type DeviceName = string
+
+// DeviceStatus pending until an admin approves a device paired over tailcat. A
+// pending device that is not approved within 24 hours is removed.
+// Servers always send it; older servers omit it, which means approved.
+type DeviceStatus string
 
 // Health defines model for Health.
 type Health struct {
@@ -253,12 +290,22 @@ type LibraryTrack struct {
 type PairedDevice struct {
 	DeviceId string `json:"deviceId"`
 
+	// Fingerprint Short code derived from the device's tailcat key, shown by the app
+	// and the server so an admin can match a pending device to a phone.
+	// Present for devices paired over tailcat.
+	Fingerprint *DeviceFingerprint `json:"fingerprint,omitempty"`
+
 	// Lan Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
 	Lan       *LANConnection `json:"lan,omitempty"`
 	ProfileId string         `json:"profileId"`
 
 	// ServerAddress Main tailcat address, or the LAN HTTPS origin for a home-only device.
 	ServerAddress string `json:"serverAddress"`
+
+	// Status pending until an admin approves a device paired over tailcat. A
+	// pending device that is not approved within 24 hours is removed.
+	// Servers always send it; older servers omit it, which means approved.
+	Status *DeviceStatus `json:"status,omitempty"`
 }
 
 // Pairing defines model for Pairing.
@@ -287,6 +334,10 @@ type PairingRequest struct {
 
 	// ProfileName Display name of the profile the device will act for, matched ignoring case.
 	ProfileName string `json:"profileName"`
+
+	// ValidMinutes How long a tailcat code stays valid. Defaults to 5. Home-only
+	// codes always last five minutes and reject other values.
+	ValidMinutes *int `json:"validMinutes,omitempty"`
 }
 
 // Problem RFC 9457 problem details.
@@ -435,6 +486,9 @@ type ServerInterface interface {
 	// RevokeDevice Revoke a paired device
 	// (DELETE /devices/{deviceId})
 	RevokeDevice(w http.ResponseWriter, r *http.Request, deviceId string)
+	// ApproveDevice Approve a pending device
+	// (POST /devices/{deviceId}/approval)
+	ApproveDevice(w http.ResponseWriter, r *http.Request, deviceId string)
 	// ListLibraryAlbums List albums in title order
 	// (GET /library/albums)
 	ListLibraryAlbums(w http.ResponseWriter, r *http.Request, params ListLibraryAlbumsParams)
@@ -541,6 +595,32 @@ func (siw *ServerInterfaceWrapper) RevokeDevice(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeDevice(w, r, deviceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApproveDevice operation middleware
+func (siw *ServerInterfaceWrapper) ApproveDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "deviceId" -------------
+	var deviceId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "deviceId", r.PathValue("deviceId"), &deviceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "deviceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApproveDevice(w, r, deviceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1216,6 +1296,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodHead+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.HeadTrackMedia)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices", wrapper.ListDevices)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/devices/{deviceId}", wrapper.RevokeDevice)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/{deviceId}/approval", wrapper.ApproveDevice)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/pairings", wrapper.CreatePairing)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/pairings/redeem", wrapper.RedeemPairing)
 
@@ -1580,6 +1661,77 @@ func (response RevokeDevice403ApplicationProblemPlusJSONResponse) VisitRevokeDev
 type RevokeDevice404ApplicationProblemPlusJSONResponse Problem
 
 func (response RevokeDevice404ApplicationProblemPlusJSONResponse) VisitRevokeDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveDeviceRequestObject struct {
+	DeviceId string `json:"deviceId"`
+}
+
+type ApproveDeviceResponseObject interface {
+	VisitApproveDeviceResponse(w http.ResponseWriter) error
+}
+
+type ApproveDevice204Response struct {
+}
+
+func (response ApproveDevice204Response) VisitApproveDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ApproveDevice401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveDevice401ApplicationProblemPlusJSONResponse) VisitApproveDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveDevice403ApplicationProblemPlusJSONResponse struct {
+	DeviceProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveDevice403ApplicationProblemPlusJSONResponse) VisitApproveDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.DeviceProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveDevice404ApplicationProblemPlusJSONResponse Problem
+
+func (response ApproveDevice404ApplicationProblemPlusJSONResponse) VisitApproveDeviceResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -3080,6 +3232,9 @@ type StrictServerInterface interface {
 	// RevokeDevice Revoke a paired device
 	// (DELETE /devices/{deviceId})
 	RevokeDevice(ctx context.Context, request RevokeDeviceRequestObject) (RevokeDeviceResponseObject, error)
+	// ApproveDevice Approve a pending device
+	// (POST /devices/{deviceId}/approval)
+	ApproveDevice(ctx context.Context, request ApproveDeviceRequestObject) (ApproveDeviceResponseObject, error)
 	// ListLibraryAlbums List albums in title order
 	// (GET /library/albums)
 	ListLibraryAlbums(ctx context.Context, request ListLibraryAlbumsRequestObject) (ListLibraryAlbumsResponseObject, error)
@@ -3265,6 +3420,32 @@ func (sh *strictHandler) RevokeDevice(w http.ResponseWriter, r *http.Request, de
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeDeviceResponseObject); ok {
 		if err := validResponse.VisitRevokeDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApproveDevice operation middleware
+func (sh *strictHandler) ApproveDevice(w http.ResponseWriter, r *http.Request, deviceId string) {
+	var request ApproveDeviceRequestObject
+
+	request.DeviceId = deviceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ApproveDevice(ctx, request.(ApproveDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApproveDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ApproveDeviceResponseObject); ok {
+		if err := validResponse.VisitApproveDeviceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
@@ -26,9 +27,41 @@ func (h *DeviceHandlers) ListDevices(ctx context.Context, _ apigen.ListDevicesRe
 	}
 	items := make([]apigen.Device, len(devices))
 	for i, d := range devices {
-		items[i] = apigen.Device{Id: d.ID, Name: d.Name, ProfileId: d.ProfileID, PairedAt: d.PairedAt}
+		items[i] = apigen.Device{Id: d.ID, Name: d.Name, ProfileId: d.ProfileID, PairedAt: d.PairedAt,
+			Status: status(d), Fingerprint: fingerprint(d)}
 	}
 	return apigen.ListDevices200JSONResponse{Items: items}, nil
+}
+
+func status(d Device) *apigen.DeviceStatus {
+	s := apigen.Pending
+	if d.Approved {
+		s = apigen.Approved
+	}
+	return &s
+}
+
+func fingerprint(d Device) *string {
+	if f := d.Fingerprint(); f != "" {
+		return &f
+	}
+	return nil
+}
+
+// ApproveDevice lets a pending device use the server.
+func (h *DeviceHandlers) ApproveDevice(ctx context.Context, req apigen.ApproveDeviceRequestObject) (apigen.ApproveDeviceResponseObject, error) {
+	err := h.svc.Approve(ctx, req.DeviceId)
+	p, ok := problemFor(err)
+	switch {
+	case !ok && err != nil:
+		return nil, err
+	case !ok:
+		return apigen.ApproveDevice204Response{}, nil
+	case p.Status == http.StatusForbidden:
+		return apigen.ApproveDevice403ApplicationProblemPlusJSONResponse{DeviceProblemApplicationProblemPlusJSONResponse: apigen.DeviceProblemApplicationProblemPlusJSONResponse(p)}, nil
+	default:
+		return apigen.ApproveDevice404ApplicationProblemPlusJSONResponse(p), nil
+	}
 }
 
 // RevokeDevice removes a device and disconnects it.
@@ -49,7 +82,11 @@ func (h *DeviceHandlers) RevokeDevice(ctx context.Context, req apigen.RevokeDevi
 
 // CreatePairing opens a pairing address for a profile.
 func (h *DeviceHandlers) CreatePairing(ctx context.Context, req apigen.CreatePairingRequestObject) (apigen.CreatePairingResponseObject, error) {
-	pairing, err := h.svc.CreatePairing(ctx, req.Body.ProfileName, req.Body.HomeOnly != nil && *req.Body.HomeOnly)
+	var validFor time.Duration
+	if req.Body.ValidMinutes != nil {
+		validFor = time.Duration(*req.Body.ValidMinutes) * time.Minute
+	}
+	pairing, err := h.svc.CreatePairing(ctx, req.Body.ProfileName, req.Body.HomeOnly != nil && *req.Body.HomeOnly, validFor)
 	p, ok := problemFor(err)
 	if !ok {
 		if err != nil {
@@ -65,6 +102,8 @@ func (h *DeviceHandlers) CreatePairing(ctx context.Context, req apigen.CreatePai
 		return response, nil
 	}
 	switch p.Status {
+	case http.StatusBadRequest:
+		return apigen.CreatePairing400ApplicationProblemPlusJSONResponse{DeviceProblemApplicationProblemPlusJSONResponse: apigen.DeviceProblemApplicationProblemPlusJSONResponse(p)}, nil
 	case http.StatusForbidden:
 		return apigen.CreatePairing403ApplicationProblemPlusJSONResponse(p), nil
 	case http.StatusNotFound:
@@ -92,6 +131,7 @@ func (h *DeviceHandlers) RedeemPairing(ctx context.Context, req apigen.RedeemPai
 		}
 		return apigen.RedeemPairing200JSONResponse{
 			DeviceId: paired.ID, ProfileId: paired.ProfileID, ServerAddress: paired.ServerAddress, Lan: paired.LAN,
+			Status: status(paired.Device), Fingerprint: fingerprint(paired.Device),
 		}, nil
 	}
 	switch p.Status {
@@ -119,6 +159,7 @@ var problems = map[Error]struct {
 	ErrInvalidCode:       {http.StatusForbidden, "invalid-pairing-code"},
 	ErrNotPairingAddress: {http.StatusForbidden, "not-a-pairing-address"},
 	ErrAlreadyPaired:     {http.StatusConflict, "device-already-paired"},
+	ErrInvalidLifetime:   {http.StatusBadRequest, "invalid-pairing-lifetime"},
 }
 
 // problemFor maps a service error to a client-safe problem. Wrapped causes,

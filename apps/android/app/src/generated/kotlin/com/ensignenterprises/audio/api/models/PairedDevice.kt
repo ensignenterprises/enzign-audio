@@ -23,6 +23,7 @@
 
 package com.ensignenterprises.audio.api.models
 
+import com.ensignenterprises.audio.api.models.DeviceStatus
 import com.ensignenterprises.audio.api.models.LANConnection
 
 import com.squareup.moshi.Json
@@ -32,6 +33,8 @@ import com.squareup.moshi.JsonClass
  * @param deviceId
  * @param profileId
  * @param serverAddress Main tailcat address, or the LAN HTTPS origin for a home-only device.
+ * @param status
+ * @param fingerprint Short code derived from the device's tailcat key, shown by the app and the server so an admin can match a pending device to a phone. Present for devices paired over tailcat.
  * @param lan
  */
 
@@ -47,6 +50,13 @@ data class PairedDevice (
     /* Main tailcat address, or the LAN HTTPS origin for a home-only device. */
     @Json(name = "serverAddress")
     val serverAddress: kotlin.String,
+
+    @Json(name = "status")
+    val status: DeviceStatus? = null,
+
+    /* Short code derived from the device's tailcat key, shown by the app and the server so an admin can match a pending device to a phone. Present for devices paired over tailcat.  */
+    @Json(name = "fingerprint")
+    val fingerprint: kotlin.String? = null,
 
     @Json(name = "lan")
     val lan: LANConnection? = null

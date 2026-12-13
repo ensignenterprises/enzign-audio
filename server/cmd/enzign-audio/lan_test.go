@@ -228,8 +228,16 @@ func TestHomePairingHTTPSAndRestart(t *testing.T) {
 	var list apigen.DeviceList
 	err := json.NewDecoder(resp.Body).Decode(&list)
 	_ = resp.Body.Close()
-	if err != nil || len(list.Items) != 1 || list.Items[0].Id != paired.DeviceId {
-		t.Fatalf("admin's list after LAN pairing has %d devices, error %v", len(list.Items), err)
+	if err != nil || len(list.Items) != 1 || list.Items[0].Id != paired.DeviceId ||
+		*list.Items[0].Status != apigen.Approved || list.Items[0].Fingerprint != nil || *paired.Status != apigen.Approved {
+		t.Fatalf("admin's list after LAN pairing = %+v, error %v", list.Items, err)
+	}
+	if out, err := admin(dataDir, "devices"); err != nil || !strings.Contains(out, "STATUS") ||
+		!strings.Contains(out, "approved") {
+		t.Fatalf("devices = %q, %v", out, err)
+	}
+	if out, err := admin(dataDir, "approve", paired.DeviceId); err != nil || !strings.Contains(out, "Approved") {
+		t.Fatalf("approving an approved device = %q, %v", out, err)
 	}
 
 	stop()

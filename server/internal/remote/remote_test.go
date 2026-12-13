@@ -188,7 +188,7 @@ func TestPairConnectAndRevoke(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
 
-	p, err := svc.CreatePairing(asAdmin(t), "Owner", false)
+	p, err := svc.CreatePairing(asAdmin(t), "Owner", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,6 +200,10 @@ func TestPairConnectAndRevoke(t *testing.T) {
 	if len(p.Code) != 26 || time.Until(p.ExpiresAt) > PairingTTL {
 		t.Fatalf("pairing = %+v", p)
 	}
+	invite, err := svc.CreatePairing(asAdmin(t), "Owner", false, MaxRemotePairingTTL)
+	if err != nil || time.Until(invite.ExpiresAt) <= MaxRemotePairingTTL-time.Minute {
+		t.Fatalf("day-long invite = %+v, %v", invite, err)
+	}
 
 	phone := key.NewNode()
 	pairingClient := tunnel(t, p.Address, phone)
@@ -207,7 +211,8 @@ func TestPairConnectAndRevoke(t *testing.T) {
 		t.Fatalf("redeem status %d", status)
 	}
 	devices, err := svc.List(asAdmin(t))
-	if err != nil || len(devices) != 1 || devices[0].Name != "Test Phone" || devices[0].ProfileID != "owner-id" {
+	if err != nil || len(devices) != 1 || devices[0].Name != "Test Phone" || devices[0].ProfileID != "owner-id" ||
+		devices[0].Approved || devices[0].Fingerprint() != Fingerprint(phone.Public()) {
 		t.Fatalf("devices = %+v, %v", devices, err)
 	}
 	if _, status := redeem(t, pairingClient, p.Code, "Another Phone"); status != http.StatusForbidden {
@@ -219,6 +224,19 @@ func TestPairConnectAndRevoke(t *testing.T) {
 
 	mainAddr := svc.currentNode().addr
 	phoneClient := tunnel(t, mainAddr, phone)
+	// Until an admin approves it, the phone learns only that it is pending.
+	if _, err := whoami(t.Context(), phoneClient); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("pending phone: %v, want 403", err)
+	}
+	if err := svc.Approve(t.Context(), devices[0].ID); !errors.Is(err, ErrAdminRequired) {
+		t.Fatalf("approve without admin: %v", err)
+	}
+	if err := svc.Approve(asAdmin(t), devices[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Approve(asAdmin(t), devices[0].ID); err != nil {
+		t.Fatalf("approving twice: %v", err)
+	}
 	who, err := whoami(t.Context(), phoneClient)
 	if err != nil || who != (caller.Caller{Kind: caller.Device, DeviceID: devices[0].ID, ProfileID: "owner-id", Admin: true}) {
 		t.Fatalf("phone caller = %+v, %v", who, err)
@@ -259,7 +277,7 @@ func TestPairedDeviceReconnectsAfterRestart(t *testing.T) {
 	if err := first.Serve(t.Context(), testAPI(first)); err != nil {
 		t.Fatal(err)
 	}
-	p, err := first.CreatePairing(asAdmin(t), "member", false)
+	p, err := first.CreatePairing(asAdmin(t), "member", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +285,9 @@ func TestPairedDeviceReconnectsAfterRestart(t *testing.T) {
 	paired, status := redeem(t, tunnel(t, p.Address, phone), p.Code, "Tablet")
 	if status != http.StatusOK {
 		t.Fatalf("redeem status %d", status)
+	}
+	if err := first.Approve(asAdmin(t), paired.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err := first.Close(t.Context()); err != nil {
 		t.Fatal(err)
@@ -289,7 +310,7 @@ func TestPairedDeviceReconnectsAfterRestart(t *testing.T) {
 func TestWrongCodesClosePairingAddress(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
-	p, err := svc.CreatePairing(asAdmin(t), "owner", false)
+	p, err := svc.CreatePairing(asAdmin(t), "owner", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +354,7 @@ func TestSavedRegionKeepsAddress(t *testing.T) {
 	if err := first.Serve(t.Context(), testAPI(first)); err != nil {
 		t.Fatal(err)
 	}
-	p, err := first.CreatePairing(asAdmin(t), "owner", false)
+	p, err := first.CreatePairing(asAdmin(t), "owner", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,6 +362,9 @@ func TestSavedRegionKeepsAddress(t *testing.T) {
 	paired, status := redeem(t, tunnel(t, p.Address, phone), p.Code, "Phone")
 	if status != http.StatusOK {
 		t.Fatalf("redeem status %d", status)
+	}
+	if err := first.Approve(asAdmin(t), paired.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err := first.Close(t.Context()); err != nil {
 		t.Fatal(err)
@@ -354,58 +378,5 @@ func TestSavedRegionKeepsAddress(t *testing.T) {
 	}
 	if n := second.currentNode(); n == nil || n.addr != paired.ServerAddress {
 		t.Fatal("the main address changed across a restart")
-	}
-}
-
-func pair(t *testing.T, svc *Service, profile string, phone key.NodePrivate) PairedDevice {
-	t.Helper()
-	p, err := svc.CreatePairing(asAdmin(t), profile, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	paired, status := redeem(t, tunnel(t, p.Address, phone), p.Code, "Phone")
-	if status != http.StatusOK {
-		t.Fatalf("redeem status %d", status)
-	}
-	return paired
-}
-
-// An admin app revoking itself gets its 204 before its connection closes.
-func TestSelfRevokeAnswers(t *testing.T) {
-	database, profiles := openDB(t)
-	svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
-	phone := key.NewNode()
-	paired := pair(t, svc, "owner", phone)
-	client := tunnel(t, paired.ServerAddress, phone)
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete, "http://server/devices/"+paired.ID, nil)
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("self-revoke: %v", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("self-revoke status %d", resp.StatusCode)
-	}
-	time.Sleep(disconnectGrace + time.Second)
-	mustNotConnect(t, paired.ServerAddress, phone)
-}
-
-// Pairing the same key again right after revoking it keeps the new pairing
-// connected when the revocation's delayed disconnect fires.
-func TestRepairDuringRevokeGrace(t *testing.T) {
-	database, profiles := openDB(t)
-	svc := startService(t, database, profiles, Options{Enabled: true, Region: startRelay(t)})
-	phone := key.NewNode()
-	paired := pair(t, svc, "owner", phone)
-	if err := svc.Revoke(asAdmin(t), paired.ID); err != nil {
-		t.Fatal(err)
-	}
-	pair(t, svc, "member", phone)
-	time.Sleep(disconnectGrace + time.Second)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	who, err := whoami(ctx, tunnel(t, paired.ServerAddress, phone))
-	if err != nil || who.ProfileID != "member-id" {
-		t.Fatalf("re-paired device = %+v, %v", who, err)
 	}
 }

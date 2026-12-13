@@ -15,15 +15,47 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for DeviceStatus.
+const (
+	Approved DeviceStatus = "approved"
+	Pending  DeviceStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the DeviceStatus enum.
+func (e DeviceStatus) Valid() bool {
+	switch e {
+	case Approved:
+		return true
+	case Pending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Device defines model for Device.
 type Device struct {
-	Id string `json:"id"`
+	// Fingerprint Short code derived from the device's tailcat key, shown by the app
+	// and the server so an admin can match a pending device to a phone.
+	// Present for devices paired over tailcat.
+	Fingerprint *DeviceFingerprint `json:"fingerprint,omitempty"`
+	Id          string             `json:"id"`
 
 	// Name Name shown to admins, 1 to 64 characters after trimming, without control characters.
 	Name      DeviceName `json:"name"`
 	PairedAt  time.Time  `json:"pairedAt"`
 	ProfileId string     `json:"profileId"`
+
+	// Status pending until an admin approves a device paired over tailcat. A
+	// pending device that is not approved within 24 hours is removed.
+	// Servers always send it; older servers omit it, which means approved.
+	Status *DeviceStatus `json:"status,omitempty"`
 }
+
+// DeviceFingerprint Short code derived from the device's tailcat key, shown by the app
+// and the server so an admin can match a pending device to a phone.
+// Present for devices paired over tailcat.
+type DeviceFingerprint = string
 
 // DeviceList defines model for DeviceList.
 type DeviceList struct {
@@ -32,6 +64,11 @@ type DeviceList struct {
 
 // DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
 type DeviceName = string
+
+// DeviceStatus pending until an admin approves a device paired over tailcat. A
+// pending device that is not approved within 24 hours is removed.
+// Servers always send it; older servers omit it, which means approved.
+type DeviceStatus string
 
 // LANConnection Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
 type LANConnection struct {
@@ -49,12 +86,22 @@ type LANConnection struct {
 type PairedDevice struct {
 	DeviceId string `json:"deviceId"`
 
+	// Fingerprint Short code derived from the device's tailcat key, shown by the app
+	// and the server so an admin can match a pending device to a phone.
+	// Present for devices paired over tailcat.
+	Fingerprint *DeviceFingerprint `json:"fingerprint,omitempty"`
+
 	// Lan Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
 	Lan       *LANConnection `json:"lan,omitempty"`
 	ProfileId string         `json:"profileId"`
 
 	// ServerAddress Main tailcat address, or the LAN HTTPS origin for a home-only device.
 	ServerAddress string `json:"serverAddress"`
+
+	// Status pending until an admin approves a device paired over tailcat. A
+	// pending device that is not approved within 24 hours is removed.
+	// Servers always send it; older servers omit it, which means approved.
+	Status *DeviceStatus `json:"status,omitempty"`
 }
 
 // Pairing defines model for Pairing.
@@ -83,6 +130,10 @@ type PairingRequest struct {
 
 	// ProfileName Display name of the profile the device will act for, matched ignoring case.
 	ProfileName string `json:"profileName"`
+
+	// ValidMinutes How long a tailcat code stays valid. Defaults to 5. Home-only
+	// codes always last five minutes and reject other values.
+	ValidMinutes *int `json:"validMinutes,omitempty"`
 }
 
 // Problem RFC 9457 problem details.
@@ -204,10 +255,12 @@ type ClientInterface interface {
 
 	// CreatePairingWithBody Create a single-use pairing code
 	//
-	// Requires an admin. Creates a code valid for five minutes. With remote
-	// access enabled, it starts tailcat on demand unless homeOnly is true.
-	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-	// code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes, or for
+	// validMinutes when pairing over tailcat. With remote access enabled,
+	// it starts tailcat on demand unless homeOnly is true. Home-only codes
+	// are redeemed over pinned HTTPS. Show link as a QR code or share it
+	// privately; the app redeems it once. A device paired over tailcat
+	// waits for approval (approveDevice).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -216,10 +269,12 @@ type ClientInterface interface {
 
 	// CreatePairing Create a single-use pairing code
 	//
-	// Requires an admin. Creates a code valid for five minutes. With remote
-	// access enabled, it starts tailcat on demand unless homeOnly is true.
-	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-	// code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes, or for
+	// validMinutes when pairing over tailcat. With remote access enabled,
+	// it starts tailcat on demand unless homeOnly is true. Home-only codes
+	// are redeemed over pinned HTTPS. Show link as a QR code or share it
+	// privately; the app redeems it once. A device paired over tailcat
+	// waits for approval (approveDevice).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -257,6 +312,15 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /devices/{deviceId} (the `RevokeDevice` operationId).
 	RevokeDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ApproveDevice Approve a pending device
+	//
+	// Requires an admin. Lets a device paired over tailcat use the server.
+	// Approving an approved device succeeds. To dismiss a pending device,
+	// revoke it.
+	//
+	// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
+	ApproveDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // ListDevices List paired devices
@@ -278,10 +342,12 @@ func (c *Client) ListDevices(ctx context.Context, reqEditors ...RequestEditorFn)
 
 // CreatePairingWithBody Create a single-use pairing code
 //
-// Requires an admin. Creates a code valid for five minutes. With remote
-// access enabled, it starts tailcat on demand unless homeOnly is true.
-// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-// code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes, or for
+// validMinutes when pairing over tailcat. With remote access enabled,
+// it starts tailcat on demand unless homeOnly is true. Home-only codes
+// are redeemed over pinned HTTPS. Show link as a QR code or share it
+// privately; the app redeems it once. A device paired over tailcat
+// waits for approval (approveDevice).
 //
 // Takes any type of body and a specified content type.
 //
@@ -300,10 +366,12 @@ func (c *Client) CreatePairingWithBody(ctx context.Context, contentType string, 
 
 // CreatePairing Create a single-use pairing code
 //
-// Requires an admin. Creates a code valid for five minutes. With remote
-// access enabled, it starts tailcat on demand unless homeOnly is true.
-// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-// code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes, or for
+// validMinutes when pairing over tailcat. With remote access enabled,
+// it starts tailcat on demand unless homeOnly is true. Home-only codes
+// are redeemed over pinned HTTPS. Show link as a QR code or share it
+// privately; the app redeems it once. A device paired over tailcat
+// waits for approval (approveDevice).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -372,6 +440,25 @@ func (c *Client) RedeemPairing(ctx context.Context, body RedeemPairingJSONReques
 // Corresponds with DELETE /devices/{deviceId} (the `RevokeDevice` operationId).
 func (c *Client) RevokeDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevokeDeviceRequest(c.Server, deviceId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ApproveDevice Approve a pending device
+//
+// Requires an admin. Lets a device paired over tailcat use the server.
+// Approving an approved device succeeds. To dismiss a pending device,
+// revoke it.
+//
+// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
+func (c *Client) ApproveDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApproveDeviceRequest(c.Server, deviceId)
 	if err != nil {
 		return nil, err
 	}
@@ -523,6 +610,40 @@ func NewRevokeDeviceRequest(server string, deviceId string) (*http.Request, erro
 	return req, nil
 }
 
+// NewApproveDeviceRequest constructs an http.Request for the ApproveDevice method
+func NewApproveDeviceRequest(server string, deviceId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "deviceId", deviceId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/devices/" + pathParam0 + "/approval"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -578,10 +699,12 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePairingWithBodyWithResponse Create a single-use pairing code
 	//
-	// Requires an admin. Creates a code valid for five minutes. With remote
-	// access enabled, it starts tailcat on demand unless homeOnly is true.
-	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-	// code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes, or for
+	// validMinutes when pairing over tailcat. With remote access enabled,
+	// it starts tailcat on demand unless homeOnly is true. Home-only codes
+	// are redeemed over pinned HTTPS. Show link as a QR code or share it
+	// privately; the app redeems it once. A device paired over tailcat
+	// waits for approval (approveDevice).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -590,10 +713,12 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePairingWithResponse Create a single-use pairing code
 	//
-	// Requires an admin. Creates a code valid for five minutes. With remote
-	// access enabled, it starts tailcat on demand unless homeOnly is true.
-	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-	// code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes, or for
+	// validMinutes when pairing over tailcat. With remote access enabled,
+	// it starts tailcat on demand unless homeOnly is true. Home-only codes
+	// are redeemed over pinned HTTPS. Show link as a QR code or share it
+	// privately; the app redeems it once. A device paired over tailcat
+	// waits for approval (approveDevice).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -633,6 +758,17 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /devices/{deviceId} (the `RevokeDevice` operationId).
 	RevokeDeviceWithResponse(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*RevokeDeviceResponse, error)
+
+	// ApproveDeviceWithResponse Approve a pending device
+	//
+	// Requires an admin. Lets a device paired over tailcat use the server.
+	// Approving an approved device succeeds. To dismiss a pending device,
+	// revoke it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
+	ApproveDeviceWithResponse(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*ApproveDeviceResponse, error)
 }
 
 // ListDevicesResponse401Headers the declared response headers of an HTTP 401 response for ListDevices
@@ -925,6 +1061,68 @@ func (r RevokeDeviceResponse) ContentType() string {
 	return ""
 }
 
+// ApproveDeviceResponse401Headers the declared response headers of an HTTP 401 response for ApproveDevice
+type ApproveDeviceResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type ApproveDeviceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *DeviceProblem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *DeviceProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ApproveDeviceResponse401Headers
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ApproveDeviceResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ApproveDeviceResponse) GetApplicationproblemJSON403() *DeviceProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ApproveDeviceResponse) GetApplicationproblemJSON404() *DeviceProblem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r ApproveDeviceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ApproveDeviceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ApproveDeviceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ApproveDeviceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListDevicesWithResponse List paired devices
 //
 // Requires an admin. Devices are ordered by pairing time.
@@ -942,10 +1140,12 @@ func (c *ClientWithResponses) ListDevicesWithResponse(ctx context.Context, reqEd
 
 // CreatePairingWithBodyWithResponse Create a single-use pairing code
 //
-// Requires an admin. Creates a code valid for five minutes. With remote
-// access enabled, it starts tailcat on demand unless homeOnly is true.
-// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-// code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes, or for
+// validMinutes when pairing over tailcat. With remote access enabled,
+// it starts tailcat on demand unless homeOnly is true. Home-only codes
+// are redeemed over pinned HTTPS. Show link as a QR code or share it
+// privately; the app redeems it once. A device paired over tailcat
+// waits for approval (approveDevice).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -960,10 +1160,12 @@ func (c *ClientWithResponses) CreatePairingWithBodyWithResponse(ctx context.Cont
 
 // CreatePairingWithResponse Create a single-use pairing code
 //
-// Requires an admin. Creates a code valid for five minutes. With remote
-// access enabled, it starts tailcat on demand unless homeOnly is true.
-// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-// code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes, or for
+// validMinutes when pairing over tailcat. With remote access enabled,
+// it starts tailcat on demand unless homeOnly is true. Home-only codes
+// are redeemed over pinned HTTPS. Show link as a QR code or share it
+// privately; the app redeems it once. A device paired over tailcat
+// waits for approval (approveDevice).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -1026,6 +1228,23 @@ func (c *ClientWithResponses) RevokeDeviceWithResponse(ctx context.Context, devi
 		return nil, err
 	}
 	return ParseRevokeDeviceResponse(rsp)
+}
+
+// ApproveDeviceWithResponse Approve a pending device
+//
+// Requires an admin. Lets a device paired over tailcat use the server.
+// Approving an approved device succeeds. To dismiss a pending device,
+// revoke it.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
+func (c *ClientWithResponses) ApproveDeviceWithResponse(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*ApproveDeviceResponse, error) {
+	rsp, err := c.ApproveDevice(ctx, deviceId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApproveDeviceResponse(rsp)
 }
 
 // ParseListDevicesResponse parses an HTTP response from a ListDevicesWithResponse call
@@ -1269,6 +1488,62 @@ func ParseRevokeDeviceResponse(rsp *http.Response) (*RevokeDeviceResponse, error
 	switch {
 	case rsp.StatusCode == 401:
 		var headers RevokeDeviceResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseApproveDeviceResponse parses an HTTP response from a ApproveDeviceWithResponse call
+func ParseApproveDeviceResponse(rsp *http.Response) (*ApproveDeviceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ApproveDeviceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest DeviceProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest DeviceProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ApproveDeviceResponse401Headers
 		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
