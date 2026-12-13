@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"tailscale.com/types/key"
@@ -172,5 +174,15 @@ func TestLANCertificateHasIssuerForJVM(t *testing.T) {
 	}
 	if leaf.Issuer.String() == "" {
 		t.Fatal("JVM certificate parsing rejects an empty issuer before pin verification")
+	}
+	// Desktop tests exercise the JVM parser and pin verifier against the real
+	// issuer. Export only the public certificate and its expected SPKI pin.
+	if dir := os.Getenv("ENZIGN_TEST_LAN_FIXTURE"); dir != "" {
+		if err := os.WriteFile(filepath.Join(dir, "lan.der"), leaf.Raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "lan.pin"), []byte(svc.lan.pin), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

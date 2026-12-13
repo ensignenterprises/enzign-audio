@@ -78,6 +78,14 @@ internal class PairingRepository(
         disconnect(connection, null)
     }
 
+    suspend fun forgetUnreadable() {
+        changeState {
+            if (state.value != PairingState.Unpaired(LostConnection.STORAGE)) return@changeState state.value
+            store.clear()
+            PairingState.Unpaired()
+        }
+    }
+
     private fun revoked(connection: DeviceConnection) {
         scope.launch { disconnect(connection, LostConnection.REVOKED) }
     }

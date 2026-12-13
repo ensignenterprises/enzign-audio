@@ -6,13 +6,13 @@ app='image/Enzign Audio'
 # dbus-java authenticates to the session bus using UnixSystem in this module.
 grep -qw jdk.security.auth "$app/lib/runtime/release" || { echo "Missing jdk.security.auth" >&2; exit 1; }
 dest='packages/Enzign-Audio-x86_64.AppImage'
-mkdir -p packages downloads
-runtime=downloads/runtime-x86_64
-if [ ! -f "$runtime" ]; then
-  curl -fLSs --retry 3 -H "Accept: application/octet-stream" \
-    https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374641 -o "$runtime"
-fi
-echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  $runtime" | sha256sum -c -
+mkdir -p packages
+runtime=${1:?expected verified AppImage runtime}
+# The download cache uses private temporary files. SquashFS assigns root
+# ownership, so the installed library and corresponding source must be readable.
+sources="$app/lib/app/licenses/libmpv/linux-x86_64/sources"
+chmod a+r "$app/lib/app/libmpv_linux-x86_64.so" "$sources"/*
+(cd "$sources" && sha256sum --check --strict SHA256SUMS)
 cp ../src/main/resources/audio.png "$app/audio.png"
 ln -s audio.png "$app/.DirIcon"
 cat > "$app/enzign-audio.desktop" <<'DESKTOP'

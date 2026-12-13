@@ -39,6 +39,9 @@ jobs:
               - '.github/workflows/ci.yml'
             desktop:
               - 'apps/desktop/**'
+              - 'server/internal/remote/**'
+              - 'NOTICE'
+              - 'LICENSE'
               - 'apps/android/**'
               - 'shared/kotlin/**'
               - 'api/**'

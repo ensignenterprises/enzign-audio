@@ -22,9 +22,18 @@ preview, bundle replaceable audio-only LGPL-3.0-or-later libraries from
 (mpv 0.42.0, FFmpeg 9.0.2). Verify each binary and licenses.zip by SHA-256
 at build time. Ship the target's license files and source manifest including
 [the build scripts and patches](https://github.com/ales-drnz/libmpv-scripts/tree/49d1845eb1e135ab0650b561d79b00c7d445e105).
-No runtime library downloads.
+
+Each installer carries the matching source in `licenses/libmpv/<target>/sources/`.
+Use the verified r27 manifest for archive hashes. For Git inputs, pin
+SHA-256 hashes of commit archives in
+[the build list](../../apps/desktop/libmpv-git-sources.sha256), including
+the GitHub mirrors of libplacebo and PipeWire and all six libplacebo
+submodules. Preserve the scripts and patches at the manifest commit.
+Packaging fails if inputs are missing or changed. No runtime library downloads.
 
 ## Consequences
+Shipping the archives costs about 100 MB per package and keeps the source
+available wherever the installer is copied, even after CI artifacts expire.
 Users need neither Java nor a separate player. Hashes detect changed assets,
 but we still trust a third-party build. **Open owner decision before release**
 is whether to keep these builds, compile from pinned sources in CI on both

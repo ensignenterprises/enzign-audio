@@ -51,7 +51,7 @@ internal class MediaStream(private val connection: DeviceConnection, path: Strin
     }
 
     fun seek(offset: Long): Long {
-        if (offset < 0 || (length >= 0 && offset > length)) return -1
+        if (offset < 0 || (offset > 0 && offset > size())) return -1
         if (position != offset) {
             response?.close()
             response = null

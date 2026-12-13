@@ -151,17 +151,21 @@ transport. Desktop takes the printed home link. The self-signed LAN
 certificate uses Enzign Audio as its issuer so Java can parse it. The
 IP address and public-key pin remain the identity checks. Windows encrypts the record
 with user DPAPI under LocalAppData. Linux uses Secret Service through
-secret-tool. On a 401 the repository forgets the device and drops playback.
+`secret-tool` from PATH with a fallback to `/usr/bin`. Users can discard an
+unreadable saved connection before pairing again. On a 401 the repository forgets the device and drops playback.
 
 Albums and books are paged. Selecting a track or part starts its collection
 there. A single worker serializes playback, polls time and advances at EOF.
 libmpv reads through JNA stream callbacks. The client sends the credential
 only over pinned HTTPS and validates partial responses on byte seeks. No
 listening port is opened. Linux publishes MPRIS playback state and metadata
-on the session bus. Windows registers available media keys during playback.
+on the session bus. Windows registers available media keys while playing
+and releases them on pause or stop.
 
 The CI gate includes unsigned Windows MSI and Linux AppImage jobs for
-desktop changes. Tag builds use the same workflow. See the
+desktop changes. Both packages include the corresponding player source.
+CI previews use version `0.1.<run number>`. A numeric `vX.Y.Z` or `X.Y.Z` tag
+sets the package version to `X.Y.Z` in the same workflow. See the
 [install instructions](../README.md#desktop-preview) and
 [player provenance](decisions/0013-desktop-packages.md).
 

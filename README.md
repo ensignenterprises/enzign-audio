@@ -40,10 +40,10 @@ unzip it. These are unsigned test builds. Only run a build from a commit
 you trust. Both contain Java and libmpv.
 
 - **Windows 10/11** — Run the MSI, then open **Enzign Audio** from Start.
-  Windows may warn about the unknown publisher. Uninstall the previous
-  preview before installing another build of the same version.
+  Windows may warn about the unknown publisher. Close the app before
+  installing an upgrade. Newer CI previews have a higher MSI version.
 - **Linux** — Use an X11 or XWayland session with ALSA, an unlocked Secret
-  Service keyring and `/usr/bin/secret-tool`. On Arch/Omarchy install any
+  Service keyring and `secret-tool` on your PATH. On Arch/Omarchy install any
   missing packages with `sudo pacman -S --needed libsecret gnome-keyring alsa-lib fuse2`.
   On Ubuntu install `libsecret-tools gnome-keyring libasound2t64 libfuse2t64`.
   Start or unlock your keyring, then run the following in the unzipped directory.
@@ -70,17 +70,23 @@ previous and next. The queue advances automatically.
 Linux exposes transport controls over MPRIS for compatible desktops and
 media-key bindings. Windows tries to register global play/pause, previous,
 next and stop keys during playback. Other apps can claim those keys first.
+Pausing releases the Windows keys. Use the app to resume.
 Full Windows SMTC, remote pairing, signing and updates are still pending.
 Disconnect forgets the local credential. Revoke the device on the server
-to remove its access.
+to remove its access. If a saved connection can’t be read, unlock your
+keyring and restart. To discard a damaged record instead, choose
+**Forget saved connection** and use a fresh link.
 
 To build locally, use `mise run desktop:check`, `mise run desktop:run` or
 `mise run desktop:package`. Package on the target OS with WiX 3.14 on
-Windows or squashfs-tools and curl on Linux. Outputs go to
+Windows or squashfs-tools on Linux. Both builds use curl. Set
+`MISE_OFFLINE=1` to skip the desktop portion of `mise run check` offline. Outputs go to
 `apps/desktop/build/packages/`. To replace the LGPL player, use
 `--appimage-extract` and launch the extracted AppRun or open the Windows
-installation folder. The library and `licenses/libmpv/<target>/README.txt`
-with the corresponding sources are in `lib/app` (Linux) or `app` (Windows).
+installation folder. Replace the library in `lib/app` (Linux) or `app`
+(Windows) with an ABI-compatible build of the same filename. Look there
+under `licenses/libmpv/<target>/` for the build manifest in `README.txt`,
+license texts and the corresponding archives and checksums in `sources/`.
 
 ## Developing
 

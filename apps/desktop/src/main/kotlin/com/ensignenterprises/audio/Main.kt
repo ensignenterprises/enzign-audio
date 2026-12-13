@@ -18,6 +18,7 @@ import com.ensignenterprises.audio.library.Library
 import com.ensignenterprises.audio.pairing.*
 import com.ensignenterprises.audio.playback.PlaybackQueue
 import com.ensignenterprises.audio.playback.PlayerBar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.awt.Dimension
 import javax.imageio.ImageIO
@@ -75,7 +76,6 @@ private fun Home(pairing: PairingRepository, connection: DeviceConnection) {
     LaunchedEffect(queue) { platformControls(queue) }
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
     Column {
         Row(Modifier.fillMaxWidth().padding(24.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Wordmark()
@@ -88,6 +88,7 @@ private fun Home(pairing: PairingRepository, connection: DeviceConnection) {
         PlayerBar(queue)
     }
     if (confirm) {
+        var failed by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Forget this server?") },
@@ -97,6 +98,8 @@ private fun Home(pairing: PairingRepository, connection: DeviceConnection) {
                 Button(onClick = { scope.launch {
                     try {
                         pairing.forget(connection)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                         failed = true
                     }

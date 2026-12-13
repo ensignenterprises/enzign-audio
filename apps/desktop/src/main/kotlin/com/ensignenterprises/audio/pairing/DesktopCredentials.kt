@@ -9,6 +9,15 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.concurrent.TimeUnit
 
+// Never search the current directory for a tool that receives credentials.
+internal fun secretTool(path: String?): String =
+    path.orEmpty().splitToSequence(':')
+        .map { Path.of(it) }
+        .filter { it.isAbsolute }
+        .map { it.resolve("secret-tool") }
+        .firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }
+        ?.toString() ?: "/usr/bin/secret-tool"
+
 internal class DesktopCredentials : CredentialStore {
     private val json = Serializer.moshi.adapter(LANConnection::class.java)
     private val file by lazy { Path.of(System.getenv("LOCALAPPDATA"), "Enzign Audio", "home.dat") }
@@ -45,7 +54,7 @@ internal class DesktopCredentials : CredentialStore {
 
     // Send the record on stdin only. No plaintext file, command line or log.
     private fun secret(action: String, record: String? = null): String {
-        val args = mutableListOf("/usr/bin/secret-tool", action)
+        val args = mutableListOf(secretTool(System.getenv("PATH")), action)
         if (record != null) args.add("--label=Enzign Audio")
         args.addAll(listOf("application", "com.ensignenterprises.audio", "account", "home"))
         val process = ProcessBuilder(args).start()

@@ -12,7 +12,7 @@ class PlaybackEngineTest {
     private val wav = File(System.getProperty("enzign.fixture.wav")).readBytes()
 
     @Test
-    fun authenticatedSeekReadsTheRequestedBytes() {
+    fun authenticatedSeekBeforeSizeReadsTheRequestedBytes() {
         SyntheticHttpsServer().use { server ->
             val connection = DeviceConnection(server.record) {}
             server.enqueue(MockResponse().setBody(Buffer().write(wav)))
@@ -23,7 +23,6 @@ class PlaybackEngineTest {
                     .setBody(Buffer().write(wav, offset, wav.size - offset)),
             )
             MediaStream(connection, "/fixture.wav").use { stream ->
-                assertEquals(wav.size.toLong(), stream.size())
                 assertEquals(offset.toLong(), stream.seek(offset.toLong()))
                 val data = ByteArray(8)
                 assertEquals(8, stream.read(data, 8))

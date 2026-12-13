@@ -58,8 +58,12 @@ iOS (macOS only where unavoidable):
 Desktop:
 - [x] Windows and Linux home pairing, album and audiobook browsing, libmpv queue and seeking
 - [x] Linux MPRIS, Windows media keys, unsigned AppImage and MSI CI artifacts
-- [ ] Windows SMTC, physical device audio and key tests, macOS and remote pairing
-- [ ] Confirm LGPL player provenance or build from pinned source before release
+- [x] Include LGPL notices, source archives, patches and build scripts with each desktop package
+- [ ] Prioritize Windows SMTC for media controls that coexist with other players
+- [ ] Choose the libmpv source and accept ADR 0013 before release
+- [ ] Verify audio, media keys, keyring recovery and MSI upgrades on physical devices
+- [ ] Add protected tag-only Windows Authenticode and Linux detached signing
+- [ ] macOS and remote pairing
 
 Then:
 - [ ] Android remote pairing over tailcat and physical-device carrier-data testing

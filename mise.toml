@@ -139,7 +139,14 @@ run = "tools/size-report.sh"
 description = "Run every check that applies locally"
 depends = ["server:check", "size"]
 run = """
-mise run desktop:check
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64|MINGW*-x86_64|MSYS*-x86_64)
+    case "${MISE_OFFLINE:-0}" in
+      1|true|yes|on) echo "Skipping desktop checks offline." ;;
+      *) mise run desktop:check ;;
+    esac ;;
+  *) echo "Skipping desktop checks outside x86-64 Linux and Windows." ;;
+esac
 if [ -d "${ANDROID_HOME:-}" ] || [ -d "${ANDROID_SDK_ROOT:-}" ] || grep -qs '^sdk[.]dir=' apps/android/local.properties; then
   mise run android:check
 else

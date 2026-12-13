@@ -27,7 +27,7 @@ jobs:
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          install_args: java
+          install_args: java go
           cache: true
       - name: Install AppImage build tools
         if: runner.os == 'Linux'
@@ -37,9 +37,6 @@ jobs:
       - name: Test and package
         run: mise run desktop:package
       # TODO(signing) Add protected tag-only steps before upload. Never expose signing inputs to PRs.
-      # Windows Authenticode env: WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
-      #                           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
-      # Linux detached signature env: APPIMAGE_SIGNING_KEY: ${{ secrets.APPIMAGE_SIGNING_KEY }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: enzign-audio-x86_64-${{ matrix.extension }}
