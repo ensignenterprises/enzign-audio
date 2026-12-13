@@ -41,7 +41,9 @@ you trust. Both contain Java and libmpv.
 
 - **Windows 10/11** — Run the MSI, then open **Enzign Audio** from Start.
   Windows may warn about the unknown publisher. Close the app before
-  installing an upgrade. Newer CI previews have a higher MSI version.
+  installing an upgrade. CI previews use `0.1.<run number>`. A local MSI
+  defaults to `0.1.0`, so Windows will block it as a downgrade over a CI
+  preview. To test a local build, uninstall the newer preview first.
 - **Linux** — Use an X11 or XWayland session with ALSA, an unlocked Secret
   Service keyring and `secret-tool` on your PATH. On Arch/Omarchy install any
   missing packages with `sudo pacman -S --needed libsecret gnome-keyring alsa-lib fuse2`.

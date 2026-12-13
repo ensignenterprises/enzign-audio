@@ -28,8 +28,13 @@ Use the verified r27 manifest for archive hashes. For Git inputs, pin
 SHA-256 hashes of commit archives in
 [the build list](../../apps/desktop/libmpv-git-sources.sha256), including
 the GitHub mirrors of libplacebo and PipeWire and all six libplacebo
-submodules. Preserve the scripts and patches at the manifest commit.
-Packaging fails if inputs are missing or changed. No runtime library downloads.
+submodules. The six pins match the gitlinks in the
+[libplacebo tree](https://github.com/haasn/libplacebo/tree/275f7dea27924cdd34ab2e6c20e448b6bc4fab65).
+Preserve the scripts and patches at the manifest commit.
+Packaging fails if inputs are missing or changed. A bad cache entry is
+removed so the next build can retry. GitHub can regenerate tarballs with
+different compression. If a checksum changes, compare the contents with
+the pinned Git tree before updating the hash. No runtime library downloads.
 
 ## Consequences
 Shipping the archives costs about 100 MB per package and keeps the source

@@ -20,7 +20,11 @@ val playerDir = layout.buildDirectory.dir("player")
 kotlin {
     jvmToolchain(21)
     sourceSets.main {
-        kotlin.srcDirs("../../shared/kotlin/src/main/kotlin", "../android/app/src/generated/kotlin")
+        kotlin.srcDirs(
+            "../../shared/kotlin/src/main/kotlin",
+            "../android/app/src/generated/kotlin",
+            "../android/app/src/main/kotlin/com/ensignenterprises/audio/connection",
+        )
     }
     sourceSets.test {
         kotlin.srcDir("../android/app/src/test/kotlin/com/ensignenterprises/audio/connection")
@@ -136,6 +140,12 @@ val prepareSources = tasks.register("prepareSources") {
 
 val lanFixture = layout.buildDirectory.dir("fixtures/lan").get().asFile
 val issueLanCertificate = tasks.register<Exec>("issueLanCertificate") {
+    // Reissue when the server or its build inputs change. A new random key on
+    // every invocation would invalidate the JVM tests even on a no-op build.
+    inputs.files(fileTree("../../server") {
+        include("**/*.go", "**/*.sql", "go.mod", "go.sum")
+    })
+    outputs.files(lanFixture.resolve("lan.der"), lanFixture.resolve("lan.pin"))
     workingDir("../../server")
     environment("ENZIGN_TEST_LAN_FIXTURE", lanFixture.absolutePath)
     commandLine("go", "test", "-count=1", "-run", "^TestLANCertificateHasIssuerForJVM$", "./internal/remote")

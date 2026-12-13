@@ -145,9 +145,9 @@ and the reasons in [decisions/](decisions/).
 ## Desktop
 
 `apps/desktop` is a Compose Desktop JVM app. It and Android compile the
-same generated Retrofit client from Android's generated source tree and
-the same `shared/kotlin` pairing repository, link parser and pinned OkHttp
-transport. Desktop takes the printed home link. The self-signed LAN
+same generated Retrofit client and device connection from Android's source
+tree, plus the pairing repository, link parser and pinned OkHttp transport
+from `shared/kotlin`. Desktop takes the printed home link. The self-signed LAN
 certificate uses Enzign Audio as its issuer so Java can parse it. The
 IP address and public-key pin remain the identity checks. Windows encrypts the record
 with user DPAPI under LocalAppData. Linux uses Secret Service through
@@ -165,7 +165,9 @@ and releases them on pause or stop.
 The CI gate includes unsigned Windows MSI and Linux AppImage jobs for
 desktop changes. Both packages include the corresponding player source.
 CI previews use version `0.1.<run number>`. A numeric `vX.Y.Z` or `X.Y.Z` tag
-sets the package version to `X.Y.Z` in the same workflow. See the
+sets the package version to `X.Y.Z` in the same workflow. For an in-place
+MSI upgrade, choose a release version above the previews, such as `0.2.0`.
+See the
 [install instructions](../README.md#desktop-preview) and
 [player provenance](decisions/0013-desktop-packages.md).
 
