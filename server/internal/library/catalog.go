@@ -3,6 +3,7 @@ package library
 import (
 	"cmp"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ type catalogFile struct {
 	path, id, identity string
 	fileStamp
 	invalid bool
+	reprobe bool // set when grouping rules change; the next scan re-reads the file
 }
 
 type fileChange struct {
@@ -59,12 +61,30 @@ func (f indexedFile) collection(r root) collection {
 		}
 		return collection{key, cmp.Or(f.Tags.Album, folderName), artist}
 	}
-	if f.Tags.Album != "" && artist != "" {
-		key = "tags:" + strconv.Quote(strings.ToLower(artist)) + ":" + strings.ToLower(f.Tags.Album)
-	} else {
+	switch {
+	case f.Tags.Album != "" && f.Tags.AlbumArtist != "":
+		key = "tags:" + strconv.Quote(strings.ToLower(f.Tags.AlbumArtist)) + ":" + strings.ToLower(f.Tags.Album)
+	case f.Tags.Album != "":
+		// Without an album artist, each track's own artist may differ (a
+		// compilation or soundtrack), so the folder holds the album together.
+		key = "album:" + r.id + ":" + strconv.Quote(albumFolder(folder)) + ":" + strings.ToLower(f.Tags.Album)
+	default:
 		key = "root:" + r.id + ":" + key
 	}
 	return collection{key, cmp.Or(f.Tags.Album, folderName), artist}
+}
+
+// variousArtists is shown for an album whose tracks name different artists.
+const variousArtists = "Various Artists"
+
+var discFolder = regexp.MustCompile(`^(?i)(cd|dis[ck])[ _.-]*\d+$`)
+
+// albumFolder treats "Album/CD1" and "Album/Disc 2" as the same album.
+func albumFolder(folder string) string {
+	if discFolder.MatchString(path.Base(folder)) {
+		return path.Dir(folder)
+	}
+	return folder
 }
 
 func isSingleBook(name string) bool { return strings.EqualFold(path.Ext(name), ".m4b") }

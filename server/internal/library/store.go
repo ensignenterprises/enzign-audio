@@ -77,9 +77,9 @@ func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate)
 	}
 	paths := strings.Repeat("?,", len(batch)-1) + "?"
 	files, err := queryRows(ctx, s.db, func(row scanner) (f catalogFile, err error) {
-		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity)
+		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity, &f.reprobe)
 		return f, err
-	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity FROM library_tracks
+	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity, needs_reprobe FROM library_tracks
 		WHERE root_id = ? AND relative_path IN (`+paths+`)`, args...)
 	if err != nil {
 		return nil, err
@@ -174,7 +174,7 @@ func putFile(ctx context.Context, tx *sql.Tx, r root, generation int64, f indexe
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (root_id, relative_path) DO UPDATE SET
 		size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, ctime_ns = excluded.ctime_ns,
-		scan_generation = excluded.scan_generation, invalid_media = 0, title = excluded.title, artist = excluded.artist,
+		scan_generation = excluded.scan_generation, invalid_media = 0, needs_reprobe = 0, title = excluded.title, artist = excluded.artist,
 		collection = excluded.collection, collection_artist = excluded.collection_artist, artist_id = excluded.artist_id,
 		album_artist_id = excluded.album_artist_id, album_id = excluded.album_id, book_id = excluded.book_id, disc_number = excluded.disc_number,
 		track_number = excluded.track_number, duration_ms = excluded.duration_ms, codec = excluded.codec,
@@ -216,7 +216,9 @@ func pruneGroups(ctx context.Context, tx catalogWriter) error {
 
 const albumSummary = `SELECT a.id,
 	(SELECT collection FROM library_tracks WHERE album_id = a.id ORDER BY ` + partOrder + ` LIMIT 1) AS title,
-	(SELECT collection_artist FROM library_tracks WHERE album_id = a.id ORDER BY ` + partOrder + ` LIMIT 1),
+	CASE WHEN count(DISTINCT t.album_artist_id) > 1 THEN '` + variousArtists + `'
+		ELSE (SELECT collection_artist FROM library_tracks WHERE album_id = a.id AND collection_artist IS NOT NULL
+			ORDER BY ` + partOrder + ` LIMIT 1) END,
 	count(t.id), max(t.has_cover)
 FROM library_albums a JOIN library_tracks t ON t.album_id = a.id`
 
