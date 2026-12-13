@@ -60,7 +60,7 @@ Desktop:
 - [x] Linux MPRIS, Windows media keys, unsigned AppImage and MSI CI artifacts
 - [x] Include LGPL notices, source archives, patches and build scripts with each desktop package
 - [ ] Prioritize Windows SMTC for media controls that coexist with other players
-- [ ] Choose the libmpv source and accept ADR 0013 before release
+- [x] Accept ADR 0013: keep the SHA-256-pinned prebuilt libmpv builds with their sources in each package
 - [ ] Verify audio, media keys, keyring recovery and MSI upgrades on physical devices
 - [ ] Add protected tag-only Windows Authenticode and Linux detached signing
 - [ ] macOS and remote pairing

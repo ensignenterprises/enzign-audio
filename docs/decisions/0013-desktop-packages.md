@@ -1,7 +1,7 @@
 # 0013. Native desktop previews for Windows and Linux
 
-Status: Proposed
-Date: 2026-12-12
+Status: Accepted
+Date: 2026-12-13 (proposed 2026-12-12)
 
 ## Context
 ADR 0005 already picks Compose Desktop and libmpv. Tauri would wrap a web
@@ -40,7 +40,15 @@ the pinned Git tree before updating the hash. No runtime library downloads.
 Shipping the archives costs about 100 MB per package and keeps the source
 available wherever the installer is copied, even after CI artifacts expire.
 Users need neither Java nor a separate player. Hashes detect changed assets,
-but we still trust a third-party build. **Open owner decision before release**
-is whether to keep these builds, compile from pinned sources in CI on both
-platforms, or require a compatible LGPL system libmpv on Linux. Source builds
-cost CI time. System packages vary in licensing, configuration and availability.
+but we still trust a third-party build. On 2026-12-13 the owner chose to
+accept that trust and keep the pinned prebuilt builds with their source
+archives in each installer.
+
+## Alternatives considered
+- **Build libmpv from the pinned sources in CI on both platforms.** This
+  removes the third-party build from the trust chain but costs CI time and
+  maintenance of a cross-platform FFmpeg and mpv toolchain. It remains a
+  possible future change and would need a new ADR.
+- **Require a compatible LGPL system libmpv on Linux.** System packages vary
+  in licensing, configuration and availability, and Windows would still need
+  a bundled build.
