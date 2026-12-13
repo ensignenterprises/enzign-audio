@@ -149,7 +149,7 @@ func TestFlaggedTracksRegroupOnIncrementalScan(t *testing.T) {
 		t.Fatalf("re-read %d flagged tracks, want 3", probes.Load())
 	}
 	albums, err := svc.store.albums(ctx, page{limit: 10})
-	if err != nil || len(albums) != 1 || albums[0].TrackCount != 3 || *albums[0].Artist != variousArtists {
+	if err != nil || len(albums) != 1 || albums[0].TrackCount != 3 || albums[0].Artist == nil || *albums[0].Artist != variousArtists {
 		t.Fatalf("albums after regroup = %+v, %v", albums, err)
 	}
 	if after := trackIDs(); !slices.Equal(before, after) {
