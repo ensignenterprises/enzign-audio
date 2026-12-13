@@ -31,9 +31,18 @@ import (
 // serverPort is the tailcat port the Enzign Audio server's listeners use.
 const serverPort = 80
 
+// dialTimeout bounds opening a stream through the tunnel. A server that
+// restarted ignores the old tunnel, so a dial hangs until this passes.
+const dialTimeout = 15 * time.Second
+
 // Bridge forwards loopback HTTP requests to one tailcat server.
 type Bridge struct {
-	client *tailcat.Client
+	addr tailcat.Addr
+	key  key.NodePrivate
+
+	mu     sync.Mutex
+	client *tailcat.Client // replaced after a tunnel failure; nil once closed
+
 	ln     net.Listener
 	srv    *http.Server
 	proxy  *httputil.ReverseProxy
@@ -122,9 +131,10 @@ func Start(addr tailcat.Addr, k key.NodePrivate, opts Options) (*Bridge, error) 
 	if err != nil {
 		return nil, fmt.Errorf("bridge: listen: %w", err)
 	}
-	client := &tailcat.Client{Server: addr, Key: k, Logf: logger.Discard}
 	b := &Bridge{
-		client: client,
+		addr:   addr,
+		key:    k,
+		client: newClient(addr, k),
 		ln:     ln,
 		host:   ln.Addr().String(),
 		secret: secret,
@@ -132,10 +142,15 @@ func Start(addr tailcat.Addr, k key.NodePrivate, opts Options) (*Bridge, error) 
 	}
 	b.proxy = &httputil.ReverseProxy{
 		Rewrite:       b.rewrite,
-		Transport:     newTransport(client),
+		Transport:     b.newTransport(),
 		FlushInterval: -1, // live transcodes stream without buffering
 		ErrorLog:      logger.StdLogger(logger.Discard),
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
+			// The tunnel failed rather than the caller giving up, as after a
+			// server restart: start the next request on a fresh tunnel.
+			if r.Context().Err() == nil {
+				b.renew(nil)
+			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
 	}
@@ -166,7 +181,14 @@ func (b *Bridge) Close() error {
 		if t, ok := b.proxy.Transport.(*http.Transport); ok {
 			t.CloseIdleConnections()
 		}
-		b.closeErr = errors.Join(err, b.client.Close())
+		b.mu.Lock()
+		c := b.client
+		b.client = nil
+		b.mu.Unlock()
+		if c != nil {
+			err = errors.Join(err, c.Close())
+		}
+		b.closeErr = err
 	})
 	return b.closeErr
 }
@@ -211,10 +233,50 @@ func (b *Bridge) rewrite(pr *httputil.ProxyRequest) {
 	}
 }
 
-func newTransport(client *tailcat.Client) *http.Transport {
+func newClient(addr tailcat.Addr, k key.NodePrivate) *tailcat.Client {
+	return &tailcat.Client{Server: addr, Key: k, Logf: logger.Discard}
+}
+
+// current returns the tunnel client, or nil once the bridge is closed.
+func (b *Bridge) current() *tailcat.Client {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.client
+}
+
+// renew replaces failed (or, if nil, the current client) with a fresh
+// client for the same address and key. A tailcat client announces itself to
+// the server only once, so after the server restarts only a new client can
+// reconnect. Pooled connections through the old tunnel are dropped.
+func (b *Bridge) renew(failed *tailcat.Client) {
+	b.mu.Lock()
+	old := b.client
+	if old == nil || failed != nil && failed != old {
+		b.mu.Unlock()
+		return
+	}
+	b.client = newClient(b.addr, b.key)
+	b.mu.Unlock()
+	if t, ok := b.proxy.Transport.(*http.Transport); ok {
+		t.CloseIdleConnections()
+	}
+	go func() { _ = old.Close() }() // in-flight streams on it end with an error
+}
+
+func (b *Bridge) newTransport() *http.Transport {
 	return &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return client.DialTCPPort(ctx, serverPort)
+			c := b.current()
+			if c == nil {
+				return nil, net.ErrClosed
+			}
+			dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+			defer cancel()
+			conn, err := c.DialTCPPort(dialCtx, serverPort)
+			if err != nil && ctx.Err() == nil {
+				b.renew(c)
+			}
+			return conn, err
 		},
 		Proxy:               nil,
 		MaxIdleConnsPerHost: 4,

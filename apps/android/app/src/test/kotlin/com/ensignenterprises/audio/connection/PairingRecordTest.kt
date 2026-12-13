@@ -13,7 +13,8 @@ class PairingRecordTest {
                 """{"address":"${home.address}","pin":"${home.pin}","credential":"${home.credential}"}"""
             assertEquals(PairingRecord(lan = home.record), decodePairingRecord(legacy))
 
-            val both = PairingRecord(home.record, RemoteConnection("tcMAIN", "privkey:secret"), "ABCD-EFGH-IJKL-MNOP")
+            val remote = RemoteConnection("tcMAIN", "privkey:secret")
+            val both = PairingRecord(home.record, remote, PendingApproval("ABCD-EFGH-IJKL-MNOP", 42))
             assertEquals(both, decodePairingRecord(both.encode()))
             assertFalse("secret" in both.toString() || home.credential in both.toString())
         }

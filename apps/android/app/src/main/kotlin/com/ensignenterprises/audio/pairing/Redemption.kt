@@ -5,6 +5,7 @@ import com.ensignenterprises.audio.api.infrastructure.ApiClient
 import com.ensignenterprises.audio.api.models.DeviceStatus
 import com.ensignenterprises.audio.api.models.RedeemPairingRequest
 import com.ensignenterprises.audio.connection.PairingRecord
+import com.ensignenterprises.audio.connection.PendingApproval
 import com.ensignenterprises.audio.connection.PinnedServer
 import com.ensignenterprises.audio.connection.RemoteConnection
 import com.ensignenterprises.audio.connection.Tunnels
@@ -41,6 +42,7 @@ internal suspend fun redeemRemote(
     qr: RemotePairingCode,
     deviceName: String,
     tunnels: Tunnels,
+    now: Long,
 ): PairingRecord {
     val deviceKey = tunnels.newDeviceKey()
     val device =
@@ -64,7 +66,7 @@ internal suspend fun redeemRemote(
         PairingRecord(
             lan = device.lan,
             remote = RemoteConnection(device.serverAddress, deviceKey),
-            pendingFingerprint = if (pending) requireNotNull(device.fingerprint) else null,
+            pending = if (pending) PendingApproval(requireNotNull(device.fingerprint), now) else null,
         )
     } catch (error: IllegalArgumentException) {
         throw IOException("Server returned an invalid pairing", error)

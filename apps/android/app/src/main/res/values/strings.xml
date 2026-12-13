@@ -11,6 +11,7 @@
     <string name="paste_empty">Copy the invite link first, then tap Paste.</string>
     <string name="awaiting_approval">Ask the server’s owner to approve this phone. They’ll see this code:</string>
     <string name="cancel_pairing">Cancel</string>
+    <string name="pairing_not_approved">This phone wasn’t approved within a day, or the owner dismissed it. Ask for a new invite.</string>
     <string name="pairing_revoked">This device’s access was revoked.</string>
     <string name="pairing_storage">Couldn’t open the saved pairing.</string>
     <string name="pairing_removal_failed">Couldn’t remove the saved pairing. Try Pair again.</string>

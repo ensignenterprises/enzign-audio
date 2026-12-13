@@ -34,13 +34,14 @@ internal sealed interface PairingState {
     ) : PairingState
 }
 
-internal enum class LostConnection { REVOKED, STORAGE }
+internal enum class LostConnection { REVOKED, STORAGE, NOT_APPROVED }
 
 internal class PairingRepository(
     private val store: CredentialStore,
     private val scope: CoroutineScope,
     private val tunnels: Tunnels,
     private val approvalPollMillis: Long = APPROVAL_POLL_MILLIS,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow<PairingState>(PairingState.Restoring)
@@ -82,7 +83,7 @@ internal class PairingRepository(
             val record =
                 when (qr) {
                     is HomePairingCode -> redeemHome(qr, deviceName)
-                    is RemotePairingCode -> redeemRemote(qr, deviceName, tunnels)
+                    is RemotePairingCode -> redeemRemote(qr, deviceName, tunnels, now())
                 }
             val paired = DeviceConnection(record, tunnels, ::revoked)
             storageResult { store.write(record) }.onFailure {
@@ -103,15 +104,27 @@ internal class PairingRepository(
     }
 
     private fun stateFor(connection: DeviceConnection): PairingState {
-        val fingerprint = connection.record.pendingFingerprint ?: return PairingState.Connected(connection)
-        scope.launch(Dispatchers.IO) { awaitApproval(connection) }
-        return PairingState.AwaitingApproval(connection, fingerprint)
+        val pending = connection.record.pending ?: return PairingState.Connected(connection)
+        scope.launch(Dispatchers.IO) { awaitApproval(connection, pending.sinceMillis) }
+        return PairingState.AwaitingApproval(connection, pending.fingerprint)
     }
 
-    /** Polls until the server answers as for an approved device. A 401 revokes through the client. */
-    private suspend fun awaitApproval(connection: DeviceConnection) {
+    /**
+     * Polls, backing off, until the server answers as for an approved device.
+     * A 401 revokes through the client. A dismissed or expired device gets no
+     * answer through the tunnel, so give up when the server's pending window ends.
+     */
+    private suspend fun awaitApproval(
+        connection: DeviceConnection,
+        pendingSince: Long,
+    ) {
         val health = Request.Builder().url(PairedOrigin.mediaUrl(HEALTH_PATH)).build()
+        var pause = approvalPollMillis
         while (state.value.isWaitingFor(connection)) {
+            if (now() - pendingSince >= PENDING_TTL_MILLIS) {
+                disconnect(connection, LostConnection.NOT_APPROVED)
+                return
+            }
             val approved =
                 try {
                     connection.client
@@ -125,7 +138,8 @@ internal class PairingRepository(
                 approve(connection)
                 return
             }
-            delay(approvalPollMillis)
+            delay(pause)
+            pause = minOf(pause * 2, approvalPollMillis * MAX_BACKOFF_FACTOR)
         }
     }
 
@@ -133,7 +147,7 @@ internal class PairingRepository(
         changeState {
             if (!state.value.isWaitingFor(connection)) return@changeState state.value
             // The server holds the approval; a failed save only means asking it again after a restart.
-            storageResult { store.write(connection.record.copy(pendingFingerprint = null)) }
+            storageResult { store.write(connection.record.copy(pending = null)) }
             PairingState.Connected(connection)
         }
     }
@@ -171,6 +185,8 @@ internal class PairingRepository(
     private companion object {
         const val HEALTH_PATH = "/api/v1/system/health"
         const val APPROVAL_POLL_MILLIS = 5_000L
+        const val MAX_BACKOFF_FACTOR = 12 // polls at most once a minute
+        const val PENDING_TTL_MILLIS = 24 * 60 * 60 * 1000L // the server's PendingTTL
     }
 }
 

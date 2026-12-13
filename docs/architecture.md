@@ -126,7 +126,11 @@ and the reasons in [decisions/](decisions/).
   random 256-bit prefix, strips the prefix and forwarding headers, and
   streams responses unbuffered. Other requests get 404 and never use the
   tunnel. It refuses addresses without a server key or relay, and relay
-  nodes that skip TLS verification. `mobile` exposes it to Android through
+  nodes that skip TLS verification. Opening a stream through the tunnel
+  times out after 15 seconds. When that fails, or a forwarded request fails
+  without the caller cancelling it, the bridge replaces its tailcat client
+  with a new one for the same key, so it reconnects after the server
+  restarts. `mobile` exposes it to Android through
   gomobile. `tools/build-transport.sh` builds the AAR for arm64, armv7 and
   x86_64 with tailcat's release build tags and `ts_omit_ssh`; the Android
   Gradle build runs it. `mise run transport:check` lints and tests it,
@@ -377,7 +381,10 @@ and the device key as one record, encrypted with an Android Keystore key in
 the app's private directory excluded from backup; records saved by earlier
 versions still load. The app restores the record on launch. While the
 device is pending it shows the fingerprint and checks the server's health
-every five seconds until it is approved. A 401 from the paired server
+until it is approved, every five seconds at first and backing off to once a
+minute. A dismissed or expired device gets no answer through the tunnel, so
+24 hours after redemption the app removes the pairing and asks for a new
+invite. A 401 from the paired server
 clears the record and playback session and offers a new scan. Android 17
 and newer ask for local-network access before connecting.
 

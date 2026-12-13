@@ -110,4 +110,8 @@ would then depend on a tagged release of that module, never a branch.
   WireGuard-Go, gomobile). Its notices must appear in the app's licences
   before a public release.
 - A revoked phone's tunnel shows as unreachable rather than 401 once its
-  key is dropped; the app keeps its pairing until the user removes it.
+  key is dropped; the app keeps its pairing until the user removes it. A
+  phone still waiting for approval gives up after the 24-hour window.
+- A tailcat client announces itself to the server once, so the bridge
+  replaces its client after a failed dial; otherwise phones away from home
+  would stay disconnected after every server restart.

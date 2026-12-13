@@ -45,6 +45,7 @@ internal fun PairingScreen(
         progress.error ?: R.string.paste_empty.takeIf { pasteEmpty } ?: when (reason) {
             LostConnection.REVOKED -> R.string.pairing_revoked
             LostConnection.STORAGE -> R.string.pairing_storage
+            LostConnection.NOT_APPROVED -> R.string.pairing_not_approved
             null -> null
         }
     PairingPanel(

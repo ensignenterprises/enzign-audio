@@ -308,3 +308,53 @@ func TestLosslessStreamsOverTheRelayPath(t *testing.T) {
 		}
 	}
 }
+
+// A server restart (an update or a reboot) must not strand a phone that is
+// away: the same bridge reaches the restarted server at the same address.
+func TestBridgeReconnectsAfterServerRestart(t *testing.T) {
+	phone := key.NewNode()
+	serverKey, psk, region := key.NewNode(), tailcat.NewPresharedKey(), startRelay(t)
+	serve := func() (*tailcat.Server, *http.Server) {
+		ts := &tailcat.Server{Key: serverKey, PresharedKey: psk, Region: region, Logf: logger.Discard,
+			AllowClient: func(k key.NodePublic) bool { return k == phone.Public() }}
+		ln, err := ts.Listen(t.Context(), "tcp", ":80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, "ok")
+		})}
+		go func() { _ = srv.Serve(ln) }()
+		return ts, srv
+	}
+	ts, srv := serve()
+	b := startBridge(t, ts.TailcatAddr(), phone)
+	if status, _ := get(t, b.BaseURL()+"api/v1/system/health"); status != http.StatusOK {
+		t.Fatalf("before restart: status %d", status)
+	}
+	_ = srv.Close()
+	_ = ts.Close()
+
+	ts, srv = serve()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		_ = ts.Close()
+	})
+	deadline := time.Now().Add(45 * time.Second)
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, b.BaseURL()+"api/v1/system/health", nil)
+		resp, err := http.DefaultClient.Do(req)
+		cancel()
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("bridge never reached the restarted server (last: %v)", err)
+		}
+		time.Sleep(time.Second)
+	}
+}

@@ -3,13 +3,16 @@ package com.ensignenterprises.audio.pairing
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.FakeTunnels
 import com.ensignenterprises.audio.connection.PairingRecord
+import com.ensignenterprises.audio.connection.PendingApproval
 import com.ensignenterprises.audio.connection.RemoteConnection
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,6 +22,8 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class RemotePairingTest {
+    @Volatile private var clock = 1_000L
+
     @Test
     fun inviteWaitsForApprovalThenUsesTheTunnelWhenHomeIsOutOfReach() =
         runBlocking {
@@ -38,13 +43,13 @@ class RemotePairingTest {
                 assertEquals(listOf("tcPAIRING"), tunnels.closed)
                 val saved = requireNotNull(store.record)
                 assertEquals(RemoteConnection("tcMAIN", "privkey:synthetic-1"), saved.remote)
-                assertEquals(FINGERPRINT, saved.pendingFingerprint)
+                assertEquals(PendingApproval(FINGERPRINT, clock), saved.pending)
 
                 // Pending answers 403 until the owner approves; then the phone connects.
                 tunnels.server.enqueue(MockResponse().setResponseCode(403))
                 tunnels.server.enqueue(MockResponse().setBody("""{"status":"ok"}"""))
                 withTimeout(10_000) { repository.state.first { it is PairingState.Connected } }
-                assertNull(requireNotNull(store.record).pendingFingerprint)
+                assertNull(requireNotNull(store.record).pending)
                 repeat(2) {
                     val health = tunnels.server.takeRequest(5, TimeUnit.SECONDS)!!
                     assertEquals("/secret/api/v1/system/health", health.path)
@@ -99,6 +104,27 @@ class RemotePairingTest {
         }
 
     @Test
+    fun aPhoneTheServerNeverAnswersStopsWaitingWhenTheInviteWindowEnds() =
+        runBlocking {
+            FakeTunnels().use { tunnels ->
+                val store = MemoryCredentials()
+                val repository = readyRepository(store, tunnels, this)
+                val home = SyntheticHttpsServer().also { it.close() }
+                tunnels.server.enqueue(pendingRedemption(home))
+                repository.pair("enzign-audio://pair?addr=tcPAIRING&code=SYNTHETIC", "Friend Phone")
+                assertTrue(repository.state.value is PairingState.AwaitingApproval)
+
+                // Dismissed or expired: the server drops the key, so the bridge answers 502.
+                tunnels.server.dispatcher = Unreachable
+                clock += 24 * 60 * 60 * 1000L
+                val state = withTimeout(10_000) { repository.state.first { it is PairingState.Unpaired } }
+                assertEquals(PairingState.Unpaired(LostConnection.NOT_APPROVED), state)
+                assertNull(store.record)
+                assertTrue("tcMAIN" in tunnels.closed)
+            }
+        }
+
+    @Test
     fun invalidInvitesAreRejectedBeforeAnyTunnel() =
         runBlocking {
             FakeTunnels().use { tunnels ->
@@ -122,7 +148,7 @@ class RemotePairingTest {
         store: MemoryCredentials,
         tunnels: FakeTunnels,
         scope: CoroutineScope,
-    ) = PairingRepository(store, scope, tunnels, approvalPollMillis = 50).also { repository ->
+    ) = PairingRepository(store, scope, tunnels, approvalPollMillis = 50, now = { clock }).also { repository ->
         withTimeout(5_000) { repository.state.first { it != PairingState.Restoring } }
     }
 
@@ -137,4 +163,9 @@ class RemotePairingTest {
     private companion object {
         const val FINGERPRINT = "ABCD-EFGH-IJKL-MNOP"
     }
+}
+
+/** What a dismissed or expired phone gets through the bridge. */
+private object Unreachable : Dispatcher() {
+    override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(502)
 }
