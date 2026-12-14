@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.connection
 
 import com.ensignenterprises.audio.api.apis.LibraryApi
+import com.ensignenterprises.audio.api.apis.ProfilesApi
 import com.ensignenterprises.audio.api.models.LANConnection
 
 internal class DeviceConnection(
@@ -17,4 +18,5 @@ internal class DeviceConnection(
             .joinToString("") { "%02x".format(it) }
     val client by lazy { server.client(credential) { unauthorized(this) } }
     val library: LibraryApi by lazy { server.api(client).createService(LibraryApi::class.java) }
+    val profiles: ProfilesApi by lazy { server.api(client).createService(ProfilesApi::class.java) }
 }

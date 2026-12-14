@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.api.models.Me
+import com.ensignenterprises.audio.profile.PairedProfileRow
 
 @Composable
 internal fun LibraryTabs(
@@ -233,6 +235,7 @@ internal fun SavedShelf(
 internal fun MoreScreen(
     navigate: (Destination) -> Unit,
     forget: () -> Unit,
+    me: Me?,
 ) {
     val sections =
         mapOf(
@@ -241,6 +244,7 @@ internal fun MoreScreen(
             Destination.FAVORITES to Icons.Default.FavoriteBorder,
         )
     LazyColumn {
+        item { PairedProfileRow(me) }
         sections.forEach { (tab, image) ->
             item {
                 Row(

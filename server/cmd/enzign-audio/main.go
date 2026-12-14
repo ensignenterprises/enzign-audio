@@ -1,5 +1,5 @@
-// Command enzign-audio runs the Enzign Archive server. The pair, devices and
-// revoke subcommands administer a running server (ADR 0012).
+// Command enzign-audio runs the Enzign Archive server. The pair, devices,
+// revoke and profile subcommands administer a running server (ADR 0012).
 // import-local-audio plans moving a Local Audio household over (ADR 0013).
 package main
 

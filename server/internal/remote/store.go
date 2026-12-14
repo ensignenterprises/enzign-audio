@@ -55,6 +55,24 @@ func (s store) listDevices(ctx context.Context) ([]Device, error) {
 	return devices, rows.Err()
 }
 
+// profileDevices returns the IDs of the devices paired with a profile.
+func (s store) profileDevices(ctx context.Context, profileID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM devices WHERE profile_id = ? ORDER BY id`, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // deviceByKey returns the device bound to k, or ErrDeviceNotFound.
 func (s store) deviceByKey(ctx context.Context, k key.NodePublic) (Device, error) {
 	return scanDevice(s.db.QueryRowContext(ctx, `SELECT id, profile_id, name, paired_at_ms
