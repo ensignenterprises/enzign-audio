@@ -31,7 +31,15 @@ LIBRARY_ROOTS="music=/library/Music\nspoken=/library/Stories"
 REMOTE=false
 EOF
 
-compose() { docker compose -p enzign-archive-smoke --env-file "$work/.env" -f deploy/compose.yaml "$@"; }
+# Compose prefers exported variables over --env-file, so start from an empty
+# environment: a developer's NAS settings (ENZIGN_DATA, LAN_IP, COMPOSE_FILE
+# and so on) must never reach the smoke test.
+compose() {
+  env -i PATH="$PATH" HOME="$HOME" \
+    ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} ${DOCKER_CONTEXT:+DOCKER_CONTEXT="$DOCKER_CONTEXT"} \
+    ${DOCKER_CONFIG:+DOCKER_CONFIG="$DOCKER_CONFIG"} ${XDG_RUNTIME_DIR:+XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"} \
+    docker compose -p enzign-archive-smoke --env-file "$work/.env" -f deploy/compose.yaml "$@"
+}
 admin() { compose exec -T server curl -fsS --unix-socket /data/admin.sock "$@" </dev/null; }
 cleanup() {
   status=$?
@@ -54,7 +62,8 @@ pairing=$(compose exec -T server enzign-audio pair -profile Owner -home-only)
 link=$(sed -n 's/^Pairing link: //p' <<<"$pairing")
 case "$link" in
   "enzign-audio://pair?addr=https%3A%2F%2F$ip%3A$port&"*) ;;
-  *) echo "pairing link does not advertise https://$ip:$port: $link" >&2; exit 1 ;;
+  # Print only the address: the rest of the link is a live pairing secret.
+  *) echo "pairing link advertises $(sed -n 's/.*[?&]addr=\([^&]*\).*/\1/p' <<<"$link"), want https://$ip:$port" >&2; exit 1 ;;
 esac
 pin=$(sed -n 's/.*[?&]pin=\([^&]*\).*/\1/p' <<<"$link")
 served=$(openssl s_client -connect "$ip:$port" </dev/null 2>/dev/null |
@@ -76,12 +85,18 @@ books=$(admin http://admin/api/v1/library/books | jq '.items | length')
 echo "ok: scan completed with $albums album(s) and $books book(s)"
 
 # FFmpeg must work on the read-only root filesystem: ask for AAC in MP4,
-# which transcodes every music fixture that isn't already AAC.
+# which transcodes every music fixture that isn't already AAC, and probe what
+# came back inside the container (its /tmp is a tmpfs).
 album=$(admin http://admin/api/v1/library/albums | jq -r '.items[0].id')
 transcoded=0
 while IFS=$'\t' read -r codec url; do
-  bytes=$(admin -o /dev/null -w '%{size_download}' "http://admin/api/v1${url#/api/v1}?formats=mp4:aac")
-  [ "$bytes" -gt 1000 ] || { echo "$codec track returned $bytes bytes" >&2; exit 1; }
+  got=$(compose exec -T server sh -c 'curl -fsS --unix-socket /data/admin.sock -o /tmp/smoke.m4a "$1" &&
+    ffprobe -v error -select_streams a:0 -show_entries stream=codec_name:format=format_name -of csv=p=0 /tmp/smoke.m4a;
+    status=$?; rm -f /tmp/smoke.m4a; exit $status' sh "http://admin/api/v1${url#/api/v1}?formats=mp4:aac" </dev/null | tr '\n' ' ')
+  case "$got" in
+    aac*mp4*) ;;
+    *) echo "$codec track came back as: $got (want AAC in MP4)" >&2; exit 1 ;;
+  esac
   [ "$codec" = aac ] || transcoded=$((transcoded + 1))
 done < <(admin "http://admin/api/v1/library/albums/$album" | jq -r '.tracks[] | [.codec, .mediaUrl] | @tsv')
 [ "$transcoded" -gt 0 ] || { echo "no track needed transcoding" >&2; exit 1; }
