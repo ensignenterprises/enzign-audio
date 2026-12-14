@@ -20,6 +20,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
+	"github.com/ensignenterprises/enzign-audio/server/internal/playlists"
 	"github.com/ensignenterprises/enzign-audio/server/internal/profiles"
 	"github.com/ensignenterprises/enzign-audio/server/internal/remote"
 	"github.com/ensignenterprises/enzign-audio/server/internal/system"
@@ -37,6 +38,7 @@ type api struct {
 	*remote.DeviceHandlers
 	*profiles.ProfileHandlers
 	*favorites.FavoriteHandlers
+	*playlists.PlaylistHandlers
 }
 
 var _ apigen.StrictServerInterface = api{}
@@ -89,6 +91,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL),
+		PlaylistHandlers:  playlists.NewHandlers(playlists.New(database, playlistTracks{catalog}), trackURL),
 		DeviceHandlers:    remote.NewHandlers(devices),
 		ProfileHandlers:   profiles.NewHandlers(household, devices),
 		FavoriteHandlers:  favorites.NewHandlers(favorites.New(database, favoriteItems{catalog}), trackURL),

@@ -40,7 +40,8 @@ and the reasons in [decisions/](decisions/).
     and creates `lan_identity`. Its pre-upgrade snapshot preserves the
     existing tailcat pairings and identity for rollback. The seventh flags
     music tracks for regrouping. The eighth records whether each library root
-    came from server settings or an app. The ninth creates `favorites`.
+    came from server settings or an app. The ninth creates `favorites`. The
+    tenth creates `playlists` and `playlist_items`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -98,6 +99,14 @@ and the reasons in [decisions/](decisions/).
     requires the item to be in the library. Deleting a profile deletes its
     favorites. The Android app moves favorites it had saved only on the
     phone to the server once, dropping items no longer in the library.
+  - `internal/playlists` keeps each profile's ordered track lists under
+    `/api/v1/me/playlists`: create, rename, delete, add at a position,
+    remove one item and reorder by item ID. Items store library track IDs
+    with dense positions; the same track can appear twice as separate items.
+    Every edit rewrites the order in one write transaction, so concurrent
+    edits apply one after another. A playlist holds at most 5000 items. A
+    track missing from the library keeps its place without details. Apps play
+    and shuffle the listed tracks themselves.
   - `internal/platform/caller` records who made each request: the local
     administrator, a paired device or an unauthenticated caller.
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS

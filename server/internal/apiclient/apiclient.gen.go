@@ -195,6 +195,9 @@ type RedeemPairingRequest struct {
 	PairingId *string `json:"pairingId,omitempty"`
 }
 
+// PlaylistId defines model for PlaylistId.
+type PlaylistId = string
+
 // DeviceProblem RFC 9457 problem details.
 type DeviceProblem = Problem
 

@@ -35,6 +35,31 @@ internal fun Player.playAlbum(
     play()
 }
 
+/** Plays a playlist's tracks from index, shuffled when asked. */
+internal fun Player.playTracks(
+    tracks: List<LibraryTrack>,
+    index: Int,
+    server: PinnedServer,
+    shuffle: Boolean = false,
+) {
+    require(index in tracks.indices)
+    val items =
+        tracks.map { track ->
+            track.queueItem(server) {
+                setArtist(track.artist)
+                setAlbumTitle(track.collection)
+                setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            }
+        }
+    if (playbackParameters.speed != 1f && isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+        setPlaybackSpeed(1f)
+    }
+    if (isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) shuffleModeEnabled = shuffle
+    setMediaItems(items, index, C.TIME_UNSET)
+    prepare()
+    play()
+}
+
 internal fun Player.playBook(
     detail: LibraryBookDetail,
     index: Int,

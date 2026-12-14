@@ -58,5 +58,20 @@
     <string name="use_this_folder">Use this folder</string>
     <string name="no_subfolders">No folders inside</string>
     <string name="folders_truncated">Only the first 1,000 folders are shown.</string>
+    <string name="new_playlist">New playlist</string>
+    <string name="add_to_playlist">Add to playlist</string>
+    <string name="playlist_unavailable">The playlist could not be loaded or saved. Check the connection.</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="rename">Rename</string>
+    <string name="save">Save</string>
+    <string name="delete_playlist">Delete playlist</string>
+    <string name="track_missing">Missing from the library</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="remove_from_playlist">Remove from playlist</string>
+    <plurals name="track_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
     <string name="favorites_unavailable">Favorites could not be loaded or saved. Check the connection.</string>
 </resources>

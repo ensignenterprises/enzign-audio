@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.api.models.FavoriteKind
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
@@ -45,6 +47,7 @@ import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.favorites.ServerFavorites
 import com.ensignenterprises.audio.playback.playAlbum
 import com.ensignenterprises.audio.playback.playBook
+import com.ensignenterprises.audio.playlists.AddToPlaylistDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -89,7 +92,7 @@ internal fun CollectionDetail(
                         }
                     }
                 }
-                TrackList(entry, tracks, history, favorites, player != null, invalid, play)
+                TrackList(entry, tracks, history, favorites, connection.playlists, player != null, invalid, play)
             }
         }
     }
@@ -102,11 +105,14 @@ private fun TrackList(
     tracks: List<LibraryTrack>,
     history: ListeningHistory,
     favorites: ServerFavorites,
+    playlists: PlaylistsApi,
     enabled: Boolean,
     invalid: Boolean,
     play: (Int, Long) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    var adding by remember { mutableStateOf<String?>(null) }
+    adding?.let { AddToPlaylistDialog(playlists, it) { adding = null } }
     val kind = if (entry.book) FavoriteKind.book else FavoriteKind.album
     val favorite = favorites.contains(kind, entry.id)
     val savedPart = history.resume(entry).first
@@ -137,6 +143,9 @@ private fun TrackList(
                 val liked = favorites.contains(FavoriteKind.track, track.id)
                 IconButton(onClick = { scope.launch { favorites.toggle(FavoriteKind.track, track.id) } }) {
                     FavoriteIcon(liked)
+                }
+                IconButton(onClick = { adding = track.id }) {
+                    Icon(Icons.Default.Add, stringResource(R.string.add_to_playlist))
                 }
             }
             if (entry.book) {

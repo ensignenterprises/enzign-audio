@@ -19,6 +19,7 @@ internal enum class Destination(
     ARTISTS("Artists"),
     FAVORITES("Favorites"),
     FOLDERS("Library folders"),
+    PLAYLISTS("Playlists"),
     READER("Reader"),
 }
 
@@ -51,7 +52,8 @@ internal class LibraryNavigation(
         when {
             selected != null -> selected = null
             page == Destination.READER || page == Destination.SEARCH -> page = previous
-            page == Destination.ARTISTS || page == Destination.FAVORITES || page == Destination.FOLDERS ->
+            page == Destination.ARTISTS || page == Destination.FAVORITES || page == Destination.FOLDERS ||
+                page == Destination.PLAYLISTS ->
                 page = Destination.MORE
             else -> page = Destination.HOME
         }

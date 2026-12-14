@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 
+	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/favorites"
 	"github.com/ensignenterprises/enzign-audio/server/internal/library"
 )
@@ -13,4 +14,12 @@ type favoriteItems struct{ library *library.Service }
 func (a favoriteItems) Items(ctx context.Context, albums, books, tracks []string) (favorites.Items, error) {
 	items, err := a.library.Items(ctx, albums, books, tracks)
 	return favorites.Items(items), err
+}
+
+// playlistTracks gives playlists read access to library tracks.
+type playlistTracks struct{ library *library.Service }
+
+func (a playlistTracks) Tracks(ctx context.Context, ids []string) (map[string]apigen.LibraryTrack, error) {
+	items, err := a.library.Items(ctx, nil, nil, ids)
+	return items.Tracks, err
 }

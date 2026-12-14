@@ -29,6 +29,8 @@ tags:
     description: Household profiles. Admins manage them; every device can read its own.
   - name: favorites
     description: The calling profile's favorite tracks, albums and books.
+  - name: playlists
+    description: The calling profile's ordered track lists.
 paths:
   /system/health:
     get:
@@ -671,6 +673,148 @@ paths:
         "204":
           description: The item is not a favorite.
         "403": {$ref: "#/components/responses/MeProblem"}
+  /me/playlists:
+    get:
+      operationId: listPlaylists
+      tags: [playlists]
+      summary: List the profile's playlists by name
+      description: Requires a paired device.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: All of the profile's playlists.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistList"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+    post:
+      operationId: createPlaylist
+      tags: [playlists]
+      summary: Create a playlist, optionally with tracks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaylistCreate"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: The new playlist.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+  /me/playlists/{playlistId}:
+    parameters:
+      - $ref: "#/components/parameters/PlaylistId"
+    get:
+      operationId: getPlaylist
+      tags: [playlists]
+      summary: Get a playlist and its items in order
+      description: Items whose track is missing from the library are listed without track details.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The playlist.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    patch:
+      operationId: renamePlaylist
+      tags: [playlists]
+      summary: Rename a playlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaylistRename"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The renamed playlist.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Playlist"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    delete:
+      operationId: deletePlaylist
+      tags: [playlists]
+      summary: Delete a playlist
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The playlist was deleted.
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+  /me/playlists/{playlistId}/items:
+    parameters:
+      - $ref: "#/components/parameters/PlaylistId"
+    post:
+      operationId: addPlaylistItems
+      tags: [playlists]
+      summary: Add tracks at a position, or at the end
+      description: Every track must be in the library. A playlist holds at most 5000 items.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaylistAdd"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The playlist after adding.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    put:
+      operationId: reorderPlaylist
+      tags: [playlists]
+      summary: Put the playlist's items in a new order
+      description: itemIds must list every current item exactly once, or the server answers 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaylistOrder"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The playlist in its new order.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+        "409": {$ref: "#/components/responses/MeProblem"}
+  /me/playlists/{playlistId}/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/PlaylistId"
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string}
+    delete:
+      operationId: removePlaylistItem
+      tags: [playlists]
+      summary: Remove one item
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The playlist after removing.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
 components:
   headers:
     MediaAcceptRanges:
@@ -689,6 +833,11 @@ components:
       description: Modification time of the original file as an HTTP date.
       schema: {type: string}
   parameters:
+    PlaylistId:
+      name: playlistId
+      in: path
+      required: true
+      schema: {type: string}
     LibraryLimit:
       name: limit
       in: query
@@ -883,6 +1032,76 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/Favorite"}
+    PlaylistName:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: 1 to 100 characters after trimming, without control characters. Need not be unique.
+    TrackIds:
+      type: array
+      maxItems: 1000
+      items: {type: string, minLength: 1, maxLength: 128}
+    Playlist:
+      type: object
+      required: [id, name, itemCount, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        name: {$ref: "#/components/schemas/PlaylistName"}
+        itemCount: {$ref: "#/components/schemas/LibraryCount"}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    PlaylistItem:
+      type: object
+      required: [id, trackId, addedAt]
+      properties:
+        id:
+          type: string
+          description: Identifies this entry; the same track can appear more than once.
+        trackId: {type: string}
+        addedAt: {type: string, format: date-time}
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+    PlaylistDetail:
+      type: object
+      required: [playlist, items]
+      properties:
+        playlist: {$ref: "#/components/schemas/Playlist"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/PlaylistItem"}
+    PlaylistList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Playlist"}
+    PlaylistCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {$ref: "#/components/schemas/PlaylistName"}
+        trackIds: {$ref: "#/components/schemas/TrackIds"}
+    PlaylistRename:
+      type: object
+      required: [name]
+      properties:
+        name: {$ref: "#/components/schemas/PlaylistName"}
+    PlaylistAdd:
+      type: object
+      required: [trackIds]
+      properties:
+        trackIds: {$ref: "#/components/schemas/TrackIds"}
+        position:
+          type: integer
+          minimum: 0
+          description: Insert before the item at this index. Omitted or past the end appends.
+    PlaylistOrder:
+      type: object
+      required: [itemIds]
+      properties:
+        itemIds:
+          type: array
+          items: {type: string}
     Problem:
       type: object
       description: RFC 9457 problem details.
