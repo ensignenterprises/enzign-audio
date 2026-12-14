@@ -39,7 +39,7 @@ internal fun Player.playAlbum(
 internal fun Player.playTracks(
     tracks: List<LibraryTrack>,
     index: Int,
-    server: PinnedServer,
+    server: PairedOrigin,
     shuffle: Boolean = false,
 ) {
     require(index in tracks.indices)
