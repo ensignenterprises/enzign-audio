@@ -1,0 +1,11 @@
+# Optional: also mount Local Audio's data folder read-only at
+# /import/local-audio, for importing a Local Audio household (ADR 0013).
+# Enable it with COMPOSE_FILE in .env (see .env.example).
+services:
+  server:
+    volumes:
+      - type: bind
+        source: ${LOCAL_AUDIO_DATA:?set LOCAL_AUDIO_DATA in .env}
+        target: /import/local-audio
+        read_only: true
+        bind: {create_host_path: false}
