@@ -45,7 +45,18 @@ const (
 	ErrAdminRequired Error = "the first profile must be an admin"
 	// ErrLastAdmin means the requested change would leave no admin.
 	ErrLastAdmin Error = "cannot remove the last admin"
+	// ErrForbidden means the caller is not an admin.
+	ErrForbidden Error = "an admin is required"
+	// ErrOwnProfile means a device tried to delete the profile it acts for.
+	ErrOwnProfile Error = "a device cannot delete its own profile; use another admin device or the server command"
+	// ErrNoProfile means the caller acts for no profile, as on the admin socket.
+	ErrNoProfile Error = "this caller is not paired with a profile"
 )
+
+// Devices revokes the devices paired with a profile.
+type Devices interface {
+	RevokeProfile(ctx context.Context, profileID string) error
+}
 
 // Service manages profiles without exposing them over HTTP.
 type Service struct{ store store }
@@ -144,6 +155,23 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		}
 		return tx.delete(ctx, id)
 	})
+}
+
+// DeleteWithDevices checks that the profile can be deleted, revokes its
+// devices so open connections close, then deletes the profile and, through
+// foreign keys, everything it owns. If another admin change wins the race
+// after the revoke, the devices stay revoked and the profile stays.
+func (s *Service) DeleteWithDevices(ctx context.Context, id string, devices Devices) error {
+	if _, err := s.store.get(ctx, id); err != nil {
+		return err
+	}
+	if err := s.store.write(ctx, func(tx writeTx) error { return checkAdminRemoval(ctx, tx, id) }); err != nil {
+		return err
+	}
+	if err := devices.RevokeProfile(ctx, id); err != nil {
+		return err
+	}
+	return s.Delete(ctx, id)
 }
 
 // EnsureOwner creates the local admin if there are no profiles yet.
