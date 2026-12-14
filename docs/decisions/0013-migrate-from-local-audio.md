@@ -7,11 +7,12 @@ Date: 2026-12-14
 Local Audio is the server Enzign Archive replaces (roadmap M5). The owner's
 household runs it on a NAS, and moving must not lose anyone's account,
 favorites, playlists or listening progress. The owner runs the move with
-one command on the server machine. This record inventories Local Audio's features
-and proposes what to keep, improve or cut. It maps Local Audio's per-person
-data onto Enzign Archive, decides how sign-in and tracks carry over, and
-lists what we must build first. Facts below come from Local Audio's
-`master` branch (migrations 00001–00022).
+one command on the server machine. This record inventories Local Audio's
+features and records the owner's keep, improve or cut decisions. It maps
+Local Audio's per-person data onto Enzign Archive, decides how sign-in and
+tracks carry over, and orders what we must build before the household
+switches. Facts below come from Local Audio's `master` branch (migrations
+00001–00022).
 
 ### Local Audio at runtime
 | Item | Value |
@@ -60,9 +61,10 @@ IDs through track matching (below).
 | `bookmark` | `position_ms`, `label`, `note` | spoken bookmarks, mapped the same way as progress | Missing (build plan 5) |
 | `play_history` | one row per item, `played_at_ms` (latest play only, no counts) | recents per profile | Missing (build plan 4) |
 | `play_queue` | `items_json` (kind, id, …), `idx`, `position_ms` | Not migrated: a queue is short-lived and the apps rebuild it. | Skip |
-| `book`, `book_revision`, `book_progress`, `book_annotation`, `narration*`, `voice` | Ebooks are stored **inside** the database (content BLOBs), with word-based progress and highlights | Exported to an archive file next to the new database, imported when server-side ebooks land (M5). | Deferred |
-| `learn_attempt`, `learn_settings` | music-practice history | Exported to the same archive only; no target feature yet. | Deferred |
-| `lyrics`, `sound_analysis` | worker output keyed by asset | Not migrated; workers recompute it. | Skip |
+| `book`, `book_revision`, `book_progress`, `book_annotation`, `narration*` | Ebooks are stored **inside** the database (content BLOBs), with word-based progress and highlights | Exported to an archive file next to the new database, imported when server-side ebooks land (after the switch). | Deferred |
+| `voice` (custom) and its files | owner, consent note, reference transcript, `reference.wav`, sample | Copied into the export archive with their files, imported by Voice Lab (after the switch). | Deferred |
+| `learn_attempt`, `learn_settings` | music-practice history | Export archive only. Learn Music is cut. | Archive |
+| `lyrics`, `sound_analysis` | worker output keyed by asset | Not migrated; workers recompute lyrics. | Skip |
 | `guest_block`, `account_access_request`, `user_edit`, organizer tables | admin and library state | Not migrated. Optional report of `user_edit` overrides. | Skip |
 
 ### Track matching
@@ -89,27 +91,31 @@ kind and ID, old root name and `rel_path`, title, and the strategy tried.
 Playlist items that don't match are dropped, and the list keeps its order.
 
 ### How it runs
-- One command on the server machine:
-  `enzign-audio import-local-audio --from <APP_DATA>/app.db` (name to be
-  settled). Enzign Archive's server must be stopped and its library scanned.
-- It opens the old database **read-only**, after copying it with SQLite's
-  backup API so the old server can keep running. Local Audio is never
-  modified, so going back means starting the old container again.
+- Enzign Archive runs in **Docker on the same NAS**, next to Local Audio,
+  with its own Compose project, data folder and port. Both mount the
+  library read-only.
+- One command inside the Enzign Archive container:
+  `enzign-audio import-local-audio --from <path>/app.db` (name to be
+  settled), with Local Audio's data folder mounted read-only. Enzign
+  Archive's server must be stopped and its library scanned.
+- It copies the old database with SQLite's backup API and reads only the
+  copy. **It never stops, writes or deletes anything of Local Audio's.**
 - On the new side it uses the normal snapshot and restore path. All
   imported data goes in one transaction, so a failure leaves nothing
-  behind. It refuses a second run unless given `--replace`.
+  behind. It refuses a second run unless given `--replace`, which is only
+  safe before anyone starts using Enzign Archive.
 - `--dry-run` prints the counts and the unmatched report without writing.
 
 ### Feature parity
 Local Audio's capabilities, taken from its API routes and web UI, compared
 with Enzign Archive's server and Android app on `main`. Parity means the
-same capability in a native app, not the same screens. **Every verdict is a
-proposal for the owner to decide.** Anything that holds household data
-that must carry over is never `cut`, even when its UI is redone.
+same capability in a native app, not the same screens. **The owner
+decided the verdicts on 2026-12-14.** Anything that holds household data
+that must carry over is kept or improved, even when its UI is redone.
 
 Today: **has**, **partial** or **missing**.
 
-| Area | Local Audio feature | Today | Proposed verdict | Reason |
+| Area | Local Audio feature | Today | Verdict | Reason |
 | --- | --- | --- | --- | --- |
 | Accounts | Admin and listener accounts | partial: profiles have no API | keep | Every person keeps their own data (member role). |
 | Accounts | Password sign-in, sessions, CSRF, backoff | has, better: QR pairing | improve | Pairing replaces passwords and works away from home. |
@@ -141,31 +147,92 @@ Today: **has**, **partial** or **missing**.
 | Your data | Spoken progress, finished, hidden | partial: on the device only | improve | Sync on the server across devices. Migrated. |
 | Your data | Spoken bookmarks with label and note | missing | keep | Migrated. |
 | Your data | Recents (play history) | missing | keep | Home screen "continue". Migrated. |
-| Books | Upload and read TXT, EPUB, PDF in the browser | partial: TXT on the device only | improve | Books stored on the server, native EPUB reader (roadmap M5). |
-| Books | Reader progress, bookmarks, highlights, notes | partial: on the device only | keep | Migrated from the export archive. |
-| Books | GPU narration jobs, read-along sync | missing | keep | Core of the vision ("ebooks with narration"). |
-| Books | Pronunciation overrides | missing | keep | On the roadmap. Needed for narration of names. |
-| Books | Live narration (Kokoro on the NAS, device voices as fallback) | missing | improve | On-device text-to-speech first, a server voice as an option. |
-| Books | Voice Lab: custom cloned voices | missing | cut | Complex, raises consent questions, one person uses it. Revisit after narration ships. |
-| Lyrics | Karaoke lyrics from a GPU worker | missing | keep | In the vision. Rebuilt on the worker protocol (ADR 0008). |
+| Books | Upload and read TXT, EPUB, PDF in the browser | partial: TXT on the device only | improve | Books stored on the server, native EPUB reader. After the switch. |
+| Books | Reader progress, bookmarks, highlights, notes | partial: on the device only | keep | Migrated from the export archive. After the switch. |
+| Books | GPU narration jobs, read-along sync | missing | keep | Core of the vision ("ebooks with narration"). After the switch. |
+| Books | Pronunciation overrides | missing | keep | Needed for narration of names. After the switch. |
+| Books | Live narration (Kokoro on the NAS, device voices as fallback) | missing | improve | On-device text-to-speech first. After the switch. |
+| Books | Voice Lab: own and AI voices for owned books | missing | improve | Generate on the person's phone or PC, not the NAS or a browser. See [Voice Lab](#voice-lab). |
+| Lyrics | Karaoke lyrics from a GPU worker | missing | keep | In the vision. Rebuilt on the worker protocol (ADR 0008). After the switch. |
 | Workers | Send to PC, PC jobs and runners pages | missing | improve | Workers pull jobs themselves (ADR 0008). Admins see status only. |
 | Admin | Scan now, scan interval, scan status | partial: startup scan and API | keep | Needed for new music. |
 | Admin | Edit metadata and covers (stored as overrides) | missing | keep | Fixes bad tags without writing to files. |
-| Admin | Organizer: import proposals, quarantine, file moves | missing | cut | Writing into the library is the riskiest code. Owners can organize files themselves. |
+| Admin | Organizer: import proposals, quarantine, file moves | missing | cut | Writing into the library is the riskiest code. Owners organize files themselves. |
 | Admin | Duplicate report (SHA-256) | missing | keep | Report only. |
 | Admin | Privacy diagnostics page | partial: CI outbound test | cut | The server makes no outbound calls by design, and CI proves it. |
 | Admin | AI Lab benchmark | n/a | cut | Development tool, not a product feature. |
-| Learn | Learn Music lessons, practice history | missing | keep (data only) | Saved in the export archive. Rebuilding it is an open question. |
+| Learn | Learn Music lessons, practice history | missing | cut | History is kept in the export archive only. |
 | Ops | Live updates over SSE | n/a | cut | Native apps refresh on demand. Scan progress already polls. |
 | Ops | Health, request log, pre-migration backups | has | keep | Already there. |
-| Ops | NAS install wizard and updates | missing | improve | Signed, staged updates (ADR 0007). Needs `deploy/`. |
+| Ops | NAS install wizard and updates | missing | improve | Docker on the NAS. Signed, staged updates (ADR 0007). Needs `deploy/`. |
 | Reach | Home network only | has, better: tailcat | keep | Works away from home. |
 
+### Voice Lab
+The owner wants people to hear books they own read in their own voice or
+in other AI voices. Local Audio did this on a GPU PC driven from a web
+page. Enzign Archive does it in the native apps, on the person's own
+device. The NAS only stores and serves the results.
+
+**Where generation runs.** Local Audio's engine spike measured the cloning
+models at 5–8 GB of GPU memory and 0.25–2.4× real time on a desktop GPU.
+That is out of reach for phones, so:
+
+| Device | Does | Why |
+| --- | --- | --- |
+| Phone (Android, iOS) | Records the voice sample and the consent statement. Plays stock AI voices live while reading. Short previews (one paragraph) of a cloned voice where the phone can manage it. | Small text-to-speech models (about 80 M parameters, for example Kokoro) run near real time on recent phones. Cloning models don't fit. |
+| PC (desktop app) | Generates whole books in a cloned or stock voice, chapter by chapter. Can be paused and resumed. Uploads finished audio and word timings to the server for that profile. | Has the GPU or CPU time. The audio then plays on every device without the PC. |
+| Server (NAS) | Stores voices, consent records and generated audio, and serves them. Doesn't generate. | NAS CPUs are too slow, and generation stays on the person's devices. |
+
+**Models and runtimes.** Engines are pinned by revision and their licenses
+are checked again when adopted. Nothing GPL is linked into what we ship
+(AGENTS.md non-negotiable 5).
+
+| Candidate | Use | License (model weights) | Note |
+| --- | --- | --- | --- |
+| Kokoro-82M | Stock voices, live narration on phone and PC | Apache-2.0 | Many phonemizers fall back to espeak-ng (GPL-3.0). Use a non-GPL phonemizer or run espeak-ng as a separate process. |
+| Qwen3-TTS 0.6B / 1.7B Base | Cloning on PC | Apache-2.0 | Best word accuracy in the spike. Slower than real time. |
+| Chatterbox, Chatterbox Turbo | Cloning on PC | MIT | Faster than real time, about 7 GB GPU memory. Has a built-in watermark. |
+| F5-TTS v1 | Not used | CC-BY-NC-4.0 | Non-commercial weights don't fit Apache-2.0 distribution. |
+| XTTS-v2 | Not used | Coqui Public Model License | Non-commercial. |
+| Runtimes | ONNX Runtime (MIT), sherpa-onnx (Apache-2.0) on phones. ONNX Runtime or PyTorch (BSD) on PC. Core ML on Apple devices. | | Models download on the device. They are not bundled in the app. |
+
+**Storage.** A voice is a reference recording (about 10–30 s WAV), its
+transcript, the engine and revision, and the consent recording. Generated
+books are AAC at about 64 kbit/s, roughly 30 MB per hour of audio, with
+word timings. All of it lives in the server's data folder under the
+owning profile, and is counted and listed per profile so the owner can
+see and delete it.
+
+**Consent safeguards.**
+- A person can clone **only their own voice**. They record it on their own
+  paired device, together with a short consent statement read aloud. The
+  server keeps the statement with the voice and checks that both
+  recordings come from the same speaker. Without that, the voice isn't
+  created.
+- A cloned voice **belongs to one profile**. Admins can't create, use or
+  export one for someone else.
+- Sharing a voice with another profile needs the owner's explicit grant
+  for each profile, and the owner can revoke it at any time. Without a
+  grant, other profiles don't see the voice.
+- **Deleting a voice** removes the reference recording, the consent
+  recording and model state from the server and devices. The owner chooses
+  whether audio already generated with it is kept or deleted.
+- Voices and generated audio never leave the person's devices and server
+  (ADR 0009). They are never uploaded to a cloud model.
+- Custom voices imported from Local Audio stay disabled until their owner
+  records the consent statement in Enzign Archive.
+
+**When.** After the switch, following server-side ebooks and narration. It
+holds no data that blocks the switch (old voices wait in the export
+archive). It needs the narration pipeline, and for whole books it needs
+the desktop app.
+
 ### Build plan
-Only `keep` and `improve` items, ordered so the household can switch once
-the last PR before the import lands. Each item is one draft PR unless it
-says otherwise. Size: S < 300 lines, M 300–1,000, L > 1,000 (handwritten,
-tests included).
+Only `keep` and `improve` items. Each item is one draft PR unless it says
+otherwise. Size: S < 300 lines, M 300–1,000, L > 1,000 (handwritten, tests
+included).
+
+**Before the switch**
 
 | # | PR | Size |
 | --- | --- | --- |
@@ -179,28 +246,40 @@ tests included).
 | 8 | Covers: serve embedded and sidecar art, with generated fallback | M |
 | 9 | Loudness levelling: measure during scans, apply gain in the player | M |
 | 10 | Library admin: scan interval and status in the app, metadata and cover overrides, duplicate report, transcode cache cap | M |
-| 11 | Worker protocol (`api/worker/`) and worker status for admins | L |
-| 12 | Lyrics and karaoke with the first GPU worker | L |
-| 13 | Server-side ebooks: import TXT, EPUB and PDF, native reader, progress and annotations synced | L, two PRs |
-| 14 | Narration: GPU jobs, read-along sync, pronunciation overrides, on-device live narration | L, two PRs |
-| 15 | Importer, part 1: read-only Local Audio reader (synthetic fixture databases) and track matcher with the unmatched report | M |
-| 16 | Importer, part 2: `import-local-audio` with dry run, one transaction, refusal to rerun, and loading the export archive into ebooks | M |
-| 17 | NAS install files (`deploy/`, Compose for UGOS) and a runbook in `architecture.md` | M |
-| — | Cutover: dry run, import, pair each person, keep Local Audio stopped but intact for 30 days, then retire it | owner |
+| 11 | Importer, part 1: read-only Local Audio reader (synthetic fixture databases) and track matcher with the unmatched report | M |
+| 12 | Importer, part 2: `import-local-audio` with dry run, one transaction, refusal to rerun, and the export archive (ebooks, voices, learn history) | M |
+| 13 | Docker on the NAS: image, Compose next to Local Audio (own project, port and data folder), runbook in `architecture.md` | M |
+| — | Cutover (owner): dry run, import, pair each person. Local Audio keeps running beside it. Nothing in this plan stops or deletes it. The owner retires it by hand later. | owner |
+
+**After the switch**
+
+| # | PR | Size |
+| --- | --- | --- |
+| 14 | Worker protocol (`api/worker/`) and worker status for admins | L |
+| 15 | Lyrics and karaoke with the first GPU worker | L |
+| 16 | Server-side ebooks: import TXT, EPUB and PDF, native reader, progress and annotations synced, ebooks loaded from the export archive | L, two PRs |
+| 17 | Narration: GPU jobs, read-along sync, pronunciation overrides, on-device live narration | L, two PRs |
+| 18 | Voice Lab, part 1: voices and consent records on the server, ownership, sharing grants, deletion, import of old voices (disabled) | M |
+| 19 | Voice Lab, part 2: recording and consent on phones, stock and preview voices on the device | L |
+| 20 | Voice Lab, part 3: whole-book generation in the desktop app, uploading audio and timings | L |
 
 PRs 1–4 come first because every later screen and the importer depend on
-them. PRs 11–14 are the long pole. If the owner accepts deferring ebooks or
-lyrics until after the switch, PRs 15–17 can follow PR 10 directly.
+them.
 
 ## Consequences
 - Nobody types a password again. Each person scans one QR instead.
 - Per-person features are built for every household, not only for the
   migration. The importer only fills them.
-- Proposed cuts remove about a third of Local Audio's surface: guest mode,
-  the organizer, similar songs, Voice Lab, AI Lab, privacy diagnostics,
-  keyboard shortcuts and SSE. None of them holds data that has to carry over.
-- Ebooks and learn-music history wait for their features, so the archive
-  file must be kept until then.
+- The cuts (guest mode, the organizer, similar songs, AI Lab, privacy
+  diagnostics, keyboard shortcuts, SSE, Learn Music) remove about a third
+  of Local Audio's surface. None of them holds data that has to carry over
+  beyond the export archive.
+- Ebooks, custom voices and learn history wait in the export archive, so
+  that file must be kept until their features import it.
+- Listening done in Local Audio after the import is not carried over.
+  People should move to Enzign Archive once it has been imported.
+- Voice Lab needs model downloads on the person's device, and the desktop
+  app for whole books.
 - The importer must follow Local Audio's schema as of migration 00022. A
   newer source database is refused.
 
@@ -210,16 +289,4 @@ lyrics until after the switch, PRs 15–17 can follow PR 10 directly.
 2. Which accounts are real people? Should the shared listener account
    (`LOCAL_AUDIO_LISTENER_USER`, for example "Family") become one profile,
    or be merged into someone's?
-3. Do ebooks in Local Audio (reader progress, highlights, narrations) need
-   to carry over before you retire it, or can they wait for M5 ebooks?
-4. Will Enzign Archive run in Docker on the NAS, like Local Audio, or as a
-   native binary?
-5. Keep Local Audio running in parallel for a while, or switch in one
-   evening?
-6. Do you accept the proposed cuts (guest mode, the file-moving organizer,
-   similar songs and style categories, Voice Lab, AI Lab, privacy
-   diagnostics page, keyboard shortcuts, SSE live updates)?
-7. Must ebooks with narration and lyrics reach parity before the switch, or
-   may they follow it? That decides whether PRs 11–14 block the cutover.
-8. Is Learn Music wanted in Enzign Archive, or should its history only be
-   kept in the export archive?
+3. Which port should Enzign Archive use on the NAS beside Local Audio's 4533?
