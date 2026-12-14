@@ -323,3 +323,63 @@ func TestWriteExportsTrackBookmarksOnlyAfterCommit(t *testing.T) {
 		t.Errorf("bookmarks = %+v, want %+v among them", export.Bookmarks, want)
 	}
 }
+
+func TestWriteNeverPushesOutExistingRecents(t *testing.T) {
+	database := serverDB(t)
+	if _, err := database.Exec(`
+INSERT INTO profiles (id, display_name, name_key, role, created_at_ms, updated_at_ms) VALUES ('p-rain', 'Rain', 'rain', 'admin', 1, 1);
+INSERT INTO recents (profile_id, kind, item_id, played_at_ms) VALUES ('p-rain', 'track', 'old1', 1), ('p-rain', 'track', 'old2', 2)`); err != nil {
+		t.Fatal(err)
+	}
+	opts := writeOpts(t)
+	opts.MaxRecents = 2
+	person := Person{Account: Account{Name: "Rain", Admin: true}, Recents: []Recent{
+		{Target{Kind: TargetTrack, ID: "new"}, 100}, {Target{Kind: TargetTrack, ID: "old1"}, 50},
+	}}
+	written, err := Write(context.Background(), database, Plan{People: []Person{person}}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := written[0]; w.Recents != 1 || w.Dropped != 1 {
+		t.Errorf("written = %+v, want old1 updated and the new recent left out", w)
+	}
+	want := []string{"old1|50", "old2|2"}
+	if got := rows(t, database, `item_id, played_at_ms FROM recents ORDER BY item_id`); !reflect.DeepEqual(got, want) {
+		t.Errorf("recents = %v, want %v", got, want)
+	}
+}
+
+func TestWriteBookmarkStagingFailures(t *testing.T) {
+	h := newHousehold(t, SchemaVersion)
+	p := plan(t, h, Options{})
+
+	// A staging file from an earlier run is left alone.
+	opts := writeOpts(t)
+	sentinel := opts.BookmarksPath + ".partial"
+	if err := os.WriteFile(sentinel, []byte("earlier"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(context.Background(), serverDB(t), p, opts); err == nil {
+		t.Error("Write overwrote an earlier staging file")
+	}
+	if data, _ := os.ReadFile(sentinel); string(data) != "earlier" {
+		t.Errorf("staging file = %q, want the earlier one kept", data)
+	}
+
+	// A failure after staging removes the staged export.
+	database := serverDB(t)
+	if _, err := database.Exec(`CREATE TRIGGER no_marker BEFORE INSERT ON server_meta
+		BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	opts = writeOpts(t)
+	if _, err := Write(context.Background(), database, p, opts); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("err = %v, want the marker failure", err)
+	}
+	if matches, _ := filepath.Glob(opts.BookmarksPath + "*"); len(matches) != 0 {
+		t.Errorf("a failed import left %v", matches)
+	}
+	if got := rows(t, database, `count(*) FROM profiles`); !reflect.DeepEqual(got, []string{"0"}) {
+		t.Errorf("profiles after a failed import = %v", got)
+	}
+}

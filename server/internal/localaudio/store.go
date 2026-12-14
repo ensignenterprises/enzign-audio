@@ -323,35 +323,24 @@ func (s sink) progress(ctx context.Context, profileID string, r progressRow) (in
 	return !existed, n == 1, err
 }
 
-// recent records a play, keeping the later time. inserted means the
-// profile had no recent for the item.
-func (s sink) recent(ctx context.Context, profileID, kind, itemID string, playedAtMS int64) (inserted bool, err error) {
+// recent records a play. A recent the profile has keeps the later time; a
+// new one is added only when mayInsert. kept means the profile now has it.
+func (s sink) recent(ctx context.Context, profileID, kind, itemID string, playedAtMS int64, mayInsert bool) (inserted, kept bool, err error) {
 	existed, err := s.exists(ctx, `SELECT EXISTS (SELECT 1 FROM recents WHERE profile_id = ? AND kind = ? AND item_id = ?)`,
 		profileID, kind, itemID)
-	if err != nil {
-		return false, err
+	if err != nil || (!existed && !mayInsert) {
+		return false, false, err
 	}
 	_, err = s.tx.ExecContext(ctx, `INSERT INTO recents (profile_id, kind, item_id, played_at_ms) VALUES (?, ?, ?, ?)
 		ON CONFLICT DO UPDATE SET played_at_ms = max(played_at_ms, excluded.played_at_ms)`, profileID, kind, itemID, playedAtMS)
-	return !existed, err
+	return !existed, err == nil, err
 }
 
-// trimRecents keeps a profile's newest keep recents, as the server does.
-func (s sink) trimRecents(ctx context.Context, profileID string, keep int) error {
-	_, err := s.tx.ExecContext(ctx, `DELETE FROM recents WHERE profile_id = ?1 AND (kind, item_id) NOT IN
-		(SELECT kind, item_id FROM recents WHERE profile_id = ?1 ORDER BY played_at_ms DESC, kind, item_id LIMIT ?2)`,
-		profileID, keep)
-	return err
-}
-
-// countRecents counts how many of keys the profile has as recents.
-func (s sink) countRecents(ctx context.Context, profileID string, keys []rowKey) (n int, err error) {
-	list, err := json.Marshal(keys)
-	if err != nil {
-		return 0, err
-	}
-	err = s.tx.QueryRowContext(ctx, `SELECT count(*) FROM recents WHERE profile_id = ?`+keyed, profileID, string(list)).Scan(&n)
-	return n, err
+// recentRoom is how many recents a profile can gain before reaching limit.
+func (s sink) recentRoom(ctx context.Context, profileID string, limit int) (int, error) {
+	var n int
+	err := s.tx.QueryRowContext(ctx, `SELECT count(*) FROM recents WHERE profile_id = ?`, profileID).Scan(&n)
+	return max(0, limit-n), err
 }
 
 // Imported reports whether database already holds a Local Audio import.
