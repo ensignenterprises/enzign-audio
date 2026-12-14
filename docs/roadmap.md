@@ -54,6 +54,7 @@ Android (Linux runners only):
 - [x] Audiobook queues, chapter seeks, speed controls and device-local resume
 - [x] Local UTF-8 bookshelf, animated preview, chapter reader and saved positions
 - [x] First-run library folder setup and Library folders settings for admins
+- [x] First-run welcome page: connect, read books on the phone, install link
 - [ ] Samsung proof on home Wi-Fi: QR pairing, browsing, play and seek, lock screen, relaunch and battery
 - [ ] Emulator tests in CI on Linux
 
@@ -88,7 +89,7 @@ Then:
 - [ ] Updater helper for Docker Compose installs, with snapshot and automatic rollback
 - [ ] In-app Update: app only, or app and server
 - [ ] Store pipelines: App Store submission from the TestFlight pipeline, Play internal, beta and production tracks, desktop feeds
-- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI
+- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI (draft Play icon, feature graphic and copy are in `apps/android/store/`)
 
 ## M5: Port Local Audio features
 Reach parity with Local Audio, then move the owner's household over. The

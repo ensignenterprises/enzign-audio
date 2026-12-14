@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.pairing
 
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,12 +43,7 @@ internal fun PairingScreen(
         }
     val prompt = stringResource(R.string.scan_prompt)
     val error =
-        progress.error ?: R.string.paste_empty.takeIf { pasteEmpty } ?: when (reason) {
-            LostConnection.REVOKED -> R.string.pairing_revoked
-            LostConnection.STORAGE -> R.string.pairing_storage
-            LostConnection.NOT_APPROVED -> R.string.pairing_not_approved
-            null -> null
-        }
+        progress.error ?: R.string.paste_empty.takeIf { pasteEmpty } ?: reason?.message
     PairingPanel(
         busy = progress.busy,
         message = error?.let { stringResource(it) },
@@ -77,6 +73,16 @@ internal fun PairingScreen(
         },
     )
 }
+
+/** The notice that explains why the phone is no longer paired. */
+@get:StringRes
+internal val LostConnection.message: Int
+    get() =
+        when (this) {
+            LostConnection.REVOKED -> R.string.pairing_revoked
+            LostConnection.STORAGE -> R.string.pairing_storage
+            LostConnection.NOT_APPROVED -> R.string.pairing_not_approved
+        }
 
 @Composable
 internal fun PairingPanel(
