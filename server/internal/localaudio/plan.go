@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"golang.org/x/text/cases"
 )
 
 // Target kinds in this server's library.
@@ -136,12 +134,15 @@ func selectPeople(accounts []Account, names []string) ([]Account, error) {
 	if len(names) == 0 {
 		return accounts, nil
 	}
-	fold := cases.Fold()
 	var out []Account
 	for _, name := range names {
-		i := slices.IndexFunc(accounts, func(a Account) bool {
-			return fold.String(a.Name) == fold.String(strings.TrimSpace(name))
-		})
+		name = strings.TrimSpace(name)
+		// Exact first; then ASCII-only case folding, like Local Audio's
+		// NOCASE usernames, so two names that differ beyond ASCII never mix.
+		i := slices.IndexFunc(accounts, func(a Account) bool { return a.Name == name })
+		if i < 0 {
+			i = slices.IndexFunc(accounts, func(a Account) bool { return asciiFold(a.Name) == asciiFold(name) })
+		}
 		if i < 0 {
 			known := make([]string, len(accounts))
 			for j, a := range accounts {
@@ -259,8 +260,8 @@ func (r *resolver) position(acct Account, what string, it item, positionMS int64
 	for i, p := range parts {
 		if positionMS < p.GlobalEndMS || i == len(parts)-1 {
 			track, _, found := r.m.track(p.AssetID)
-			if !found {
-				r.miss(acct, what, it, p.AssetID, "the part at this position has no matching file")
+			if !found || track.BookID != t.ID {
+				r.miss(acct, what, it, p.AssetID, "the part at this position has no matching file in the same book")
 				return Target{}, false
 			}
 			t.TrackID = track.ID
@@ -314,6 +315,15 @@ func (r *resolver) title(it item) string {
 		return r.snap.RecordingTags[it.ID].Title
 	}
 	return r.snap.Titles[it]
+}
+
+func asciiFold(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // mostCommon returns the most frequent value, the earliest on ties.

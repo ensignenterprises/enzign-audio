@@ -62,35 +62,38 @@ type matcher struct {
 // fallback never claims a track another file matches exactly.
 func match(snap *snapshot, tracks []Track, mounts []Mount, hash func(string) (string, error)) *matcher {
 	m := &matcher{byAsset: map[string]matched{}, used: map[string]bool{}, hash: hash, sums: map[string]string{}}
+	fold := cases.Fold()
 	roots := map[string]string{}
 	for _, r := range snap.Roots {
-		roots[r.ID] = mapPath(r.Path, mounts)
+		roots[r.ID] = r.Path
 	}
-	byPath := map[string]*Track{}
+	byPath := map[string][]*Track{}
 	bySize := map[int64][]*Track{}
 	byTags := map[string][]*Track{}
 	for i := range tracks {
 		t := &tracks[i]
-		byPath[filepath.Clean(t.Path)] = t
+		p := filepath.Clean(t.Path)
+		byPath[p] = append(byPath[p], t)
 		bySize[t.Size] = append(bySize[t.Size], t)
-		byTags[tagKey(t.Title, t.Artist, t.Collection)] = append(byTags[tagKey(t.Title, t.Artist, t.Collection)], t)
+		k := tagKey(fold, t.Title, t.Artist, t.Collection)
+		byTags[k] = append(byTags[k], t)
 	}
 	for _, a := range snap.Assets {
 		base, ok := roots[a.RootID]
 		if !ok {
 			continue
 		}
-		if t := byPath[filepath.Join(base, filepath.FromSlash(a.RelPath))]; t != nil && !m.used[t.ID] {
-			m.claim(a.ID, t, ByPath)
-		}
+		// Map the whole path, so a mount for a folder inside the root wins.
+		candidates := byPath[mapPath(path.Join(base, a.RelPath), mounts)]
+		m.unique(a.ID, ByPath, candidates, func(t *Track) (bool, bool) { return len(candidates) == 1 || kindFits(a, t), true })
 	}
 	for _, a := range snap.Assets {
 		if _, done := m.byAsset[a.ID]; done || a.SHA256 == "" {
 			continue
 		}
-		m.unique(a.ID, ByContent, bySize[a.Size], func(t *Track) bool {
+		m.unique(a.ID, ByContent, bySize[a.Size], func(t *Track) (bool, bool) {
 			sum, err := m.hashOf(t)
-			return err == nil && strings.EqualFold(sum, a.SHA256)
+			return err == nil && strings.EqualFold(sum, a.SHA256), err == nil
 		})
 	}
 	for _, a := range snap.Assets {
@@ -106,9 +109,9 @@ func match(snap *snapshot, tracks []Track, mounts []Mount, hash func(string) (st
 		if duration == 0 {
 			duration = tg.DurationMS
 		}
-		m.unique(a.ID, ByTags, byTags[tagKey(tg.Title, tg.Artist, tg.Album)], func(t *Track) bool {
+		m.unique(a.ID, ByTags, byTags[tagKey(fold, tg.Title, tg.Artist, tg.Album)], func(t *Track) (bool, bool) {
 			d := t.DurationMS - duration
-			return d >= -tagSlack && d <= tagSlack
+			return d >= -tagSlack && d <= tagSlack, true
 		})
 	}
 	return m
@@ -119,11 +122,20 @@ func (m *matcher) claim(assetID string, t *Track, method Method) {
 	m.used[t.ID] = true
 }
 
-// unique claims the only unused candidate that fits.
-func (m *matcher) unique(assetID string, method Method, candidates []*Track, fits func(*Track) bool) {
+// unique claims the only unused candidate that fits. A candidate that
+// can't be checked (known false) makes the match unsafe, so nothing is
+// claimed.
+func (m *matcher) unique(assetID string, method Method, candidates []*Track, fits func(*Track) (ok, known bool)) {
 	var found *Track
 	for _, t := range candidates {
-		if m.used[t.ID] || !fits(t) {
+		if m.used[t.ID] {
+			continue
+		}
+		ok, known := fits(t)
+		if !known {
+			return
+		}
+		if !ok {
 			continue
 		}
 		if found != nil {
@@ -169,9 +181,19 @@ func mapPath(p string, mounts []Mount) string {
 	return filepath.Join(best.To, filepath.FromSlash(strings.TrimPrefix(p, best.From)))
 }
 
-var fold = cases.Fold()
+// kindFits picks between two index entries for the same file (one file
+// under two roots): music goes to the album track, spoken to the book track.
+func kindFits(a asset, t *Track) bool {
+	switch a.MediaKind {
+	case "spoken":
+		return t.BookID != ""
+	case "music":
+		return t.AlbumID != ""
+	}
+	return true
+}
 
-func tagKey(title, artist, album string) string {
+func tagKey(fold cases.Caser, title, artist, album string) string {
 	norm := func(s string) string { return strings.Join(strings.Fields(fold.String(s)), " ") }
 	return norm(title) + "\x00" + norm(artist) + "\x00" + norm(album)
 }

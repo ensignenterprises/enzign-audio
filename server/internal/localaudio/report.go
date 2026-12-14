@@ -72,8 +72,9 @@ func suggestRoots(snap *snapshot, mounts []Mount) []RootSuggestion {
 	return out
 }
 
-// WriteSummary prints the plan for the owner. It names accounts and counts,
-// never titles or paths (those go to the private report file).
+// WriteSummary prints the plan to the owner's terminal: account names,
+// counts and suggested library folders. Titles and file paths go only to
+// the private report file. It is never logged.
 func WriteSummary(w io.Writer, p Plan) error {
 	b := &strings.Builder{}
 	fmt.Fprintf(b, "Local Audio accounts (%d):\n", len(p.Accounts))

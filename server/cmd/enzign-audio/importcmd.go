@@ -49,9 +49,9 @@ func runImportLocalAudio(args []string, getenv func(string) string, out io.Write
 	if !*dryRun {
 		return errors.New("this version only plans an import: run it with -dry-run")
 	}
-	database, err := db.Open(filepath.Join(*dataDir, "enzign-audio.db"))
+	database, err := db.OpenCurrent(filepath.Join(*dataDir, "enzign-audio.db"))
 	if err != nil {
-		return fmt.Errorf("open this server's database (stop the server first): %w", err)
+		return fmt.Errorf("open this server's database (stop the server first; it must have run once): %w", err)
 	}
 	defer func() { _ = database.Close() }()
 	var names []string
