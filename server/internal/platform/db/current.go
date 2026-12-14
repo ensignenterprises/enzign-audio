@@ -54,12 +54,9 @@ func openCurrent(path string, writable bool) (_ *DB, retErr error) {
 	if _, err := os.Lstat(installMarker(path)); !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w: a database replacement is pending", ErrNotCurrent)
 	}
-	var pool *sql.DB
-	if writable {
-		pool, err = writablePool(path)
-	} else {
-		pool, err = OpenForeign(context.Background(), path)
-	}
+	// Check the schema read-only first, so a database that isn't this
+	// server's is never opened for writing (which could switch its journal).
+	pool, err := OpenForeign(context.Background(), path)
 	if err != nil {
 		return nil, err
 	}
@@ -68,20 +65,37 @@ func openCurrent(path string, writable bool) (_ *DB, retErr error) {
 			retErr = errors.Join(retErr, pool.Close())
 		}
 	}()
+	if err := checkVersion(pool); err != nil {
+		return nil, err
+	}
+	if writable {
+		if err := pool.Close(); err != nil {
+			return nil, err
+		}
+		if pool, err = writablePool(path); err != nil {
+			return nil, err
+		}
+	}
+	return &DB{DB: pool, lock: lock}, nil
+}
+
+// checkVersion refuses a database on another schema version than this
+// server's newest migration.
+func checkVersion(pool *sql.DB) error {
 	target, err := latestVersion()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var current int64
 	if err := pool.QueryRowContext(ctx, `SELECT coalesce(max(version_id), 0) FROM `+versionTable+` WHERE is_applied = 1`).Scan(&current); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNotCurrent, err)
+		return fmt.Errorf("%w: %w", ErrNotCurrent, err)
 	}
 	if current != target {
-		return nil, fmt.Errorf("%w: schema version %d, this server needs %d", ErrNotCurrent, current, target)
+		return fmt.Errorf("%w: schema version %d, this server needs %d", ErrNotCurrent, current, target)
 	}
-	return &DB{DB: pool, lock: lock}, nil
+	return nil
 }
 
 // latestVersion is the number of the newest embedded migration.
@@ -117,14 +131,21 @@ func writablePool(path string) (*sql.DB, error) {
 }
 
 // Snapshot writes a consistent copy of the database to dest, readable only
-// by the server's user. dest must not exist.
-func (d *DB) Snapshot(ctx context.Context, dest string) error {
-	if _, err := d.ExecContext(ctx, "VACUUM INTO ?", dest); err != nil {
-		return err
-	}
-	f, err := os.Open(dest) //nolint:gosec // a path the caller chose
+// by the server's user. dest must not exist: it is created exclusively
+// first, because SQLite would otherwise write into an existing empty file.
+func (d *DB) Snapshot(ctx context.Context, dest string) (retErr error) {
+	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // a path the caller chose
 	if err != nil {
 		return err
 	}
-	return errors.Join(os.Chmod(dest, 0o600), f.Sync(), f.Close(), syncDirectory(filepath.Dir(dest)))
+	defer func() {
+		retErr = errors.Join(retErr, f.Close())
+		if retErr != nil {
+			_ = os.Remove(dest)
+		}
+	}()
+	if _, err := d.ExecContext(ctx, "VACUUM INTO ?", dest); err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), syncDirectory(filepath.Dir(dest)))
 }

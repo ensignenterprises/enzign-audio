@@ -22,10 +22,16 @@ var ErrAlreadyImported = errors.New("localaudio: this server already holds a Loc
 // ErrSameProfile means two selected accounts would share one profile.
 var ErrSameProfile = errors.New("localaudio: two accounts would become the same profile")
 
+// ErrReplaceNarrower means -replace would drop people an earlier import
+// carried over.
+var ErrReplaceNarrower = errors.New("localaudio: the earlier import carried over people this run doesn't select; " +
+	"select the same people with -people to replace it")
+
 // Profiles creates or reuses the profile an account becomes, inside the
-// import's transaction. An existing admin is never demoted.
+// import's transaction. An existing admin is never demoted, so admin reports
+// the profile's role after the call.
 type Profiles interface {
-	Ensure(ctx context.Context, tx *db.Tx, name string, admin bool, createdAtMS int64) (id string, created bool, err error)
+	Ensure(ctx context.Context, tx *db.Tx, name string, admin bool, createdAtMS int64) (id string, isAdmin, created bool, err error)
 }
 
 // Library is what writing needs from this server's library.
@@ -36,36 +42,40 @@ type Library struct {
 
 // WriteOptions configure Write.
 type WriteOptions struct {
-	// Replace clears the data of the profiles a previous import wrote to,
-	// then imports again. Profiles and their paired devices stay.
+	// Replace deletes the rows an earlier import inserted, then imports
+	// again. Profiles, their devices and rows they had before stay.
 	Replace          bool
 	Profiles         Profiles
 	Library          Library
 	MaxPlaylistItems int
 	MaxRecents       int
 	// BookmarksPath receives the spoken bookmarks, which this server can't
-	// store yet, as part of the export archive.
+	// store yet, as part of the export archive. It appears only after the
+	// import commits.
 	BookmarksPath string
 }
 
-// Written is what Write stored for one person.
+// Written is what Write stored for one person. Counts are rows the person
+// has from the import afterwards: a newer position or favorite they already
+// had counts, an older one replaced by the import counts too.
 type Written struct {
 	Name, ProfileID string
-	Admin, Created  bool
-	Favorites       int
-	Playlists       int
-	PlaylistTracks  int
-	Progress        int
-	Recents         int
-	Bookmarks       int // exported, not stored
-	Dropped         int // playlist tracks and recents past this server's limits
+	// Admin is the profile's role now; SourceAdmin is Local Audio's.
+	Admin, SourceAdmin, Created bool
+	Favorites                   int
+	Playlists                   int
+	PlaylistTracks              int
+	Progress                    int
+	Recents                     int
+	Bookmarks                   int // exported, not stored
+	Dropped                     int // playlist tracks and recents past this server's limits, or kept newer
 }
 
 // Write stores plan in database in one transaction: one profile per person,
 // with favorites, playlists (albums and books expanded into their tracks,
 // order kept), progress and recents. Bookmarks go to opts.BookmarksPath. It
 // refuses to run twice unless opts.Replace is set.
-func Write(ctx context.Context, database *db.DB, plan Plan, opts WriteOptions) ([]Written, error) {
+func Write(ctx context.Context, database *db.DB, plan Plan, opts WriteOptions) (_ []Written, retErr error) {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -80,7 +90,7 @@ func Write(ctx context.Context, database *db.DB, plan Plan, opts WriteOptions) (
 		return nil, ErrAlreadyImported
 	}
 	if found {
-		if err := s.clear(ctx, prior.Profiles); err != nil {
+		if err := s.clear(ctx, prior.Rows); err != nil {
 			return nil, fmt.Errorf("clear the earlier import: %w", err)
 		}
 	}
@@ -98,8 +108,9 @@ func Write(ctx context.Context, database *db.DB, plan Plan, opts WriteOptions) (
 	var out []Written
 	marks := []exportedBookmark{}
 	owner := map[string]string{}
+	var mark importMarker
 	for _, p := range people {
-		id, created, err := opts.Profiles.Ensure(ctx, tx, p.Account.Name, p.Account.Admin, p.Account.CreatedAtMS)
+		id, isAdmin, created, err := opts.Profiles.Ensure(ctx, tx, p.Account.Name, p.Account.Admin, p.Account.CreatedAtMS)
 		if err != nil {
 			return nil, fmt.Errorf("profile for %s: %w", p.Account.Name, err)
 		}
@@ -107,32 +118,50 @@ func Write(ctx context.Context, database *db.DB, plan Plan, opts WriteOptions) (
 			return nil, fmt.Errorf("%w: %s and %s", ErrSameProfile, other, p.Account.Name)
 		}
 		owner[id] = p.Account.Name
-		w, err := writePerson(ctx, s, id, p, opts)
+		w, rows, err := writePerson(ctx, s, id, p, opts)
 		if err != nil {
 			return nil, fmt.Errorf("data for %s: %w", p.Account.Name, err)
 		}
-		w.Created = created
+		w.Admin, w.Created = isAdmin, created
 		for _, b := range p.Bookmarks {
 			marks = append(marks, exportedBookmark{Profile: p.Account.Name, ProfileID: id, Kind: b.Target.Kind, ItemID: b.Target.ID,
 				TrackID: b.Target.TrackID, OffsetMS: b.Target.OffsetMS, Label: b.Label, Note: b.Note, CreatedAtMS: b.CreatedAtMS})
 		}
 		out = append(out, w)
+		mark.Rows = append(mark.Rows, rows)
 	}
-	if err := writeBookmarks(opts.BookmarksPath, marks); err != nil {
-		return nil, fmt.Errorf("export bookmarks: %w", err)
+	for _, r := range prior.Rows {
+		if _, kept := owner[r.ProfileID]; !kept {
+			return nil, ErrReplaceNarrower
+		}
 	}
-	ids := make([]string, 0, len(owner))
-	for _, w := range out {
-		ids = append(ids, w.ProfileID)
-	}
-	if err := s.setMarker(ctx, importMarker{Profiles: ids}); err != nil {
+	if err := s.setMarker(ctx, mark); err != nil {
 		return nil, err
 	}
-	return out, tx.Commit()
+	// Stage the export, and publish it only once the import has committed.
+	staged := opts.BookmarksPath + ".partial"
+	if err := writeBookmarks(staged, marks); err != nil {
+		return nil, fmt.Errorf("export bookmarks: %w", errors.Join(err, removeStaged(staged)))
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Join(err, removeStaged(staged))
+	}
+	if err := os.Rename(staged, opts.BookmarksPath); err != nil {
+		return out, fmt.Errorf("the import is saved, but its bookmarks stayed in %s: %w", staged, err)
+	}
+	return out, nil
 }
 
-func writePerson(ctx context.Context, s sink, profileID string, p Person, opts WriteOptions) (Written, error) {
-	w := Written{Name: p.Account.Name, ProfileID: profileID, Admin: p.Account.Admin, Bookmarks: len(p.Bookmarks)}
+func removeStaged(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func writePerson(ctx context.Context, s sink, profileID string, p Person, opts WriteOptions) (Written, importedRows, error) {
+	w := Written{Name: p.Account.Name, ProfileID: profileID, SourceAdmin: p.Account.Admin, Bookmarks: len(p.Bookmarks)}
+	rows := importedRows{ProfileID: profileID}
 
 	favorites := map[Target]int64{}
 	for _, f := range p.Favorites {
@@ -142,8 +171,12 @@ func writePerson(ctx context.Context, s sink, profileID string, p Person, opts W
 		}
 	}
 	for t, at := range favorites {
-		if err := s.favorite(ctx, profileID, t.Kind, t.ID, at); err != nil {
-			return w, err
+		inserted, err := s.favorite(ctx, profileID, t.Kind, t.ID, at)
+		if err != nil {
+			return w, rows, err
+		}
+		if inserted {
+			rows.Favorites = append(rows.Favorites, rowKey{t.Kind, t.ID})
 		}
 	}
 	w.Favorites = len(favorites)
@@ -157,9 +190,11 @@ func writePerson(ctx context.Context, s sink, profileID string, p Person, opts W
 			w.Dropped += len(tracks) - opts.MaxPlaylistItems
 			tracks = tracks[:opts.MaxPlaylistItems]
 		}
-		if err := s.playlist(ctx, profileID, playlistName(pl.Name), pl.CreatedAtMS, pl.UpdatedAtMS, tracks); err != nil {
-			return w, err
+		id, err := s.playlist(ctx, profileID, playlistName(pl.Name), pl.CreatedAtMS, pl.UpdatedAtMS, tracks)
+		if err != nil {
+			return w, rows, err
 		}
+		rows.Playlists = append(rows.Playlists, id)
 		w.Playlists++
 		w.PlaylistTracks += len(tracks)
 	}
@@ -173,11 +208,19 @@ func writePerson(ctx context.Context, s sink, profileID string, p Person, opts W
 		}
 	}
 	for _, row := range positions {
-		if err := s.progress(ctx, profileID, row); err != nil {
-			return w, err
+		inserted, applied, err := s.progress(ctx, profileID, row)
+		if err != nil {
+			return w, rows, err
+		}
+		if inserted {
+			rows.Progress = append(rows.Progress, rowKey{row.kind, row.itemID})
+		}
+		if applied {
+			w.Progress++
+		} else {
+			w.Dropped++
 		}
 	}
-	w.Progress = len(positions)
 
 	played := map[Target]int64{}
 	for _, r := range p.Recents {
@@ -192,16 +235,26 @@ func writePerson(ctx context.Context, s sink, profileID string, p Person, opts W
 		return cmp.Or(cmp.Compare(b.PlayedAtMS, a.PlayedAtMS), cmp.Compare(a.Target.Kind, b.Target.Kind), cmp.Compare(a.Target.ID, b.Target.ID))
 	})
 	if len(recents) > opts.MaxRecents {
-		w.Dropped += len(recents) - opts.MaxRecents
 		recents = recents[:opts.MaxRecents]
 	}
+	keys := make([]rowKey, 0, len(recents))
 	for _, r := range recents {
-		if err := s.recent(ctx, profileID, r.Target.Kind, r.Target.ID, r.PlayedAtMS); err != nil {
-			return w, err
+		inserted, err := s.recent(ctx, profileID, r.Target.Kind, r.Target.ID, r.PlayedAtMS)
+		if err != nil {
+			return w, rows, err
 		}
+		if inserted {
+			rows.Recents = append(rows.Recents, rowKey{r.Target.Kind, r.Target.ID})
+		}
+		keys = append(keys, rowKey{r.Target.Kind, r.Target.ID})
 	}
-	w.Recents = len(recents)
-	return w, s.trimRecents(ctx, profileID, opts.MaxRecents)
+	if err := s.trimRecents(ctx, profileID, opts.MaxRecents); err != nil {
+		return w, rows, err
+	}
+	kept, err := s.countRecents(ctx, profileID, keys)
+	w.Recents = kept
+	w.Dropped += len(played) - kept
+	return w, rows, err
 }
 
 // expand turns a playlist item into tracks: an album or book becomes all

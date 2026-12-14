@@ -9,6 +9,9 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/localaudio"
 )
 
+// This file holds the app tests' SQL: a synthetic Local Audio database for
+// the import test.
+
 // writeLocalAudio builds a synthetic Local Audio database at path from Local
 // Audio's schema at the newest supported version, plus rows.
 func writeLocalAudio(t *testing.T, path, rows string) {

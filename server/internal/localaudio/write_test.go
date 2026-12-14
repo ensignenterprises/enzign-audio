@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,25 +15,25 @@ import (
 )
 
 // fakeProfiles stands in for internal/profiles: it creates a profile per
-// lower-cased name, reusing one that exists.
+// lower-cased name, reusing one that exists and never demoting it.
 type fakeProfiles struct{ fail string }
 
-func (f fakeProfiles) Ensure(ctx context.Context, tx *db.Tx, name string, admin bool, createdAtMS int64) (string, bool, error) {
+func (f fakeProfiles) Ensure(ctx context.Context, tx *db.Tx, name string, admin bool, createdAtMS int64) (string, bool, bool, error) {
 	if name == f.fail {
-		return "", false, errors.New("boom")
+		return "", false, false, errors.New("boom")
 	}
 	key := strings.ToLower(name)
-	var id string
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM profiles WHERE name_key = ?`, key).Scan(&id); err == nil {
-		return id, false, nil
+	var id, role string
+	if err := tx.QueryRowContext(ctx, `SELECT id, role FROM profiles WHERE name_key = ?`, key).Scan(&id, &role); err == nil {
+		return id, role == "admin" || admin, false, nil
 	}
-	role := "member"
+	role = "member"
 	if admin {
 		role = "admin"
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO profiles (id, display_name, name_key, role, created_at_ms, updated_at_ms)
 		VALUES (?, ?, ?, ?, ?, ?)`, "p-"+key, name, key, role, createdAtMS, createdAtMS)
-	return "p-" + key, true, err
+	return "p-" + key, admin, true, err
 }
 
 func serverDB(t *testing.T) *db.DB {
@@ -95,7 +96,7 @@ func TestWriteStoresEachPersonsData(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Written{
-		{Name: "Rain", ProfileID: "p-rain", Admin: true, Created: true, Favorites: 3, Playlists: 1, PlaylistTracks: 2, Progress: 2, Bookmarks: 1},
+		{Name: "Rain", ProfileID: "p-rain", Admin: true, SourceAdmin: true, Created: true, Favorites: 3, Playlists: 1, PlaylistTracks: 2, Progress: 2, Bookmarks: 1},
 		{Name: "Mom", ProfileID: "p-mom", Created: true, Recents: 1},
 	}
 	if !reflect.DeepEqual(written, want) {
@@ -222,5 +223,103 @@ func TestPlaylistName(t *testing.T) {
 		if got := playlistName(in); got != want {
 			t.Errorf("playlistName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestWriteReplaceRemovesOnlyImportedRows(t *testing.T) {
+	h := newHousehold(t, SchemaVersion)
+	p := plan(t, h, Options{})
+	database := serverDB(t)
+	// Rain already uses this server as its owner: an own playlist, a favorite
+	// the import also carries, a newer position and a recent.
+	if _, err := database.Exec(`
+INSERT INTO profiles (id, display_name, name_key, role, created_at_ms, updated_at_ms) VALUES ('p-rain', 'Rain', 'rain', 'admin', 1, 1);
+INSERT INTO playlists (id, profile_id, name, created_at_ms, updated_at_ms) VALUES ('own', 'p-rain', 'Mine', 1, 1);
+INSERT INTO favorites (profile_id, kind, item_id, created_at_ms) VALUES ('p-rain', 'track', 't1', 99);
+INSERT INTO progress (profile_id, kind, item_id, track_id, position_ms, updated_at_ms) VALUES ('p-rain', 'track', 't3', 't3', 7, 1000);
+INSERT INTO recents (profile_id, kind, item_id, played_at_ms) VALUES ('p-rain', 'track', 't2', 5)`); err != nil {
+		t.Fatal(err)
+	}
+	written, err := Write(context.Background(), database, p, writeOpts(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := written[0]; w.Created || w.Progress != 1 || w.Dropped != 1 {
+		t.Errorf("Rain = %+v, want the existing profile, the newer own position kept and counted as left out", w)
+	}
+	opts := writeOpts(t)
+	opts.Replace = true
+	if _, err := Write(context.Background(), database, p, opts); err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string][]string{
+		`id FROM playlists WHERE profile_id = 'p-rain' AND id = 'own'`:          {"own"},
+		`created_at_ms FROM favorites WHERE item_id = 't1'`:                     {"99"},
+		`position_ms FROM progress WHERE item_id = 't3'`:                        {"7"},
+		`played_at_ms FROM recents WHERE profile_id = 'p-rain'`:                 {"5"},
+		`count(*) FROM playlists WHERE profile_id = 'p-rain'`:                   {"2"},
+		`count(*) FROM favorites WHERE profile_id = 'p-rain'`:                   {"3"},
+		`count(*) FROM progress WHERE profile_id = 'p-rain' AND item_id = 'bk'`: {"1"},
+	}
+	for q, want := range checks {
+		if got := rows(t, database, q); !reflect.DeepEqual(got, want) {
+			t.Errorf("after -replace: %s\n got %v\nwant %v", q, got, want)
+		}
+	}
+
+	narrower := plan(t, h, Options{People: []string{"Rain"}})
+	if _, err := Write(context.Background(), database, narrower, opts); !errors.Is(err, ErrReplaceNarrower) {
+		t.Errorf("replace without Mom: err = %v, want ErrReplaceNarrower", err)
+	}
+	if got := rows(t, database, `count(*) FROM recents WHERE profile_id = 'p-mom'`); !reflect.DeepEqual(got, []string{"1"}) {
+		t.Errorf("a refused replace changed Mom's recents: %v", got)
+	}
+}
+
+func TestWriteKeepsAnExistingAdmin(t *testing.T) {
+	database := serverDB(t)
+	if _, err := database.Exec(`INSERT INTO profiles (id, display_name, name_key, role, created_at_ms, updated_at_ms)
+		VALUES ('p-mom', 'Mom', 'mom', 'admin', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	written, err := Write(context.Background(), database, Plan{People: []Person{{Account: Account{Name: "Mom"}}}}, writeOpts(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := written[0]; !w.Admin || w.SourceAdmin || w.Created {
+		t.Errorf("Mom = %+v, want reported as the admin she already is", w)
+	}
+}
+
+func TestWriteExportsTrackBookmarksOnlyAfterCommit(t *testing.T) {
+	h := newHousehold(t, SchemaVersion)
+	h.exec(t, `INSERT INTO bookmark (id, user_id, media_kind, media_item_id, position_ms, label, created_at_ms)
+		VALUES ('b9', 'u1', 'recording', 'rec1', 45000, 'Chorus', 41)`)
+	p := plan(t, h, Options{})
+
+	failing := writeOpts(t)
+	failing.Profiles = fakeProfiles{fail: "Mom"}
+	if _, err := Write(context.Background(), serverDB(t), p, failing); err == nil {
+		t.Fatal("Write succeeded with a failing profile")
+	}
+	if matches, _ := filepath.Glob(failing.BookmarksPath + "*"); len(matches) != 0 {
+		t.Errorf("a failed import left %v", matches)
+	}
+
+	opts := writeOpts(t)
+	if _, err := Write(context.Background(), serverDB(t), p, opts); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(opts.BookmarksPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var export struct{ Bookmarks []exportedBookmark }
+	if err := json.Unmarshal(data, &export); err != nil {
+		t.Fatal(err)
+	}
+	want := exportedBookmark{Profile: "Rain", ProfileID: "p-rain", Kind: TargetTrack, ItemID: "t1", TrackID: "t1", OffsetMS: 45000, Label: "Chorus", CreatedAtMS: 41}
+	if !slices.Contains(export.Bookmarks, want) {
+		t.Errorf("bookmarks = %+v, want %+v among them", export.Bookmarks, want)
 	}
 }

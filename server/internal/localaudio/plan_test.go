@@ -53,7 +53,7 @@ func TestBuildCarriesEachPersonsData(t *testing.T) {
 	}
 	wantProgress := []Progress{
 		{Target: Target{Kind: TargetBook, ID: "bk", TrackID: "s2", OffsetMS: 500}, PositionMS: 1500, DurationMS: 2000, Rate: 1.25, UpdatedAtMS: 30},
-		{Target: Target{Kind: TargetTrack, ID: "t3"}, PositionMS: 80000, DurationMS: 80000, Rate: 1, Finished: true, Hidden: true, UpdatedAtMS: 31, FinishedAtMS: 31},
+		{Target: Target{Kind: TargetTrack, ID: "t3", TrackID: "t3", OffsetMS: 80000}, PositionMS: 80000, DurationMS: 80000, Rate: 1, Finished: true, Hidden: true, UpdatedAtMS: 31, FinishedAtMS: 31},
 	}
 	if !reflect.DeepEqual(rain.Progress, wantProgress) {
 		t.Errorf("progress = %+v, want %+v", rain.Progress, wantProgress)
