@@ -543,10 +543,10 @@ server or us.
 - **Keys.** `SPOTIFY_CLIENT_ID` and `SPOTIFY_REDIRECT_URI` (or the Gradle
   properties `spotify.clientId` and `spotify.redirectUri`) give the build the
   publisher's public client ID and the redirect URI registered with it. There
-  is no client secret. With neither set, the build disables the redirect
-  receiver and shows Spotify as coming soon; with only one set, or with a
-  malformed value, the build fails. The `android-release` workflow reads both
-  from `android-beta` environment variables.
+  is no client secret. With neither set, the build omits App Remote, disables
+  the redirect receiver and shows Spotify as coming soon. With only one set,
+  or with a malformed value, the build fails. The `android-release` workflow
+  reads both from `android-beta` environment variables.
 - **Sign-in.** OAuth 2.0 Authorization Code with PKCE (S256) in a Custom Tab,
   asking only for `playlist-read-private`, `playlist-read-collaborative` and
   `user-library-read`. A redirect is accepted only for the open sign-in: it

@@ -47,15 +47,14 @@ class SpotifySessionTest {
     private fun session(
         configured: Boolean = true,
         http: OkHttpClient = OkHttpClient(),
-    ) =
-        SpotifySession(
-            authorization = SpotifyAuthorization(config, http, server.url("/"), clock = { now }).takeIf { configured },
-            store = store,
-            scope = scope,
-            io = Dispatchers.Unconfined,
-            clock = { now },
-            openBrowser = { _, _ -> },
-        )
+    ) = SpotifySession(
+        authorization = SpotifyAuthorization(config, http, server.url("/"), clock = { now }).takeIf { configured },
+        store = store,
+        scope = scope,
+        io = Dispatchers.Unconfined,
+        clock = { now },
+        openBrowser = { _, _ -> },
+    )
 
     @After
     fun stop() = server.shutdown()
@@ -182,7 +181,9 @@ class SpotifySessionTest {
             val session = session(http = delayed.client)
             server.enqueue(tokens("old-access", "old-refresh", 3600))
             assertTrue(session.complete(redirectFor(session)))
-            val oldExchange = scope.coroutineContext.job.children.single()
+            val oldExchange =
+                scope.coroutineContext.job.children
+                    .single()
             try {
                 delayed.awaitResponse()
                 assertNull(session.beginSignIn())

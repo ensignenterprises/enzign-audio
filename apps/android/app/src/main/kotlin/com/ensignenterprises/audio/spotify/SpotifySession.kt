@@ -143,7 +143,10 @@ internal class SpotifySession(
         }
     }
 
-    private fun finishRedemption(request: PendingSignIn, outcome: StreamingAccount) {
+    private fun finishRedemption(
+        request: PendingSignIn,
+        outcome: StreamingAccount,
+    ) {
         if (redeeming !== request) return
         redeeming = null
         mutableAccount.value = outcome
@@ -164,7 +167,10 @@ internal class SpotifySession(
         }
     }
 
-    private suspend fun refresh(auth: SpotifyAuthorization, current: SpotifyTokens): String? {
+    private suspend fun refresh(
+        auth: SpotifyAuthorization,
+        current: SpotifyTokens,
+    ): String? {
         // Sign-out can delete credentials while the network request is still pending.
         val renewed =
             try {

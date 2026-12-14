@@ -57,6 +57,7 @@ val spotifyRedirectUri =
             )
         }
     }
+val spotifySources = if (spotifyRedirectUri != null) "src/spotify/kotlin" else "src/withoutSpotify/kotlin"
 
 // The App Remote SDK isn't published to Maven, so the build fetches Spotify's
 // release and checks it against a pinned SHA-256 before compiling against it.
@@ -144,6 +145,7 @@ android {
     sourceSets.named("main") {
         kotlin.directories.add("src/generated/kotlin")
         kotlin.directories.add(rootProject.file("../../shared/kotlin/src/main/kotlin").absolutePath)
+        kotlin.directories.add(spotifySources)
     }
 
     sourceSets.named("androidTest") {
@@ -154,7 +156,7 @@ android {
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    source.setFrom("src/main/kotlin", "src/test/kotlin", "src/androidTest/kotlin")
+    source.setFrom("src/main/kotlin", spotifySources, "src/test/kotlin", "src/androidTest/kotlin")
 }
 
 ktlint {
@@ -207,9 +209,10 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    implementation(files(spotifyAppRemote))
-    // App Remote's default JSON mapper.
-    implementation(libs.gson)
+    if (spotifyRedirectUri != null) {
+        implementation(files(spotifyAppRemote))
+        implementation(libs.gson) // App Remote's default JSON mapper.
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

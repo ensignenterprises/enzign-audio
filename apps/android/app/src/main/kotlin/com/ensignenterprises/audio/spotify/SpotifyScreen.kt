@@ -46,11 +46,7 @@ internal fun SpotifyScreen(
 private fun rememberSpotifyPlayer(services: SpotifyServices): SpotifyPlayer? {
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
-    val player =
-        remember(activity, services) {
-            val config = services.config
-            if (activity == null || config == null) null else AppRemotePlayer(activity, config, services.audible, scope)
-        }
+    val player = remember(activity, services) { activity?.let { services.createPlayer(it, scope) } }
     DisposableEffect(player) { onDispose { player?.close() } }
     return player
 }

@@ -14,6 +14,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
+internal fun SpotifyServices.createPlayer(
+    activity: Activity,
+    scope: CoroutineScope,
+): SpotifyPlayer? = config?.let { AppRemotePlayer(activity, it, audible, scope) }
+
 /**
  * Plays through the Spotify app with the App Remote SDK. It connects on the first tap
  * (the Spotify app asks the user once to allow it), checks that the account can play on
