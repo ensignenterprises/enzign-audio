@@ -24,6 +24,7 @@ jobs:
     outputs:
       server: ${{ steps.filter.outputs.server }}
       android: ${{ steps.filter.outputs.android }}
+      deploy: ${{ steps.filter.outputs.deploy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -41,6 +42,13 @@ jobs:
               - 'api/**'
               - 'tests/fixtures/**'
               - '.editorconfig' # ktlint reads it
+              - 'mise.toml'
+              - '.github/workflows/ci.yml'
+            deploy:
+              - 'deploy/**'
+              - 'server/**'
+              - 'tests/deploy/**'
+              - 'tests/fixtures/**'
               - 'mise.toml'
               - '.github/workflows/ci.yml'
 
@@ -95,6 +103,29 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
       - run: mise run android:check
 
+  deploy:
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: go
+          cache: true
+      - name: Install FFmpeg for audio fixtures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the image for amd64 and arm64
+        run: docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile server
+      - run: mise run deploy:smoke
+
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -110,7 +141,7 @@ jobs:
 
   gate:
     if: always()
-    needs: [changes, server, android, dependency-review]
+    needs: [changes, server, android, deploy, dependency-review]
     runs-on: ubuntu-24.04
     steps:
       - name: Check required jobs
@@ -118,6 +149,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           SERVER_CHANGED: ${{ needs.changes.outputs.server }}
           ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
+          DEPLOY_CHANGED: ${{ needs.changes.outputs.deploy }}
           EVENT: ${{ github.event_name }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
@@ -128,6 +160,7 @@ jobs:
           [ "$(result changes)" = success ] || fail "change detection did not succeed"
           case "$SERVER_CHANGED" in true|false) ;; *) fail "server filter output missing ('$SERVER_CHANGED')" ;; esac
           case "$ANDROID_CHANGED" in true|false) ;; *) fail "android filter output missing ('$ANDROID_CHANGED')" ;; esac
+          case "$DEPLOY_CHANGED" in true|false) ;; *) fail "deploy filter output missing ('$DEPLOY_CHANGED')" ;; esac
 
           # A job must succeed when it was expected to run, and be skipped only when it wasn't.
           expect() { # job, expected (true/false)
@@ -138,10 +171,12 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             expect server "$SERVER_CHANGED"
             expect android "$ANDROID_CHANGED"
+            expect deploy "$DEPLOY_CHANGED"
             expect dependency-review true
           else
             expect server true
             expect android true
+            expect deploy true
             expect dependency-review false
           fi
           echo "All required jobs passed."

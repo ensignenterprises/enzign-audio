@@ -84,7 +84,7 @@ Before the switch:
 - [ ] Real cover art, loudness levelling
 - [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
 - [ ] Local Audio importer: track matching, unmatched report, dry run, export archive
-- [ ] Docker on the NAS (port 4533), and a runbook
+- [x] Docker on the NAS (port 4533), and a runbook
 - [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
 
 After the switch:

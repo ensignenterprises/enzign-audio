@@ -50,7 +50,7 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
 | `shared/kotlin` | Kotlin code shared by Android and desktop (not created yet). |
 | `transport/` | The tailcat bridge embedded in the apps (not created yet). |
 | `workers/<name>` | Optional add-ons, such as GPU lyrics and narration (not created yet). |
-| `deploy/` | Install files: Compose, packaging (not created yet). |
+| `deploy/` | Install files: the server image and Compose project. |
 | `docs/` | Vision, architecture, roadmap, decision records. Nothing else. |
 | `tests/` | Cross-component tests and shared synthetic fixtures. |
 | `tools/` | Small scripts that `mise` tasks call. No machine-specific scripts. |
