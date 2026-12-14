@@ -88,7 +88,7 @@ Then:
 - [ ] Updater helper for Docker Compose installs, with snapshot and automatic rollback
 - [ ] In-app Update: app only, or app and server
 - [ ] Store pipelines: App Store submission from the TestFlight pipeline, Play internal, beta and production tracks, desktop feeds
-- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI
+- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI (draft Play icon, feature graphic and copy are in `apps/android/store/`)
 
 ## M5: Port Local Audio features
 Reach parity with Local Audio, then move the owner's household over. The

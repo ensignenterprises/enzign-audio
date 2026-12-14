@@ -254,13 +254,17 @@ and the reasons in [decisions/](decisions/).
 - Release builds sign when `ANDROID_KEYSTORE_PATH`,
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
   are all set, build unsigned when none are, and fail when only some are.
+  R8 shrinks and obfuscates release builds; `app/proguard-rules.pro` keeps
+  the generated API models that Moshi reads by reflection. The More screen
+  links to the public privacy policy, and draft Play listing art lives in
+  `apps/android/store/`.
   `ANDROID_VERSION_CODE` and `ANDROID_VERSION_NAME` override the default
   version. Run `android-release` manually from `main` or push a `v*` tag.
   The `android-beta` environment must allow both the `main` branch and
   `v*` tags and requires reviewer approval before signing. The workflow
   decodes the upload keystore into the runner's temporary directory, builds
   the bundle, checks the signer matches the upload key, deletes the keystore
-  and uploads the `.aab` as a workflow artifact. Its versionCode is the workflow
+  and uploads the `.aab` and R8's `mapping.txt` as workflow artifacts. Its versionCode is the workflow
   run number. When the `android-beta` environment holds
   `PLAY_SERVICE_ACCOUNT_JSON`, `tools/play-upload.sh` then releases the bundle
   to Google Play's internal testing track through the Play Developer API.

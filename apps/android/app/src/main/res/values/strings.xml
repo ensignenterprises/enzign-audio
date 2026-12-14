@@ -29,6 +29,7 @@
     <string name="albums_unavailable">Couldn’t load albums. Check your connection.</string>
     <string name="tracks_unavailable">Couldn’t load tracks. Check your connection.</string>
     <string name="retry">Retry</string>
+    <string name="privacy_policy">Privacy policy</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="seek">Seek</string>

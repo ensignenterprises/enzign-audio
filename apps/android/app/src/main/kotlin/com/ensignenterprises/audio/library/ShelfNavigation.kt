@@ -291,5 +291,6 @@ internal fun MoreScreen(
                 Text(stringResource(R.string.pair_again), Modifier.padding(start = 12.dp))
             }
         }
+        item { PrivacyPolicyLink() }
     }
 }

@@ -31,9 +31,11 @@ jobs:
           persist-credentials: false
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       # No caches: a signing job should only run code from this commit.
+      # Go builds the in-app tailcat bridge with gomobile once it lands
+      # (tools/build-transport.sh); the runner image already has the NDK.
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          install_args: java
+          install_args: java go
           cache: false
 
       - name: Set version
@@ -87,6 +89,14 @@ jobs:
         with:
           name: enzign-audio-${{ github.run_number }}-aab
           path: apps/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      # R8's mapping turns obfuscated crash stack traces back into readable
+      # ones; upload it to Play Console with the matching version code.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: enzign-audio-${{ github.run_number }}-mapping
+          path: apps/android/app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
 
       - name: Release to Play internal testing

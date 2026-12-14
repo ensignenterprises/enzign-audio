@@ -50,6 +50,10 @@ android {
 
     buildTypes {
         release {
+            // R8 shrinks and obfuscates the store build; keep rules live in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseSigning != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
