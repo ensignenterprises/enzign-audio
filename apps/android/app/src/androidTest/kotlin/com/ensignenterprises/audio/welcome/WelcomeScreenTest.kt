@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.welcome
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -19,7 +20,10 @@ class WelcomeScreenTest {
 
     private fun show(notice: String? = null) =
         rule.setContent {
-            MaterialTheme { WelcomeScreen(onConnect = { connects++ }, notice = notice) }
+            MaterialTheme {
+                // A stand-in shelf: the real one reads the installed app's own library.
+                WelcomeScreen(onConnect = { connects++ }, notice = notice, bookshelf = { Text("Test shelf", it) })
+            }
         }
 
     @Test
@@ -55,7 +59,7 @@ class WelcomeScreenTest {
     fun theBookshelfOpensWithoutAServerAndBackReturnsToTheWelcomePage() {
         show()
         rule.onNodeWithText("Read books on this phone").performClick()
-        rule.onNodeWithText("Reader").assertIsDisplayed()
+        rule.onNodeWithText("Test shelf").assertIsDisplayed()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithText("Connect to your server").assertIsDisplayed()
         assertEquals(0, connects)

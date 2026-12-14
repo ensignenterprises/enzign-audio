@@ -53,11 +53,12 @@ private const val DISABLED_ROW_ALPHA = 0.5f
 internal fun WelcomeScreen(
     onConnect: () -> Unit,
     notice: String? = null,
+    bookshelf: @Composable (Modifier) -> Unit = { ReaderLibrary(it) },
 ) {
     var reading by rememberSaveable { mutableStateOf(false) }
     if (reading) {
         BackHandler { reading = false }
-        ReaderLibrary(Modifier.safeDrawingPadding())
+        bookshelf(Modifier.safeDrawingPadding())
         return
     }
     val context = LocalContext.current

@@ -25,6 +25,12 @@ class WelcomeRouteTest {
     }
 
     @Test
+    fun backCannotLeaveWhileAPairingIsBeingRedeemed() {
+        assertFalse(leavesConnectOnBack(pairingBusy = true))
+        assertTrue(leavesConnectOnBack(pairingBusy = false))
+    }
+
+    @Test
     fun theServerLinkIsTheNasInstallStepsOnMain() {
         val link = URI(SERVER_INSTALL_URL)
         assertEquals("https", link.scheme)

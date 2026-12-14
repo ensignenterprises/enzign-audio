@@ -39,6 +39,7 @@ import com.ensignenterprises.audio.pairing.PairingScreen
 import com.ensignenterprises.audio.pairing.PairingState
 import com.ensignenterprises.audio.pairing.message
 import com.ensignenterprises.audio.welcome.WelcomeScreen
+import com.ensignenterprises.audio.welcome.leavesConnectOnBack
 import com.ensignenterprises.audio.welcome.showsWelcome
 
 @Suppress("MagicNumber")
@@ -78,7 +79,10 @@ internal fun AudioApp(actions: PairingActions) {
     // A saved pairing ends this visit to setup, even while approval is pending.
     val hasPairing = state is PairingState.Connected || state is PairingState.AwaitingApproval
     var connecting by rememberSaveable(hasPairing) { mutableStateOf(false) }
-    BackHandler(enabled = connecting && state is PairingState.Unpaired) { connecting = false }
+    val progress by actions.progress.collectAsStateWithLifecycle()
+    BackHandler(enabled = connecting && state is PairingState.Unpaired) {
+        if (leavesConnectOnBack(progress.busy)) connecting = false
+    }
 
     MaterialTheme(colorScheme = warmColors) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
