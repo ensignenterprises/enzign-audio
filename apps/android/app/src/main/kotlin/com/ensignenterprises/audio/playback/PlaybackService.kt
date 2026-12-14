@@ -81,7 +81,7 @@ class PlaybackService : MediaSessionService() {
         val preferences = paired?.let { getSharedPreferences("shelf-" + it.libraryKey, 0) }
         val upload = paired?.let { ProgressUploader(it.progress, requireNotNull(preferences)) }
         uploader = upload
-        positions = preferences?.let { BookPositions(it) { position -> upload?.record(position) } }
+        positions = preferences?.let(::BookPositions)
         positions?.let(engine::addListener)
         return engine
     }

@@ -8,10 +8,10 @@ import com.ensignenterprises.audio.api.models.ProgressKind
 import com.ensignenterprises.audio.api.models.ProgressList
 import com.ensignenterprises.audio.api.models.ProgressUpdate
 import com.ensignenterprises.audio.api.models.RecentList
+import com.squareup.moshi.JsonDataException
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,8 +44,10 @@ class ProgressSyncTest {
         assertEquals("server-part", newerPosition(local, serverAt(3_000))?.partId)
         // A position saved before this phone recorded times loses.
         assertEquals("server-part", newerPosition(local.copy(updatedAtMs = 0), serverAt(1))?.partId)
-        assertEquals("local-part", newerPosition(local, serverAt(3_000, finished = true))?.partId)
-        assertNull(newerPosition(null, serverAt(3_000, finished = true)))
+        // A book finished more recently elsewhere starts over; an older finish does not count.
+        assertNull(newerPosition(local, serverAt(3_000, finished = true)))
+        assertEquals("local-part", newerPosition(local, serverAt(1_000, finished = true))?.partId)
+        assertNull(newerPosition(local.copy(finished = true), null))
     }
 
     private class FakeApi : ProgressApi {
@@ -88,47 +90,70 @@ class ProgressSyncTest {
     }
 
     @Test
-    fun movesDevicePositionsOnceAndRetriesWhileOffline() {
+    fun sendsSavedPositionsUntilTheServerTakesThem() {
         val preferences =
             MemoryPreferences(
                 mapOf(
+                    // Saved by an earlier version: no time, rate or finished flag.
                     PART_PREFIX + "old-book" to "old-part",
                     POSITION_PREFIX + "old-book" to 1234L,
+                    // Finished by an earlier version: nothing to resume.
                     PART_PREFIX + "done-book" to "",
+                    PART_PREFIX + "book-1" to "part-1",
+                    POSITION_PREFIX + "book-1" to 50L,
+                    UPDATED_PREFIX + "book-1" to 10L,
+                    RATE_PREFIX + "book-1" to 1.5f,
                 ),
             )
         val api = FakeApi()
-        val uploader = ProgressUploader(api, preferences)
-        uploader.record(BookPosition("book-1", "part-1", 50, updatedAtMs = 10, rate = 1.5f))
 
         api.failure = IOException("offline")
-        runBlocking { uploader.flush() }
+        runBlocking { ProgressUploader(api, preferences).flush() }
         assertTrue(api.saved.isEmpty())
-        assertFalse(preferences.getBoolean(POSITIONS_MOVED, false))
 
+        // A new uploader, as after a restart, still has the queue.
         api.failure = null
-        runBlocking { uploader.flush() }
+        runBlocking { ProgressUploader(api, preferences).flush() }
         assertEquals(setOf("book-1", "old-book"), api.saved.map { it.first }.toSet())
         val old = api.saved.single { it.first == "old-book" }.second
         assertEquals("old-part", old.trackId)
         assertEquals(1234L, old.positionMs)
         assertEquals(1L, old.updatedAt?.toInstant()?.toEpochMilli())
-        assertTrue(preferences.getBoolean(POSITIONS_MOVED, false))
+        assertEquals(
+            1.5f,
+            api.saved
+                .single { it.first == "book-1" }
+                .second.playbackRate,
+        )
 
         api.saved.clear()
-        runBlocking { uploader.flush() }
+        runBlocking { ProgressUploader(api, preferences).flush() }
         assertTrue("nothing is sent twice", api.saved.isEmpty())
+
+        preferences
+            .edit()
+            .putLong(UPDATED_PREFIX + "book-1", 20L)
+            .putBoolean(FINISHED_PREFIX + "book-1", true)
+            .apply()
+        runBlocking { ProgressUploader(api, preferences).flush() }
+        assertEquals(
+            true,
+            api.saved
+                .single()
+                .second.finished,
+        )
     }
 
     @Test
-    fun dropsPositionsTheServerRejects() {
+    fun dropsPositionsTheServerRejectsAndSurvivesBadResponses() {
+        val preferences = MemoryPreferences(mapOf(PART_PREFIX + "gone" to "part", UPDATED_PREFIX + "gone" to 5L))
         val api = FakeApi()
-        val uploader = ProgressUploader(api, MemoryPreferences(mapOf(POSITIONS_MOVED to true)))
-        uploader.record(BookPosition("gone", "part", 1, 1))
+        api.failure = JsonDataException("bad body")
+        runBlocking { ProgressUploader(api, preferences).flush() }
         api.failure = HttpException(Response.error<Unit>(404, "".toResponseBody()))
-        runBlocking { uploader.flush() }
+        runBlocking { ProgressUploader(api, preferences).flush() }
         api.failure = null
-        runBlocking { uploader.flush() }
+        runBlocking { ProgressUploader(api, preferences).flush() }
         assertTrue(api.saved.isEmpty())
     }
 }

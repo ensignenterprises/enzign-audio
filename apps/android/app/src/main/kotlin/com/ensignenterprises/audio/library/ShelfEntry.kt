@@ -7,9 +7,7 @@ import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.models.LibraryAlbum
 import com.ensignenterprises.audio.api.models.LibraryBook
 import com.ensignenterprises.audio.progress.BookPosition
-import com.ensignenterprises.audio.progress.PART_PREFIX
-import com.ensignenterprises.audio.progress.POSITION_PREFIX
-import com.ensignenterprises.audio.progress.UPDATED_PREFIX
+import com.ensignenterprises.audio.progress.devicePosition
 import org.json.JSONArray
 import org.json.JSONException
 
@@ -54,15 +52,7 @@ internal class ListeningHistory(
     }
 
     /** Where this phone last was in a book, if anywhere. */
-    fun position(entry: ShelfEntry): BookPosition? {
-        val part = preferences.getString(PART_PREFIX + entry.id, null)?.takeIf { it.isNotEmpty() } ?: return null
-        return BookPosition(
-            entry.id,
-            part,
-            preferences.getLong(POSITION_PREFIX + entry.id, 0),
-            preferences.getLong(UPDATED_PREFIX + entry.id, 0),
-        )
-    }
+    fun position(entry: ShelfEntry): BookPosition? = preferences.devicePosition(entry.id)
 
     private fun save(
         name: String,

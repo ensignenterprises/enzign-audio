@@ -116,10 +116,14 @@ and the reasons in [decisions/](decisions/).
     clock count as now. A save replaces the state, so playing a finished or
     hidden item again shows it again. The continue list holds unfinished,
     visible positions. Recents keep the latest play of up to 200 tracks,
-    albums and books. The Android app uploads book positions every five
-    seconds while connected, retries ones the server could not take, and
-    resumes from the newer of its own and the server's position. Once, it
-    moves positions and recents it had saved only on the phone.
+    albums and books. The Android app saves book positions on the phone and,
+    every five seconds, uploads each one recorded after the last the server
+    took, so positions survive restarts and offline listening; positions
+    saved before this feature go up the same way. It resumes from the newer
+    of its own and the server's position, or from the start if the newer one
+    finished the book. Recents it had saved only on the phone move up once.
+    Deleting a position leaves no tombstone, so another device may save it
+    again.
   - `internal/platform/caller` records who made each request: the local
     administrator, a paired device or an unauthenticated caller.
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS

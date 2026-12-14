@@ -13,38 +13,59 @@ internal data class BookPosition(
     val finished: Boolean = false,
 )
 
-/** Book positions this phone saved before progress moved to the server. */
+/**
+ * Book positions saved on this phone. Earlier versions cleared the part when
+ * a book finished and saved no time; those count as older than any other.
+ */
 internal fun SharedPreferences.devicePositions(): List<BookPosition> =
     all.keys
         .filter { it.startsWith(PART_PREFIX) }
-        .mapNotNull { key ->
-            val book = key.removePrefix(PART_PREFIX)
-            val part = getString(key, null)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            BookPosition(book, part, getLong(POSITION_PREFIX + book, 0), getLong(UPDATED_PREFIX + book, 0))
-        }
+        .mapNotNull { key -> devicePosition(key.removePrefix(PART_PREFIX)) }
+
+internal fun SharedPreferences.devicePosition(book: String): BookPosition? {
+    val part = getString(PART_PREFIX + book, null)?.takeIf { it.isNotEmpty() } ?: return null
+    return BookPosition(
+        book,
+        part,
+        getLong(POSITION_PREFIX + book, 0),
+        getLong(UPDATED_PREFIX + book, 0),
+        getFloat(RATE_PREFIX + book, 1f),
+        getBoolean(FINISHED_PREFIX + book, false),
+    )
+}
 
 /**
  * Picks where to resume a book: the newer of this phone's and the server's
- * position. A position this phone saved before it recorded times counts as
- * older than any server position.
+ * position, or nowhere if the newer one finished the book.
  */
 internal fun newerPosition(
     local: BookPosition?,
     server: Progress?,
 ): BookPosition? {
     val remote =
-        server?.takeIf { it.finishedAt == null }?.let {
-            BookPosition(it.id, it.trackId, it.positionMs, it.updatedAt.toInstant().toEpochMilli(), it.playbackRate)
+        server?.let {
+            BookPosition(
+                it.id,
+                it.trackId,
+                it.positionMs,
+                it.updatedAt.toInstant().toEpochMilli(),
+                it.playbackRate,
+                it.finishedAt != null,
+            )
         }
-    return when {
-        remote == null -> local
-        local == null -> remote
-        local.updatedAtMs > remote.updatedAtMs -> local
-        else -> remote
-    }
+    val newer =
+        when {
+            remote == null -> local
+            local == null -> remote
+            local.updatedAtMs > remote.updatedAtMs -> local
+            else -> remote
+        }
+    return newer?.takeUnless { it.finished }
 }
 
 internal const val PART_PREFIX = "part/book/"
 internal const val POSITION_PREFIX = "position/book/"
 internal const val UPDATED_PREFIX = "updated/book/"
-internal const val POSITIONS_MOVED = "positions-moved"
+internal const val RATE_PREFIX = "rate/book/"
+internal const val FINISHED_PREFIX = "finished/book/"
+internal const val UPLOADED_PREFIX = "uploaded/book/"
