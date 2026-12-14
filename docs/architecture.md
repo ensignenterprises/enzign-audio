@@ -242,8 +242,11 @@ and the reasons in [decisions/](decisions/).
   [Running in Docker](#running-in-docker)) when server, deploy or fixture
   sources change. An always-run `gate` job is the required check.
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
-  Android 10 and newer). It scans a pairing QR with an on-device scanner,
-  or pastes a pairing link, and uses the generated Kotlin client to redeem it and browse
+  Android 10 and newer). A phone without a paired server opens a welcome
+  page. Connect opens pairing, where the user can scan a QR code or paste an
+  invite link. Read books opens the local bookshelf, which needs no server.
+  No server yet? opens the NAS install steps. The Spotify and Apple Music
+  rows are disabled. The app uses the generated Kotlin client to redeem the invite and browse
   albums, artists, tracks and spoken books. Search opens the matching album or book.
   Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
   OpenAPI contract. `mise run android:check` checks generation drift,
@@ -254,13 +257,17 @@ and the reasons in [decisions/](decisions/).
 - Release builds sign when `ANDROID_KEYSTORE_PATH`,
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
   are all set, build unsigned when none are, and fail when only some are.
+  R8 shrinks and obfuscates release builds; `app/proguard-rules.pro` keeps
+  the generated API models that Moshi reads by reflection. The More screen
+  links to the public privacy policy, and draft Play listing art lives in
+  `apps/android/store/`.
   `ANDROID_VERSION_CODE` and `ANDROID_VERSION_NAME` override the default
   version. Run `android-release` manually from `main` or push a `v*` tag.
   The `android-beta` environment must allow both the `main` branch and
   `v*` tags and requires reviewer approval before signing. The workflow
   decodes the upload keystore into the runner's temporary directory, builds
   the bundle, checks the signer matches the upload key, deletes the keystore
-  and uploads the `.aab` as a workflow artifact. Its versionCode is the workflow
+  and uploads the `.aab` and R8's `mapping.txt` as workflow artifacts. Its versionCode is the workflow
   run number. When the `android-beta` environment holds
   `PLAY_SERVICE_ACCOUNT_JSON`, `tools/play-upload.sh` then releases the bundle
   to Google Play's internal testing track through the Play Developer API.
@@ -559,8 +566,9 @@ until it is approved, every five seconds at first and backing off to once a
 minute. A dismissed or expired device gets no answer through the tunnel, so
 24 hours after redemption the app removes the pairing and asks for a new
 invite. A 401 from the paired server
-clears the record and playback session and offers a new scan. Android 17
-and newer ask for local-network access before connecting.
+clears the record and playback session and returns to the welcome page.
+Android 17 and newer ask for local-network access when the user starts pairing
+or resumes using a paired server.
 
 Library and media requests address `https://paired-server.invalid`, and
 the app's HTTP client sends each one home or away. With both routes, it
