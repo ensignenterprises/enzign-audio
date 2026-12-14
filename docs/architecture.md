@@ -39,7 +39,8 @@ and the reasons in [decisions/](decisions/).
     `remote_identity`. The sixth adds LAN credential digests to `devices`
     and creates `lan_identity`. Its pre-upgrade snapshot preserves the
     existing tailcat pairings and identity for rollback. The seventh flags
-    music tracks for regrouping. The eighth creates `favorites`.
+    music tracks for regrouping. The eighth records whether each library root
+    came from server settings or an app. The ninth creates `favorites`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
