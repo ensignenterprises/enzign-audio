@@ -32,15 +32,15 @@ func TestFavoritesBelongToEachProfile(t *testing.T) {
 	}
 	for _, f := range list.Items {
 		switch f.Kind {
-		case apigen.Album:
+		case apigen.FavoriteKindAlbum:
 			if f.Album == nil || f.Album.Title != "Test Album" || f.Album.TrackCount != 2 {
 				t.Errorf("album favorite = %+v", f.Album)
 			}
-		case apigen.Book:
+		case apigen.FavoriteKindBook:
 			if f.Book == nil || f.Book.Title != "Test Book" {
 				t.Errorf("book favorite = %+v", f.Book)
 			}
-		case apigen.Track:
+		case apigen.FavoriteKindTrack:
 			if f.Track == nil || f.Track.Title != "Test Song Two" || f.Track.MediaUrl != APIBase+"/media/tracks/track-2" ||
 				f.Track.AlbumId == nil || *f.Track.AlbumId != "album-1" || f.Track.Collection == nil || *f.Track.Collection != "Test Album" {
 				t.Errorf("track favorite = %+v", f.Track)

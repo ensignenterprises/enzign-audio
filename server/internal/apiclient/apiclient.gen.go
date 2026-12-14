@@ -17,19 +17,19 @@ import (
 
 // Defines values for FavoriteKind.
 const (
-	Album FavoriteKind = "album"
-	Book  FavoriteKind = "book"
-	Track FavoriteKind = "track"
+	FavoriteKindAlbum FavoriteKind = "album"
+	FavoriteKindBook  FavoriteKind = "book"
+	FavoriteKindTrack FavoriteKind = "track"
 )
 
 // Valid indicates whether the value is a known member of the FavoriteKind enum.
 func (e FavoriteKind) Valid() bool {
 	switch e {
-	case Album:
+	case FavoriteKindAlbum:
 		return true
-	case Book:
+	case FavoriteKindBook:
 		return true
-	case Track:
+	case FavoriteKindTrack:
 		return true
 	default:
 		return false
@@ -48,6 +48,24 @@ func (e ProfileRole) Valid() bool {
 	case Admin:
 		return true
 	case Member:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProgressKind.
+const (
+	ProgressKindBook  ProgressKind = "book"
+	ProgressKindTrack ProgressKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the ProgressKind enum.
+func (e ProgressKind) Valid() bool {
+	switch e {
+	case ProgressKindBook:
+		return true
+	case ProgressKindTrack:
 		return true
 	default:
 		return false
@@ -183,6 +201,9 @@ type ProfileRequest struct {
 
 // ProfileRole defines model for ProfileRole.
 type ProfileRole string
+
+// ProgressKind defines model for ProgressKind.
+type ProgressKind string
 
 // RedeemPairingRequest defines model for RedeemPairingRequest.
 type RedeemPairingRequest struct {

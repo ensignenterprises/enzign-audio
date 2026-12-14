@@ -29,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,7 +38,6 @@ import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.favorites.FavoritesShelf
-import com.ensignenterprises.audio.favorites.ServerFavorites
 import com.ensignenterprises.audio.folders.LibraryFolders
 import com.ensignenterprises.audio.folders.LibraryFoldersScreen
 import com.ensignenterprises.audio.folders.LibrarySetupScreen
@@ -57,16 +55,7 @@ internal fun LibraryScreen(
     onForget: () -> Unit,
     forgetFailed: Boolean,
 ) {
-    val context = LocalContext.current.applicationContext
-    val history =
-        remember(connection) {
-            ListeningHistory(context.getSharedPreferences("shelf-" + connection.libraryKey, 0))
-        }
-    val favorites =
-        remember(connection) {
-            ServerFavorites(connection.favorites, { history.deviceFavorites }, history::forgetDeviceFavorites)
-        }
-    LaunchedEffect(favorites) { favorites.refresh() }
+    val listening = rememberListening(connection)
     var attempt by remember { mutableIntStateOf(0) }
     val playback by rememberPlaybackController(attempt)
     val player = playback.controller
@@ -107,10 +96,10 @@ internal fun LibraryScreen(
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (detail != null) {
-                CollectionDetail(detail, connection, player, history, favorites)
+                CollectionDetail(detail, connection, player, listening)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, history, folders, favorites, player) { confirm = true }
+                    LibraryPage(nav, albums, books, connection, listening, folders, player) { confirm = true }
                 }
             }
         }
@@ -125,18 +114,17 @@ private fun LibraryPage(
     albums: ShelfPage,
     books: ShelfPage,
     connection: DeviceConnection,
-    history: ListeningHistory,
+    listening: Listening,
     folders: LibraryFolders,
-    favorites: ServerFavorites,
     player: Player?,
     forget: () -> Unit,
 ) {
     when (nav.page) {
-        Destination.HOME -> HomeShelf(albums, books, history, nav::open, nav::navigate)
+        Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
-        Destination.RECENT -> SavedShelf(history.recent, nav::open)
-        Destination.FAVORITES -> FavoritesShelf(favorites, nav::open)
+        Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
+        Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
         Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value)
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)

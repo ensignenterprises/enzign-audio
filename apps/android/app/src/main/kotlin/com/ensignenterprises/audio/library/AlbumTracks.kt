@@ -43,11 +43,15 @@ import com.ensignenterprises.audio.api.models.FavoriteKind
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryTrack
+import com.ensignenterprises.audio.api.models.Progress
+import com.ensignenterprises.audio.api.models.ProgressKind
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.favorites.ServerFavorites
 import com.ensignenterprises.audio.playback.playAlbum
 import com.ensignenterprises.audio.playback.playBook
 import com.ensignenterprises.audio.playlists.AddToPlaylistDialog
+import com.ensignenterprises.audio.progress.BookPosition
+import com.ensignenterprises.audio.progress.newerPosition
 import kotlinx.coroutines.launch
 
 @Composable
@@ -55,10 +59,11 @@ internal fun CollectionDetail(
     id: String,
     connection: DeviceConnection,
     player: Player?,
-    history: ListeningHistory,
-    favorites: ServerFavorites,
+    listening: Listening,
 ) {
     key(id) {
+        val scope = rememberCoroutineScope()
+        var remote by remember { mutableStateOf<Progress?>(null) }
         var album by remember { mutableStateOf<LibraryAlbumDetail?>(null) }
         var book by remember { mutableStateOf<LibraryBookDetail?>(null) }
         var loading by remember { mutableStateOf(true) }
@@ -69,6 +74,7 @@ internal fun CollectionDetail(
             val key = id.substringAfter('/')
             if (id.startsWith("book/")) {
                 book = loadLibrary { connection.library.getLibraryBook(key) }
+                remote = loadLibrary { connection.progress.getProgress(ProgressKind.book, key) }
             } else {
                 album = loadLibrary { connection.library.getLibraryAlbum(key) }
             }
@@ -85,14 +91,16 @@ internal fun CollectionDetail(
                         try {
                             book?.let { player.playBook(it, i, connection.server, ms) }
                             album?.let { player.playAlbum(it, i, connection.server) }
-                            history.listened(entry)
+                            scope.launch { listening.server.listened(entry) }
                             invalid = false
                         } catch (_: IllegalArgumentException) {
                             invalid = true
                         }
                     }
                 }
-                TrackList(entry, tracks, history, favorites, connection.playlists, player != null, invalid, play)
+                val resume = { if (entry.book) newerPosition(listening.history.position(entry), remote) else null }
+                val favorites = listening.favorites
+                TrackList(entry, tracks, resume, favorites, connection.playlists, player != null, invalid, play)
             }
         }
     }
@@ -103,7 +111,7 @@ internal fun CollectionDetail(
 private fun TrackList(
     entry: ShelfEntry,
     tracks: List<LibraryTrack>,
-    history: ListeningHistory,
+    resume: () -> BookPosition?,
     favorites: ServerFavorites,
     playlists: PlaylistsApi,
     enabled: Boolean,
@@ -115,7 +123,7 @@ private fun TrackList(
     adding?.let { AddToPlaylistDialog(playlists, it) { adding = null } }
     val kind = if (entry.book) FavoriteKind.book else FavoriteKind.album
     val favorite = favorites.contains(kind, entry.id)
-    val savedPart = history.resume(entry).first
+    val savedPart = resume()?.partId
     val index = tracks.indexOfFirst { it.id == savedPart }
     LazyColumn {
         item {
@@ -123,9 +131,9 @@ private fun TrackList(
             if (invalid) Text(stringResource(R.string.invalid_media), Modifier.padding(16.dp))
             if (tracks.isNotEmpty()) {
                 Button(onClick = {
-                    val (part, ms) = history.resume(entry)
-                    val resume = tracks.indexOfFirst { it.id == part }
-                    play(resume.coerceAtLeast(0), if (resume < 0) 0 else ms)
+                    val position = resume()
+                    val at = tracks.indexOfFirst { it.id == position?.partId }
+                    play(at.coerceAtLeast(0), if (at < 0) 0 else position?.positionMs ?: 0)
                 }, enabled = enabled, modifier = Modifier.padding(horizontal = 20.dp)) {
                     Icon(Icons.Default.PlayArrow, null)
                     Text(if (index < 0) "Play" else "Resume")

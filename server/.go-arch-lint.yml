@@ -21,6 +21,7 @@ components:
   remote:    { in: internal/remote }
   favorites: { in: internal/favorites }
   playlists: { in: internal/playlists }
+  progress:  { in: internal/progress }
   localaudio: { in: internal/localaudio }
 commonComponents:
   - platform
@@ -34,7 +35,7 @@ deps:
     mayDependOn: [app, apigen, apiclient]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, system, library, media, profiles, remote, favorites, playlists, localaudio]
+    mayDependOn: [apigen, system, library, media, profiles, remote, favorites, playlists, progress, localaudio]
   system:
     mayDependOn: [apigen]
   library:
@@ -48,4 +49,6 @@ deps:
   favorites:
     mayDependOn: [apigen]
   playlists:
+    mayDependOn: [apigen]
+  progress:
     mayDependOn: [apigen]

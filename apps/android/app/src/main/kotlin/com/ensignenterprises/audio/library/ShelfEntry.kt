@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.models.LibraryAlbum
 import com.ensignenterprises.audio.api.models.LibraryBook
+import com.ensignenterprises.audio.progress.BookPosition
+import com.ensignenterprises.audio.progress.devicePosition
 import org.json.JSONArray
 import org.json.JSONException
 
@@ -43,8 +45,14 @@ internal class ListeningHistory(
         preferences.edit().remove("favorites").apply()
     }
 
-    fun resume(entry: ShelfEntry): Pair<String?, Long> =
-        preferences.getString("part/" + entry.key, null) to preferences.getLong("position/" + entry.key, 0)
+    /** Replaces the cached recents with the server's list. */
+    fun cache(entries: List<ShelfEntry>) {
+        recent = entries.take(HISTORY_LIMIT)
+        save("recent", recent)
+    }
+
+    /** Where this phone last was in a book, if anywhere. */
+    fun position(entry: ShelfEntry): BookPosition? = preferences.devicePosition(entry.id)
 
     private fun save(
         name: String,
