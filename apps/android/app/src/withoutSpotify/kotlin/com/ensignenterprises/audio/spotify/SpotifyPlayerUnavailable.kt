@@ -4,7 +4,7 @@ import android.app.Activity
 import kotlinx.coroutines.CoroutineScope
 
 /** A build without Spotify configuration ships without App Remote. */
-@Suppress("UnusedParameter")
+@Suppress("FunctionOnlyReturningConstant", "UNUSED_PARAMETER")
 internal fun SpotifyServices.createPlayer(
     activity: Activity,
     scope: CoroutineScope,

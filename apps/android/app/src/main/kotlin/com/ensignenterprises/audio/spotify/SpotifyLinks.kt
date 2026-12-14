@@ -8,7 +8,8 @@ import android.net.Uri
 private const val SPOTIFY_PACKAGE = "com.spotify.music"
 private const val GET_SPOTIFY = "https://play.google.com/store/apps/details?id=$SPOTIFY_PACKAGE"
 
-internal fun spotifyInstalled(context: Context) = context.packageManager.getLaunchIntentForPackage(SPOTIFY_PACKAGE) != null
+internal fun spotifyInstalled(context: Context) =
+    context.packageManager.getLaunchIntentForPackage(SPOTIFY_PACKAGE) != null
 
 /** Opens [item] in the Spotify app, or on Spotify's website when the app isn't installed. */
 internal fun openInSpotify(

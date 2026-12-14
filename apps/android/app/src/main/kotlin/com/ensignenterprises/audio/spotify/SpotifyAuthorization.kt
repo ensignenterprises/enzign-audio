@@ -88,8 +88,8 @@ internal class SpotifyAuthorization(
                 null
             }
         val expected = URI(config.redirectUri)
-        if (uri == null || !uri.matchesRedirect(expected) || pending == null) return SpotifyRedirect.Foreign
-        val query = queryParameters(uri.rawQuery) ?: return SpotifyRedirect.Foreign
+        val query = uri?.takeIf { it.matchesRedirect(expected) }?.let { queryParameters(it.rawQuery) }
+        if (query == null || pending == null) return SpotifyRedirect.Foreign
         val state = query["state"]
         val code = query["code"]
         val error = query["error"]

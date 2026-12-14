@@ -54,7 +54,11 @@ internal class LibraryNavigation(
             selected != null -> selected = null
             page == Destination.READER || page == Destination.SEARCH -> page = previous
             page in setOf(
-                Destination.ARTISTS, Destination.FAVORITES, Destination.FOLDERS, Destination.PLAYLISTS, Destination.SPOTIFY,
+                Destination.ARTISTS,
+                Destination.FAVORITES,
+                Destination.FOLDERS,
+                Destination.PLAYLISTS,
+                Destination.SPOTIFY,
             ) ->
                 page = Destination.MORE
             else -> page = Destination.HOME

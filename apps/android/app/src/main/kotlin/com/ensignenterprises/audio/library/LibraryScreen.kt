@@ -77,12 +77,9 @@ internal fun LibraryScreen(
         LibrarySetupScreen(connection.library, folders, setup::finish)
         return
     }
-    if (page == Destination.READER) {
-        ReaderLibrary(Modifier.safeDrawingPadding())
-        return
-    }
-    if (page == Destination.SPOTIFY && spotifyPage != null) {
-        spotifyPage(Modifier.safeDrawingPadding())
+    val fullscreen = fullScreenContent(page, spotifyPage)
+    if (fullscreen != null) {
+        fullscreen(Modifier.safeDrawingPadding())
         return
     }
     Scaffold(topBar = {
@@ -104,7 +101,16 @@ internal fun LibraryScreen(
                 CollectionDetail(detail, connection, player, listening)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, listening, folders, player, spotifyPage != null) {
+                    LibraryPage(
+                        nav,
+                        albums,
+                        books,
+                        connection,
+                        listening,
+                        folders,
+                        player,
+                        spotifyPage != null,
+                    ) {
                         confirm = true
                     }
                 }
@@ -113,6 +119,16 @@ internal fun LibraryScreen(
     }
     if (confirm) ForgetDialog(onForget) { confirm = false }
 }
+
+private fun fullScreenContent(
+    page: Destination,
+    spotifyPage: (@Composable (Modifier) -> Unit)?,
+): (@Composable (Modifier) -> Unit)? =
+    when (page) {
+        Destination.READER -> ({ ReaderLibrary(it) })
+        Destination.SPOTIFY -> spotifyPage
+        else -> null
+    }
 
 @Composable
 @Suppress("LongParameterList")
@@ -134,9 +150,8 @@ private fun LibraryPage(
         Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
-        Destination.MORE -> MoreScreen(
-            nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value, spotify,
-        )
+        Destination.MORE ->
+            MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value, spotify)
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)

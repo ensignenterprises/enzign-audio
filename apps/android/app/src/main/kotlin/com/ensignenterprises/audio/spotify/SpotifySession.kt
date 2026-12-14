@@ -76,9 +76,9 @@ internal class SpotifySession(
 
     /** Starts a sign-in and returns the page to open, or null when this build can't sign in. */
     internal fun beginSignIn(): String? {
-        val auth = authorization ?: return null
+        val auth = authorization
         val current = account.value
-        if (current != StreamingAccount.SignedOut && current !is StreamingAccount.Failed) return null
+        if (auth == null || (current != StreamingAccount.SignedOut && current !is StreamingAccount.Failed)) return null
         val request = PendingSignIn.create()
         pending = request
         mutableAccount.value = StreamingAccount.SigningIn
@@ -87,22 +87,24 @@ internal class SpotifySession(
 
     /** Handles the redirect back from Spotify. Anything that isn't the answer to our open sign-in is ignored. */
     fun complete(redirect: String): Boolean {
-        val auth = authorization ?: return false
-        val request = pending ?: return false
-        when (val answer = auth.parseRedirect(redirect, request)) {
-            SpotifyRedirect.Foreign -> return false
+        val auth = authorization
+        val request = pending
+        if (auth == null || request == null) return false
+        return when (val answer = auth.parseRedirect(redirect, request)) {
+            SpotifyRedirect.Foreign -> false
             is SpotifyRedirect.Refused -> {
                 pending = null
                 val problem = if (answer.error == "access_denied") SignInProblem.DENIED else SignInProblem.REJECTED
                 mutableAccount.value = StreamingAccount.Failed(problem)
+                true
             }
             is SpotifyRedirect.Code -> {
                 pending = null
                 redeeming = request
                 scope.launch { redeem(auth, answer.code, request) }
+                true
             }
         }
-        return true
     }
 
     /** The app came back to the front. If the browser closed without an answer, the sign-in was cancelled. */
@@ -121,15 +123,13 @@ internal class SpotifySession(
         val fresh =
             try {
                 auth.exchange(code, request)
-            } catch (_: SpotifyAuthRejected) {
-                finishRedemption(request, StreamingAccount.Failed(SignInProblem.REJECTED))
-                return
-            } catch (_: IOException) {
-                finishRedemption(request, StreamingAccount.Failed(SignInProblem.NETWORK))
+            } catch (e: IOException) {
+                val problem = if (e is SpotifyAuthRejected) SignInProblem.REJECTED else SignInProblem.NETWORK
+                finishRedemption(request, StreamingAccount.Failed(problem))
                 return
             }
         lock.withLock {
-            if (redeeming !== request) return
+            if (redeeming !== request) return@withLock
             val outcome =
                 try {
                     withContext(io) { store.write(fresh) }
@@ -160,7 +160,10 @@ internal class SpotifySession(
     suspend fun accessToken(rejected: String? = null): String? {
         val auth = authorization ?: return null
         return refreshLock.withLock {
-            val current = lock.withLock { tokens.takeIf { account.value == StreamingAccount.SignedIn } } ?: return@withLock null
+            val current =
+                lock.withLock {
+                    tokens.takeIf { account.value == StreamingAccount.SignedIn }
+                } ?: return@withLock null
             val stale = rejected != null && rejected == current.accessToken
             if (!stale && current.freshAt(clock())) return@withLock current.accessToken
             refresh(auth, current)
