@@ -135,13 +135,14 @@ func Write(ctx context.Context, database *db.DB, plan Plan, opts WriteOptions) (
 			return nil, ErrReplaceNarrower
 		}
 	}
-	if err := s.setMarker(ctx, mark); err != nil {
-		return nil, err
-	}
 	// Stage the export, and publish it only once the import has committed.
+	// writeBookmarks never touches a file it didn't create.
 	staged := opts.BookmarksPath + ".partial"
 	if err := writeBookmarks(staged, marks); err != nil {
-		return nil, fmt.Errorf("export bookmarks: %w", errors.Join(err, removeStaged(staged)))
+		return nil, fmt.Errorf("export bookmarks: %w", err)
+	}
+	if err := s.setMarker(ctx, mark); err != nil {
+		return nil, errors.Join(err, removeStaged(staged))
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Join(err, removeStaged(staged))
@@ -234,27 +235,28 @@ func writePerson(ctx context.Context, s sink, profileID string, p Person, opts W
 	slices.SortFunc(recents, func(a, b Recent) int {
 		return cmp.Or(cmp.Compare(b.PlayedAtMS, a.PlayedAtMS), cmp.Compare(a.Target.Kind, b.Target.Kind), cmp.Compare(a.Target.ID, b.Target.ID))
 	})
-	if len(recents) > opts.MaxRecents {
-		recents = recents[:opts.MaxRecents]
+	// Add new recents only while the profile is under the limit, so the
+	// import never pushes out history the profile already had.
+	room, err := s.recentRoom(ctx, profileID, opts.MaxRecents)
+	if err != nil {
+		return w, rows, err
 	}
-	keys := make([]rowKey, 0, len(recents))
 	for _, r := range recents {
-		inserted, err := s.recent(ctx, profileID, r.Target.Kind, r.Target.ID, r.PlayedAtMS)
+		inserted, kept, err := s.recent(ctx, profileID, r.Target.Kind, r.Target.ID, r.PlayedAtMS, room > 0)
 		if err != nil {
 			return w, rows, err
 		}
 		if inserted {
 			rows.Recents = append(rows.Recents, rowKey{r.Target.Kind, r.Target.ID})
+			room--
 		}
-		keys = append(keys, rowKey{r.Target.Kind, r.Target.ID})
+		if kept {
+			w.Recents++
+		} else {
+			w.Dropped++
+		}
 	}
-	if err := s.trimRecents(ctx, profileID, opts.MaxRecents); err != nil {
-		return w, rows, err
-	}
-	kept, err := s.countRecents(ctx, profileID, keys)
-	w.Recents = kept
-	w.Dropped += len(played) - kept
-	return w, rows, err
+	return w, rows, nil
 }
 
 // expand turns a playlist item into tracks: an album or book becomes all
@@ -332,12 +334,18 @@ type exportedBookmark struct {
 
 // writeBookmarks writes the bookmarks as JSON, readable only by the
 // server's user because it holds names and notes.
+// It creates path exclusively, and removes it again only if writing fails.
 func writeBookmarks(path string, marks []exportedBookmark) (retErr error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // our own work directory
 	if err != nil {
 		return err
 	}
-	defer func() { retErr = errors.Join(retErr, f.Close()) }()
+	defer func() {
+		retErr = errors.Join(retErr, f.Close())
+		if retErr != nil {
+			retErr = errors.Join(retErr, removeStaged(path))
+		}
+	}()
 	enc := json.NewEncoder(f)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(map[string]any{"format": "enzign-local-audio-bookmarks/1", "bookmarks": marks}); err != nil {

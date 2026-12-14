@@ -80,7 +80,7 @@ func openCurrent(path string, writable bool) (_ *DB, retErr error) {
 }
 
 // checkVersion refuses a database on another schema version than this
-// server's newest migration.
+// server's newest migration, or with tables that aren't this server's.
 func checkVersion(pool *sql.DB) error {
 	target, err := latestVersion()
 	if err != nil {
@@ -95,7 +95,7 @@ func checkVersion(pool *sql.DB) error {
 	if current != target {
 		return fmt.Errorf("%w: schema version %d, this server needs %d", ErrNotCurrent, current, target)
 	}
-	return nil
+	return checkLayout(ctx, pool)
 }
 
 // latestVersion is the number of the newest embedded migration.

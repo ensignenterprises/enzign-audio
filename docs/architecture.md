@@ -171,8 +171,9 @@ and the reasons in [decisions/](decisions/).
     (`library.TrackOrder`), names fitted to 100 characters and items capped at
     `playlists.MaxItems`; progress as a track position, or for a book as a part
     and offset, with the part's duration and the rate clamped to 0.25–4 (the
-    newest position wins); and recents, keeping the newest
-    `progress.MaxRecents`. Positions in a whole album, which this server
+    newest position wins); and recents, newest first, adding new ones only
+    while the profile has fewer than `progress.MaxRecents`, so it never
+    pushes out history the profile already had. Positions in a whole album, which this server
     doesn't keep, go to `unmatched.csv`. Bookmarks, which it can't store yet,
     go to `bookmarks.json` (mode 0600) in the run folder as the first part of
     the export archive. Last, it records the import under
@@ -181,8 +182,11 @@ and the reasons in [decisions/](decisions/).
     those rows, keeping profiles, their paired devices and earlier rows, and
     refuses to drop anyone the earlier import carried over. Before opening
     for writing, the command refuses a `-from` that is this server's own
-    database under another name, and `db.OpenCurrentWritable` checks the
-    schema read-only first, so a foreign file is never switched to WAL.
+    database under another name. `db.OpenCurrent` and
+    `db.OpenCurrentWritable` check read-only that the version and every
+    table's columns match what the embedded migrations create (built in an
+    in-memory database), so a foreign file is never opened for writing or
+    switched to WAL.
     Bookmarks are staged and appear as `bookmarks.json` only after the
     transaction commits. The command prints each person's role after the
     import (an existing admin stays one), the rows they now have from it, and

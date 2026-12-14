@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,8 +16,14 @@ func TestOpenCurrentWritableLeavesForeignDatabasesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Exec(`CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY, version_id INTEGER, is_applied INTEGER);
-		INSERT INTO goose_db_version (version_id, is_applied) VALUES (22, 1)`); err != nil {
+	latest, err := latestVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same migration tool and the server's current version number, other tables.
+	if _, err := other.Exec(fmt.Sprintf(`CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY, version_id INTEGER, is_applied INTEGER);
+		CREATE TABLE app_user (id TEXT);
+		INSERT INTO goose_db_version (version_id, is_applied) VALUES (%d, 1)`, latest)); err != nil {
 		t.Fatal(err)
 	}
 	_ = other.Close()
