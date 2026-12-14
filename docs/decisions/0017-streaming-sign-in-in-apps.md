@@ -1,6 +1,6 @@
 # 0017. Sign in to Spotify and Apple Music from the apps
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-14
 
 ## Context
