@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -324,4 +325,16 @@ func queryRows[T any](ctx context.Context, q querier, read func(scanner) (T, err
 
 type querier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
+	return queryRows(ctx, s.db, func(row scanner) (f TrackFile, err error) {
+		var root, rel string
+		err = row.Scan(&f.ID, &root, &rel, &f.AlbumID, &f.BookID, &f.Size, &f.DurationMS, &f.Title, &f.Artist, &f.Collection)
+		f.Path = filepath.Join(root, filepath.FromSlash(rel))
+		return f, err
+	}, `SELECT t.id, r.path, t.relative_path, coalesce(t.album_id, ''), coalesce(t.book_id, ''),
+		t.size_bytes, t.duration_ms, t.title, coalesce(t.artist, ''), t.collection
+		FROM library_tracks t JOIN library_roots r ON r.id = t.root_id
+		WHERE t.invalid_media = 0 ORDER BY r.path, t.relative_path`)
 }

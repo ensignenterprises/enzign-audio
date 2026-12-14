@@ -90,6 +90,24 @@ and the reasons in [decisions/](decisions/).
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS
     and tailcat requests. Production use of tailcat (pinned to v0.8.0 in
     `go.mod`) stays in this package.
+  - `internal/localaudio` plans moving a Local Audio household over
+    ([ADR 0013](decisions/0013-migrate-from-local-audio.md)). With the
+    server stopped, `enzign-audio import-local-audio -from <app.db> -dry-run
+    [-map FROM=TO]... [-people NAME,NAME]` copies Local Audio's database
+    (and its write-ahead log) into `<data-dir>/imports/local-audio-<time>/`
+    and reads only the copy, refusing schemas other than Local Audio
+    migrations 19–22. It matches each Local Audio file to an indexed track
+    by path (after `-map` rewrites Local Audio's container paths), then by
+    whole-file SHA-256 among unclaimed tracks of the same size, then by
+    title, artist and album with durations within 2 s; each fallback takes
+    only a unique candidate. It resolves each selected admin's and
+    listener's favorites, playlists (order kept), progress, bookmarks and
+    recents to tracks, albums and books, turning a book position into a
+    track and offset. It prints account names, counts and suggested
+    `ENZIGN_AUDIO_LIBRARY` lines from how Local Audio classified each
+    top-level folder, and writes items it can't carry over to
+    `unmatched.csv` (mode 0600, cells that look like formulas prefixed with
+    `'`). It writes nothing to either database yet.
   - `internal/apiclient` holds the Go client generated from the contract's
     `devices` operations, used by the admin subcommands. Don't edit it.
   - `internal/app` wires features into the generated router.
