@@ -27,6 +27,7 @@ usable.
 - [x] Relay configuration (public relays for setup, self-hosted relay option)
 - [x] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
 - [x] Member profiles: profile API and admin commands; members pair without admin powers; apps show their profile
+- [x] Favorites per profile on the server (tracks, albums, books); Android moves device-only favorites up once
 
 ## M3: First apps (Android and iOS in parallel)
 

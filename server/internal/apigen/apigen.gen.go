@@ -17,6 +17,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for FavoriteKind.
+const (
+	Album FavoriteKind = "album"
+	Book  FavoriteKind = "book"
+	Track FavoriteKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the FavoriteKind enum.
+func (e FavoriteKind) Valid() bool {
+	switch e {
+	case Album:
+		return true
+	case Book:
+		return true
+	case Track:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LibraryKind.
 const (
 	Music  LibraryKind = "music"
@@ -94,6 +115,26 @@ type DeviceList struct {
 
 // DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
 type DeviceName = string
+
+// Favorite defines model for Favorite.
+type Favorite struct {
+	Album     *LibraryAlbum `json:"album,omitempty"`
+	Book      *LibraryBook  `json:"book,omitempty"`
+	CreatedAt time.Time     `json:"createdAt"`
+
+	// Id Library ID of the track, album or book.
+	Id    string        `json:"id"`
+	Kind  FavoriteKind  `json:"kind"`
+	Track *LibraryTrack `json:"track,omitempty"`
+}
+
+// FavoriteKind defines model for FavoriteKind.
+type FavoriteKind string
+
+// FavoriteList defines model for FavoriteList.
+type FavoriteList struct {
+	Items []Favorite `json:"items"`
+}
 
 // Health defines model for Health.
 type Health struct {
@@ -305,10 +346,18 @@ type LibrarySuspectRoot struct {
 
 // LibraryTrack defines model for LibraryTrack.
 type LibraryTrack struct {
-	Artist     *string          `json:"artist,omitempty"`
-	Chapters   []LibraryChapter `json:"chapters"`
-	Codec      string           `json:"codec"`
-	DiscNumber *int             `json:"discNumber,omitempty"`
+	// AlbumId Set with collection for music.
+	AlbumId *string `json:"albumId,omitempty"`
+	Artist  *string `json:"artist,omitempty"`
+
+	// BookId Set with collection for spoken audio.
+	BookId   *string          `json:"bookId,omitempty"`
+	Chapters []LibraryChapter `json:"chapters"`
+	Codec    string           `json:"codec"`
+
+	// Collection Title of the album or book. Set where tracks are listed outside it, as in favorites.
+	Collection *string `json:"collection,omitempty"`
+	DiscNumber *int    `json:"discNumber,omitempty"`
 
 	// DurationMs Time in milliseconds.
 	DurationMs LibraryDuration `json:"durationMs"`
@@ -488,6 +537,9 @@ type LANUnauthorized = Problem
 // LibraryProblem RFC 9457 problem details.
 type LibraryProblem = Problem
 
+// MeProblem RFC 9457 problem details.
+type MeProblem = Problem
+
 // ProfileProblem RFC 9457 problem details.
 type ProfileProblem = Problem
 
@@ -632,6 +684,15 @@ type ServerInterface interface {
 	// GetMe The calling device and its profile
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListFavorites List the profile's favorites, newest first
+	// (GET /me/favorites)
+	ListFavorites(w http.ResponseWriter, r *http.Request)
+	// RemoveFavorite Remove a favorite
+	// (DELETE /me/favorites/{kind}/{itemId})
+	RemoveFavorite(w http.ResponseWriter, r *http.Request, kind FavoriteKind, itemId string)
+	// AddFavorite Add a favorite
+	// (PUT /me/favorites/{kind}/{itemId})
+	AddFavorite(w http.ResponseWriter, r *http.Request, kind FavoriteKind, itemId string)
 	// GetTrackMedia Stream the selected audio representation
 	// (GET /media/tracks/{trackId})
 	GetTrackMedia(w http.ResponseWriter, r *http.Request, trackId string, params GetTrackMediaParams)
@@ -1157,6 +1218,90 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 	handler.ServeHTTP(w, r)
 }
 
+// ListFavorites operation middleware
+func (siw *ServerInterfaceWrapper) ListFavorites(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFavorites(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveFavorite operation middleware
+func (siw *ServerInterfaceWrapper) RemoveFavorite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind FavoriteKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveFavorite(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddFavorite operation middleware
+func (siw *ServerInterfaceWrapper) AddFavorite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind FavoriteKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddFavorite(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTrackMedia operation middleware
 func (siw *ServerInterfaceWrapper) GetTrackMedia(w http.ResponseWriter, r *http.Request) {
 
@@ -1593,6 +1738,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/profiles", wrapper.CreateProfile)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/profiles/{profileId}", wrapper.DeleteProfile)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/profiles/{profileId}", wrapper.RenameProfile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/favorites", wrapper.ListFavorites)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/favorites/{kind}/{itemId}", wrapper.RemoveFavorite)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/favorites/{kind}/{itemId}", wrapper.AddFavorite)
 
 	return m
 }
@@ -1609,6 +1757,8 @@ type LANUnauthorizedApplicationProblemPlusJSONResponse struct {
 }
 
 type LibraryProblemApplicationProblemPlusJSONResponse Problem
+
+type MeProblemApplicationProblemPlusJSONResponse Problem
 
 type MediaNotModifiedResponseHeaders struct {
 	ETag *string
@@ -3003,6 +3153,198 @@ func (response GetMe404ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w 
 	return err
 }
 
+type ListFavoritesRequestObject struct {
+}
+
+type ListFavoritesResponseObject interface {
+	VisitListFavoritesResponse(w http.ResponseWriter) error
+}
+
+type ListFavorites200JSONResponse FavoriteList
+
+func (response ListFavorites200JSONResponse) VisitListFavoritesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFavorites401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListFavorites401ApplicationProblemPlusJSONResponse) VisitListFavoritesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFavorites403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListFavorites403ApplicationProblemPlusJSONResponse) VisitListFavoritesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFavoriteRequestObject struct {
+	Kind   FavoriteKind `json:"kind"`
+	ItemId string       `json:"itemId"`
+}
+
+type RemoveFavoriteResponseObject interface {
+	VisitRemoveFavoriteResponse(w http.ResponseWriter) error
+}
+
+type RemoveFavorite204Response struct {
+}
+
+func (response RemoveFavorite204Response) VisitRemoveFavoriteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveFavorite401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveFavorite401ApplicationProblemPlusJSONResponse) VisitRemoveFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFavorite403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveFavorite403ApplicationProblemPlusJSONResponse) VisitRemoveFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddFavoriteRequestObject struct {
+	Kind   FavoriteKind `json:"kind"`
+	ItemId string       `json:"itemId"`
+}
+
+type AddFavoriteResponseObject interface {
+	VisitAddFavoriteResponse(w http.ResponseWriter) error
+}
+
+type AddFavorite204Response struct {
+}
+
+func (response AddFavorite204Response) VisitAddFavoriteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AddFavorite401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response AddFavorite401ApplicationProblemPlusJSONResponse) VisitAddFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddFavorite403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddFavorite403ApplicationProblemPlusJSONResponse) VisitAddFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddFavorite404ApplicationProblemPlusJSONResponse Problem
+
+func (response AddFavorite404ApplicationProblemPlusJSONResponse) VisitAddFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTrackMediaRequestObject struct {
 	TrackId string `json:"trackId"`
 	Params  GetTrackMediaParams
@@ -4245,6 +4587,15 @@ type StrictServerInterface interface {
 	// GetMe The calling device and its profile
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ListFavorites List the profile's favorites, newest first
+	// (GET /me/favorites)
+	ListFavorites(ctx context.Context, request ListFavoritesRequestObject) (ListFavoritesResponseObject, error)
+	// RemoveFavorite Remove a favorite
+	// (DELETE /me/favorites/{kind}/{itemId})
+	RemoveFavorite(ctx context.Context, request RemoveFavoriteRequestObject) (RemoveFavoriteResponseObject, error)
+	// AddFavorite Add a favorite
+	// (PUT /me/favorites/{kind}/{itemId})
+	AddFavorite(ctx context.Context, request AddFavoriteRequestObject) (AddFavoriteResponseObject, error)
 	// GetTrackMedia Stream the selected audio representation
 	// (GET /media/tracks/{trackId})
 	GetTrackMedia(ctx context.Context, request GetTrackMediaRequestObject) (GetTrackMediaResponseObject, error)
@@ -4757,6 +5108,84 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListFavorites operation middleware
+func (sh *strictHandler) ListFavorites(w http.ResponseWriter, r *http.Request) {
+	var request ListFavoritesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListFavorites(ctx, request.(ListFavoritesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFavorites")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFavoritesResponseObject); ok {
+		if err := validResponse.VisitListFavoritesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveFavorite operation middleware
+func (sh *strictHandler) RemoveFavorite(w http.ResponseWriter, r *http.Request, kind FavoriteKind, itemId string) {
+	var request RemoveFavoriteRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveFavorite(ctx, request.(RemoveFavoriteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveFavorite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveFavoriteResponseObject); ok {
+		if err := validResponse.VisitRemoveFavoriteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddFavorite operation middleware
+func (sh *strictHandler) AddFavorite(w http.ResponseWriter, r *http.Request, kind FavoriteKind, itemId string) {
+	var request AddFavoriteRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddFavorite(ctx, request.(AddFavoriteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddFavorite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddFavoriteResponseObject); ok {
+		if err := validResponse.VisitAddFavoriteResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

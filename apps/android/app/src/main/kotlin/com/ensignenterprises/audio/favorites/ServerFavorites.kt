@@ -1,0 +1,89 @@
+package com.ensignenterprises.audio.favorites
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.ensignenterprises.audio.api.apis.FavoritesApi
+import com.ensignenterprises.audio.api.models.Favorite
+import com.ensignenterprises.audio.api.models.FavoriteKind
+import com.ensignenterprises.audio.api.models.LibraryTrack
+import com.ensignenterprises.audio.library.ShelfEntry
+import com.ensignenterprises.audio.library.entry
+import com.ensignenterprises.audio.library.loadLibrary
+import retrofit2.HttpException
+import java.io.IOException
+
+/**
+ * The profile's favorites, kept on the server. Favorites saved only on this
+ * phone by earlier versions move up once, the first time the server answers.
+ */
+internal class ServerFavorites(
+    private val api: FavoritesApi,
+    private val deviceFavorites: () -> List<ShelfEntry>,
+    private val forgetDeviceFavorites: () -> Unit,
+) {
+    var items by mutableStateOf<List<Favorite>>(emptyList())
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    private val pending = mutableStateMapOf<String, Boolean>()
+
+    val shelf: List<ShelfEntry> get() = items.mapNotNull { it.album?.entry() ?: it.book?.entry() }
+    val tracks: List<LibraryTrack> get() = items.mapNotNull { it.track }
+
+    fun contains(
+        kind: FavoriteKind,
+        id: String,
+    ): Boolean = pending["$kind/$id"] ?: items.any { it.kind == kind && it.id == id }
+
+    suspend fun refresh() {
+        if (moveDeviceFavorites(deviceFavorites(), api::addFavorite)) forgetDeviceFavorites()
+        val list = loadLibrary { api.listFavorites() }
+        failed = list == null
+        if (list != null) items = list.items
+    }
+
+    /** Flips a favorite at once and settles it when the server answers. */
+    suspend fun toggle(
+        kind: FavoriteKind,
+        id: String,
+    ) {
+        val key = "$kind/$id"
+        val wanted = !contains(kind, id)
+        pending[key] = wanted
+        val saved =
+            loadLibrary {
+                if (wanted) api.addFavorite(kind, id) else api.removeFavorite(kind, id)
+            } != null
+        if (saved) loadLibrary { api.listFavorites() }?.let { items = it.items }
+        pending.remove(key)
+        failed = !saved
+    }
+}
+
+/**
+ * Adds each device-only favorite on the server. Items no longer in the
+ * library are dropped. Returns false, to try again later, if the server
+ * could not be reached.
+ */
+internal suspend fun moveDeviceFavorites(
+    entries: List<ShelfEntry>,
+    add: suspend (FavoriteKind, String) -> Unit,
+): Boolean {
+    entries.forEach { entry ->
+        val reached =
+            try {
+                add(if (entry.book) FavoriteKind.book else FavoriteKind.album, entry.id)
+                true
+            } catch (error: HttpException) {
+                error.code() == HTTP_NOT_FOUND
+            } catch (_: IOException) {
+                false
+            }
+        if (!reached) return false
+    }
+    return true
+}
+
+private const val HTTP_NOT_FOUND = 404

@@ -103,6 +103,31 @@ func (h *household) addMember(name string) apigen.Profile {
 	return p
 }
 
+// seedLibrary writes a small synthetic catalog: album "album-1" with tracks
+// "track-1" and "track-2", and book "book-1" with parts "part-1" and "part-2".
+func (h *household) seedLibrary() {
+	h.t.Helper()
+	const track = `INSERT INTO library_tracks (id, root_id, relative_path, size_bytes, mtime_ns, ctime_ns,
+		scan_generation, title, collection, album_id, book_id, track_number, duration_ms, codec, has_cover,
+		normalized_tags, raw_tags, chapters) VALUES (?, 'root-1', ?, 1, 1, 1, 0, ?, ?, ?, ?, ?, ?, 'mp3', 0, '{}', '{}', '[]')`
+	for _, step := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO library_roots (id, path, kind) VALUES ('root-1', '/fictional', 'music')`, nil},
+		{`INSERT INTO library_albums (id, group_key) VALUES ('album-1', 'test album')`, nil},
+		{`INSERT INTO library_books (id, root_id, group_key) VALUES ('book-1', 'root-1', 'test book')`, nil},
+		{track, []any{"track-1", "a/1.mp3", "Test Song One", "Test Album", "album-1", nil, 1, 60000}},
+		{track, []any{"track-2", "a/2.mp3", "Test Song Two", "Test Album", "album-1", nil, 2, 90000}},
+		{track, []any{"part-1", "b/1.mp3", "Test Part One", "Test Book", nil, "book-1", 1, 600000}},
+		{track, []any{"part-2", "b/2.mp3", "Test Part Two", "Test Book", nil, "book-1", 2, 700000}},
+	} {
+		if _, err := h.db.ExecContext(h.t.Context(), step.query, step.args...); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
 func TestMemberProfiles(t *testing.T) {
 	h := newHousehold(t)
 	friend := h.addMember("Test Friend")

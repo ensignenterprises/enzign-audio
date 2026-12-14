@@ -27,6 +27,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,12 +37,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.api.models.FavoriteKind
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.favorites.ServerFavorites
 import com.ensignenterprises.audio.playback.playAlbum
 import com.ensignenterprises.audio.playback.playBook
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun CollectionDetail(
@@ -49,6 +53,7 @@ internal fun CollectionDetail(
     connection: DeviceConnection,
     player: Player?,
     history: ListeningHistory,
+    favorites: ServerFavorites,
 ) {
     key(id) {
         var album by remember { mutableStateOf<LibraryAlbumDetail?>(null) }
@@ -84,7 +89,7 @@ internal fun CollectionDetail(
                         }
                     }
                 }
-                TrackList(entry, tracks, history, player != null, invalid, play)
+                TrackList(entry, tracks, history, favorites, player != null, invalid, play)
             }
         }
     }
@@ -96,16 +101,19 @@ private fun TrackList(
     entry: ShelfEntry,
     tracks: List<LibraryTrack>,
     history: ListeningHistory,
+    favorites: ServerFavorites,
     enabled: Boolean,
     invalid: Boolean,
     play: (Int, Long) -> Unit,
 ) {
-    val favorite = history.favorites.any { it.key == entry.key }
+    val scope = rememberCoroutineScope()
+    val kind = if (entry.book) FavoriteKind.book else FavoriteKind.album
+    val favorite = favorites.contains(kind, entry.id)
     val savedPart = history.resume(entry).first
     val index = tracks.indexOfFirst { it.id == savedPart }
     LazyColumn {
         item {
-            DetailHeader(entry, favorite) { history.toggle(entry) }
+            DetailHeader(entry, favorite) { scope.launch { favorites.toggle(kind, entry.id) } }
             if (invalid) Text(stringResource(R.string.invalid_media), Modifier.padding(16.dp))
             if (tracks.isNotEmpty()) {
                 Button(onClick = {
@@ -125,7 +133,12 @@ private fun TrackList(
                 DateUtils.formatElapsedTime(track.durationMs / SECOND),
                 { play(i, 0L) },
                 enabled,
-            )
+            ) {
+                val liked = favorites.contains(FavoriteKind.track, track.id)
+                IconButton(onClick = { scope.launch { favorites.toggle(FavoriteKind.track, track.id) } }) {
+                    FavoriteIcon(liked)
+                }
+            }
             if (entry.book) {
                 track.chapters.forEach { chapter ->
                     Row(
@@ -164,13 +177,16 @@ private fun DetailHeader(
         Column(Modifier.weight(1f)) {
             Text(entry.title, fontFamily = FontFamily.Serif, fontSize = 23.sp)
             entry.artist?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            IconButton(onClick = toggle) {
-                if (favorite) {
-                    Icon(Icons.Default.Favorite, "Remove favorite")
-                } else {
-                    Icon(Icons.Default.FavoriteBorder, "Favorite")
-                }
-            }
+            IconButton(onClick = toggle) { FavoriteIcon(favorite) }
         }
+    }
+}
+
+@Composable
+private fun FavoriteIcon(favorite: Boolean) {
+    if (favorite) {
+        Icon(Icons.Default.Favorite, "Remove favorite")
+    } else {
+        Icon(Icons.Default.FavoriteBorder, "Favorite")
     }
 }

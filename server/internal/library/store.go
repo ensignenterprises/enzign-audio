@@ -378,6 +378,38 @@ func (s store) removeRoot(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
+// items returns summaries of the listed albums, books and tracks that are in
+// the catalog, keyed by ID. Tracks include their collection.
+func (s store) items(ctx context.Context, albumIDs, bookIDs, trackIDs []string) (Items, error) {
+	items := Items{Albums: map[string]apigen.LibraryAlbum{}, Books: map[string]apigen.LibraryBook{}, Tracks: map[string]apigen.LibraryTrack{}}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return items, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const ids = ` IN (SELECT value FROM json_each(?))`
+	albums, err := queryRows(ctx, tx, readAlbum, albumSummary+` WHERE a.id`+ids+` GROUP BY a.id`, jsonIDs(albumIDs))
+	if err != nil {
+		return items, err
+	}
+	books, err := queryRows(ctx, tx, readBook, bookSummary+` WHERE b.id`+ids+` GROUP BY b.id`, jsonIDs(bookIDs))
+	if err != nil {
+		return items, err
+	}
+	tracks, err := queryRows(ctx, tx, readListedTrack, `SELECT id, title, artist, disc_number, track_number,
+		duration_ms, codec, has_cover, chapters, collection, album_id, book_id FROM library_tracks WHERE id`+ids, jsonIDs(trackIDs))
+	for _, a := range albums {
+		items.Albums[a.Id] = a
+	}
+	for _, b := range books {
+		items.Books[b.Id] = b
+	}
+	for _, t := range tracks {
+		items.Tracks[t.Id] = t
+	}
+	return items, err
+}
+
 func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
 	return queryRows(ctx, s.db, func(row scanner) (f TrackFile, err error) {
 		var root, rel string

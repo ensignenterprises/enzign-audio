@@ -58,4 +58,5 @@
     <string name="use_this_folder">Use this folder</string>
     <string name="no_subfolders">No folders inside</string>
     <string name="folders_truncated">Only the first 1,000 folders are shown.</string>
+    <string name="favorites_unavailable">Favorites could not be loaded or saved. Check the connection.</string>
 </resources>

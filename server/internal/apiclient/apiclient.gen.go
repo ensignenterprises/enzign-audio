@@ -15,6 +15,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for FavoriteKind.
+const (
+	Album FavoriteKind = "album"
+	Book  FavoriteKind = "book"
+	Track FavoriteKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the FavoriteKind enum.
+func (e FavoriteKind) Valid() bool {
+	switch e {
+	case Album:
+		return true
+	case Book:
+		return true
+	case Track:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProfileRole.
 const (
 	Admin  ProfileRole = "admin"
@@ -50,6 +71,9 @@ type DeviceList struct {
 
 // DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
 type DeviceName = string
+
+// FavoriteKind defines model for FavoriteKind.
+type FavoriteKind string
 
 // LANConnection Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
 type LANConnection struct {
