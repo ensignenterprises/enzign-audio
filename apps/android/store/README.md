@@ -20,32 +20,35 @@ same ground.
 ## Draft listing text
 
 - **App name:** Enzign Archive
-- **Short description (80 characters max):** Stream music, audiobooks and ebooks from your own home server.
+- **Short description (80 characters max):** Stream music and audiobooks from home. Read ebooks on your phone.
 - **Full description:**
 
   Enzign Archive plays your own collection from the Enzign Archive server you
   run at home, on a NAS, home server or spare laptop. Pair your phone by
-  scanning a QR code from the server, then browse albums, artists, audiobooks
-  and stories, and read your ebooks.
+  scanning a QR code or pasting an invite link, then browse albums, artists,
+  audiobooks and stories. Read ebooks on your phone with the local bookshelf.
 
-  Your library stays yours. The app talks only to your own server over an
-  encrypted, pinned connection. There are no accounts with us, no ads, no
-  analytics and no tracking.
+  At home, the app connects to your server over a pinned, encrypted connection.
+  Away from home, it can reach your server through an encrypted tailcat tunnel.
+  If the tunnel uses a relay, its operator can see which devices connect and
+  how much data they exchange. Library contents and playback stay encrypted
+  between your phone and server. No Enzign account is required. The app has
+  no ads or analytics.
 
-  (Revise this paragraph when away-from-home access lands: tailcat traffic
-  can pass through relays that see which devices talk, though not what.)
-
-  You need an Enzign Archive server to use this app. It is free and open
-  source under the Apache 2.0 license.
+  Streaming your library requires an Enzign Archive server. The server is free
+  and open source under the Apache 2.0 license.
 
 ## Play Console answers these assets don't cover
 
 - **Privacy policy URL:** https://ensignenterprises.com/apps/enzign-audio/privacy/
   (also linked from More > Privacy policy in the app).
-- **Data safety:** the app sends nothing to the developer. Library data,
-  pairing keys and listening position stay on the phone and the user's own
-  server. Check Play's definitions before answering: data sent to a server
-  the user runs may still count, and away-from-home access adds relays.
+- **Data safety:** Enzign receives no library data or analytics. The app and
+  the user's server exchange library data and listening progress over encrypted
+  connections. For away-from-home access, a relay can carry the encrypted
+  traffic and see device public keys, connection metadata and traffic volume.
+  Tailscale operates the default relays. Server owners can configure their own
+  relay. Check Play's definitions for the user-run server and for the data
+  visible to a relay operator when completing the form.
 - **Foreground service:** `mediaPlayback`, for audio that keeps playing with
   the screen off.
 - **App access:** the app needs a paired server, so reviewers of closed or

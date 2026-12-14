@@ -2,15 +2,17 @@
 # ZXing) ship their own consumer rules; this file covers only our code.
 
 # The generated API client reads and writes JSON through Moshi's reflective
-# KotlinJsonAdapterFactory, and the saved pairing is stored as one of these
-# models. Keep their names and Kotlin metadata so JSON field names, enum values
-# and pairings saved by earlier versions still match after shrinking.
+# KotlinJsonAdapterFactory. Keep its models and the separate pairing storage
+# models so JSON names and previously saved pairings survive shrinking.
 -keep class com.ensignenterprises.audio.api.** { *; }
+-keep class com.ensignenterprises.audio.connection.StoredPairing { *; }
+-keep class com.ensignenterprises.audio.connection.RemoteConnection { *; }
+-keep class com.ensignenterprises.audio.connection.PendingApproval { *; }
 -keep class kotlin.Metadata { *; }
 -keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,Signature,InnerClasses,EnclosingMethod
 
 # The tailcat bridge (transport/, built by gomobile) calls into these Java
-# classes from native code, which R8 can't see. Harmless until the bridge lands.
+# classes and members from native code, which R8 can't see.
 -keep class go.** { *; }
 -keep class com.ensignenterprises.audio.transport.** { *; }
 
