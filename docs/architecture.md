@@ -472,7 +472,8 @@ The listener determines how a request is authenticated.
 `enzign-audio profiles`, `enzign-audio add-profile NAME [-admin]`,
 `enzign-audio rename-profile PROFILE NEW-NAME` and
 `enzign-audio delete-profile PROFILE -yes` use the admin socket. PROFILE is
-a profile ID or display name (ignoring case). Each takes
+a display name (ignoring case); the profile commands also accept a profile
+ID, but `pair` does not. Each takes
 `-data-dir` (default `ENZIGN_AUDIO_DATA_DIR`, then `data`). Pair friends and
 family with member profiles; a device paired with an admin profile can
 administer the server. Use
