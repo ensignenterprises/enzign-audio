@@ -1,5 +1,6 @@
 // Command enzign-audio runs the Enzign Archive server. The pair, devices and
 // revoke subcommands administer a running server (ADR 0012).
+// import-local-audio plans moving a Local Audio household over (ADR 0013).
 package main
 
 import (
@@ -24,9 +25,12 @@ import (
 func main() {
 	args := os.Args[1:]
 	var err error
-	if len(args) > 0 && isAdminCommand(args[0]) {
+	switch {
+	case len(args) > 0 && isAdminCommand(args[0]):
 		err = runAdmin(args, os.Getenv, os.Stdout)
-	} else {
+	case len(args) > 0 && args[0] == "import-local-audio":
+		err = runImportLocalAudio(args[1:], os.Getenv, os.Stdout)
+	default:
 		err = run(args, os.Getenv, listen)
 	}
 	if err != nil {

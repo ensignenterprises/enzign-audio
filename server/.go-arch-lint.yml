@@ -19,6 +19,7 @@ components:
   media:     { in: internal/media }
   profiles:  { in: internal/profiles }
   remote:    { in: internal/remote }
+  localaudio: { in: internal/localaudio }
 commonComponents:
   - platform
   - httpx
@@ -31,7 +32,7 @@ deps:
     mayDependOn: [app, apigen, apiclient]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, system, library, media, profiles, remote]
+    mayDependOn: [apigen, system, library, media, profiles, remote, localaudio]
   system:
     mayDependOn: [apigen]
   library:

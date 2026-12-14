@@ -90,6 +90,32 @@ and the reasons in [decisions/](decisions/).
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS
     and tailcat requests. Production use of tailcat (pinned to v0.8.0 in
     `go.mod`) stays in this package.
+  - `internal/localaudio` plans moving a Local Audio household over
+    ([ADR 0013](decisions/0013-migrate-from-local-audio.md)). With the
+    server stopped, `enzign-audio import-local-audio -from <app.db> -dry-run
+    [-map FROM=TO]... [-people NAME,NAME]` opens this server's database
+    with `db.OpenCurrent`. It resolves symlinks, takes the server's lock,
+    refuses a missing database, a pending replacement or another schema
+    version, and opens SQLite read-only, so it never creates, upgrades,
+    finishes replacing or changes the permissions of the database. It copies Local Audio's database
+    (and its write-ahead log) into `<data-dir>/imports/local-audio-<time>/`
+    and reads only the copy read-only (`db.OpenForeign`), refusing schemas other than Local Audio
+    migrations 19–22. It matches each Local Audio file to an indexed track
+    by path (after the longest `-map` prefix rewrites Local Audio's container
+    path; a file indexed under two roots goes to the entry of its kind), then by
+    whole-file SHA-256 among unclaimed tracks of the same size, then by
+    title, artist and album with durations within 2 s; each fallback takes
+    only a unique candidate, and a candidate that can't be read blocks the
+    content match. Names in `-people` match exactly, then ignoring ASCII case
+    only, as Local Audio's usernames do. It resolves each selected admin's and
+    listener's favorites, playlists (order kept), progress, bookmarks and
+    recents to tracks, albums and books, turning a book position into a
+    track and offset only when that track belongs to the same book. It prints account names, counts and suggested
+    `ENZIGN_AUDIO_LIBRARY` lines from how Local Audio classified its files
+    (one line per root or separately mounted folder, split by top-level
+    folder only when music and spoken files mix), and writes items it can't carry over to
+    `unmatched.csv` (mode 0600, cells that look like formulas prefixed with
+    `'`). It writes nothing to either database yet.
   - `internal/apiclient` holds the Go client generated from the contract's
     `devices` operations, used by the admin subcommands. Don't edit it.
   - `internal/app` wires features into the generated router.
