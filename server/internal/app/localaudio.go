@@ -91,9 +91,15 @@ func PlanLocalAudioImport(ctx context.Context, database *db.DB, opts LocalAudioI
 	return plan, localaudio.WriteSummary(out, plan)
 }
 
-// LocalAudioWorkDir is where an import run keeps its files.
-func LocalAudioWorkDir(dataDir string, now time.Time) string {
-	return filepath.Join(dataDir, "imports", "local-audio-"+now.UTC().Format("20060102T150405Z"))
+// NewLocalAudioWorkDir creates a new folder for one import run, named after
+// now. Each run gets its own folder, even two in the same second, so a run
+// never overwrites another's files.
+func NewLocalAudioWorkDir(dataDir string, now time.Time) (string, error) {
+	imports := filepath.Join(dataDir, "imports")
+	if err := os.MkdirAll(imports, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(imports, "local-audio-"+now.UTC().Format("20060102T150405Z")+"-")
 }
 
 // WriteLocalAudioImport stores plan in database in one transaction, after
