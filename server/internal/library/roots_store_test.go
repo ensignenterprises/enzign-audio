@@ -2,7 +2,9 @@ package library
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -132,5 +134,35 @@ func TestStartupRootDropsOverlappingAppRoots(t *testing.T) {
 	want := []rootSummary{{parent, config.Music, true}, {other, config.Music, false}}
 	if got := summarize(roots); !slices.Equal(got, want) {
 		t.Fatalf("roots = %+v, want %+v", got, want)
+	}
+}
+
+func TestSymlinkedStartupRootDropsAppRootInside(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs symbolic links")
+	}
+	ctx := t.Context()
+	storage := store{db: testDatabase(t)}
+	target, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	albums := filepath.Join(target, "Albums")
+	if err := os.Mkdir(albums, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "music")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storage.addRoot(ctx, config.LibraryRoot{Path: albums, Kind: config.Music}); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := storage.configure(ctx, []config.LibraryRoot{{Path: link, Kind: config.Music}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := summarize(roots); !slices.Equal(got, []rootSummary{{link, config.Music, true}}) {
+		t.Fatalf("roots = %+v", got)
 	}
 }

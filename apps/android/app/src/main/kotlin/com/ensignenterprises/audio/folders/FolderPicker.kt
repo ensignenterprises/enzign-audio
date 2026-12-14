@@ -52,14 +52,17 @@ internal fun FolderPicker(
     cancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var path by rememberSaveable { mutableStateOf<String?>(null) }
+    // The trail of folders opened from the starting places. Up steps back
+    // along it, so it works while a listing is loading or has failed.
+    var trail by rememberSaveable(stateSaver = trailSaver) { mutableStateOf(FolderTrail()) }
+    val path = trail.current
     var attempt by rememberSaveable { mutableIntStateOf(0) }
     var listing by remember(path, attempt) { mutableStateOf<Result<ServerFolderList>?>(null) }
     LaunchedEffect(path, attempt) {
         listing = folderRequest { api.browseServerFolders(path) }
     }
     val current = listing?.getOrNull()
-    val up = { path = current?.parent }
+    val up = { trail = trail.up() }
     BackHandler { if (path == null) cancel() else up() }
     Column(modifier.fillMaxSize()) {
         Row(
@@ -94,7 +97,7 @@ internal fun FolderPicker(
                         listing?.exceptionOrNull()?.let(::problemDetail)?.let { Text(it, Modifier.padding(20.dp)) }
                         LibraryMessage(R.string.folders_unavailable, { attempt++ })
                     }
-                else -> FolderList(current) { path = it }
+                else -> FolderList(current) { trail = trail.open(it) }
             }
         }
         val chosen = current?.path

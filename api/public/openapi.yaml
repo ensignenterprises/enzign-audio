@@ -181,10 +181,11 @@ paths:
       summary: Browse folders on the server
       description: |
         Requires an admin. Without path, lists the starting places: the
-        server user's home folder and the system's drive and mount folders
-        that exist. With path, lists the visible subfolders of that folder.
-        Only folder names are returned, never files. Paths outside the
-        starting places, after resolving symbolic links, return 404.
+        server user's home folder, the system's drive and mount folders
+        that exist, and the folder holding each start-up library folder.
+        With path, lists the visible subfolders of that folder. Only folder
+        names are returned, never files. Paths outside the starting places
+        after resolving symbolic links, or through a hidden folder, return 404.
       parameters:
         - name: path
           in: query

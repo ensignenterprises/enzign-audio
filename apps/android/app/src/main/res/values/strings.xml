@@ -47,6 +47,7 @@
     <string name="folder_unavailable">Server can’t read this folder</string>
     <string name="rescan_library">Scan for changes</string>
     <string name="scan_started">Scanning. New items appear in your library as they are found.</string>
+    <string name="folder_saved_scan_failed">Folder saved, but the scan didn’t start. Tap Scan for changes to try again.</string>
     <string name="folder_change_failed">Couldn’t change library folders. Check home Wi-Fi.</string>
     <string name="folders_unavailable">Couldn’t load folders from the server.</string>
     <string name="choose_music_folder">Choose a music folder</string>

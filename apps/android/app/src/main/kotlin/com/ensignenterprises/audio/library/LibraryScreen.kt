@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +70,8 @@ internal fun LibraryScreen(
     val albums = rememberShelf(connection, false, folders.changes)
     val books = rememberShelf(connection, true, folders.changes)
     val setup = rememberFolderSetup(connection, folders)
+    // A failed admin check hides folder settings; try again when More opens.
+    LaunchedEffect(folders, page) { if (page == Destination.MORE) folders.refreshIfUnavailable() }
     // A device demoted to member while setup is open falls back to the library.
     if (setup.open && folders.isOwner) {
         LibrarySetupScreen(connection.library, folders, setup::finish)
@@ -122,7 +125,7 @@ private fun LibraryPage(
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
         Destination.RECENT -> SavedShelf(history.recent, nav::open)
         Destination.FAVORITES -> SavedShelf(history.favorites, nav::open)
-        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.mayManage)
+        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner)
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)

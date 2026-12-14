@@ -28,7 +28,27 @@ func defaultPlaces() []place {
 		if u, err := user.Current(); err == nil {
 			places = append(places, place{name: "Removable drives", path: filepath.Join("/run/media", u.Username)})
 		}
-		places = append(places, place{name: "Server storage", path: "/srv"})
+		// deploy/compose.yaml mounts the media share here in the container.
+		places = append(places, place{name: "Server storage", path: "/srv"}, place{name: "Library share", path: "/library"})
+	}
+	return places
+}
+
+// managedPlaces makes the folder holding each start-up root a starting place,
+// so an install whose media lives elsewhere, such as a container mount, can
+// add folders beside its configured ones. A root directly under the
+// filesystem root offers only itself, never the whole filesystem.
+func managedPlaces(roots []root) []place {
+	var places []place
+	for _, r := range roots {
+		if !r.managed {
+			continue
+		}
+		dir := filepath.Dir(r.Path)
+		if dir == filepath.Dir(dir) {
+			dir = r.Path
+		}
+		places = append(places, place{name: filepath.Base(dir), path: dir})
 	}
 	return places
 }

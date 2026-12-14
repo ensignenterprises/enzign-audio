@@ -197,9 +197,10 @@ are none. `POST` adds a readable folder that does not overlap another root and
 starts or queues a scan; `DELETE /library/roots/{rootId}` removes an
 app-added root and its catalog entries. `GET /api/v1/library/folders` lists
 visible subfolder names, never files, inside the starting places: the server
-user's home and the system's drive and mount folders. Paths are resolved
-through symbolic links and must stay inside a starting place; anything else
-returns 404. These operations require the local administrator or a device
+user's home, the system's drive and mount folders (including the container's
+`/library` mount), and the folder holding each start-up root. Paths are
+resolved through symbolic links and must stay inside a starting place without
+passing through a hidden folder; anything else returns 404. These operations require the local administrator or a device
 paired to an admin profile.
 
 The scanner walks each root through an open directory handle and skips hidden

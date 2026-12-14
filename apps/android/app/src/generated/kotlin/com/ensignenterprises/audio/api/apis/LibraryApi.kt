@@ -41,7 +41,7 @@ interface LibraryApi {
     /**
      * GET library/folders
      * Browse folders on the server
-     * Requires an admin. Without path, lists the starting places: the server user&#39;s home folder and the system&#39;s drive and mount folders that exist. With path, lists the visible subfolders of that folder. Only folder names are returned, never files. Paths outside the starting places, after resolving symbolic links, return 404.
+     * Requires an admin. Without path, lists the starting places: the server user&#39;s home folder, the system&#39;s drive and mount folders that exist, and the folder holding each start-up library folder. With path, lists the visible subfolders of that folder. Only folder names are returned, never files. Paths outside the starting places after resolving symbolic links, or through a hidden folder, return 404.
      * Responses:
      *  - 401: The LAN HTTPS request did not provide a valid device credential.
      *  - 200: Subfolders, or the starting places.

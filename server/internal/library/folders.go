@@ -33,7 +33,7 @@ type place struct {
 // without duplicates. Drives can be mounted at any time, so it is not cached.
 func (s *Service) startPlaces() []place {
 	var out []place
-	for _, p := range s.places() {
+	for _, p := range append(s.places(), managedPlaces(s.rootList())...) {
 		if !filepath.IsAbs(p.path) {
 			continue
 		}
@@ -88,11 +88,11 @@ func resolveFolder(places []place, path string) (string, error) {
 		return "", errFolderPath
 	}
 	clean := filepath.Clean(path)
-	if !insidePlaces(places, clean, false) && !insidePlaces(places, clean, true) {
+	if !visibleInPlaces(places, clean, false) && !visibleInPlaces(places, clean, true) {
 		return "", errFolderNotFound
 	}
 	resolved, err := filepath.EvalSymlinks(clean)
-	if err != nil || !insidePlaces(places, resolved, true) {
+	if err != nil || !visibleInPlaces(places, resolved, true) {
 		return "", errFolderNotFound
 	}
 	info, err := os.Stat(resolved)
@@ -152,7 +152,7 @@ func visibleFolder(places []place, dir string, entry fs.DirEntry) (apigen.Server
 		return apigen.ServerFolder{Name: entry.Name(), Path: full}, true
 	case entry.Type()&fs.ModeSymlink != 0:
 		target, err := filepath.EvalSymlinks(full)
-		if err != nil || !insidePlaces(places, target, true) {
+		if err != nil || !visibleInPlaces(places, target, true) {
 			return apigen.ServerFolder{}, false
 		}
 		if info, err := os.Stat(target); err != nil || !info.IsDir() {
@@ -170,6 +170,31 @@ func insidePlaces(places []place, path string, resolved bool) bool {
 			return within(p.resolved, path)
 		}
 		return within(p.path, path)
+	})
+}
+
+// visibleInPlaces is insidePlaces for a path with no hidden folder below the
+// place, such as ~/.ssh. The listing never shows them, so typed paths must not
+// reach them either.
+func visibleInPlaces(places []place, path string, resolved bool) bool {
+	return slices.ContainsFunc(places, func(p place) bool {
+		base := p.path
+		if resolved {
+			base = p.resolved
+		}
+		if !within(base, path) {
+			return false
+		}
+		rel, err := filepath.Rel(base, path)
+		if err != nil {
+			return false
+		}
+		for segment := range strings.SplitSeq(rel, string(filepath.Separator)) {
+			if segment != "." && strings.HasPrefix(segment, ".") {
+				return false
+			}
+		}
+		return true
 	})
 }
 

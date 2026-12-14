@@ -22,6 +22,9 @@ import kotlinx.coroutines.launch
 internal sealed interface FolderNotice {
     data object ScanStarted : FolderNotice
 
+    /** The folder was saved, but the scan to index it did not start. */
+    data object SavedScanNotStarted : FolderNotice
+
     data object Failed : FolderNotice
 
     data class Server(
@@ -30,6 +33,16 @@ internal sealed interface FolderNotice {
 }
 
 private const val SCAN_POLL_MS = 2_000L
+
+/** What a successful add reports, depending on whether its scan started. */
+internal fun addNotice(scan: Result<LibraryScan>): FolderNotice =
+    if (scan.isSuccess) FolderNotice.ScanStarted else FolderNotice.SavedScanNotStarted
+
+/** A finished change: its notice and the scan to wait for, if any. */
+private class Outcome(
+    val notice: FolderNotice?,
+    val scan: LibraryScan? = null,
+)
 
 /** Holds the server's library folders for an admin and applies changes. */
 internal class LibraryFolders(
@@ -47,10 +60,8 @@ internal class LibraryFolders(
     var changes by mutableIntStateOf(0)
         private set
 
+    /** Only a confirmed admin sees folder settings; members never do. */
     val isOwner get() = access is FolderAccess.Owner
-
-    /** Admins, and devices whose last check failed so they can retry. Members never. */
-    val mayManage get() = access is FolderAccess.Owner || access is FolderAccess.Unavailable
     val setupNeeded get() = (access as? FolderAccess.Owner)?.list?.setupNeeded == true
     val roots get() = (access as? FolderAccess.Owner)?.list?.roots.orEmpty()
 
@@ -62,18 +73,28 @@ internal class LibraryFolders(
         scope.launch { refresh() }
     }
 
+    /** Checks again after a failed check, for example when More opens. */
+    suspend fun refreshIfUnavailable() {
+        if (access == FolderAccess.Unavailable) refresh()
+    }
+
     fun add(
         path: String,
         kind: LibraryKind,
-    ) = change(FolderNotice.ScanStarted) {
+    ) = change {
         api.addLibraryRoot(LibraryRootRequest(path, kind))
         // Adding started a scan or queued one; this joins the running scan.
-        api.startLibraryScan()
+        val scan = folderRequest { api.startLibraryScan() }
+        Outcome(addNotice(scan), scan.getOrNull())
     }
 
-    fun remove(root: LibraryRoot) = change(null) { api.removeLibraryRoot(root.id) }
+    fun remove(root: LibraryRoot) =
+        change {
+            api.removeLibraryRoot(root.id)
+            Outcome(null)
+        }
 
-    fun rescan() = change(FolderNotice.ScanStarted) { api.startLibraryScan() }
+    fun rescan() = change { Outcome(FolderNotice.ScanStarted, api.startLibraryScan()) }
 
     /** Reloads shelves once the scan has finished, so they show what it found. */
     private suspend fun awaitScan(started: LibraryScan) {
@@ -85,10 +106,7 @@ internal class LibraryFolders(
         changes++
     }
 
-    private fun change(
-        success: FolderNotice?,
-        request: suspend () -> Any,
-    ) {
+    private fun change(request: suspend () -> Outcome) {
         if (busy) return
         busy = true
         notice = null
@@ -96,7 +114,7 @@ internal class LibraryFolders(
             val result = folderRequest { request() }
             notice =
                 result.fold(
-                    onSuccess = { success },
+                    onSuccess = { it.notice },
                     onFailure = { error ->
                         problemDetail(error)?.let { FolderNotice.Server(it) } ?: FolderNotice.Failed
                     },
@@ -104,7 +122,7 @@ internal class LibraryFolders(
             if (result.isSuccess) changes++
             refresh()
             busy = false
-            (result.getOrNull() as? LibraryScan)?.let { awaitScan(it) }
+            result.getOrNull()?.scan?.let { awaitScan(it) }
         }
     }
 }
