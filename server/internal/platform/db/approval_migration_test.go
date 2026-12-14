@@ -28,8 +28,8 @@ func TestUpgradeKeepsExistingDevicesApprovedAndRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upgraded := openWithMigrations(t, path, migrationsThrough(t, "00011_device_approval.sql"))
-	checkState(t, upgraded, 11, "before")
+	upgraded := openWithMigrations(t, path, migrationsThrough(t, "00012_device_approval.sql"))
+	checkState(t, upgraded, 12, "before")
 	rows, err := upgraded.QueryContext(ctx, `SELECT id, approved_at_ms FROM devices ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestUpgradeKeepsExistingDevicesApprovedAndRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snapshots, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*-v7-to-v11.db"))
+	snapshots, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*-v7-to-v12.db"))
 	if err != nil || len(snapshots) != 1 {
 		t.Fatalf("snapshots = %v, %v", snapshots, err)
 	}
