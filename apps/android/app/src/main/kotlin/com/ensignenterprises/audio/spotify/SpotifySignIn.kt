@@ -60,7 +60,11 @@ internal fun SpotifySignIn(
                 )
             else -> Unit
         }
-        Button(onClick = signIn, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Button(
+            onClick = signIn,
+            enabled = account == StreamingAccount.SignedOut || account is StreamingAccount.Failed,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        ) {
             Text(stringResource(R.string.spotify_sign_in))
         }
     }

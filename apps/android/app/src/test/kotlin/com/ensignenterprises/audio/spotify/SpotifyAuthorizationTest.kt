@@ -39,6 +39,22 @@ class SpotifyAuthorizationTest {
     }
 
     @Test
+    fun ambiguousCallbacksDoNotConsumeTheSignIn() {
+        val target = config.redirectUri
+        val state = pending.state
+        val callbacks =
+            listOf(
+                "$target?code=abc&state=other&state=$state",
+                "$target?code=abc&%63ode=def&state=$state",
+                "$target?code=abc&error=access_denied&state=$state",
+                "$target?code=abc&state=$state#fragment",
+                "com.example.test://extra@spotify/callback?code=abc&state=$state",
+                "com.example.test://spotify/%63allback?code=abc&state=$state",
+            )
+        callbacks.forEach { assertEquals(SpotifyRedirect.Foreign, auth.parseRedirect(it, pending)) }
+    }
+
+    @Test
     fun onlyARedirectAnsweringOurSignInIsAccepted() {
         val base = config.redirectUri
         assertEquals(SpotifyRedirect.Code("abc"), auth.parseRedirect("$base?code=abc&state=${pending.state}", pending))

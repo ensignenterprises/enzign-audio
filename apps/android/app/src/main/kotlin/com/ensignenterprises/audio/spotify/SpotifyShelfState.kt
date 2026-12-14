@@ -15,8 +15,10 @@ internal class SpotifyShelfState(
         private set
     var loading by mutableStateOf(false)
         private set
+
     // State too: an empty shelf changes only this when its one page arrives.
-    private var nextOffset by mutableStateOf<Int?>(0)
+    var nextOffset by mutableStateOf<Int?>(0)
+        private set
 
     val hasMore get() = nextOffset != null
     val finishedEmpty get() = nextOffset == null && items.isEmpty()
@@ -27,13 +29,16 @@ internal class SpotifyShelfState(
         if (loading) return
         loading = true
         problem = null
-        when (val page = library.load(shelf, offset)) {
-            is SpotifyLoad.Loaded -> {
-                items = items + page.items
-                nextOffset = page.nextOffset
+        try {
+            when (val page = library.load(shelf, offset)) {
+                is SpotifyLoad.Loaded -> {
+                    items = (items + page.items).distinctBy { it.uri }
+                    nextOffset = page.nextOffset
+                }
+                is SpotifyLoad.Failed -> problem = page.problem
             }
-            is SpotifyLoad.Failed -> problem = page.problem
+        } finally {
+            loading = false
         }
-        loading = false
     }
 }

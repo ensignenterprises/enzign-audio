@@ -88,20 +88,15 @@ internal class SpotifyAuthorization(
                 null
             }
         val expected = URI(config.redirectUri)
-        val sameTarget =
-            uri != null &&
-                uri.scheme.equals(expected.scheme, ignoreCase = true) &&
-                uri.host.equals(expected.host, ignoreCase = true) &&
-                uri.port == expected.port &&
-                uri.path == expected.path
-        val query = if (sameTarget) queryParameters(uri?.rawQuery) else emptyMap()
+        if (uri == null || !uri.matchesRedirect(expected) || pending == null) return SpotifyRedirect.Foreign
+        val query = queryParameters(uri.rawQuery) ?: return SpotifyRedirect.Foreign
         val state = query["state"]
         val code = query["code"]
         val error = query["error"]
         return when {
-            pending == null || state == null || !constantTimeEquals(state, pending.state) -> SpotifyRedirect.Foreign
-            error != null -> SpotifyRedirect.Refused(error)
-            !code.isNullOrEmpty() -> SpotifyRedirect.Code(code)
+            state == null || !constantTimeEquals(state, pending.state) -> SpotifyRedirect.Foreign
+            !error.isNullOrBlank() && code == null -> SpotifyRedirect.Refused(error)
+            !code.isNullOrBlank() && error == null -> SpotifyRedirect.Code(code)
             else -> SpotifyRedirect.Foreign
         }
     }
@@ -185,16 +180,21 @@ internal class SpotifyAuthorization(
     }
 }
 
-private fun queryParameters(rawQuery: String?): Map<String, String> =
-    rawQuery
-        .orEmpty()
-        .split('&')
-        .filter { it.isNotEmpty() }
-        .associate { pair ->
-            val name = pair.substringBefore('=')
-            val value = pair.substringAfter('=', "")
-            URLDecoder.decode(name, "UTF-8") to URLDecoder.decode(value, "UTF-8")
-        }
+private fun URI.matchesRedirect(expected: URI): Boolean =
+    scheme.equals(expected.scheme, ignoreCase = true) &&
+        rawAuthority.equals(expected.rawAuthority, ignoreCase = true) &&
+        rawPath == expected.rawPath &&
+        rawFragment == null
+
+private fun queryParameters(rawQuery: String?): Map<String, String>? {
+    val parameters = mutableMapOf<String, String>()
+    for (pair in rawQuery.orEmpty().split('&')) {
+        val name = URLDecoder.decode(pair.substringBefore('='), "UTF-8")
+        val value = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+        if (parameters.put(name, value) != null) return null
+    }
+    return parameters
+}
 
 private fun constantTimeEquals(
     a: String,

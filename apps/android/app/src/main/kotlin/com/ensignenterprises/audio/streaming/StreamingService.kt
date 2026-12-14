@@ -8,12 +8,16 @@ internal sealed interface StreamingAccount {
     /** This build can't sign in: the publisher's keys or the provider's SDK are missing. */
     data object Unavailable : StreamingAccount
 
+    data object Restoring : StreamingAccount
+
     data object SignedOut : StreamingAccount
 
     /** The provider's sign-in page is open, or its answer is being redeemed. */
     data object SigningIn : StreamingAccount
 
     data object SignedIn : StreamingAccount
+
+    data object SigningOut : StreamingAccount
 
     data class Failed(
         val problem: SignInProblem,

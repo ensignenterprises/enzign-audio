@@ -22,7 +22,8 @@ import java.io.IOException
  * on sign-out. With no [authorization] (a build without the publisher's client ID) the
  * account stays [StreamingAccount.Unavailable].
  *
- * [signIn], [complete] and [browserReturned] run on the main thread.
+ * Account actions and the application [scope] run on the main thread. Web API calls
+ * can ask for a token from a background thread.
  */
 @Suppress("TooManyFunctions")
 internal class SpotifySession(
@@ -34,13 +35,13 @@ internal class SpotifySession(
     private val openBrowser: (Context, String) -> Unit = ::openSignInTab,
 ) : StreamingService {
     private val mutableAccount =
-        MutableStateFlow(if (authorization == null) StreamingAccount.Unavailable else StreamingAccount.SignedOut)
+        MutableStateFlow(if (authorization == null) StreamingAccount.Unavailable else StreamingAccount.Restoring)
     override val account = mutableAccount.asStateFlow()
 
     private val lock = Mutex()
     private var tokens: SpotifyTokens? = null
     private var pending: PendingSignIn? = null
-    private var redeeming = false
+    private var redeeming: PendingSignIn? = null
 
     init {
         if (authorization != null) scope.launch { restore() }
@@ -54,13 +55,11 @@ internal class SpotifySession(
                 } catch (_: IOException) {
                     clearQuietly()
                     val unreadable = StreamingAccount.Failed(SignInProblem.STORAGE)
-                    mutableAccount.compareAndSet(StreamingAccount.SignedOut, unreadable)
+                    mutableAccount.compareAndSet(StreamingAccount.Restoring, unreadable)
                     return
                 }
-            if (saved != null) {
-                tokens = saved
-                mutableAccount.compareAndSet(StreamingAccount.SignedOut, StreamingAccount.SignedIn)
-            }
+            val restored = if (saved == null) StreamingAccount.SignedOut else StreamingAccount.SignedIn
+            if (mutableAccount.compareAndSet(StreamingAccount.Restoring, restored)) tokens = saved
         }
     }
 
@@ -77,19 +76,20 @@ internal class SpotifySession(
     /** Starts a sign-in and returns the page to open, or null when this build can't sign in. */
     internal fun beginSignIn(): String? {
         val auth = authorization ?: return null
+        val current = account.value
+        if (current != StreamingAccount.SignedOut && current !is StreamingAccount.Failed) return null
         val request = PendingSignIn.create()
         pending = request
-        redeeming = false
         mutableAccount.value = StreamingAccount.SigningIn
         return auth.authorizeUrl(request).toString()
     }
 
     /** Handles the redirect back from Spotify. Anything that isn't the answer to our open sign-in is ignored. */
-    fun complete(redirect: String) {
-        val auth = authorization ?: return
-        val request = pending ?: return
+    fun complete(redirect: String): Boolean {
+        val auth = authorization ?: return false
+        val request = pending ?: return false
         when (val answer = auth.parseRedirect(redirect, request)) {
-            SpotifyRedirect.Foreign -> Unit
+            SpotifyRedirect.Foreign -> return false
             is SpotifyRedirect.Refused -> {
                 pending = null
                 val problem = if (answer.error == "access_denied") SignInProblem.DENIED else SignInProblem.REJECTED
@@ -97,48 +97,55 @@ internal class SpotifySession(
             }
             is SpotifyRedirect.Code -> {
                 pending = null
-                redeeming = true
-                scope.launch {
-                    val outcome = redeem(auth, answer.code, request)
-                    redeeming = false
-                    mutableAccount.value = outcome
-                }
+                redeeming = request
+                scope.launch { redeem(auth, answer.code, request) }
             }
         }
+        return true
     }
 
     /** The app came back to the front. If the browser closed without an answer, the sign-in was cancelled. */
     fun browserReturned() {
-        if (pending != null && !redeeming && account.value == StreamingAccount.SigningIn) {
+        if (pending != null) {
             pending = null
             mutableAccount.value = StreamingAccount.SignedOut
         }
     }
 
-    @Suppress("ReturnCount")
     private suspend fun redeem(
         auth: SpotifyAuthorization,
         code: String,
         request: PendingSignIn,
-    ): StreamingAccount {
+    ) {
         val fresh =
             try {
                 auth.exchange(code, request)
             } catch (_: SpotifyAuthRejected) {
-                return StreamingAccount.Failed(SignInProblem.REJECTED)
+                finishRedemption(request, StreamingAccount.Failed(SignInProblem.REJECTED))
+                return
             } catch (_: IOException) {
-                return StreamingAccount.Failed(SignInProblem.NETWORK)
+                finishRedemption(request, StreamingAccount.Failed(SignInProblem.NETWORK))
+                return
             }
-        return lock.withLock {
-            try {
-                withContext(io) { store.write(fresh) }
-                tokens = fresh
-                StreamingAccount.SignedIn
-            } catch (_: IOException) {
-                clearQuietly()
-                StreamingAccount.Failed(SignInProblem.STORAGE)
-            }
+        lock.withLock {
+            if (redeeming !== request) return
+            val outcome =
+                try {
+                    withContext(io) { store.write(fresh) }
+                    tokens = fresh
+                    StreamingAccount.SignedIn
+                } catch (_: IOException) {
+                    clearQuietly()
+                    StreamingAccount.Failed(SignInProblem.STORAGE)
+                }
+            finishRedemption(request, outcome)
         }
+    }
+
+    private fun finishRedemption(request: PendingSignIn, outcome: StreamingAccount) {
+        if (redeeming !== request) return
+        redeeming = null
+        mutableAccount.value = outcome
     }
 
     /**
@@ -149,6 +156,7 @@ internal class SpotifySession(
     suspend fun accessToken(rejected: String? = null): String? {
         val auth = authorization ?: return null
         return lock.withLock {
+            if (account.value != StreamingAccount.SignedIn) return@withLock null
             val current = tokens ?: return@withLock null
             val stale = rejected != null && rejected == current.accessToken
             if (!stale && current.freshAt(clock())) return@withLock current.accessToken
@@ -158,9 +166,10 @@ internal class SpotifySession(
                 } catch (_: SpotifyAuthRejected) {
                     tokens = null
                     clearQuietly()
-                    mutableAccount.value = StreamingAccount.Failed(SignInProblem.EXPIRED)
+                    mutableAccount.compareAndSet(StreamingAccount.SignedIn, StreamingAccount.Failed(SignInProblem.EXPIRED))
                     return@withLock null
                 }
+            if (account.value != StreamingAccount.SignedIn) return@withLock null
             tokens = renewed
             try {
                 withContext(io) { store.write(renewed) }
@@ -168,12 +177,20 @@ internal class SpotifySession(
                 // The renewed tokens still work for this run; the next launch signs in again.
                 clearQuietly()
             }
-            renewed.accessToken
+            renewed.accessToken.takeIf { account.value == StreamingAccount.SignedIn }
         }
     }
 
+    /** The app finishes deletion even if the user leaves the page. */
+    fun requestSignOut() {
+        scope.launch { signOut() }
+    }
+
     override suspend fun signOut() {
+        if (authorization == null || account.value == StreamingAccount.SigningOut) return
+        mutableAccount.value = StreamingAccount.SigningOut
         pending = null
+        redeeming = null
         lock.withLock {
             tokens = null
             mutableAccount.value =
@@ -190,7 +207,7 @@ internal class SpotifySession(
         try {
             withContext(io) { store.clear() }
         } catch (_: IOException) {
-            // Nothing more to do: the key is gone or the file is unreadable either way.
+            // The account can still leave its in-memory state if storage is unavailable.
         }
     }
 }

@@ -5,9 +5,15 @@ import com.ensignenterprises.audio.streaming.SignInProblem
 import com.ensignenterprises.audio.streaming.SoftwareKey
 import com.ensignenterprises.audio.streaming.StreamingAccount
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -18,9 +24,13 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class SpotifySessionTest {
     @get:Rule
@@ -34,17 +44,18 @@ class SpotifySessionTest {
 
     private val store by lazy { SpotifyTokenStore(SealedFile(folder.root.resolve("spotify"), key)) }
 
-    private fun session(configured: Boolean = true) =
+    private fun session(
+        configured: Boolean = true,
+        http: OkHttpClient = OkHttpClient(),
+    ) =
         SpotifySession(
-            authorization = authorization().takeIf { configured },
+            authorization = SpotifyAuthorization(config, http, server.url("/"), clock = { now }).takeIf { configured },
             store = store,
             scope = scope,
             io = Dispatchers.Unconfined,
             clock = { now },
             openBrowser = { _, _ -> },
         )
-
-    private fun authorization() = SpotifyAuthorization(config, OkHttpClient(), server.url("/"), clock = { now })
 
     @After
     fun stop() = server.shutdown()
@@ -159,9 +170,64 @@ class SpotifySessionTest {
         runBlocking {
             val session = session()
             session.beginSignIn()
-            session.complete("${config.redirectUri}?code=stolen&state=forged")
+            assertFalse(session.complete("${config.redirectUri}?code=stolen&state=forged"))
             assertEquals(StreamingAccount.SigningIn, session.account.value)
             assertEquals(0, server.requestCount)
+        }
+
+    @Test
+    fun aDelayedExchangeCannotReplaceTheAccountAfterSignOut() =
+        runBlocking {
+            val delayed = DelayedResponse()
+            val session = session(http = delayed.client)
+            server.enqueue(tokens("old-access", "old-refresh", 3600))
+            assertTrue(session.complete(redirectFor(session)))
+            val oldExchange = scope.coroutineContext.job.children.single()
+            try {
+                delayed.awaitResponse()
+                assertNull(session.beginSignIn())
+                session.signOut()
+                assertNull(store.read())
+
+                server.enqueue(tokens("new-access", "new-refresh", 3600))
+                signIn(session)
+                assertEquals("new-access", session.accessToken())
+            } finally {
+                delayed.release()
+                withTimeout(TIMEOUT) { oldExchange.join() }
+            }
+            assertEquals("new-refresh", store.read()?.refreshToken)
+            assertEquals("new-access", session.accessToken())
+        }
+
+    @Test
+    fun leavingTheScreenDoesNotCancelSignOutWhileARefreshIsFinishing() =
+        runBlocking {
+            val delayed = DelayedResponse()
+            server.enqueue(tokens("a2", "r2", 3600))
+            store.write(SpotifyTokens("a1", "r1", 1, "s"))
+            val signedIn = session(http = delayed.client)
+            val refresh = async(start = CoroutineStart.UNDISPATCHED) { signedIn.accessToken() }
+            try {
+                delayed.awaitResponse()
+                val screen =
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        signedIn.requestSignOut()
+                        awaitCancellation()
+                    }
+                screen.cancelAndJoin()
+                assertEquals(StreamingAccount.SigningOut, signedIn.account.value)
+                assertNull(signedIn.beginSignIn())
+            } finally {
+                delayed.release()
+            }
+            assertNull(refresh.await())
+            assertEquals(
+                StreamingAccount.SignedOut,
+                withTimeout(TIMEOUT) { signedIn.account.first { it == StreamingAccount.SignedOut } },
+            )
+            assertNull(store.read())
+            assertNull(key.key)
         }
 
     @Test
@@ -213,6 +279,28 @@ class SpotifySessionTest {
     }
 
     private fun formOf(body: String) = body.split('&').associate { it.substringBefore('=') to it.substringAfter('=') }
+
+    private class DelayedResponse {
+        private val next = AtomicBoolean(true)
+        private val received = CountDownLatch(1)
+        private val released = CountDownLatch(1)
+
+        val client =
+            OkHttpClient
+                .Builder()
+                .addInterceptor { chain ->
+                    val response = chain.proceed(chain.request())
+                    if (next.getAndSet(false)) {
+                        received.countDown()
+                        check(released.await(TIMEOUT, TimeUnit.MILLISECONDS))
+                    }
+                    response
+                }.build()
+
+        fun awaitResponse() = check(received.await(TIMEOUT, TimeUnit.MILLISECONDS))
+
+        fun release() = released.countDown()
+    }
 
     private companion object {
         const val TIMEOUT = 10_000L

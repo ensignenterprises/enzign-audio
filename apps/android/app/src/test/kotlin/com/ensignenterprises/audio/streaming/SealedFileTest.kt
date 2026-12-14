@@ -4,10 +4,14 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
+import java.security.KeyStoreException
+import java.security.ProviderException
+import javax.crypto.SecretKey
 
 class SealedFileTest {
     @get:Rule
@@ -73,5 +77,22 @@ class SealedFileTest {
         SealedFile(file, key).write(secret)
         key.key = null
         SealedFile(file, key).read()
+    }
+
+    @Test
+    fun keyLookupAndGenerationFailuresAreStorageErrors() {
+        val file = folder.root.resolve("sealed")
+        SealedFile(file, key).write(secret)
+        val unavailable =
+            object : SealingKey {
+                override fun get(create: Boolean): SecretKey =
+                    if (create) throw ProviderException("Generation failed") else throw KeyStoreException("Locked")
+
+                override fun destroy() = Unit
+            }
+        val sealed = SealedFile(file, unavailable)
+        assertThrows(IOException::class.java) { sealed.read() }
+        assertThrows(IOException::class.java) { sealed.write(secret) }
+        assertArrayEquals(secret, SealedFile(file, key).read())
     }
 }

@@ -16,8 +16,9 @@ internal fun openInSpotify(
     context: Context,
     item: SpotifyItem,
 ) {
-    val target = if (spotifyInstalled(context)) item.uri else item.link ?: return
-    view(context, Uri.parse(target))
+    val app = Intent(Intent.ACTION_VIEW, Uri.parse(item.uri)).setPackage(SPOTIFY_PACKAGE)
+    if (spotifyInstalled(context) && start(context, app)) return
+    item.link?.let { view(context, Uri.parse(it)) }
 }
 
 /** The brand guidelines' closing link: open the Spotify app, or get it when it isn't installed. */
@@ -38,10 +39,10 @@ private fun view(
 private fun start(
     context: Context,
     intent: Intent,
-) {
+): Boolean =
     try {
         context.startActivity(intent)
+        true
     } catch (_: ActivityNotFoundException) {
-        // Nothing on this phone can open it.
+        false
     }
-}

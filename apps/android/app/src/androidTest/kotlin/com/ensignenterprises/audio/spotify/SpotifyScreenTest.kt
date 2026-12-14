@@ -19,6 +19,7 @@ import com.ensignenterprises.audio.spotify.web.SpotifyWebApi
 import com.ensignenterprises.audio.spotify.web.TrackJson
 import com.ensignenterprises.audio.streaming.SignInProblem
 import com.ensignenterprises.audio.streaming.StreamingAccount
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -73,6 +74,18 @@ class SpotifyScreenTest {
         rule.onNodeWithText("only accounts the publisher has added can use it", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Retry").performClick()
         rule.waitUntil { rule.onAllNodesWithTextCount("Road Trip") == 1 }
+    }
+
+    @Test
+    fun returningToAShelfRestartsTheLoadCancelledBySwitchingTabs() {
+        val api = FakeWebApi(delayFirst = true)
+        rule.setContent { MaterialTheme { SpotifyLibraryView(SpotifyLibrary(api), null, {}) } }
+        rule.waitUntil { api.playlistRequests.value == 1 }
+        rule.onNodeWithText("Albums").performClick()
+        rule.waitUntil { rule.onAllNodesWithTextCount("Nothing saved here in Spotify yet") == 1 }
+        rule.onNodeWithText("Playlists").performClick()
+        rule.waitUntil { rule.onAllNodesWithTextCount("Road Trip") == 1 }
+        assertEquals(2, api.playlistRequests.value)
     }
 
     @Test
@@ -131,11 +144,16 @@ class SpotifyScreenTest {
 
     private class FakeWebApi(
         private var failFirst: Boolean = false,
+        private val delayFirst: Boolean = false,
     ) : SpotifyWebApi {
+        val playlistRequests = MutableStateFlow(0)
+
         override suspend fun playlists(
             limit: Int,
             offset: Int,
         ): PageJson<PlaylistJson> {
+            playlistRequests.value++
+            if (delayFirst && playlistRequests.value == 1) awaitCancellation()
             if (failFirst) {
                 failFirst = false
                 throw HttpException(Response.error<Any>(403, "".toResponseBody()))

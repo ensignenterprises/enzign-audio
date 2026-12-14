@@ -22,7 +22,8 @@ internal class SpotifyServices(
             audible: AudibleOwner,
         ): SpotifyServices {
             val config = SpotifyConfig.fromBuild()
-            val http = OkHttpClient()
+            // Token exchanges and library requests go directly to Spotify's endpoints.
+            val http = OkHttpClient.Builder().followRedirects(false).build()
             val file = File(context.noBackupFilesDir, "spotify-sign-in")
             val store = SpotifyTokenStore(SealedFile(file, KeystoreKey(KEY_ALIAS)))
             val session = SpotifySession(config?.let { SpotifyAuthorization(it, http) }, store, scope)

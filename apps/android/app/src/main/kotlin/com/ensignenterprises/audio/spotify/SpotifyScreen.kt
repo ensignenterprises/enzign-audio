@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ensignenterprises.audio.streaming.StreamingAccount
-import kotlinx.coroutines.launch
 
 /**
  * The Spotify page, reachable with or without a paired server: sign in, then the user's
@@ -25,7 +24,6 @@ internal fun SpotifyScreen(
     val session = services.session
     val account by session.account.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     // Coming back from the browser without an answer means the sign-in was abandoned.
     LifecycleResumeEffect(session) {
         session.browserReturned()
@@ -35,7 +33,7 @@ internal fun SpotifyScreen(
         SpotifyLibraryView(
             library = services.library,
             player = rememberSpotifyPlayer(services),
-            signOut = { scope.launch { session.signOut() } },
+            signOut = session::requestSignOut,
             modifier = modifier,
         )
     } else {

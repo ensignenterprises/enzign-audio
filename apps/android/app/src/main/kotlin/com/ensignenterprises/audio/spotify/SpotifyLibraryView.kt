@@ -74,13 +74,12 @@ internal fun SpotifyLibraryView(
                 Tab(tab == selected, onClick = { selected = tab }, text = { Text(stringResource(tab.label)) })
             }
         }
-        LaunchedEffect(shelf) { if (shelf.items.isEmpty()) shelf.loadMore() }
         LazyColumn(Modifier.weight(1f)) {
             items(shelf.items, key = { it.uri }) { item -> SpotifyRow(item) { play(item) } }
             item { ShelfFooter(shelf) }
         }
         fallback?.let { Text(stringResource(it.message), Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
-        if (nowPlaying != null && player != null) SpotifyNowPlayingBar(nowPlaying, player::togglePause)
+        if (nowPlaying != null) SpotifyNowPlayingBar(nowPlaying, player::togglePause)
     }
     if (confirmSignOut) {
         AlertDialog(
@@ -120,7 +119,7 @@ private fun ShelfFooter(shelf: SpotifyShelfState) {
             shelf.hasMore -> {
                 CircularProgressIndicator()
                 // Reaching the end of the list loads the next page.
-                LaunchedEffect(shelf, shelf.items.size) { shelf.loadMore() }
+                LaunchedEffect(shelf, shelf.nextOffset) { shelf.loadMore() }
             }
             shelf.finishedEmpty ->
                 Text(stringResource(R.string.spotify_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)

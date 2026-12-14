@@ -14,11 +14,13 @@ import com.ensignenterprises.audio.MainActivity
 class SpotifyRedirectActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
-            intent?.dataString?.let { (application as AudioApplication).spotify.session.complete(it) }
+        if (savedInstanceState == null && intent?.action == Intent.ACTION_VIEW) {
+            val session = (application as AudioApplication).spotify.session
+            if (intent?.dataString?.let(session::complete) == true) {
+                val app = Intent(this, MainActivity::class.java)
+                startActivity(app.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
         }
-        val app = Intent(this, MainActivity::class.java)
-        startActivity(app.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         finish()
     }
 }

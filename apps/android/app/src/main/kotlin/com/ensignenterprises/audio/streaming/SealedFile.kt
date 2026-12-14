@@ -5,6 +5,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.GeneralSecurityException
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -33,22 +34,20 @@ internal class SealedFile(
         if (!file.exists()) return null
         val sealed = file.readBytes()
         if (sealed.size <= IV_SIZE) throw IOException("Sealed file is truncated")
-        val secret = key.get(create = false) ?: throw IOException("Sealing key is missing")
-        return try {
+        return usingKeyStore {
+            val secret = key.get(create = false) ?: throw IOException("Sealing key is missing")
             Cipher.getInstance(TRANSFORMATION).run {
                 init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(GCM_TAG_BITS, sealed, 0, IV_SIZE))
                 updateAAD(label)
                 doFinal(sealed, IV_SIZE, sealed.size - IV_SIZE)
             }
-        } catch (e: GeneralSecurityException) {
-            throw IOException("Sealed file can't be opened", e)
         }
     }
 
     fun write(plaintext: ByteArray) {
-        val secret = key.get(create = true) ?: throw IOException("Sealing key is missing")
         val sealed =
-            try {
+            usingKeyStore {
+                val secret = key.get(create = true) ?: throw IOException("Sealing key is missing")
                 Cipher.getInstance(TRANSFORMATION).run {
                     // The cipher picks a fresh random IV; the Keystore refuses caller-chosen ones.
                     init(Cipher.ENCRYPT_MODE, secret)
@@ -56,8 +55,6 @@ internal class SealedFile(
                     check(iv.size == IV_SIZE)
                     iv + doFinal(plaintext)
                 }
-            } catch (e: GeneralSecurityException) {
-                throw IOException("Couldn't seal the file", e)
             }
         file.parentFile?.mkdirs()
         val staged = File(file.parentFile, file.name + ".new")
@@ -67,15 +64,21 @@ internal class SealedFile(
 
     /** Deletes the file and its key. */
     fun delete() {
-        File(file.parentFile, file.name + ".new").delete()
+        val staged = File(file.parentFile, file.name + ".new")
+        staged.delete()
         file.delete()
-        try {
-            key.destroy()
-        } catch (e: GeneralSecurityException) {
-            throw IOException("Couldn't destroy the sealing key", e)
-        }
-        if (file.exists()) throw IOException("Couldn't delete the sealed file")
+        usingKeyStore { key.destroy() }
+        if (file.exists() || staged.exists()) throw IOException("Couldn't delete the sealed file")
     }
+
+    private inline fun <T> usingKeyStore(action: () -> T): T =
+        try {
+            action()
+        } catch (e: GeneralSecurityException) {
+            throw IOException("Sealed storage operation failed", e)
+        } catch (e: ProviderException) {
+            throw IOException("Sealed storage provider failed", e)
+        }
 
     private companion object {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
