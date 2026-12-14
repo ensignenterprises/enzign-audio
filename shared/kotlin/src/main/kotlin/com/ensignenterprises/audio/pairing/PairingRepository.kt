@@ -98,6 +98,15 @@ internal class PairingRepository(
         disconnect(connection, null)
     }
 
+    /** Clears a saved pairing that could not be read, so the user can pair again. */
+    suspend fun forgetUnreadable() {
+        changeState {
+            if (state.value != PairingState.Unpaired(LostConnection.STORAGE)) return@changeState state.value
+            store.clear()
+            PairingState.Unpaired()
+        }
+    }
+
     /** The device changed networks, so the next request tries home first. */
     fun networkChanged() {
         current?.networkChanged()

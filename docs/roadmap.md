@@ -32,9 +32,9 @@ usable.
 - [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
 - [ ] Spoken bookmarks per profile, as (track, offset) like progress
 
-## M3: First apps (Android and iOS in parallel)
+## M3: First apps
 
-Phones come first; desktop follows. All development works from Linux or
+Development works from Linux or
 Windows, and macOS runs only in CI ([ADR 0011](decisions/0011-ios-builds-without-a-mac.md)).
 
 Shared, on Linux:
@@ -67,12 +67,21 @@ iOS (macOS only where unavoidable):
 - [ ] First-run library folder setup and Library folders settings for admins
 - [ ] Optional: Xcode Cloud as a second builder within the included hours, if its first-time setup works without a Mac
 
+Desktop:
+- [x] Windows and Linux home pairing, album and audiobook browsing, libmpv queue and seeking
+- [x] Linux MPRIS, Windows media keys, unsigned AppImage and MSI CI artifacts
+- [x] Include LGPL notices, source archives, patches and build scripts with each desktop package
+- [ ] Prioritize Windows SMTC for media controls that coexist with other players
+- [x] Accept ADR 0016: keep the SHA-256-pinned prebuilt libmpv builds with their sources in each package
+- [ ] Verify audio, media keys, keyring recovery and MSI upgrades on physical devices
+- [ ] Add protected tag-only Windows Authenticode and Linux detached signing
+- [ ] macOS and remote pairing
+
 Then:
 - [x] Android remote pairing over tailcat: pasted or scanned invite, owner approval, home first with automatic tunnel fallback
 - [ ] Physical-device proof away from home: lossless playback on carrier data, locked screen, battery
 - [ ] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile)
 - [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
-- [ ] Desktop: pair, browse, play with libmpv, OS media controls
 
 ## M4: Updates and releases
 - [ ] Signed multi-arch images and binaries, SBOM, provenance; beta and stable channels

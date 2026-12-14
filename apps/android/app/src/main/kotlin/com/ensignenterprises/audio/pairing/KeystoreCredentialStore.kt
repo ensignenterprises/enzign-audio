@@ -16,14 +16,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal interface CredentialStore {
-    fun read(): PairingRecord?
-
-    fun write(record: PairingRecord)
-
-    fun clear()
-}
-
 internal class KeystoreCredentialStore(
     context: Context,
 ) : CredentialStore {

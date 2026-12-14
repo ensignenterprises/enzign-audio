@@ -3,3 +3,14 @@ Copyright 2026 ENZIGN ENTERPRISES LLC
 
 This product includes software developed by ENZIGN ENTERPRISES LLC and
 contributors (https://github.com/ensignenterprises/enzign-audio).
+
+Desktop audio playback — libmpv and FFmpeg (LGPL-3.0-or-later)
+
+Enzign Audio for Windows and Linux uses a separate, replaceable libmpv
+library including FFmpeg under the GNU Lesser General Public License,
+version 3 or later. In the installed app, see licenses/libmpv/<target>/README.txt
+beside NOTICE for credits, component licenses and the source manifest. The same
+directory contains the license texts and sources/ with the corresponding
+source archives, build scripts and patches. You may modify the library,
+replace it with an interface-compatible build and reverse engineer the
+application to debug those modifications.
