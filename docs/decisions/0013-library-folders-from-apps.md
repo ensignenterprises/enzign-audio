@@ -22,7 +22,8 @@ installs must keep working exactly as they do now.
   keeps `owner` rows. Existing rows become `config` in the migration.
 - **Start-up settings win.** A configured path that matches an app-added
   root takes over that row; with the same kind it keeps its catalog, and
-  with a different kind the old row is replaced. Apps list `config` roots as
+  with a different kind the old row is replaced. An app-added root inside or
+  around a configured root is dropped, so no files are indexed twice. Apps list `config` roots as
   managed and cannot remove them. The flag and variable behave as before.
 - **Admins only.** Listing, adding and removing roots and browsing folders
   require `caller.IsAdmin()`: the local admin socket or a device paired to
@@ -41,7 +42,10 @@ installs must keep working exactly as they do now.
   place. Unreadable folders get 403.
 - **Adding a root** follows the same path rules, requires a readable folder,
   stores the resolved path and rejects a folder equal to, inside or
-  containing another root (409). It starts a scan, or queues one after the
+  containing another root (409). Each scan, and each folder listing,
+  checks again that no folder on the stored path has become a symbolic
+  link, so a link swapped in later cannot move it outside the starting
+  places. It starts a scan, or queues one after the
   running scan. Removing an app-added root deletes its catalog entries in
   one transaction; a running scan skips writes to a removed root.
 - **Setup needed.** `GET /library/roots` reports `setupNeeded` when no root

@@ -69,7 +69,8 @@ internal fun LibraryScreen(
     val albums = rememberShelf(connection, false, folders.changes)
     val books = rememberShelf(connection, true, folders.changes)
     val setup = rememberFolderSetup(connection, folders)
-    if (setup.open) {
+    // A device demoted to member while setup is open falls back to the library.
+    if (setup.open && folders.isOwner) {
         LibrarySetupScreen(connection.library, folders, setup::finish)
         return
     }
@@ -121,7 +122,7 @@ private fun LibraryPage(
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
         Destination.RECENT -> SavedShelf(history.recent, nav::open)
         Destination.FAVORITES -> SavedShelf(history.favorites, nav::open)
-        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner)
+        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.mayManage)
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)

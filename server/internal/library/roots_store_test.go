@@ -2,6 +2,7 @@ package library
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -106,5 +107,30 @@ func TestRemoveRootOnlyRemovesAppRoots(t *testing.T) {
 	if err := storage.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM library_tracks), (SELECT count(*) FROM library_albums)`).
 		Scan(&tracks, &albums); err != nil || tracks != 0 || albums != 0 {
 		t.Fatalf("after removal: %d tracks, %d albums, %v", tracks, albums, err)
+	}
+}
+
+func TestStartupRootDropsOverlappingAppRoots(t *testing.T) {
+	ctx := t.Context()
+	storage := store{db: testDatabase(t)}
+	parent := t.TempDir()
+	child, around := filepath.Join(parent, "Albums"), filepath.Dir(parent)
+	for _, path := range []string{child, around} {
+		if _, err := storage.addRoot(ctx, config.LibraryRoot{Path: path, Kind: config.Music}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := t.TempDir()
+	if _, err := storage.addRoot(ctx, config.LibraryRoot{Path: other, Kind: config.Music}); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := storage.configure(ctx, []config.LibraryRoot{{Path: parent, Kind: config.Music}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// child sits inside the start-up root and around contains it; both go.
+	want := []rootSummary{{parent, config.Music, true}, {other, config.Music, false}}
+	if got := summarize(roots); !slices.Equal(got, want) {
+		t.Fatalf("roots = %+v, want %+v", got, want)
 	}
 }

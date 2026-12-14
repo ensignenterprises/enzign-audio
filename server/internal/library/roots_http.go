@@ -110,6 +110,6 @@ func browseBadRequest(err error) apigen.BrowseServerFolders400ApplicationProblem
 
 func rootResponse(r root) apigen.LibraryRoot {
 	return apigen.LibraryRoot{
-		Id: r.id, Path: r.Path, Kind: apigen.LibraryKind(r.Kind), Managed: r.managed, Available: rootAvailable(r.Path),
+		Id: r.id, Path: r.Path, Kind: apigen.LibraryKind(r.Kind), Managed: r.managed, Available: rootAvailable(r),
 	}
 }

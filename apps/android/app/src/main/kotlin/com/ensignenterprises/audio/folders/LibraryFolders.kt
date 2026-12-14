@@ -12,8 +12,10 @@ import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.models.LibraryKind
 import com.ensignenterprises.audio.api.models.LibraryRoot
 import com.ensignenterprises.audio.api.models.LibraryRootRequest
+import com.ensignenterprises.audio.api.models.LibraryScan
 import com.ensignenterprises.audio.connection.DeviceConnection
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Outcome of the last folder change, shown under the folder list. */
@@ -26,6 +28,8 @@ internal sealed interface FolderNotice {
         val detail: String,
     ) : FolderNotice
 }
+
+private const val SCAN_POLL_MS = 2_000L
 
 /** Holds the server's library folders for an admin and applies changes. */
 internal class LibraryFolders(
@@ -44,6 +48,9 @@ internal class LibraryFolders(
         private set
 
     val isOwner get() = access is FolderAccess.Owner
+
+    /** Admins, and devices whose last check failed so they can retry. Members never. */
+    val mayManage get() = access is FolderAccess.Owner || access is FolderAccess.Unavailable
     val setupNeeded get() = (access as? FolderAccess.Owner)?.list?.setupNeeded == true
     val roots get() = (access as? FolderAccess.Owner)?.list?.roots.orEmpty()
 
@@ -58,11 +65,25 @@ internal class LibraryFolders(
     fun add(
         path: String,
         kind: LibraryKind,
-    ) = change(FolderNotice.ScanStarted) { api.addLibraryRoot(LibraryRootRequest(path, kind)) }
+    ) = change(FolderNotice.ScanStarted) {
+        api.addLibraryRoot(LibraryRootRequest(path, kind))
+        // Adding started a scan or queued one; this joins the running scan.
+        api.startLibraryScan()
+    }
 
     fun remove(root: LibraryRoot) = change(null) { api.removeLibraryRoot(root.id) }
 
     fun rescan() = change(FolderNotice.ScanStarted) { api.startLibraryScan() }
+
+    /** Reloads shelves once the scan has finished, so they show what it found. */
+    private suspend fun awaitScan(started: LibraryScan) {
+        var scan = started
+        while (scan.state == LibraryScan.State.running) {
+            delay(SCAN_POLL_MS)
+            scan = folderRequest { api.getLibraryScan(scan.id) }.getOrNull() ?: return
+        }
+        changes++
+    }
 
     private fun change(
         success: FolderNotice?,
@@ -83,6 +104,7 @@ internal class LibraryFolders(
             if (result.isSuccess) changes++
             refresh()
             busy = false
+            (result.getOrNull() as? LibraryScan)?.let { awaitScan(it) }
         }
     }
 }

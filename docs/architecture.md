@@ -155,7 +155,9 @@ Admins can also add and remove roots from an app
 ([ADR 0013](decisions/0013-library-folders-from-apps.md)). `library_roots.source`
 records whether a root came from start-up settings (`config`, shown as
 managed and not removable from apps) or from an app (`owner`, kept across
-restarts). A configured path takes over an app-added root with the same path.
+restarts). A configured path takes over an app-added root with the same path
+and drops app-added roots inside or around it. Scans of an app-added root
+refuse a path that now passes through a symbolic link.
 `GET /api/v1/library/roots` lists roots with their kind, whether they are
 managed and whether the server can read them, plus `setupNeeded` when there
 are none. `POST` adds a readable folder that does not overlap another root and

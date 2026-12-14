@@ -99,9 +99,12 @@ func overlaps(existing, candidate string) bool {
 }
 
 // rootAvailable reports whether the scanner could open the root now.
-func rootAvailable(path string) bool {
-	info, err := checkRootPath(path)
-	return err == nil && info.IsDir() && checkReadable(path) == nil
+func rootAvailable(r root) bool {
+	if !r.managed && !unlinkedPath(r.Path) {
+		return false
+	}
+	info, err := checkRootPath(r.Path)
+	return err == nil && info.IsDir() && checkReadable(r.Path) == nil
 }
 
 func checkReadable(path string) error {

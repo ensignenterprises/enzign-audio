@@ -118,7 +118,8 @@ private fun FolderList(
         if (listing.folders.isEmpty()) {
             item { Text(stringResource(R.string.no_subfolders), Modifier.padding(20.dp)) }
         }
-        items(listing.folders, key = { it.path }) { folder ->
+        // Names are unique within a folder; a link and its target share a path.
+        items(listing.folders, key = { it.name }) { folder ->
             LibraryRow(folder.name, if (listing.path == null) folder.path else null, "›", { open(folder.path) })
         }
         if (listing.truncated) {

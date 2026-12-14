@@ -292,7 +292,8 @@ const (
 
 // configure makes the start-up roots managed, drops managed roots that are no
 // longer configured and keeps roots added from an app. A start-up root takes
-// over an app-added row for the same path; a different kind replaces it.
+// over an app-added row for the same path; a different kind replaces it, and
+// an app-added root inside or around a start-up root is dropped.
 // It returns managed roots in configured order, then app-added roots.
 func (s store) configure(ctx context.Context, roots []config.LibraryRoot) ([]root, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -321,7 +322,7 @@ func (s store) configure(ctx context.Context, roots []config.LibraryRoot) ([]roo
 	for _, old := range existing {
 		switch {
 		case keep[old.id]:
-		case old.managed || configuresPath(roots, old.Path):
+		case old.managed || overlapsConfigured(roots, old.Path):
 			if err := deleteRoot(ctx, tx, old.id); err != nil {
 				return nil, err
 			}
@@ -338,9 +339,11 @@ func (s store) configure(ctx context.Context, roots []config.LibraryRoot) ([]roo
 	return active, tx.Commit()
 }
 
-func configuresPath(roots []config.LibraryRoot, path string) bool {
+// overlapsConfigured reports whether an app-added path equals, contains or
+// sits inside a start-up root, which would index the same files twice.
+func overlapsConfigured(roots []config.LibraryRoot, path string) bool {
 	for _, r := range roots {
-		if r.Path == path {
+		if within(r.Path, path) || within(path, r.Path) {
 			return true
 		}
 	}

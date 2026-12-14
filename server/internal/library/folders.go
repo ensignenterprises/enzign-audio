@@ -108,6 +108,10 @@ func subfolders(places []place, dir string) ([]apigen.ServerFolder, bool, error)
 		return nil, false, errFolderUnreadable
 	}
 	defer func() { _ = f.Close() }()
+	if info, err := f.Stat(); err != nil || !sameUnlinkedDir(dir, info) {
+		// A link swapped in after resolveFolder: report it as gone.
+		return nil, false, errFolderNotFound
+	}
 	folders := []apigen.ServerFolder{}
 	truncated := false
 	for {
@@ -167,6 +171,20 @@ func insidePlaces(places []place, path string, resolved bool) bool {
 		}
 		return within(p.path, path)
 	})
+}
+
+// unlinkedPath reports whether no component of the absolute, clean path is
+// a symbolic link.
+func unlinkedPath(path string) bool {
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && resolved == path
+}
+
+// sameUnlinkedDir reports whether path still names opened without following
+// a symbolic link, so a link swapped in and back out around the open is caught.
+func sameUnlinkedDir(path string, opened os.FileInfo) bool {
+	current, err := os.Stat(path)
+	return err == nil && unlinkedPath(path) && os.SameFile(current, opened)
 }
 
 // within reports whether path is parent or below it. Both must be clean.

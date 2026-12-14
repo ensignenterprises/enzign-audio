@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
@@ -94,5 +95,37 @@ func TestRemoveRootKeepsManagedRoots(t *testing.T) {
 	restarted := newTestService(t, database, nil, probeFileFunc(syntheticTags))
 	if roots := restarted.rootList(); len(roots) != 1 || roots[0].managed || roots[0].Path != filepath.Join(resolved, "Books") {
 		t.Fatalf("roots after restart = %+v", roots)
+	}
+}
+
+// A link swapped in for a folder above an app-added root after it was added
+// must not move the scan outside the starting places.
+func TestScanRejectsLinkSwappedAboveAppRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs symbolic links")
+	}
+	svc, home, outside := browseFixture(t)
+	albums := filepath.Join(home, "Music", "Albums")
+	added, err := svc.addRoot(t.Context(), albums, config.Music)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completedScan(t, svc, latestScan(t, svc).Id)
+	putSyntheticFile(t, outside, "Albums/private.mp3", "synthetic audio")
+	if err := os.Rename(filepath.Join(home, "Music"), filepath.Join(home, "Moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(home, "Music")); err != nil {
+		t.Fatal(err)
+	}
+	scan := rescan(t, svc)
+	if scan.FailedRoots != 1 || scan.Added != 0 {
+		t.Fatalf("scan through swapped link = %+v", scan)
+	}
+	if count, err := svc.store.trackCount(t.Context(), added.id); err != nil || count != 0 {
+		t.Fatalf("tracks from outside = %d, %v", count, err)
+	}
+	if rootAvailable(added) {
+		t.Fatal("a root behind a swapped link is reported available")
 	}
 }
