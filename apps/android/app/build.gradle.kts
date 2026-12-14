@@ -81,7 +81,7 @@ ktlint {
     }
 }
 
-// The tailcat bridge (transport/, ADR 0014) built for Android with gomobile.
+// The tailcat bridge (transport/, ADR 0015) built for Android with gomobile.
 // Needs Go from mise.toml; the NDK comes from the SDK Gradle uses.
 val repoRoot = rootProject.file("../..")
 val transportAar = layout.buildDirectory.file("transport/transport.aar")

@@ -26,7 +26,7 @@ type Device struct {
 	// Key is the device's tailcat key, zero for a home-only device.
 	Key key.NodePublic
 	// Approved is false while a device paired over tailcat waits for an
-	// admin (ADR 0014). A pending device can reach the server only to learn
+	// admin (ADR 0015). A pending device can reach the server only to learn
 	// that it is pending.
 	Approved bool
 }

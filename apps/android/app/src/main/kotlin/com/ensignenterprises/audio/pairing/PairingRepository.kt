@@ -23,7 +23,7 @@ internal sealed interface PairingState {
         val reason: LostConnection? = null,
     ) : PairingState
 
-    /** Paired over tailcat; the server's admin has not approved this device yet (ADR 0014). */
+    /** Paired over tailcat; the server's admin has not approved this device yet (ADR 0015). */
     data class AwaitingApproval(
         val connection: DeviceConnection,
         val fingerprint: String,

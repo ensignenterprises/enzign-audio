@@ -8,7 +8,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 /**
  * The paired server as one stable origin, whichever route reaches it. Library
  * calls and media URLs use this origin; the connection's client rewrites each
- * request to the home server or the tunnel (ADR 0014). The name is reserved
+ * request to the home server or the tunnel (ADR 0015). The name is reserved
  * (RFC 6761), so a request that escapes the client can't resolve.
  */
 internal object PairedOrigin {

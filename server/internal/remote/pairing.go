@@ -24,7 +24,7 @@ import (
 const (
 	// PairingTTL is how long a pairing code stays valid by default (ADR 0006).
 	PairingTTL = 5 * time.Minute
-	// MaxRemotePairingTTL caps a tailcat code's lifetime (ADR 0014).
+	// MaxRemotePairingTTL caps a tailcat code's lifetime (ADR 0015).
 	MaxRemotePairingTTL = 24 * time.Hour
 	// maxPairings caps active codes across both transports.
 	maxPairings = 3

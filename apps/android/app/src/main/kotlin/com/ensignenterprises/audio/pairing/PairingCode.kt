@@ -14,7 +14,7 @@ internal sealed interface PairingCode {
 
         /**
          * Parses a pairing link. An HTTPS address is a home-only code with a
-         * TLS pin; any other address is a tailcat invite (ADR 0014).
+         * TLS pin; any other address is a tailcat invite (ADR 0015).
          */
         fun parse(text: String): PairingCode {
             val trimmed = text.trim()

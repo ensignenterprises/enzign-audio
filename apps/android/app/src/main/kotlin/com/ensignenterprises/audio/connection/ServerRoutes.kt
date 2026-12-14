@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * One HTTP client for a paired server that reaches it at home over pinned
- * HTTPS or away through the tailcat tunnel (ADR 0014). Callers address
+ * HTTPS or away through the tailcat tunnel (ADR 0015). Callers address
  * [PairedOrigin]; each request is rewritten to the route [RouteSelector] picks.
  * The bearer credential goes only to the pinned home server. An idempotent
  * request that fails at home is retried once away.

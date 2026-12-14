@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cleartext only to the in-app tailcat bridge on loopback (ADR 0014). The
+<!-- Cleartext only to the in-app tailcat bridge on loopback (ADR 0015). The
      home server uses HTTPS with a pinned key, and the tunnel encrypts the rest. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />

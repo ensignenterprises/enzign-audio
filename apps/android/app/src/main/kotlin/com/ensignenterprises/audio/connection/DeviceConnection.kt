@@ -5,7 +5,7 @@ import java.io.Closeable
 import java.security.MessageDigest
 
 /**
- * A paired server, reached at home or away (ADR 0014). Use [server] for
+ * A paired server, reached at home or away (ADR 0015). Use [server] for
  * library and media URLs and [client] for every request to them.
  */
 internal class DeviceConnection(

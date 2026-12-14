@@ -54,7 +54,7 @@ run = "go run ./cmd/enzign-audio -data-dir ../out/dev-data -log-level debug"
 description = "Pair, stream and seek through simulated NATs and a private TLS relay (Linux)"
 run = "tests/netlab/run.sh"
 
-# ---- Transport (tailcat bridge for the apps, ADR 0014) --------------------
+# ---- Transport (tailcat bridge for the apps, ADR 0015) --------------------
 
 [tasks."transport:check"]
 description = "Check formatting, lint and test the tailcat bridge"

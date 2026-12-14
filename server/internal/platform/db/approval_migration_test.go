@@ -8,9 +8,9 @@ import (
 
 func TestUpgradeKeepsExistingDevicesApprovedAndRestores(t *testing.T) {
 	ctx := t.Context()
-	v6 := migrationsThrough(t, "00006_home_network.sql")
+	previous := migrationsThrough(t, "00007_regroup_albums.sql")
 	path := filepath.Join(t.TempDir(), "test.db")
-	old := openWithMigrations(t, path, v6)
+	old := openWithMigrations(t, path, previous)
 	for _, statement := range []struct {
 		query string
 		args  []any
@@ -28,8 +28,8 @@ func TestUpgradeKeepsExistingDevicesApprovedAndRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upgraded := openWithMigrations(t, path, migrationsThrough(t, "00007_device_approval.sql"))
-	checkState(t, upgraded, 7, "before")
+	upgraded := openWithMigrations(t, path, migrationsThrough(t, "00011_device_approval.sql"))
+	checkState(t, upgraded, 11, "before")
 	rows, err := upgraded.QueryContext(ctx, `SELECT id, approved_at_ms FROM devices ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
@@ -57,15 +57,15 @@ func TestUpgradeKeepsExistingDevicesApprovedAndRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snapshots, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*-v6-to-v7.db"))
+	snapshots, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*-v7-to-v11.db"))
 	if err != nil || len(snapshots) != 1 {
 		t.Fatalf("snapshots = %v, %v", snapshots, err)
 	}
 	if err := Restore(snapshots[0], path); err != nil {
 		t.Fatal(err)
 	}
-	rolledBack := openWithMigrations(t, path, v6)
-	checkState(t, rolledBack, 6, "before")
+	rolledBack := openWithMigrations(t, path, previous)
+	checkState(t, rolledBack, 7, "before")
 	var count int
 	if err := rolledBack.QueryRowContext(ctx, `SELECT count(*) FROM devices`).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("restored database has %d devices, error %v", count, err)

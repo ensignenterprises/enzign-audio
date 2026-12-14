@@ -35,7 +35,7 @@ Shared, on Linux:
 - [x] Kotlin contract client generation and drift checks on Linux
 - [ ] Swift contract client generation and drift checks on Linux
 - [ ] Shared app fixtures in `tests/fixtures` (queue, progress and sync cases) for both platforms
-- [x] `transport/`: Go tailcat loopback bridge; Android build on Linux with gomobile ([ADR 0014](decisions/0014-away-from-home-access.md))
+- [x] `transport/`: Go tailcat loopback bridge; Android build on Linux with gomobile ([ADR 0015](decisions/0015-away-from-home-access.md))
 - [ ] `transport/`: desktop build (C ABI) and iOS xcframework
 
 Android (Linux runners only):

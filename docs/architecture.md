@@ -146,7 +146,7 @@ and the reasons in [decisions/](decisions/).
   `out/fixtures/`. Probe integration tests generate the same files in a
   temporary directory and skip when FFmpeg or FFprobe is unavailable.
 - `transport/` is a separate Go module, the tailcat bridge the apps embed
-  ([ADR 0014](decisions/0014-away-from-home-access.md)). `bridge` serves one
+  ([ADR 0015](decisions/0015-away-from-home-access.md)). `bridge` serves one
   server's tailcat address on an ephemeral `127.0.0.1` port. It forwards
   only requests whose `Host` is that listener and whose path starts with a
   random 256-bit prefix, strips the prefix and forwarding headers, and
@@ -376,7 +376,7 @@ keeps a tailcat code open for 5 minutes to 24 hours (whole minutes). With
 home-only.
 
 **Approval.** A device that redeems a tailcat code is pending
-([ADR 0014](decisions/0014-away-from-home-access.md)). Every request from a
+([ADR 0015](decisions/0015-away-from-home-access.md)). Every request from a
 pending device, by key or LAN credential, gets 403 with the problem type
 `device-pending-approval`. `enzign-audio devices` shows each device's status
 and, for tailcat devices, a fingerprint of its key (`XXXX-XXXX-XXXX-XXXX`)

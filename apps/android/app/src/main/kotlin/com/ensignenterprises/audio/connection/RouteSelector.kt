@@ -4,7 +4,7 @@ package com.ensignenterprises.audio.connection
 internal enum class Route { HOME, AWAY }
 
 /**
- * Chooses between the home LAN and the tailcat tunnel (ADR 0014): home first,
+ * Chooses between the home LAN and the tailcat tunnel (ADR 0015): home first,
  * away when home doesn't answer. While away it rechecks home in the
  * background at most every [recheckMillis], and a network change or a failed
  * tunnel forgets the choice, so the next request tries home again.

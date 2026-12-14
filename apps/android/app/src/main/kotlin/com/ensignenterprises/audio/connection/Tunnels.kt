@@ -6,7 +6,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.Closeable
 import java.io.IOException
 
-/** A running loopback bridge to one tailcat server (ADR 0014). */
+/** A running loopback bridge to one tailcat server (ADR 0015). */
 internal interface Tunnel : Closeable {
     /** The bridge's loopback origin and secret prefix, ending in a slash. */
     val baseUrl: HttpUrl

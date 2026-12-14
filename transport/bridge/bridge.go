@@ -1,6 +1,6 @@
 // Package bridge exposes an Enzign Audio server's tailcat address as a
 // loopback HTTP origin, so platform HTTP stacks and media players can use
-// ordinary URLs (ADR 0006, ADR 0014).
+// ordinary URLs (ADR 0006, ADR 0015).
 //
 // The loopback origin is reachable by every process on the device, so each
 // bridge serves only paths under a random 256-bit prefix and only for the

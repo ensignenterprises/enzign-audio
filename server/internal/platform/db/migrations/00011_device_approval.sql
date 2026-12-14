@@ -1,5 +1,5 @@
 -- +goose Up
--- A device paired over tailcat waits for an admin's approval (ADR 0014).
+-- A device paired over tailcat waits for an admin's approval (ADR 0015).
 -- NULL means pending. Devices paired before approval existed stay approved.
 ALTER TABLE devices ADD COLUMN approved_at_ms INTEGER;
 UPDATE devices SET approved_at_ms = paired_at_ms;

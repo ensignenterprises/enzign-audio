@@ -18,7 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.R
 
-/** Shown while the server's admin has not approved this phone (ADR 0014). */
+/** Shown while the server's admin has not approved this phone (ADR 0015). */
 @Composable
 internal fun ApprovalScreen(
     fingerprint: String,
