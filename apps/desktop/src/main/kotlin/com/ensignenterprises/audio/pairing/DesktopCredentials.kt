@@ -19,6 +19,13 @@ internal fun secretTool(path: String?): String =
         .firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }
         ?.toString() ?: "/usr/bin/secret-tool"
 
+/**
+ * Desktop pairs at home only, so a saved record with a tailcat side is
+ * unreadable here; the user can forget it and pair again.
+ */
+internal fun decodeHomeRecord(text: String): PairingRecord =
+    decodePairingRecord(text).also { require(it.remote == null && it.lan != null) { "Not a home pairing" } }
+
 internal class DesktopCredentials : CredentialStore {
     private val file by lazy { Path.of(System.getenv("LOCALAPPDATA"), "Enzign Audio", "home.dat") }
 
@@ -29,7 +36,7 @@ internal class DesktopCredentials : CredentialStore {
         } else {
             secret("lookup").ifEmpty { return null }
         }
-        return decodePairingRecord(text)
+        return decodeHomeRecord(text)
     }
 
     override fun write(record: PairingRecord) {

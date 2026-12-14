@@ -20,4 +20,12 @@ class DesktopCredentialsTest {
         assertEquals(tool.absolutePath, secretTool(path))
         assertEquals("/usr/bin/secret-tool", secretTool(null))
     }
+
+    @Test
+    fun savedRecordsMustBeHomePairings() {
+        val home = """{"address":"https://192.0.2.10:8090","pin":"${"A".repeat(43)}","credential":"${"Q".repeat(42)}A"}"""
+        assertNotNull(decodeHomeRecord(home).lan)
+        val remote = """{"version":2,"remote":{"address":"tcMAIN","deviceKey":"privkey:k"},"pending":{"fingerprint":"AAAA-BBBB-CCCC-DDDD","sinceMillis":1}}"""
+        assertThrows(IllegalArgumentException::class.java) { decodeHomeRecord(remote) }
+    }
 }
