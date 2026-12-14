@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -233,13 +234,16 @@ internal fun SavedShelf(
 internal fun MoreScreen(
     navigate: (Destination) -> Unit,
     forget: () -> Unit,
+    owner: Boolean,
 ) {
     val sections =
-        mapOf(
-            Destination.ARTISTS to Icons.Default.Person,
-            Destination.SEARCH to Icons.Default.Search,
-            Destination.FAVORITES to Icons.Default.FavoriteBorder,
-        )
+        buildMap {
+            put(Destination.ARTISTS, Icons.Default.Person)
+            put(Destination.SEARCH, Icons.Default.Search)
+            put(Destination.FAVORITES, Icons.Default.FavoriteBorder)
+            // Only admins can change what the server indexes.
+            if (owner) put(Destination.FOLDERS, Icons.Default.Settings)
+        }
     LazyColumn {
         sections.forEach { (tab, image) ->
             item {

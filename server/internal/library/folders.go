@@ -1,0 +1,176 @@
+package library
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+)
+
+const (
+	errFolderPath       serviceError = "Folder path must be an absolute path on the server"
+	errFolderNotFound   serviceError = "Folder not found"
+	errFolderUnreadable serviceError = "The server cannot read this folder"
+	// maxFolders bounds one listing; the rest is reported as truncated.
+	maxFolders = 1000
+	// maxPathBytes matches the contract's limit on folder paths.
+	maxPathBytes = 4096
+)
+
+// place is a folder browser starting place. Browsing never leaves the places.
+type place struct {
+	name string
+	// path is as configured; resolved has symbolic links evaluated.
+	path, resolved string
+}
+
+// startPlaces returns the starting places that exist now, resolved and
+// without duplicates. Drives can be mounted at any time, so it is not cached.
+func (s *Service) startPlaces() []place {
+	var out []place
+	for _, p := range s.places() {
+		if !filepath.IsAbs(p.path) {
+			continue
+		}
+		p.path = filepath.Clean(p.path)
+		resolved, err := filepath.EvalSymlinks(p.path)
+		if err != nil {
+			continue
+		}
+		if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
+			continue
+		}
+		if slices.ContainsFunc(out, func(o place) bool { return o.resolved == resolved }) {
+			continue
+		}
+		p.resolved = resolved
+		out = append(out, p)
+	}
+	return out
+}
+
+// browse lists the starting places when path is empty, or the visible
+// subfolders of path. It never returns file names or contents.
+func (s *Service) browse(path string) (apigen.ServerFolderList, error) {
+	places := s.startPlaces()
+	if path == "" {
+		list := apigen.ServerFolderList{Folders: make([]apigen.ServerFolder, 0, len(places))}
+		for _, p := range places {
+			list.Folders = append(list.Folders, apigen.ServerFolder{Name: p.name, Path: p.resolved})
+		}
+		return list, nil
+	}
+	resolved, err := resolveFolder(places, path)
+	if err != nil {
+		return apigen.ServerFolderList{}, err
+	}
+	folders, truncated, err := subfolders(places, resolved)
+	if err != nil {
+		return apigen.ServerFolderList{}, err
+	}
+	list := apigen.ServerFolderList{Path: &resolved, Folders: folders, Truncated: truncated}
+	if parent := filepath.Dir(resolved); parent != resolved && insidePlaces(places, parent, true) {
+		list.Parent = &parent
+	}
+	return list, nil
+}
+
+// resolveFolder canonicalizes a requested folder. Paths outside the starting
+// places, before or after resolving links, report not found so that the
+// browser does not reveal what exists elsewhere.
+func resolveFolder(places []place, path string) (string, error) {
+	if path == "" || len(path) > maxPathBytes || strings.ContainsRune(path, 0) || !filepath.IsAbs(path) {
+		return "", errFolderPath
+	}
+	clean := filepath.Clean(path)
+	if !insidePlaces(places, clean, false) && !insidePlaces(places, clean, true) {
+		return "", errFolderNotFound
+	}
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil || !insidePlaces(places, resolved, true) {
+		return "", errFolderNotFound
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.IsDir() {
+		return "", errFolderNotFound
+	}
+	return resolved, nil
+}
+
+func subfolders(places []place, dir string) ([]apigen.ServerFolder, bool, error) {
+	f, err := os.Open(dir) //nolint:gosec // resolved inside a starting place by resolveFolder
+	if err != nil {
+		return nil, false, errFolderUnreadable
+	}
+	defer func() { _ = f.Close() }()
+	folders := []apigen.ServerFolder{}
+	truncated := false
+	for {
+		entries, err := f.ReadDir(256)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, false, errFolderUnreadable
+		}
+		for _, entry := range entries {
+			folder, ok := visibleFolder(places, dir, entry)
+			if !ok {
+				continue
+			}
+			if len(folders) == maxFolders {
+				truncated = true
+				break
+			}
+			folders = append(folders, folder)
+		}
+		if truncated || errors.Is(err, io.EOF) || len(entries) == 0 {
+			break
+		}
+	}
+	slices.SortFunc(folders, func(a, b apigen.ServerFolder) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return folders, truncated, nil
+}
+
+// visibleFolder returns a listed entry when it is a visible folder, or a link
+// to one that stays inside the starting places.
+func visibleFolder(places []place, dir string, entry fs.DirEntry) (apigen.ServerFolder, bool) {
+	if hidden, err := isHidden(entry); err != nil || hidden {
+		return apigen.ServerFolder{}, false
+	}
+	full := filepath.Join(dir, entry.Name())
+	switch {
+	case entry.IsDir():
+		return apigen.ServerFolder{Name: entry.Name(), Path: full}, true
+	case entry.Type()&fs.ModeSymlink != 0:
+		target, err := filepath.EvalSymlinks(full)
+		if err != nil || !insidePlaces(places, target, true) {
+			return apigen.ServerFolder{}, false
+		}
+		if info, err := os.Stat(target); err != nil || !info.IsDir() {
+			return apigen.ServerFolder{}, false
+		}
+		return apigen.ServerFolder{Name: entry.Name(), Path: target}, true
+	default:
+		return apigen.ServerFolder{}, false
+	}
+}
+
+func insidePlaces(places []place, path string, resolved bool) bool {
+	return slices.ContainsFunc(places, func(p place) bool {
+		if resolved {
+			return within(p.resolved, path)
+		}
+		return within(p.path, path)
+	})
+}
+
+// within reports whether path is parent or below it. Both must be clean.
+func within(parent, path string) bool {
+	rel, err := filepath.Rel(parent, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}

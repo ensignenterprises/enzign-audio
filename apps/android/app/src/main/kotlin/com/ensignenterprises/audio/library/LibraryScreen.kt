@@ -36,6 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.folders.LibraryFolders
+import com.ensignenterprises.audio.folders.LibraryFoldersScreen
+import com.ensignenterprises.audio.folders.LibrarySetupScreen
+import com.ensignenterprises.audio.folders.rememberFolderSetup
+import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.rememberPlaybackController
 import com.ensignenterprises.audio.reader.ReaderLibrary
@@ -60,8 +65,14 @@ internal fun LibraryScreen(
     val page = nav.page
     val detail = nav.selected
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
-    val albums = rememberShelf(connection, false)
-    val books = rememberShelf(connection, true)
+    val folders = rememberLibraryFolders(connection)
+    val albums = rememberShelf(connection, false, folders.changes)
+    val books = rememberShelf(connection, true, folders.changes)
+    val setup = rememberFolderSetup(connection, folders)
+    if (setup.open) {
+        LibrarySetupScreen(connection.library, folders, setup::finish)
+        return
+    }
     if (page == Destination.READER) {
         ReaderLibrary(Modifier.safeDrawingPadding())
         return
@@ -85,7 +96,7 @@ internal fun LibraryScreen(
                 CollectionDetail(detail, connection, player, history)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, history) { confirm = true }
+                    LibraryPage(nav, albums, books, connection, history, folders) { confirm = true }
                 }
             }
         }
@@ -101,6 +112,7 @@ private fun LibraryPage(
     books: ShelfPage,
     connection: DeviceConnection,
     history: ListeningHistory,
+    folders: LibraryFolders,
     forget: () -> Unit,
 ) {
     when (nav.page) {
@@ -109,7 +121,8 @@ private fun LibraryPage(
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
         Destination.RECENT -> SavedShelf(history.recent, nav::open)
         Destination.FAVORITES -> SavedShelf(history.favorites, nav::open)
-        Destination.MORE -> MoreScreen(nav::navigate, forget)
+        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner)
+        Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
         Destination.READER -> Unit

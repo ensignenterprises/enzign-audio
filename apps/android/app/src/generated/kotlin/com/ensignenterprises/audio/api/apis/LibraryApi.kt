@@ -11,11 +11,50 @@ import com.ensignenterprises.audio.api.models.LibraryAlbumPage
 import com.ensignenterprises.audio.api.models.LibraryArtistPage
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryBookPage
+import com.ensignenterprises.audio.api.models.LibraryRoot
+import com.ensignenterprises.audio.api.models.LibraryRootList
+import com.ensignenterprises.audio.api.models.LibraryRootRequest
 import com.ensignenterprises.audio.api.models.LibraryScan
 import com.ensignenterprises.audio.api.models.LibrarySearchPage
 import com.ensignenterprises.audio.api.models.Problem
+import com.ensignenterprises.audio.api.models.ServerFolderList
 
 interface LibraryApi {
+    /**
+     * POST library/roots
+     * Add a library folder
+     * Requires an admin. The path must be a readable folder inside one of the folder browser&#39;s starting places, and must not contain or sit inside another library folder. The server stores the resolved path and starts a scan.
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 201: The folder was added.
+     *  - 400: RFC 9457 problem details.
+     *  - 403: RFC 9457 problem details.
+     *  - 404: RFC 9457 problem details.
+     *  - 409: RFC 9457 problem details.
+     *
+     * @param libraryRootRequest
+     * @return [LibraryRoot]
+     */
+    @POST("library/roots")
+    suspend fun addLibraryRoot(@Body libraryRootRequest: LibraryRootRequest): LibraryRoot
+
+    /**
+     * GET library/folders
+     * Browse folders on the server
+     * Requires an admin. Without path, lists the starting places: the server user&#39;s home folder and the system&#39;s drive and mount folders that exist. With path, lists the visible subfolders of that folder. Only folder names are returned, never files. Paths outside the starting places, after resolving symbolic links, return 404.
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: Subfolders, or the starting places.
+     *  - 400: RFC 9457 problem details.
+     *  - 403: RFC 9457 problem details.
+     *  - 404: RFC 9457 problem details.
+     *
+     * @param path Absolute folder path on the server, as returned by this operation. (optional)
+     * @return [ServerFolderList]
+     */
+    @GET("library/folders")
+    suspend fun browseServerFolders(@Query("path") path: kotlin.String? = null): ServerFolderList
+
     /**
      * GET library/albums/{albumId}
      * Get an album and its tracks in disc and track order
@@ -113,6 +152,37 @@ interface LibraryApi {
      */
     @GET("library/books")
     suspend fun listLibraryBooks(@Query("limit") limit: kotlin.Int? = 50, @Query("offset") offset: kotlin.Int? = 0): LibraryBookPage
+
+    /**
+     * GET library/roots
+     * List library folders
+     * Requires an admin. Lists folders from the server&#39;s start-up settings (managed, read-only here) followed by folders added from an app. setupNeeded is true when no folder is configured.
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: Library folders on the server.
+     *  - 403: RFC 9457 problem details.
+     *
+     * @return [LibraryRootList]
+     */
+    @GET("library/roots")
+    suspend fun listLibraryRoots(): LibraryRootList
+
+    /**
+     * DELETE library/roots/{rootId}
+     * Remove a library folder
+     * Requires an admin. Removes a folder added from an app and its catalog entries. Files on disk are untouched. Managed folders return 409.
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 204: The folder was removed.
+     *  - 403: RFC 9457 problem details.
+     *  - 404: RFC 9457 problem details.
+     *  - 409: RFC 9457 problem details.
+     *
+     * @param rootId
+     * @return [Unit]
+     */
+    @DELETE("library/roots/{rootId}")
+    suspend fun removeLibraryRoot(@Path("rootId") rootId: kotlin.String)
 
     /**
      * GET library/search

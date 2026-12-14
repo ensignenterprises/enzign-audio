@@ -16,6 +16,8 @@ import (
 type root struct {
 	config.LibraryRoot
 	id string
+	// managed roots come from start-up settings and cannot be removed by an app.
+	managed bool
 }
 
 type fileStamp struct {

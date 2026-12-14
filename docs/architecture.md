@@ -151,6 +151,22 @@ Configure roots with repeatable `-library` flags, for example
 Flags replace the environment list. Relative paths resolve from the server's
 working directory. Configure separate directories for each root.
 
+Admins can also add and remove roots from an app
+([ADR 0013](decisions/0013-library-folders-from-apps.md)). `library_roots.source`
+records whether a root came from start-up settings (`config`, shown as
+managed and not removable from apps) or from an app (`owner`, kept across
+restarts). A configured path takes over an app-added root with the same path.
+`GET /api/v1/library/roots` lists roots with their kind, whether they are
+managed and whether the server can read them, plus `setupNeeded` when there
+are none. `POST` adds a readable folder that does not overlap another root and
+starts or queues a scan; `DELETE /library/roots/{rootId}` removes an
+app-added root and its catalog entries. `GET /api/v1/library/folders` lists
+visible subfolder names, never files, inside the starting places: the server
+user's home and the system's drive and mount folders. Paths are resolved
+through symbolic links and must stay inside a starting place; anything else
+returns 404. These operations require the local administrator or a device
+paired to an admin profile.
+
 The scanner walks each root through an open directory handle and skips hidden
 entries, symlinks and non-audio extensions. It opens files relative to that
 handle. On Linux and macOS with `/dev/fd` available, FFprobe reads the open
@@ -188,7 +204,8 @@ previously cataloged in that root, the scanner preserves its catalog
 entries from pruning. This covers empty share mount points and missing
 nested mounts. The administrator can confirm intentional removals by
 starting a scan with `?acceptLargeRemovals=true`. Removing a root from the
-configuration removes its catalog entries on startup.
+configuration removes its catalog entries on startup, and removing an
+app-added root removes them at once.
 
 Music groups by album artist and album tags. Without an album artist, tracks
 with the same album tag in one folder form one album even when their track
@@ -227,6 +244,12 @@ Selecting an audiobook part queues the book. The full player offers a queue,
 chapter seeks, spoken playback speed and skip controls. The app saves the
 last 40 selected collections, favorites and audiobook resume points in private
 preferences scoped to the pairing. These stay on the device.
+
+On Android, an admin's app reads the server's library folders. When the
+server has none, it offers first-run setup to pick music and audiobook folders
+with a browser of folders on the server, which can be skipped once per
+pairing. More › Library folders adds and removes folders and starts a scan.
+Member profiles see neither.
 
 Stories also opens a local text reader. Android's local document picker copies
 UTF-8 plain text into a private SQLite database excluded from backups. The app

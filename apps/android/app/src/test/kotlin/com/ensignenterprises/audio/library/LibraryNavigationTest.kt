@@ -44,6 +44,15 @@ class LibraryNavigationTest {
     }
 
     @Test
+    fun libraryFoldersReturnToMore() {
+        nav.navigate(Destination.MORE)
+        nav.navigate(Destination.FOLDERS)
+        assertEquals(true, nav.showBack)
+        nav.back()
+        assertEquals(Destination.MORE, nav.page)
+    }
+
+    @Test
     fun recentsKeepSeparateNamespacesAndRefreshMetadata() {
         val revised = album.copy(title = "A New Title")
         assertEquals(listOf(revised, book), listOf(album).promote(book).promote(revised))

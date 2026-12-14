@@ -41,13 +41,14 @@ import kotlin.math.abs
 internal fun rememberShelf(
     connection: DeviceConnection,
     books: Boolean,
+    reload: Int = 0,
 ): ShelfPage {
-    var entries by remember(connection, books) { mutableStateOf(emptyList<ShelfEntry>()) }
-    var offset by remember(connection, books) { mutableStateOf<Int?>(0) }
-    var request by remember(connection, books) { mutableIntStateOf(0) }
-    var loading by remember(connection, books) { mutableStateOf(true) }
-    var failed by remember(connection, books) { mutableStateOf(false) }
-    LaunchedEffect(connection, books, request) {
+    var entries by remember(connection, books, reload) { mutableStateOf(emptyList<ShelfEntry>()) }
+    var offset by remember(connection, books, reload) { mutableStateOf<Int?>(0) }
+    var request by remember(connection, books, reload) { mutableIntStateOf(0) }
+    var loading by remember(connection, books, reload) { mutableStateOf(true) }
+    var failed by remember(connection, books, reload) { mutableStateOf(false) }
+    LaunchedEffect(connection, books, reload, request) {
         val start = offset ?: return@LaunchedEffect
         loading = true
         val result =
