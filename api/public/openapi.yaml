@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Enzign Audio
+  title: Enzign Archive
   version: 1.0.0
   description: |
-    App-facing API of the Enzign Audio server. This file is the source of
+    App-facing API of the Enzign Archive server. This file is the source of
     truth: server stubs and app clients are generated from it (ADR 0004).
     Changes within /api/v1 must be additive.
     On the LAN HTTPS listener, send a paired device credential as
@@ -653,7 +653,7 @@ components:
         name:
           type: string
           description: Product name.
-          examples: [Enzign Audio]
+          examples: [Enzign Archive]
         version:
           type: string
           description: Server build version (SemVer, or "dev").

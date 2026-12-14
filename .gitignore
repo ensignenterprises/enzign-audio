@@ -23,3 +23,6 @@ local.properties
 *.mobileprovision
 *.keystore
 *.jks
+
+# Committed templates
+!.env.example

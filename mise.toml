@@ -100,6 +100,18 @@ description = "Format Kotlin code in the Android app"
 dir = "apps/android"
 run = "./gradlew --no-daemon ktlintFormat"
 
+# ---- Deploy -----------------------------------------------------------------
+# These need Docker with Buildx and Compose.
+
+[tasks."deploy:image"]
+description = "Build the server image for this machine as $IMAGE (default enzign-archive:local)"
+run = 'docker buildx build -f deploy/Dockerfile --build-arg VERSION="$(git describe --tags --always --dirty)" -t "${IMAGE:-enzign-archive:local}" --load server'
+
+[tasks."deploy:smoke"]
+description = "Run the image through deploy/compose.yaml with synthetic audio"
+depends = ["fixtures", "deploy:image"]
+run = "tests/deploy/smoke.sh"
+
 # ---- Repo-wide --------------------------------------------------------------
 
 [tasks.fixtures]

@@ -1,4 +1,4 @@
-# Working on Enzign Audio
+# Working on Enzign Archive
 
 This file is for every contributor, human or AI agent. Read it before you
 change anything. If a request conflicts with it, stop and ask; don't quietly
@@ -6,7 +6,7 @@ work around it.
 
 ## What we are building
 
-Enzign Audio is an open-source, self-hosted home for everything you listen to
+Enzign Archive is an open-source, self-hosted home for everything you listen to
 and read: music, audiobooks and stories, ebooks with narration, lyrics and
 karaoke. The **server** runs on the user's NAS, home server or spare laptop.
 **Native apps** (iPhone, Android, desktop) pair with it by QR code and work at
@@ -50,7 +50,7 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
 | `shared/kotlin` | Kotlin code shared by Android and desktop (not created yet). |
 | `transport/` | The tailcat bridge embedded in the apps (Go; Android via gomobile). |
 | `workers/<name>` | Optional add-ons, such as GPU lyrics and narration (not created yet). |
-| `deploy/` | Install files: Compose, packaging (not created yet). |
+| `deploy/` | Install files: the server image and Compose project. |
 | `docs/` | Vision, architecture, roadmap, decision records. Nothing else. |
 | `tests/` | Cross-component tests and shared synthetic fixtures. |
 | `tools/` | Small scripts that `mise` tasks call. No machine-specific scripts. |

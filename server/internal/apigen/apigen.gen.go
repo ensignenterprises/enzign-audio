@@ -375,7 +375,7 @@ type SystemInfo struct {
 
 	// Name Product name.
 	//
-	// Examples: Enzign Audio
+	// Examples: Enzign Archive
 	Name string `json:"name"`
 
 	// Version Server build version (SemVer, or "dev").

@@ -4,7 +4,7 @@ Status: Accepted
 Date: 2026-12-10
 
 ## Context
-Enzign Audio replaces Local Audio, a private app that grew by bolting
+Enzign Archive replaces Local Audio, a private app that grew by bolting
 features on. Its docs mixed old plans with current behaviour, and agents
 acted on stale plans. Most work here will be done by AI coding agents,
 which follow whatever text they find.

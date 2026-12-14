@@ -206,7 +206,7 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 	if err != nil {
 		return probeOutcome{}, err
 	}
-	if !full && old.id != "" && !old.invalid && old.identity != "" &&
+	if !full && old.id != "" && !old.invalid && !old.reprobe && old.identity != "" &&
 		file.fileStamp == old.fileStamp && file.identity == old.identity {
 		return probeOutcome{file: file, unchanged: true}, nil
 	}

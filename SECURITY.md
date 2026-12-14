@@ -1,6 +1,6 @@
 # Security policy
 
-Enzign Audio runs on people's home networks and holds their libraries, so we
+Enzign Archive runs on people's home networks and holds their libraries, so we
 take security reports seriously.
 
 ## Reporting a vulnerability

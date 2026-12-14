@@ -1,8 +1,8 @@
-# Enzign Audio
+# Enzign Archive
 
 **Your music, audiobooks and books in one place, on hardware you own.**
 
-Enzign Audio is an open-source, self-hosted server for everything you listen
+Enzign Archive is an open-source, self-hosted server for everything you listen
 to and read, plus native apps for iPhone, Android and desktop. Run the server
 on a NAS, home server or spare laptop. Scan a QR code with the app and you're
 connected, at home or away, with no account and no router setup.
