@@ -65,17 +65,56 @@ func TestAdminCommands(t *testing.T) {
 	if out, err := admin(dataDir, "devices"); err != nil || !strings.Contains(out, "No paired devices") {
 		t.Fatalf("devices = %q, %v", out, err)
 	}
-	if output, err := admin(dataDir, "pair", "-profile", "Owner"); err != nil ||
+	if output, err := admin(dataDir, "pair", "Owner"); err != nil ||
 		!strings.Contains(output, "home network") || !strings.Contains(output, "pin=") {
 		t.Fatalf("pair with remote access off: %v", err)
 	}
 	if _, err := admin(dataDir, "revoke", "missing"); err == nil || !strings.Contains(err.Error(), "device not found") {
 		t.Fatalf("revoke unknown device: %v", err)
 	}
-	for _, args := range [][]string{{"pair"}, {"revoke"}, {"devices", "extra"}} {
+	for _, args := range [][]string{
+		{"pair"}, {"pair", "a", "b"}, {"revoke"}, {"devices", "extra"},
+		{"add-profile"}, {"rename-profile", "a"}, {"delete-profile"}, {"profiles", "extra"},
+	} {
 		if _, err := admin(dataDir, args...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Errorf("%q: %v, want usage", args, err)
 		}
+	}
+}
+
+func TestAdminProfileCommands(t *testing.T) {
+	dataDir := t.TempDir()
+	serveAdmin(t, dataDir)
+	if out, err := admin(dataDir, "add-profile", "Test Friend"); err != nil || !strings.Contains(out, "member") {
+		t.Fatalf("add-profile = %q, %v", out, err)
+	}
+	if _, err := admin(dataDir, "add-profile", "test friend"); err == nil || !strings.Contains(err.Error(), "already in use") {
+		t.Fatalf("duplicate add-profile: %v", err)
+	}
+	if out, err := admin(dataDir, "add-profile", "-admin", "Test Second Admin"); err != nil || !strings.Contains(out, "admin") {
+		t.Fatalf("add-profile -admin = %q, %v", out, err)
+	}
+	if out, err := admin(dataDir, "rename-profile", "TEST FRIEND", "Test Pal"); err != nil || !strings.Contains(out, "Test Pal") {
+		t.Fatalf("rename-profile = %q, %v", out, err)
+	}
+	if out, err := admin(dataDir, "pair", "-profile", "test pal"); err != nil || !strings.Contains(out, "pin=") {
+		t.Fatalf("pair -profile = %q, %v", out, err)
+	}
+	out, err := admin(dataDir, "profiles")
+	if err != nil || !strings.Contains(out, "Test Pal") || !strings.Contains(out, "member") || !strings.Contains(out, "Owner") {
+		t.Fatalf("profiles = %q, %v", out, err)
+	}
+	if _, err := admin(dataDir, "delete-profile", "Test Pal"); err == nil || !strings.Contains(err.Error(), "-yes") {
+		t.Fatalf("delete-profile without -yes: %v", err)
+	}
+	if out, err := admin(dataDir, "delete-profile", "Test Pal", "-yes"); err != nil || !strings.Contains(out, "Deleted") {
+		t.Fatalf("delete-profile = %q, %v", out, err)
+	}
+	if _, err := admin(dataDir, "delete-profile", "Nobody", "-yes"); err == nil || !strings.Contains(err.Error(), "no profile") {
+		t.Fatalf("delete unknown profile: %v", err)
+	}
+	if out, err := admin(dataDir, "profiles"); err != nil || strings.Contains(out, "Test Pal") {
+		t.Fatalf("profiles after delete = %q, %v", out, err)
 	}
 }
 

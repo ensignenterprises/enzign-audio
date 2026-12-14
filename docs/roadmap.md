@@ -26,6 +26,7 @@ usable.
 - [x] Home-network mode: HTTPS with pinned identity, per-device credentials
 - [x] Relay configuration (public relays for setup, self-hosted relay option)
 - [x] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
+- [x] Member profiles: profile API and admin commands; members pair without admin powers; apps show their profile
 
 ## M3: First apps (Android and iOS in parallel)
 

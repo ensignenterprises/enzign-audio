@@ -34,6 +34,7 @@ type api struct {
 	*library.HTTPHandlers
 	*media.StreamingHandlers
 	*remote.DeviceHandlers
+	*profiles.ProfileHandlers
 }
 
 var _ apigen.StrictServerInterface = api{}
@@ -86,6 +87,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, func(id string) string { return media.TrackURL(APIBase, id) }),
 		DeviceHandlers:    remote.NewHandlers(devices),
+		ProfileHandlers:   profiles.NewHandlers(household, devices),
 	}, []apigen.StrictMiddlewareFunc{media.PlaybackRequest}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpx.BadRequest,
 		ResponseErrorHandlerFunc: httpx.InternalError,

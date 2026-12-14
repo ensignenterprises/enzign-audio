@@ -26,9 +26,13 @@ type adminCommand struct {
 }
 
 var adminCommands = map[string]adminCommand{
-	"pair":    {"pair -profile NAME [-home-only]", runPair},
-	"devices": {"devices", runDevices},
-	"revoke":  {"revoke DEVICE-ID", runRevoke},
+	"pair":           {"pair PROFILE [-home-only]", runPair},
+	"devices":        {"devices", runDevices},
+	"revoke":         {"revoke DEVICE-ID", runRevoke},
+	"profiles":       {"profiles", runProfiles},
+	"add-profile":    {"add-profile NAME [-admin]", runAddProfile},
+	"rename-profile": {"rename-profile PROFILE NEW-NAME", runRenameProfile},
+	"delete-profile": {"delete-profile PROFILE -yes", runDeleteProfile},
 }
 
 func isAdminCommand(name string) bool {
@@ -73,7 +77,7 @@ var errUsage = errors.New("usage")
 
 // parse reads flags before and after positional arguments, so both
 // "revoke ID -data-dir DIR" and "revoke -data-dir DIR ID" work, and checks
-// the number of positional arguments.
+// the number of positional arguments, unless wantArgs is negative.
 func parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, error) {
 	var positional []string
 	for {
@@ -86,7 +90,7 @@ func parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, error) {
 		positional = append(positional, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
-	if len(positional) != wantArgs {
+	if wantArgs >= 0 && len(positional) != wantArgs {
 		return nil, errUsage
 	}
 	return positional, nil
@@ -95,8 +99,16 @@ func parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, error) {
 func runPair(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
 	profile := fs.String("profile", "", "display name of the profile the app will act for")
 	homeOnly := fs.Bool("home-only", false, "pair the app for home-network access only")
-	if _, err := parse(fs, args, 0); err != nil {
+	rest, err := parse(fs, args, -1)
+	if err != nil {
 		return err
+	}
+	// The profile is positional; -profile NAME still works.
+	switch {
+	case len(rest) == 1 && *profile == "":
+		*profile = rest[0]
+	case len(rest) != 0:
+		return errUsage
 	}
 	if strings.TrimSpace(*profile) == "" {
 		return errUsage
@@ -143,7 +155,7 @@ func runDevices(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.
 		return problemError(resp.HTTPResponse, resp.Body)
 	}
 	if len(resp.JSON200.Items) == 0 {
-		_, err := fmt.Fprintln(out, "No paired devices. Pair one with: enzign-audio pair -profile NAME")
+		_, err := fmt.Fprintln(out, "No paired devices. Pair one with: enzign-audio pair PROFILE")
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)

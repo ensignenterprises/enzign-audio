@@ -40,6 +40,6 @@ deps:
   media:
     mayDependOn: [apigen]
   profiles:
-    mayDependOn: [platform]
+    mayDependOn: [platform, apigen]
   remote:
     mayDependOn: [apigen]

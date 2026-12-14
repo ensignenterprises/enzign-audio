@@ -25,6 +25,8 @@ tags:
     description: Play tracks and book parts from the local library.
   - name: devices
     description: Pair apps with a household profile and revoke them.
+  - name: profiles
+    description: Household profiles. Admins manage them; every device can read its own.
 paths:
   /system/health:
     get:
@@ -524,6 +526,101 @@ paths:
         "400": {$ref: "#/components/responses/DeviceProblem"}
         "403": {$ref: "#/components/responses/DeviceProblem"}
         "409": {$ref: "#/components/responses/DeviceProblem"}
+  /me:
+    get:
+      operationId: getMe
+      tags: [profiles]
+      summary: The calling device and its profile
+      description: |
+        Apps show which profile they are paired as. The admin socket acts for
+        no profile and gets 404.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The caller's device and profile.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Me"}
+        "404": {$ref: "#/components/responses/ProfileProblem"}
+  /profiles:
+    get:
+      operationId: listProfiles
+      tags: [profiles]
+      summary: List household profiles
+      description: Requires an admin. Profiles are ordered by display name.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: All profiles.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProfileList"}
+        "403": {$ref: "#/components/responses/ProfileProblem"}
+    post:
+      operationId: createProfile
+      tags: [profiles]
+      summary: Create a profile
+      description: |
+        Requires an admin. New profiles are members unless role says admin.
+        Members can browse, play and keep their own data, but cannot pair
+        devices, manage profiles or scan the library.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProfileRequest"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: The new profile.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Profile"}
+        "400": {$ref: "#/components/responses/ProfileProblem"}
+        "403": {$ref: "#/components/responses/ProfileProblem"}
+        "409": {$ref: "#/components/responses/ProfileProblem"}
+  /profiles/{profileId}:
+    parameters:
+      - name: profileId
+        in: path
+        required: true
+        schema: {type: string}
+    patch:
+      operationId: renameProfile
+      tags: [profiles]
+      summary: Rename a profile
+      description: Requires an admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProfileRename"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The renamed profile.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Profile"}
+        "400": {$ref: "#/components/responses/ProfileProblem"}
+        "403": {$ref: "#/components/responses/ProfileProblem"}
+        "404": {$ref: "#/components/responses/ProfileProblem"}
+        "409": {$ref: "#/components/responses/ProfileProblem"}
+    delete:
+      operationId: deleteProfile
+      tags: [profiles]
+      summary: Delete a profile and everything it owns
+      description: |
+        Requires an admin. Revokes the profile's devices and deletes its
+        data. The last admin cannot be deleted, and a device cannot delete
+        its own profile.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The profile was deleted.
+        "403": {$ref: "#/components/responses/ProfileProblem"}
+        "404": {$ref: "#/components/responses/ProfileProblem"}
+        "409": {$ref: "#/components/responses/ProfileProblem"}
 components:
   headers:
     MediaAcceptRanges:
@@ -566,6 +663,11 @@ components:
     MediaProblemHeaders:
       description: Headers of an RFC 9457 problem response.
     DeviceProblem:
+      description: RFC 9457 problem details.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    ProfileProblem:
       description: RFC 9457 problem details.
       content:
         application/problem+json:
@@ -660,6 +762,50 @@ components:
         credential:
           type: string
           description: Unpadded base64url bearer credential. Disclosed only at redemption. Store it in device secure storage.
+    ProfileName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Display name, 1 to 64 characters after trimming. Unique ignoring case.
+    ProfileRole:
+      type: string
+      enum: [admin, member]
+    Profile:
+      type: object
+      required: [id, displayName, role, createdAt]
+      properties:
+        id:
+          type: string
+          description: Opaque, permanent profile ID.
+        displayName: {$ref: "#/components/schemas/ProfileName"}
+        role: {$ref: "#/components/schemas/ProfileRole"}
+        createdAt: {type: string, format: date-time}
+    ProfileList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Profile"}
+    ProfileRequest:
+      type: object
+      required: [displayName]
+      properties:
+        displayName: {$ref: "#/components/schemas/ProfileName"}
+        role:
+          $ref: "#/components/schemas/ProfileRole"
+          description: Defaults to member.
+    ProfileRename:
+      type: object
+      required: [displayName]
+      properties:
+        displayName: {$ref: "#/components/schemas/ProfileName"}
+    Me:
+      type: object
+      required: [deviceId, profile]
+      properties:
+        deviceId: {type: string}
+        profile: {$ref: "#/components/schemas/Profile"}
     Problem:
       type: object
       description: RFC 9457 problem details.

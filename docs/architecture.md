@@ -83,8 +83,12 @@ and the reasons in [decisions/](decisions/).
     with `ENZIGN_AUDIO_OWNER_NAME` or `-owner-name` (default `Owner`). The name
     is checked (1–64 characters after trimming) only when that admin is
     created; afterwards the setting is ignored and existing profiles stay
-    untouched. Profile names are stored locally and omitted from logs. There is
-    no profile HTTP API yet.
+    untouched. Profile names are stored locally and omitted from logs.
+    Admins list, create, rename and delete profiles under `/api/v1/profiles`;
+    new profiles are members unless created as admins. Deleting a profile
+    first revokes its devices (closing their connections), then deletes the
+    profile and everything that references it. A device cannot delete its own
+    profile. Every paired device reads its own profile at `/api/v1/me`.
   - `internal/platform/caller` records who made each request: the local
     administrator, a paired device or an unauthenticated caller.
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS
@@ -117,7 +121,7 @@ and the reasons in [decisions/](decisions/).
     `unmatched.csv` (mode 0600, cells that look like formulas prefixed with
     `'`). It writes nothing to either database yet.
   - `internal/apiclient` holds the Go client generated from the contract's
-    `devices` operations, used by the admin subcommands. Don't edit it.
+    `devices` and `profiles` operations, used by the admin subcommands. Don't edit it.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -372,13 +376,19 @@ The listener determines how a request is authenticated.
   replaced. On Windows access depends on the data directory's permissions.
 - The **tailcat main listener** admits node keys bound to devices. Every
   request checks the current device row and profile, as on HTTPS. Members
-  can browse and play. Managing devices and starting a scan requires an
-  admin. Deleting a profile deletes its devices.
+  can browse and play. Managing devices or profiles and starting a scan
+  requires an admin. Deleting a profile deletes its devices.
 
-`enzign-audio pair -profile NAME`, `enzign-audio devices` and
-`enzign-audio revoke DEVICE-ID` use the admin socket. Each takes
-`-data-dir` (default `ENZIGN_AUDIO_DATA_DIR`, then `data`). Use
-`enzign-audio pair -profile NAME -home-only` for a home-network QR while
+`enzign-audio pair PROFILE`, `enzign-audio devices`,
+`enzign-audio revoke DEVICE-ID`, `enzign-audio profiles`,
+`enzign-audio add-profile NAME [-admin]`,
+`enzign-audio rename-profile PROFILE NEW-NAME` and
+`enzign-audio delete-profile PROFILE -yes` use the admin socket. PROFILE is
+a profile ID or display name (ignoring case). Each takes
+`-data-dir` (default `ENZIGN_AUDIO_DATA_DIR`, then `data`). Pair friends and
+family with member profiles; a device paired with an admin profile can
+administer the server. Use
+`enzign-audio pair PROFILE -home-only` for a home-network QR while
 remote access is enabled. With `-remote=false` or
 `ENZIGN_AUDIO_REMOTE=false`, all new pairings are home-only.
 

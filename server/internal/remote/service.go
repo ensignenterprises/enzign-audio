@@ -4,6 +4,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -159,6 +160,25 @@ func (s *Service) Revoke(ctx context.Context, id string) error {
 	if err := requireAdmin(ctx); err != nil {
 		return err
 	}
+	return s.revoke(ctx, id)
+}
+
+// RevokeProfile revokes every device paired with a profile. The caller has
+// already checked that it may delete the profile.
+func (s *Service) RevokeProfile(ctx context.Context, profileID string) error {
+	ids, err := s.store.profileDevices(ctx, profileID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := s.revoke(ctx, id); err != nil && !errors.Is(err, ErrDeviceNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) revoke(ctx context.Context, id string) error {
 	k, err := s.store.deleteDevice(ctx, id)
 	if err != nil {
 		return err

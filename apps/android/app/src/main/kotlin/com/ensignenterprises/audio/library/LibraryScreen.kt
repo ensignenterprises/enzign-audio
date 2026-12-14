@@ -44,6 +44,7 @@ import com.ensignenterprises.audio.folders.rememberFolderSetup
 import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.rememberPlaybackController
+import com.ensignenterprises.audio.profile.rememberPairedProfile
 import com.ensignenterprises.audio.reader.ReaderLibrary
 
 @Composable
@@ -125,7 +126,7 @@ private fun LibraryPage(
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
         Destination.RECENT -> SavedShelf(history.recent, nav::open)
         Destination.FAVORITES -> SavedShelf(history.favorites, nav::open)
-        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner)
+        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value)
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
