@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -21,6 +24,69 @@ val releaseSigning: Map<String, String>? =
         }
     }
 
+// Spotify sign-in (ADR 0017) needs the publisher's client ID and the redirect URI
+// registered with it. Both come from a Gradle property or the environment, never
+// the repo. With neither set, the app builds and shows Spotify as coming soon.
+fun setting(
+    property: String,
+    envName: String,
+): String? = providers.gradleProperty(property).orNull?.takeIf { it.isNotBlank() } ?: env(envName)
+
+val spotifyClientId = setting("spotify.clientId", "SPOTIFY_CLIENT_ID")
+val spotifyRedirect = setting("spotify.redirectUri", "SPOTIFY_REDIRECT_URI")
+if ((spotifyClientId == null) != (spotifyRedirect == null)) {
+    throw GradleException("Set both SPOTIFY_CLIENT_ID and SPOTIFY_REDIRECT_URI, or neither to build without Spotify")
+}
+if (spotifyClientId != null && !spotifyClientId.matches(Regex("[0-9a-f]{32}"))) {
+    throw GradleException("SPOTIFY_CLIENT_ID must be the 32-character client ID from the Spotify dashboard")
+}
+val spotifyRedirectUri =
+    spotifyRedirect?.let { URI(it) }?.also {
+        val custom = it.scheme != null && it.scheme.contains('.') && it.scheme == it.scheme.lowercase()
+        if ((it.scheme != "https" && !custom) ||
+            it.host.isNullOrEmpty() ||
+            it.path.isNullOrEmpty() ||
+            it.query != null ||
+            it.fragment != null ||
+            it.userInfo != null ||
+            it.port != -1
+        ) {
+            throw GradleException(
+                "SPOTIFY_REDIRECT_URI must be https://host/path or a reverse-domain scheme such as " +
+                    "com.example.app://host/path, with no query, fragment or port",
+            )
+        }
+    }
+
+// The App Remote SDK isn't published to Maven, so the build fetches Spotify's
+// release and checks it against a pinned SHA-256 before compiling against it.
+val spotifyAppRemoteUrl =
+    "https://github.com/spotify/android-sdk/releases/download/v0.8.0-appremote_v2.1.0-auth/" +
+        "spotify-app-remote-release-0.8.0.aar"
+val spotifyAppRemoteSha256 = "b5a6dd880eaf01f63a871cba9ef7af77c341f8a94ffc8fdf2e9021f9a9d4c198"
+val spotifyAppRemote =
+    tasks.register("downloadSpotifyAppRemote") {
+        val target = layout.buildDirectory.file("spotify/spotify-app-remote-release-0.8.0.aar")
+        val url = spotifyAppRemoteUrl
+        val expected = spotifyAppRemoteSha256
+        inputs.property("url", url)
+        inputs.property("sha256", expected)
+        outputs.file(target)
+        doLast {
+            val bytes = URI(url).toURL().openStream().use { it.readBytes() }
+            val actual =
+                MessageDigest
+                    .getInstance("SHA-256")
+                    .digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+            if (actual != expected) throw GradleException("Spotify App Remote checksum mismatch: $actual")
+            target.get().asFile.apply {
+                parentFile.mkdirs()
+                writeBytes(bytes)
+            }
+        }
+    }
+
 android {
     namespace = "com.ensignenterprises.audio"
     compileSdk {
@@ -35,6 +101,16 @@ android {
         // The release workflow sets these; local builds use the defaults.
         versionCode = env("ANDROID_VERSION_CODE")?.toInt() ?: 1
         versionName = env("ANDROID_VERSION_NAME") ?: "0.2.0"
+        buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${spotifyClientId.orEmpty()}\"")
+        buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"${spotifyRedirect.orEmpty()}\"")
+        // An unconfigured build disables the redirect receiver, so it claims no links.
+        manifestPlaceholders +=
+            mapOf(
+                "spotifyRedirectEnabled" to (spotifyRedirectUri != null).toString(),
+                "spotifyRedirectScheme" to (spotifyRedirectUri?.scheme ?: "com.ensignenterprises.audio.unconfigured"),
+                "spotifyRedirectHost" to (spotifyRedirectUri?.host ?: "spotify"),
+                "spotifyRedirectPath" to (spotifyRedirectUri?.path ?: "/callback"),
+            )
     }
 
     if (releaseSigning != null) {
@@ -62,6 +138,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     sourceSets.named("main") {
@@ -127,6 +204,12 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.scanner)
     implementation(libs.zxing)
+    implementation(libs.androidx.browser)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(files(spotifyAppRemote))
+    // App Remote's default JSON mapper.
+    implementation(libs.gson)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

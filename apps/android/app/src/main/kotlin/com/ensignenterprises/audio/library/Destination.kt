@@ -21,6 +21,7 @@ internal enum class Destination(
     FOLDERS("Library folders"),
     PLAYLISTS("Playlists"),
     READER("Reader"),
+    SPOTIFY("Spotify"),
 }
 
 internal class LibraryNavigation(
@@ -52,7 +53,9 @@ internal class LibraryNavigation(
         when {
             selected != null -> selected = null
             page == Destination.READER || page == Destination.SEARCH -> page = previous
-            page in setOf(Destination.ARTISTS, Destination.FAVORITES, Destination.FOLDERS, Destination.PLAYLISTS) ->
+            page in setOf(
+                Destination.ARTISTS, Destination.FAVORITES, Destination.FOLDERS, Destination.PLAYLISTS, Destination.SPOTIFY,
+            ) ->
                 page = Destination.MORE
             else -> page = Destination.HOME
         }

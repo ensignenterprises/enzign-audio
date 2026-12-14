@@ -261,6 +261,7 @@ internal fun MoreScreen(
     forget: () -> Unit,
     owner: Boolean,
     me: Me?,
+    spotify: Boolean = false,
 ) {
     val sections =
         buildMap {
@@ -285,6 +286,17 @@ internal fun MoreScreen(
             }
         }
         item { ReaderLink { navigate(Destination.READER) } }
+        if (spotify) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().clickable { navigate(Destination.SPOTIFY) }.padding(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_welcome_music), null)
+                    Text(Destination.SPOTIFY.label)
+                }
+            }
+        }
         item {
             TextButton(onClick = forget, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.AutoMirrored.Filled.ExitToApp, null)

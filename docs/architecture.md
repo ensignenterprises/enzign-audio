@@ -246,8 +246,12 @@ and the reasons in [decisions/](decisions/).
   Android 10 and newer). A phone without a paired server opens a welcome
   page. Connect opens pairing, where the user can scan a QR code or paste an
   invite link. Read books opens the local bookshelf, which needs no server.
-  No server yet? opens the NAS install steps. The Spotify and Apple Music
-  rows are disabled. The app uses the generated Kotlin client to redeem the invite and browse
+  No server yet? opens the NAS install steps.
+  Sign in to Spotify opens the Spotify page (see
+  [Streaming services](#streaming-services)), which More also lists once a
+  server is paired. Builds without Spotify keys, and every build for Apple
+  Music, show the service as a disabled "coming soon" row. The app uses the
+  generated Kotlin client to redeem the invite and browse
   albums, artists, tracks and spoken books. Search opens the matching album or book.
   Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
   OpenAPI contract. `mise run android:check` checks generation drift,
@@ -259,7 +263,8 @@ and the reasons in [decisions/](decisions/).
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
   are all set, build unsigned when none are, and fail when only some are.
   R8 shrinks and obfuscates release builds; `app/proguard-rules.pro` keeps
-  the generated API models that Moshi reads by reflection. The More screen
+  the generated API models and the Spotify JSON models that Moshi reads by
+  reflection. The More screen
   links to the public privacy policy, and draft Play listing art lives in
   `apps/android/store/`.
   `ANDROID_VERSION_CODE` and `ANDROID_VERSION_NAME` override the default
@@ -527,6 +532,52 @@ On Windows and systems without that descriptor path, FFmpeg needs the seekable
 `fd` protocol to read its inherited standard input. FFmpeg accepts only the
 local input protocol in use and only standalone audio containers. Its
 diagnostic output is discarded.
+
+## Streaming services
+
+[ADR 0017](decisions/0017-streaming-sign-in-in-apps.md) lets the Android app
+sign in to Spotify on the phone, with or without a paired server. The phone
+talks to Spotify directly; nothing about the account reaches the user's
+server or us.
+
+- **Keys.** `SPOTIFY_CLIENT_ID` and `SPOTIFY_REDIRECT_URI` (or the Gradle
+  properties `spotify.clientId` and `spotify.redirectUri`) give the build the
+  publisher's public client ID and the redirect URI registered with it. There
+  is no client secret. With neither set, the build disables the redirect
+  receiver and shows Spotify as coming soon; with only one set, or with a
+  malformed value, the build fails. The `android-release` workflow reads both
+  from `android-beta` environment variables.
+- **Sign-in.** OAuth 2.0 Authorization Code with PKCE (S256) in a Custom Tab,
+  asking only for `playlist-read-private`, `playlist-read-collaborative` and
+  `user-library-read`. A redirect is accepted only for the open sign-in: it
+  must match the configured URI and carry that sign-in's random `state`.
+  Returning to the app without a redirect cancels the sign-in.
+- **Tokens.** The access and refresh tokens are sealed with AES-256-GCM
+  under a key held in the Android Keystore, in one file in the app's
+  no-backup storage, with the file name bound in. The app refreshes the
+  access token a minute before it expires, or when Spotify answers 401, and
+  saves rotated refresh tokens. A refused refresh, an unreadable file or
+  Sign out deletes the file and destroys the Keystore key.
+- **Library.** The Spotify page lists the user's playlists, liked songs and
+  saved albums from the Web API, 50 at a time, with Spotify's own titles,
+  artwork and explicit labels, and ends with an Open Spotify (or Get Spotify
+  free) link. Nothing from the Web API is stored on the phone. Spotify
+  content stays on its own page and is never mixed into the server's shelves.
+- **Playback.** Tapping an item asks the installed Spotify app to play it
+  through the App Remote SDK, which the build downloads from Spotify's GitHub
+  release and checks against a pinned SHA-256. App Remote connects on the
+  first tap, and the Spotify app asks the user once to allow it. Accounts
+  that can't play on demand (Spotify Free), phones without the Spotify app,
+  and failed connections get a message instead, and the item opens in
+  Spotify. The page shows what Spotify is playing, with play and pause only.
+- **One player at a time.** `playback/AudibleOwner.kt` records which
+  component last claimed the speaker. The Media3 player claims it when asked
+  to play, and Spotify does when it starts playing; each pauses when the
+  other claims it. While the Spotify page is closed, Android's audio focus
+  does the same job.
+- **Apple Music** sits behind the same `StreamingService` interface but has
+  only an unavailable implementation, because Apple's MusicKit for Android
+  SDK is downloadable only with an Apple Developer sign-in.
 
 ## Pairing and remote access
 

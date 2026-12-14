@@ -54,6 +54,7 @@ internal fun LibraryScreen(
     connection: DeviceConnection,
     onForget: () -> Unit,
     forgetFailed: Boolean,
+    spotifyPage: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val listening = rememberListening(connection)
     var attempt by remember { mutableIntStateOf(0) }
@@ -80,6 +81,10 @@ internal fun LibraryScreen(
         ReaderLibrary(Modifier.safeDrawingPadding())
         return
     }
+    if (page == Destination.SPOTIFY && spotifyPage != null) {
+        spotifyPage(Modifier.safeDrawingPadding())
+        return
+    }
     Scaffold(topBar = {
         LibraryHeader(
             if (detail == null) page.label else nav.title,
@@ -99,7 +104,9 @@ internal fun LibraryScreen(
                 CollectionDetail(detail, connection, player, listening)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, listening, folders, player) { confirm = true }
+                    LibraryPage(nav, albums, books, connection, listening, folders, player, spotifyPage != null) {
+                        confirm = true
+                    }
                 }
             }
         }
@@ -117,6 +124,7 @@ private fun LibraryPage(
     listening: Listening,
     folders: LibraryFolders,
     player: Player?,
+    spotify: Boolean,
     forget: () -> Unit,
 ) {
     when (nav.page) {
@@ -126,11 +134,13 @@ private fun LibraryPage(
         Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
-        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value)
+        Destination.MORE -> MoreScreen(
+            nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value, spotify,
+        )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
-        Destination.READER -> Unit
+        Destination.READER, Destination.SPOTIFY -> Unit
     }
 }
 

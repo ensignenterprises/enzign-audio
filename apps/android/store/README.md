@@ -49,7 +49,12 @@ same ground.
   Tailscale operates the default relays. Server owners can configure their own
   relay. Check Play's definitions for the user-run server and for the data
   visible to a relay operator when completing the form.
+  A build with Spotify keys also sends the user's Spotify sign-in and
+  library requests to Spotify once they sign in (ADR 0017), so the form must
+  list Spotify as a connected service for those builds.
 - **Foreground service:** `mediaPlayback`, for audio that keeps playing with
   the screen off.
-- **App access:** the app needs a paired server, so reviewers of closed or
-  production tracks need a test server or a demo video.
+- **App access:** most of the app needs a paired server, so reviewers of
+  closed or production tracks need a test server or a demo video. Spotify
+  sign-in works without a server, but only for accounts on the Spotify app's
+  tester list while it is in development mode.

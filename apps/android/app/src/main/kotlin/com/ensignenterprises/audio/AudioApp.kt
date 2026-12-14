@@ -38,6 +38,10 @@ import com.ensignenterprises.audio.pairing.PairingPanel
 import com.ensignenterprises.audio.pairing.PairingScreen
 import com.ensignenterprises.audio.pairing.PairingState
 import com.ensignenterprises.audio.pairing.message
+import com.ensignenterprises.audio.spotify.SpotifyScreen
+import com.ensignenterprises.audio.spotify.SpotifyServices
+import com.ensignenterprises.audio.streaming.StreamingAccount
+import com.ensignenterprises.audio.streaming.StreamingService
 import com.ensignenterprises.audio.welcome.WelcomeScreen
 import com.ensignenterprises.audio.welcome.leavesConnectOnBack
 import com.ensignenterprises.audio.welcome.showsWelcome
@@ -58,10 +62,18 @@ private val warmColors =
     )
 
 @Composable
-internal fun AudioApp(actions: PairingActions) {
+internal fun AudioApp(
+    actions: PairingActions,
+    spotify: SpotifyServices,
+    appleMusic: StreamingService,
+) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val state by actions.state.collectAsStateWithLifecycle()
+    val spotifyAccount by spotify.session.account.collectAsStateWithLifecycle()
+    val appleMusicAccount by appleMusic.account.collectAsStateWithLifecycle()
+    val spotifyPage: (@Composable (Modifier) -> Unit)? =
+        if (spotifyAccount == StreamingAccount.Unavailable) null else ({ SpotifyScreen(spotify, it) })
     var networkPermissionRequested by rememberSaveable { mutableStateOf(false) }
     var networkAccess by remember {
         mutableStateOf(context.localNetworkAccess(activity, networkPermissionRequested))
@@ -93,13 +105,16 @@ internal fun AudioApp(actions: PairingActions) {
                         WelcomeScreen(
                             onConnect = { connecting = true },
                             notice = (current as? PairingState.Unpaired)?.reason?.message?.let { stringResource(it) },
+                            spotify = spotifyAccount,
+                            appleMusic = appleMusicAccount,
+                            spotifyPage = spotifyPage ?: {},
                         )
                     } else if (networkAccess != LocalNetworkAccess.GRANTED) {
                         LocalNetworkPanel(networkAccess == LocalNetworkAccess.SETTINGS) {
                             permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                         }
                     } else {
-                        ConnectedContent(current, actions)
+                        ConnectedContent(current, actions, spotifyPage)
                     }
             }
         }
@@ -110,6 +125,7 @@ internal fun AudioApp(actions: PairingActions) {
 private fun ConnectedContent(
     state: PairingState,
     actions: PairingActions,
+    spotifyPage: (@Composable (Modifier) -> Unit)?,
 ) {
     when (state) {
         PairingState.Restoring -> Unit
@@ -123,6 +139,7 @@ private fun ConnectedContent(
                     state.connection,
                     onForget = { actions.forget(state.connection) },
                     forgetFailed = progress.forgetFailed,
+                    spotifyPage = spotifyPage,
                 )
             }
     }

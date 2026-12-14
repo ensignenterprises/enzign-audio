@@ -17,6 +17,9 @@ lifecycle = "2.11.1"
 scanner = "4.3.0"
 zxing = "3.5.4"
 android-test-runner = "1.7.0"
+browser = "1.10.0"
+coil = "3.7.0"
+gson = "2.15.0"
 
 [libraries]
 desktop-material3 = { module = "org.jetbrains.compose.material3:material3-desktop", version.ref = "compose-desktop" }
@@ -43,6 +46,10 @@ moshi-kotlin = { module = "com.squareup.moshi:moshi-kotlin", version.ref = "mosh
 scanner = { module = "com.journeyapps:zxing-android-embedded", version.ref = "scanner" }
 zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
 junit = { module = "junit:junit", version.ref = "junit" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

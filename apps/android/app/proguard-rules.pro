@@ -1,5 +1,6 @@
-# R8 rules for the release build. Libraries (Retrofit, OkHttp, Moshi, Media3,
-# ZXing) ship their own consumer rules; this file covers only our code.
+# R8 rules for the release build. Libraries (Retrofit, OkHttp, Moshi, Media3, Coil,
+# ZXing) ship their own consumer rules; this file covers our code and the gaps
+# in the Spotify App Remote SDK's rules.
 
 # The generated API client reads and writes JSON through Moshi's reflective
 # KotlinJsonAdapterFactory. Keep its models and the separate pairing storage
@@ -8,6 +9,11 @@
 -keep class com.ensignenterprises.audio.connection.StoredPairing { *; }
 -keep class com.ensignenterprises.audio.connection.RemoteConnection { *; }
 -keep class com.ensignenterprises.audio.connection.PendingApproval { *; }
+
+# Spotify's Web API JSON and the sealed Spotify sign-in go through the same reflective
+# Moshi adapters, so their field names must survive too.
+-keep class com.ensignenterprises.audio.spotify.web.** { *; }
+-keep class com.ensignenterprises.audio.spotify.SpotifyTokens { *; }
 -keep class kotlin.Metadata { *; }
 -keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,Signature,InnerClasses,EnclosingMethod
 
@@ -20,3 +26,8 @@
 # bundle; keep line numbers but hide the original source file names.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Spotify App Remote (ADR 0017) ships an optional Jackson mapper we don't use (it
+# maps JSON with Gson) and refers to Spotify-internal annotations it doesn't ship.
+-dontwarn com.fasterxml.jackson.databind.**
+-dontwarn com.spotify.base.annotations.**
