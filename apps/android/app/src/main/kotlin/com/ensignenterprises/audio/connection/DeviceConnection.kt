@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.connection
 
 import com.ensignenterprises.audio.api.apis.FavoritesApi
 import com.ensignenterprises.audio.api.apis.LibraryApi
+import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.api.apis.ProfilesApi
 import com.ensignenterprises.audio.api.models.LANConnection
 
@@ -20,5 +21,6 @@ internal class DeviceConnection(
     val client by lazy { server.client(credential) { unauthorized(this) } }
     val library: LibraryApi by lazy { server.api(client).createService(LibraryApi::class.java) }
     val favorites: FavoritesApi by lazy { server.api(client).createService(FavoritesApi::class.java) }
+    val playlists: PlaylistsApi by lazy { server.api(client).createService(PlaylistsApi::class.java) }
     val profiles: ProfilesApi by lazy { server.api(client).createService(ProfilesApi::class.java) }
 }

@@ -57,8 +57,9 @@ func TestFavoritesBelongToEachProfile(t *testing.T) {
 	if _, err := h.db.ExecContext(t.Context(), `DELETE FROM library_tracks WHERE id = 'track-2'`); err != nil {
 		t.Fatal(err)
 	}
-	h.do(one, http.MethodGet, "/me/favorites", "", http.StatusOK, &list)
-	for _, f := range list.Items {
+	var after apigen.FavoriteList // fresh, so no field survives from an earlier decode
+	h.do(one, http.MethodGet, "/me/favorites", "", http.StatusOK, &after)
+	for _, f := range after.Items {
 		if f.Id == "track-2" && f.Track != nil {
 			t.Fatalf("missing track still described: %+v", f.Track)
 		}

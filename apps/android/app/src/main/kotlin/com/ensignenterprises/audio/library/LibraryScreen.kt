@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.favorites.FavoritesShelf
@@ -46,6 +47,7 @@ import com.ensignenterprises.audio.folders.rememberFolderSetup
 import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.rememberPlaybackController
+import com.ensignenterprises.audio.playlists.PlaylistsScreen
 import com.ensignenterprises.audio.profile.rememberPairedProfile
 import com.ensignenterprises.audio.reader.ReaderLibrary
 
@@ -108,7 +110,7 @@ internal fun LibraryScreen(
                 CollectionDetail(detail, connection, player, history, favorites)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, history, folders, favorites) { confirm = true }
+                    LibraryPage(nav, albums, books, connection, history, folders, favorites, player) { confirm = true }
                 }
             }
         }
@@ -126,6 +128,7 @@ private fun LibraryPage(
     history: ListeningHistory,
     folders: LibraryFolders,
     favorites: ServerFavorites,
+    player: Player?,
     forget: () -> Unit,
 ) {
     when (nav.page) {
@@ -134,6 +137,7 @@ private fun LibraryPage(
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
         Destination.RECENT -> SavedShelf(history.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(favorites, nav::open)
+        Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
         Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value)
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)

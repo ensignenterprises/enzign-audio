@@ -244,6 +244,7 @@ internal fun MoreScreen(
             put(Destination.ARTISTS, Icons.Default.Person)
             put(Destination.SEARCH, Icons.Default.Search)
             put(Destination.FAVORITES, Icons.Default.FavoriteBorder)
+            put(Destination.PLAYLISTS, Icons.AutoMirrored.Filled.List)
             // Only admins can change what the server indexes.
             if (owner) put(Destination.FOLDERS, Icons.Default.Settings)
         }
