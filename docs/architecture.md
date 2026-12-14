@@ -38,7 +38,9 @@ and the reasons in [decisions/](decisions/).
     creates the `profiles` table. The fifth creates `devices` and
     `remote_identity`. The sixth adds LAN credential digests to `devices`
     and creates `lan_identity`. Its pre-upgrade snapshot preserves the
-    existing tailcat pairings and identity for rollback.
+    existing tailcat pairings and identity for rollback. The seventh flags
+    music tracks for regrouping. The eighth records whether each library root
+    came from server settings or an app. The ninth creates `favorites`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -89,6 +91,13 @@ and the reasons in [decisions/](decisions/).
     first revokes its devices (closing their connections), then deletes the
     profile and everything that references it. A device cannot delete its own
     profile. Every paired device reads its own profile at `/api/v1/me`.
+  - `internal/favorites` keeps each profile's favorite tracks, albums and
+    books under `/api/v1/me/favorites`. Rows hold library IDs without foreign
+    keys into the catalog, so a favorite survives rescans and an unplugged
+    drive. It is listed without details while its item is missing. Adding
+    requires the item to be in the library. Deleting a profile deletes its
+    favorites. The Android app moves favorites it had saved only on the
+    phone to the server once, dropping items no longer in the library.
   - `internal/platform/caller` records who made each request: the local
     administrator, a paired device or an unauthenticated caller.
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS

@@ -25,12 +25,14 @@ import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.R
 
 @Composable
+@Suppress("LongParameterList")
 internal fun LibraryRow(
     title: String,
     secondary: String?,
     trailing: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier =
@@ -55,6 +57,7 @@ internal fun LibraryRow(
             }
         }
         Text(trailing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        action?.invoke()
     }
 }
 

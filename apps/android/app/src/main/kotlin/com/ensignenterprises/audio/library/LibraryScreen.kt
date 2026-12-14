@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.favorites.FavoritesShelf
+import com.ensignenterprises.audio.favorites.ServerFavorites
 import com.ensignenterprises.audio.folders.LibraryFolders
 import com.ensignenterprises.audio.folders.LibraryFoldersScreen
 import com.ensignenterprises.audio.folders.LibrarySetupScreen
@@ -58,6 +60,11 @@ internal fun LibraryScreen(
         remember(connection) {
             ListeningHistory(context.getSharedPreferences("shelf-" + connection.libraryKey, 0))
         }
+    val favorites =
+        remember(connection) {
+            ServerFavorites(connection.favorites, { history.deviceFavorites }, history::forgetDeviceFavorites)
+        }
+    LaunchedEffect(favorites) { favorites.refresh() }
     var attempt by remember { mutableIntStateOf(0) }
     val playback by rememberPlaybackController(attempt)
     val player = playback.controller
@@ -98,10 +105,10 @@ internal fun LibraryScreen(
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (detail != null) {
-                CollectionDetail(detail, connection, player, history)
+                CollectionDetail(detail, connection, player, history, favorites)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, history, folders) { confirm = true }
+                    LibraryPage(nav, albums, books, connection, history, folders, favorites) { confirm = true }
                 }
             }
         }
@@ -118,6 +125,7 @@ private fun LibraryPage(
     connection: DeviceConnection,
     history: ListeningHistory,
     folders: LibraryFolders,
+    favorites: ServerFavorites,
     forget: () -> Unit,
 ) {
     when (nav.page) {
@@ -125,7 +133,7 @@ private fun LibraryPage(
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
         Destination.RECENT -> SavedShelf(history.recent, nav::open)
-        Destination.FAVORITES -> SavedShelf(history.favorites, nav::open)
+        Destination.FAVORITES -> FavoritesShelf(favorites, nav::open)
         Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value)
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)

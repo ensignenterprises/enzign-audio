@@ -27,6 +27,8 @@ tags:
     description: Pair apps with a household profile and revoke them.
   - name: profiles
     description: Household profiles. Admins manage them; every device can read its own.
+  - name: favorites
+    description: The calling profile's favorite tracks, albums and books.
 paths:
   /system/health:
     get:
@@ -621,6 +623,54 @@ paths:
         "403": {$ref: "#/components/responses/ProfileProblem"}
         "404": {$ref: "#/components/responses/ProfileProblem"}
         "409": {$ref: "#/components/responses/ProfileProblem"}
+  /me/favorites:
+    get:
+      operationId: listFavorites
+      tags: [favorites]
+      summary: List the profile's favorites, newest first
+      description: |
+        Requires a paired device; the admin socket has no profile. Items
+        missing from the library, for example on an unplugged drive, are
+        listed without details.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: All of the profile's favorites.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FavoriteList"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/favorites/{kind}/{itemId}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: {$ref: "#/components/schemas/FavoriteKind"}
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+    put:
+      operationId: addFavorite
+      tags: [favorites]
+      summary: Add a favorite
+      description: Idempotent. The item must be in the library.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The item is a favorite.
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    delete:
+      operationId: removeFavorite
+      tags: [favorites]
+      summary: Remove a favorite
+      description: Idempotent.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The item is not a favorite.
+        "403": {$ref: "#/components/responses/MeProblem"}
 components:
   headers:
     MediaAcceptRanges:
@@ -664,6 +714,11 @@ components:
       description: Headers of an RFC 9457 problem response.
     DeviceProblem:
       description: RFC 9457 problem details.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    MeProblem:
+      description: RFC 9457 problem details. 403 means the caller is not a paired device.
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
@@ -806,6 +861,28 @@ components:
       properties:
         deviceId: {type: string}
         profile: {$ref: "#/components/schemas/Profile"}
+    FavoriteKind:
+      type: string
+      enum: [track, album, book]
+    Favorite:
+      type: object
+      required: [kind, id, createdAt]
+      properties:
+        kind: {$ref: "#/components/schemas/FavoriteKind"}
+        id:
+          type: string
+          description: Library ID of the track, album or book.
+        createdAt: {type: string, format: date-time}
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+        album: {$ref: "#/components/schemas/LibraryAlbum"}
+        book: {$ref: "#/components/schemas/LibraryBook"}
+    FavoriteList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Favorite"}
     Problem:
       type: object
       description: RFC 9457 problem details.
@@ -1014,6 +1091,11 @@ components:
         chapters:
           type: array
           items: {$ref: "#/components/schemas/LibraryChapter"}
+        collection:
+          type: string
+          description: Title of the album or book. Set where tracks are listed outside it, as in favorites.
+        albumId: {type: string, description: Set with collection for music.}
+        bookId: {type: string, description: Set with collection for spoken audio.}
     LibraryChapter:
       type: object
       required: [title, startMs, endMs]
