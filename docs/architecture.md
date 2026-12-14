@@ -38,7 +38,12 @@ and the reasons in [decisions/](decisions/).
     creates the `profiles` table. The fifth creates `devices` and
     `remote_identity`. The sixth adds LAN credential digests to `devices`
     and creates `lan_identity`. Its pre-upgrade snapshot preserves the
-    existing tailcat pairings and identity for rollback.
+    existing tailcat pairings and identity for rollback. The seventh flags
+    music tracks for regrouping. The eighth records whether each library root
+    came from server settings or an app. The ninth creates `favorites`. The
+    tenth creates `playlists` and `playlist_items`. The eleventh creates
+    `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
+    and approves every existing device.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -83,15 +88,112 @@ and the reasons in [decisions/](decisions/).
     with `ENZIGN_AUDIO_OWNER_NAME` or `-owner-name` (default `Owner`). The name
     is checked (1–64 characters after trimming) only when that admin is
     created; afterwards the setting is ignored and existing profiles stay
-    untouched. Profile names are stored locally and omitted from logs. There is
-    no profile HTTP API yet.
+    untouched. Profile names are stored locally and omitted from logs.
+    Admins list, create, rename and delete profiles under `/api/v1/profiles`;
+    new profiles are members unless created as admins. Deleting a profile
+    first revokes its devices (closing their connections), then deletes the
+    profile and everything that references it. A device cannot delete its own
+    profile. Every paired device reads its own profile at `/api/v1/me`.
+  - `internal/favorites` keeps each profile's favorite tracks, albums and
+    books under `/api/v1/me/favorites`. Rows hold library IDs without foreign
+    keys into the catalog, so a favorite survives rescans and an unplugged
+    drive. It is listed without details while its item is missing. Adding
+    requires the item to be in the library. Deleting a profile deletes its
+    favorites. The Android app moves favorites it had saved only on the
+    phone to the server once, dropping items no longer in the library.
+  - `internal/playlists` keeps each profile's ordered track lists under
+    `/api/v1/me/playlists`: create, rename, delete, add at a position,
+    remove one item and reorder by item ID. Items store library track IDs
+    with dense positions; the same track can appear twice as separate items.
+    Every edit rewrites the order in one write transaction, so concurrent
+    edits apply one after another. A playlist holds at most 5000 items. A
+    track missing from the library keeps its place without details. Apps play
+    and shuffle the listed tracks themselves.
+  - `internal/progress` keeps each profile's listening positions under
+    `/api/v1/me/progress` and recently played items under `/api/v1/me/recents`.
+    A position belongs to a track or a book. A spoken position is a part of
+    the book (`trackId`) and an offset within it. Each save carries the time
+    the device recorded it; the newest wins, and times after the server's
+    clock count as now. A save replaces the state, so playing a finished or
+    hidden item again shows it again. The continue list holds unfinished,
+    visible positions. Recents keep the latest play of up to 200 tracks,
+    albums and books. The Android app saves book positions on the phone and,
+    every five seconds, uploads each one recorded after the last the server
+    took, so positions survive restarts and offline listening; positions
+    saved before this feature go up the same way. It resumes from the newer
+    of its own and the server's position, or from the start if the newer one
+    finished the book. Recents it had saved only on the phone move up once.
+    Deleting a position leaves no tombstone, so another device may save it
+    again.
   - `internal/platform/caller` records who made each request: the local
     administrator, a paired device or an unauthenticated caller.
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS
     and tailcat requests. Production use of tailcat (pinned to v0.8.0 in
     `go.mod`) stays in this package.
+  - `internal/localaudio` moves a Local Audio household over
+    ([ADR 0013](decisions/0013-migrate-from-local-audio.md)). With the
+    server stopped, `enzign-audio import-local-audio -from <app.db> -dry-run
+    [-map FROM=TO]... [-people NAME,NAME]` opens this server's database
+    with `db.OpenCurrent`. It resolves symlinks, takes the server's lock,
+    refuses a missing database, a pending replacement or another schema
+    version, and opens SQLite read-only, so it never creates, upgrades,
+    finishes replacing or changes the permissions of the database. It copies Local Audio's database
+    (and its write-ahead log) into a new `<data-dir>/imports/local-audio-<time>-<random>/` for each run
+    and reads only the copy read-only (`db.OpenForeign`), refusing schemas other than Local Audio
+    migrations 19–22. It matches each Local Audio file to an indexed track
+    by path (after the longest `-map` prefix rewrites Local Audio's container
+    path; a file indexed under two roots goes to the entry of its kind), then by
+    whole-file SHA-256 among unclaimed tracks of the same size, then by
+    title, artist and album with durations within 2 s; each fallback takes
+    only a unique candidate, and a candidate that can't be read blocks the
+    content match. Names in `-people` match exactly, then ignoring ASCII case
+    only, as Local Audio's usernames do. It resolves each selected admin's and
+    listener's favorites, playlists (order kept), progress, bookmarks and
+    recents to tracks, albums and books, turning a book position into a
+    track and offset only when that track belongs to the same book. It prints account names, counts and suggested
+    `ENZIGN_AUDIO_LIBRARY` lines from how Local Audio classified its files
+    (one line per root or separately mounted folder, split by top-level
+    folder only when music and spoken files mix), and writes items it can't carry over to
+    `unmatched.csv` (mode 0600, cells that look like formulas prefixed with
+    `'`). The dry run writes nothing to either database.
+
+    Without `-dry-run` the same command opens the database with
+    `db.OpenCurrentWritable` (same lock and refusals, but read-write, and it
+    still never migrates), builds the same plan, and refuses to go on if
+    `server_meta` already records an import, unless given `-replace`. It saves
+    `enzign-audio-before-import.db` (a `VACUUM INTO` copy, mode 0600) in the
+    run folder, then writes everything in one transaction. Each selected
+    person becomes a profile through `profiles.EnsureTx`: a profile with the
+    same name (as uniqueness compares names) is reused, a Local Audio admin
+    is promoted to admin, and nobody is demoted. Admins go first, because a
+    member needs an admin. It writes favorites (one a profile already has
+    stays as it is);
+    playlists with albums and books expanded into their tracks in play order
+    (`library.TrackOrder`), names fitted to 100 characters and items capped at
+    `playlists.MaxItems`; progress as a track position, or for a book as a part
+    and offset, with the part's duration and the rate clamped to 0.25–4 (the
+    newest position wins); and recents, newest first, adding new ones only
+    while the profile has fewer than `progress.MaxRecents`, so it never
+    pushes out history the profile already had. Positions in a whole album, which this server
+    doesn't keep, go to `unmatched.csv`. Bookmarks, which it can't store yet,
+    go to `bookmarks.json` (mode 0600) in the run folder as the first part of
+    the export archive. Last, it records the import under
+    `server_meta` key `local_audio_import`, with the rows it inserted (rows
+    a profile already had are not listed). `-replace` first deletes exactly
+    those rows, keeping profiles, their paired devices and earlier rows, and
+    refuses to drop anyone the earlier import carried over. Before opening
+    for writing, the command refuses a `-from` that is this server's own
+    database under another name. `db.OpenCurrent` and
+    `db.OpenCurrentWritable` check read-only that the version and every
+    table's columns match what the embedded migrations create (built in an
+    in-memory database), so a foreign file is never opened for writing or
+    switched to WAL.
+    Bookmarks are staged and appear as `bookmarks.json` only after the
+    transaction commits. The command prints each person's role after the
+    import (an existing admin stays one), the rows they now have from it, and
+    an `enzign-audio pair -profile NAME` line for each.
   - `internal/apiclient` holds the Go client generated from the contract's
-    `devices` operations, used by the admin subcommands. Don't edit it.
+    `devices` and `profiles` operations, used by the admin subcommands. Don't edit it.
   - `internal/app` wires features into the generated router.
   - Handlers map typed service errors to RFC 9457 responses using the shared
     API schema. The HTTP layer also uses that schema for bad requests,
@@ -118,13 +220,32 @@ and the reasons in [decisions/](decisions/).
 - `mise run fixtures` uses FFmpeg to generate synthetic audio under
   `out/fixtures/`. Probe integration tests generate the same files in a
   temporary directory and skip when FFmpeg or FFprobe is unavailable.
+- `transport/` is a separate Go module, the tailcat bridge the apps embed
+  ([ADR 0015](decisions/0015-away-from-home-access.md)). `bridge` serves one
+  server's tailcat address on an ephemeral `127.0.0.1` port. It forwards
+  only requests whose `Host` is that listener and whose path starts with a
+  random 256-bit prefix, strips the prefix and forwarding headers, and
+  streams responses unbuffered. Other requests get 404 and never use the
+  tunnel. It refuses addresses without a server key or relay, and relay
+  nodes that skip TLS verification. Opening a stream through the tunnel
+  times out after 15 seconds. When that fails, or a forwarded request fails
+  without the caller cancelling it, the bridge replaces its tailcat client
+  with a new one for the same key, so it reconnects after the server
+  restarts. `mobile` exposes it to Android through
+  gomobile. `tools/build-transport.sh` builds the AAR for arm64, armv7 and
+  x86_64 with tailcat's release build tags and `ts_omit_ssh`; the Android
+  Gradle build runs it. `mise run transport:check` lints and tests it,
+  including a relay-only stream with seeks over a loopback DERP relay.
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
-  fixture sources change. An always-run `gate` job is the required check.
+  fixture sources change. It builds and smoke-tests the Docker image (see
+  [Running in Docker](#running-in-docker)) when server, deploy or fixture
+  sources change. An always-run `gate` job is the required check.
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
-  Android 10 and newer). It scans the home-only QR with an on-device
-  scanner and uses the generated Kotlin client to redeem it and browse
-  albums and tracks. `mise run gen` regenerates the app client from the
+  Android 10 and newer). It scans a pairing QR with an on-device scanner,
+  or pastes a pairing link, and uses the generated Kotlin client to redeem it and browse
+  albums, artists, tracks and spoken books. Search opens the matching album or book.
+  Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
   OpenAPI contract. `mise run android:check` checks generation drift,
   ktlint, detekt and unit tests, then builds the release bundle and device
   tests. Contract, fixture and app changes run these checks in CI.
@@ -140,7 +261,12 @@ and the reasons in [decisions/](decisions/).
   decodes the upload keystore into the runner's temporary directory, builds
   the bundle, checks the signer matches the upload key, deletes the keystore
   and uploads the `.aab` as a workflow artifact. Its versionCode is the workflow
-  run number.
+  run number. When the `android-beta` environment holds
+  `PLAY_SERVICE_ACCOUNT_JSON`, `tools/play-upload.sh` then releases the bundle
+  to Google Play's internal testing track through the Play Developer API.
+  The script can only target the internal track, and afterwards logs the
+  track's releases and version codes. Without the secret, the step only logs a
+  notice.
 
 ## Desktop
 
@@ -169,7 +295,7 @@ sets the package version to `X.Y.Z` in the same workflow. For an in-place
 MSI upgrade, choose a release version above the previews, such as `0.2.0`.
 See the
 [install instructions](../README.md#desktop-preview) and
-[player provenance](decisions/0013-desktop-packages.md).
+[player provenance](decisions/0016-desktop-packages.md).
 
 ## Library
 
@@ -178,6 +304,25 @@ Configure roots with repeatable `-library` flags, for example
 `ENZIGN_AUDIO_LIBRARY` accepts the same `kind=PATH` entries, one per line.
 Flags replace the environment list. Relative paths resolve from the server's
 working directory. Configure separate directories for each root.
+
+Admins can also add and remove roots from an app
+([ADR 0014](decisions/0014-library-folders-from-apps.md)). `library_roots.source`
+records whether a root came from start-up settings (`config`, shown as
+managed and not removable from apps) or from an app (`owner`, kept across
+restarts). A configured path takes over an app-added root with the same path
+and drops app-added roots inside or around it. Scans of an app-added root
+refuse a path that now passes through a symbolic link.
+`GET /api/v1/library/roots` lists roots with their kind, whether they are
+managed and whether the server can read them, plus `setupNeeded` when there
+are none. `POST` adds a readable folder that does not overlap another root and
+starts or queues a scan; `DELETE /library/roots/{rootId}` removes an
+app-added root and its catalog entries. `GET /api/v1/library/folders` lists
+visible subfolder names, never files, inside the starting places: the server
+user's home, the system's drive and mount folders (including the container's
+`/library` mount), and the folder holding each start-up root. Paths are
+resolved through symbolic links and must stay inside a starting place without
+passing through a hidden folder; anything else returns 404. These operations require the local administrator or a device
+paired to an admin profile.
 
 The scanner walks each root through an open directory handle and skips hidden
 entries, symlinks and non-audio extensions. It opens files relative to that
@@ -216,10 +361,16 @@ previously cataloged in that root, the scanner preserves its catalog
 entries from pruning. This covers empty share mount points and missing
 nested mounts. The administrator can confirm intentional removals by
 starting a scan with `?acceptLargeRemovals=true`. Removing a root from the
-configuration removes its catalog entries on startup.
+configuration removes its catalog entries on startup, and removing an
+app-added root removes them at once.
 
-Music groups by album artist and album tags, using the track artist when the
-album artist is absent and the folder when album information is incomplete.
+Music groups by album artist and album tags. Without an album artist, tracks
+with the same album tag in one folder form one album even when their track
+artists differ; `CD1` or `Disc 2` subfolders count as their parent folder. Such
+an album shows "Various Artists" when its tracks name more than one artist.
+Tracks without an album tag group by folder.
+When grouping rules change, a migration flags affected tracks so the next scan
+re-reads them; flagged tracks stay playable until then.
 Spoken files group by their immediate folder, with each M4B indexed as its
 own book. Tracks and parts sort by disc and track numbers, then by relative
 filename. Chapter times are relative to the file. Albums, artists and books
@@ -246,9 +397,26 @@ headers without starting FFmpeg. GET and HEAD accept an omitted or zero
 and closes the HTTP/1.x connection after the response.
 
 On Android, selecting a track queues its album in order at that track.
+Selecting an audiobook part queues the book. The full player offers a queue,
+chapter seeks, spoken playback speed and skip controls. The app saves the
+last 40 selected collections, favorites and audiobook resume points in private
+preferences scoped to the pairing. These stay on the device.
+
+On Android, an admin's app reads the server's library folders. When the
+server has none, it offers first-run setup to pick music and audiobook folders
+with a browser of folders on the server, which can be skipped once per
+pairing. More › Library folders adds and removes folders and starts a scan.
+Member profiles see neither.
+
+Stories also opens a local text reader. Android's local document picker copies
+UTF-8 plain text into a private SQLite database excluded from backups. The app
+accepts up to 100 books of at most 1 MiB each. The shelf, chapter positions
+and typography settings belong to the device and survive re-pairing. Removing
+a book deletes the imported copy and its position, leaving the source intact.
+
 Media3 plays the original audio from the API's relative media URL, including
-byte-range requests for seeking. The service uses the same origin, TLS pin
-and bearer as the library client. It owns the player and presents Android
+byte-range requests for seeking. The service uses the same client and
+route as the library client, at home or through the tunnel. It owns the player and presents Android
 media controls during foreground playback, including when the screen
 locks. The queue stays in memory. `mise run android:device-tests` exercises
 Media3 with synthetic audio on a dedicated emulator or test phone.
@@ -325,18 +493,39 @@ The listener determines how a request is authenticated.
   replaced. On Windows access depends on the data directory's permissions.
 - The **tailcat main listener** admits node keys bound to devices. Every
   request checks the current device row and profile, as on HTTPS. Members
-  can browse and play. Managing devices and starting a scan requires an
-  admin. Deleting a profile deletes its devices.
+  can browse and play. Managing devices or profiles and starting a scan
+  requires an admin. Deleting a profile deletes its devices.
 
-`enzign-audio pair -profile NAME`, `enzign-audio devices` and
-`enzign-audio revoke DEVICE-ID` use the admin socket. Each takes
-`-data-dir` (default `ENZIGN_AUDIO_DATA_DIR`, then `data`). Use
-`enzign-audio pair -profile NAME -home-only` for a home-network QR while
-remote access is enabled. With `-remote=false` or
+`enzign-audio pair PROFILE`, `enzign-audio devices`,
+`enzign-audio approve DEVICE-ID`, `enzign-audio revoke DEVICE-ID`,
+`enzign-audio profiles`, `enzign-audio add-profile NAME [-admin]`,
+`enzign-audio rename-profile PROFILE NEW-NAME` and
+`enzign-audio delete-profile PROFILE -yes` use the admin socket. PROFILE is
+a display name (ignoring case); the profile commands also accept a profile
+ID, but `pair` does not. Each takes
+`-data-dir` (default `ENZIGN_AUDIO_DATA_DIR`, then `data`). Pair friends and
+family with member profiles; a device paired with an admin profile can
+administer the server. Use
+`enzign-audio pair PROFILE -home-only` for a home-network QR while
+remote access is enabled. `pair -valid DURATION` keeps a tailcat code open
+for 5 minutes to 24 hours (whole minutes). With `-remote=false` or
 `ENZIGN_AUDIO_REMOTE=false`, all new pairings are home-only.
 
+**Approval.** A device that redeems a tailcat code is pending
+([ADR 0015](decisions/0015-away-from-home-access.md)). Every request from a
+pending device, by key or LAN credential, gets 403 with the problem type
+`device-pending-approval`. `enzign-audio devices` shows each device's status
+and, for tailcat devices, a fingerprint of its key (`XXXX-XXXX-XXXX-XXXX`)
+that the redemption response also returns. An admin approves with
+`enzign-audio approve DEVICE-ID` or `POST /api/v1/devices/{id}/approval`;
+approving twice succeeds. Revoking a pending device dismisses it. A pending
+device not approved within 24 hours is ignored everywhere and deleted when
+the next device pairs, which also frees its key. Home-only redemptions are
+approved at once.
+
 **Pairing.** An admin creates a code for a profile. Codes are 128 random
-bits, expire after five minutes and allow five wrong attempts. The server
+bits, expire after five minutes (tailcat codes optionally up to 24 hours)
+and allow five wrong attempts. The server
 allows at most three pairings at a time. A home-only QR carries the HTTPS
 origin, an ID that selects the pending pairing, its code and a TLS public
 key pin. The pin is the unpadded base64url SHA-256 digest of the leaf
@@ -359,12 +548,32 @@ and the server discloses the credential only in the redemption response.
 Device names and pairing secrets are omitted from request logs.
 
 Android checks the certificate's public-key pin and IP address in the TLS
-handshake before sending the QR code. It encrypts the LAN connection
-record with an Android Keystore key and saves it in the app's private
-directory excluded from backup. The app restores that connection on
-launch. A 401 from the paired server clears the record and playback session
-and offers a new scan. Android 17 and newer ask for local-network access
-before connecting.
+handshake before sending the QR code. For a tailcat link it creates a
+device key, starts the bridge to the pairing address, redeems the code and
+closes that bridge. It saves the home connection, the main tailcat address
+and the device key as one record, encrypted with an Android Keystore key in
+the app's private directory excluded from backup; records saved by earlier
+versions still load. The app restores the record on launch. While the
+device is pending it shows the fingerprint and checks the server's health
+until it is approved, every five seconds at first and backing off to once a
+minute. A dismissed or expired device gets no answer through the tunnel, so
+24 hours after redemption the app removes the pairing and asks for a new
+invite. A 401 from the paired server
+clears the record and playback session and offers a new scan. Android 17
+and newer ask for local-network access before connecting.
+
+Library and media requests address `https://paired-server.invalid`, and
+the app's HTTP client sends each one home or away. With both routes, it
+first sends the bearer credential to the pinned home server's health
+endpoint, with a 1.5-second connect timeout, and uses the home server if it
+answers. Otherwise it starts the bridge to the main tailcat address and uses
+that. A GET or HEAD that fails at home is retried once through the tunnel.
+A 502 from the bridge or a tunnel failure makes the next request try home
+again. While away, the app rechecks home in the background at most once a
+minute, and any network change starts again at home. The credential is
+never sent through the tunnel. The bridge runs in the app's process until
+the pairing is removed; during playback, Media3's foreground service keeps
+the process and its network running.
 
 **Restart and revocation.** The TLS key persists in `lan_identity` and
 the server reissues the self-signed leaf certificate with the configured
@@ -378,7 +587,9 @@ also closes the device's connections and drops its key two seconds later,
 unless the key has been paired again. A tailcat device revoking itself can
 finish sending its response before its connections close.
 
-**Privacy.** Home-only pairing and use make no tailcat connections. With
+**Privacy.** Home-only pairing and use make no tailcat connections.
+The app opens a tunnel only for a tailcat pairing that the home server
+doesn't answer. With
 remote access enabled, tailcat starts on demand when creating a tailcat
 pairing or in the background at startup when a device still has a tailcat
 key. Startup retries use intervals from five seconds to five minutes.
@@ -401,7 +612,7 @@ membership verification with `derper -verify-clients` is unsuitable for them.
 A relay operator can see connection metadata and bandwidth usage. The relay
 carries encrypted tunnel traffic.
 
-Start Enzign Audio with the relay's address, for example:
+Start Enzign Archive with the relay's address, for example:
 
 ```sh
 enzign-audio -derp-host derp.example.net
@@ -418,7 +629,7 @@ contains only that relay, so relay
 failure can interrupt connections until it comes back.
 
 To change the advertised host or either port, or to switch between public
-and custom relays, restart Enzign Audio with the new settings. Devices save
+and custom relays, restart Enzign Archive with the new settings. Devices save
 the relay in their main address. Revoke their old registrations locally
 (`enzign-audio devices`, then `enzign-audio revoke DEVICE-ID`) and pair them
 again to pick up the new address. Keeping the advertised name and ports
@@ -450,6 +661,112 @@ both routers must still carry traffic, and the lab reports the observed
 path. Each case also checks playback after restarting the server with the
 same pairing and relay settings. Logs and synthetic data stay under `out/netlab/`.
 The lab bridge is disconnected from the host network.
+
+## Running in Docker
+
+`deploy/Dockerfile` builds a static server binary (no cgo) into an Alpine
+image with FFmpeg, FFprobe, curl and time zone data, for `linux/amd64` and
+`linux/arm64`. The image runs as UID 10001, keeps state in `/data` and
+listens on `0.0.0.0:4533`. Its health check calls `/api/v1/system/health`
+over the admin socket with curl, because the HTTPS port answers 401 to
+anything but a paired device.
+
+`deploy/compose.yaml` is the Compose project `enzign-archive` with one
+service, `server`. It runs as `APP_UID:APP_GID` with a read-only root
+filesystem, a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`
+and `restart: unless-stopped`. It mounts `ENZIGN_DATA` at `/data` and
+`LIBRARY_SHARE` read-only at `/library`, and refuses to start if either
+folder is missing. The container listens on `APP_PORT` (default 4533),
+published only on `LAN_IP`, and advertises `LAN_IP`. Pairing codes
+therefore point apps at `https://LAN_IP:APP_PORT`. `LIBRARY_ROOTS` becomes
+`ENZIGN_AUDIO_LIBRARY`, with paths under `/library`.
+`deploy/compose.local-audio.yaml` adds `LOCAL_AUDIO_DATA` read-only at
+`/import/local-audio`. `deploy/.env.example` documents every setting.
+
+`mise run deploy:smoke` builds the image, starts the Compose project on
+loopback with synthetic audio, and checks health, the 401 on the HTTPS
+port, a home-only pairing through `docker compose exec` whose pin matches
+the served key, a library scan and an FFmpeg transcode. CI runs it, and
+also builds the arm64 image, when server, deploy or fixture files change.
+
+### Install on a NAS
+
+1. **Build.** On a machine with Docker Buildx, run `mise run deploy:image`
+   for that machine's architecture. For another one, pass the platform
+   (`uname -m` on the NAS: `x86_64` is `linux/amd64`, `aarch64` is
+   `linux/arm64`):
+
+   ```sh
+   docker buildx build --platform linux/arm64 -f deploy/Dockerfile \
+     -t enzign-archive:local --load server
+   docker save enzign-archive:local | gzip > enzign-archive.tar.gz
+   ```
+
+2. **Copy.** Put `enzign-archive.tar.gz`, `deploy/compose.yaml` and
+   `deploy/.env.example` (plus `deploy/compose.local-audio.yaml` if you
+   need it) in one folder on the NAS, then run
+   `docker load -i enzign-archive.tar.gz` there.
+3. **Configure.** Copy `.env.example` to `.env` and fill it in. Create the
+   data folder owned by `APP_UID:APP_GID` with mode 700, on a local disk
+   (the admin socket doesn't work on a network share). `APP_UID` needs
+   read access to the library.
+4. **Start.** Run `docker compose up -d` in that folder. `docker compose ps`
+   shows the service as healthy once the server answers, and
+   `docker compose logs server` shows its log. The server scans the library
+   at startup. If Local Audio holds the port, stop it first with
+   `docker compose stop` in its own folder, never `down`, so it can start
+   again unchanged.
+5. **Pair.** Run the admin subcommands inside the container. They run as
+   the service's user, which owns the admin socket:
+
+   ```sh
+   docker compose exec server enzign-audio pair -profile Owner -home-only
+   docker compose exec server enzign-audio devices
+   docker compose exec server enzign-audio revoke DEVICE-ID
+   ```
+
+   Use the `OWNER_NAME` from `.env` as the profile. Scan the QR with the
+   app while on the home network. To rescan the library, run
+   `docker compose exec server curl -fsS -X POST --unix-socket /data/admin.sock http://admin/api/v1/library/scans`.
+
+6. **Move from Local Audio.** Start the server once so it creates its
+   database and scans the library, and wait for the scan to finish
+   (`docker compose logs server`). Then stop Local Audio
+   (`docker compose stop` in its folder, never `down`) and this server, and
+   run the import as a one-off container with Local Audio's data mounted
+   read-only (the image's entry point is `enzign-audio`, so the subcommand
+   follows the service name). `/media` is where Local Audio saw the library; repeat `-map`
+   for each Local Audio folder:
+
+   ```sh
+   docker compose stop server
+   docker compose -f compose.yaml -f compose.local-audio.yaml run --rm server \
+     import-local-audio -from /import/local-audio/app.db \
+     -map /media=/library -people 'Name One,Name Two' -dry-run
+   ```
+
+   Read the counts and `unmatched.csv` in
+   the newest `ENZIGN_DATA/imports/local-audio-<time>-<random>/`. When they look right, run the
+   same command without `-dry-run`. It writes everything or nothing, never
+   touches Local Audio's files, and refuses to run a second time. The real
+   run (not the dry run) also keeps `enzign-audio-before-import.db` in its
+   run folder: this server's database just before the import. To redo the
+   import, run it again with `-replace` and the same `-people`. It deletes
+   the favorites, playlists, positions and recents the earlier import
+   added, including any changes people made to them since, so use it only
+   before anyone has used the server. What a profile had before the import
+   stays. To go back to Local Audio, stop this server and start Local Audio
+   again.
+7. **Pair everyone.** Run `docker compose up -d`, then the
+   `enzign-audio pair -profile NAME` line the import printed for each person,
+   prefixed with `docker compose exec server` (add `-home-only` for
+   home-network access only). Each person scans their QR once, and their
+   favorites, playlists, positions and recents are already there.
+
+To update, load a new image under the same tag and run
+`docker compose up -d`. The server snapshots the database before
+migrating (see [Today](#today)). `docker compose stop` stops the server and
+keeps everything in place.
 
 ## Planned shape (summary)
 

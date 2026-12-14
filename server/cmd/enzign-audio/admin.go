@@ -26,9 +26,14 @@ type adminCommand struct {
 }
 
 var adminCommands = map[string]adminCommand{
-	"pair":    {"pair -profile NAME [-home-only]", runPair},
-	"devices": {"devices", runDevices},
-	"revoke":  {"revoke DEVICE-ID", runRevoke},
+	"pair":           {"pair PROFILE [-home-only | -valid DURATION]", runPair},
+	"devices":        {"devices", runDevices},
+	"approve":        {"approve DEVICE-ID", runApprove},
+	"revoke":         {"revoke DEVICE-ID", runRevoke},
+	"profiles":       {"profiles", runProfiles},
+	"add-profile":    {"add-profile NAME [-admin]", runAddProfile},
+	"rename-profile": {"rename-profile PROFILE NEW-NAME", runRenameProfile},
+	"delete-profile": {"delete-profile PROFILE -yes", runDeleteProfile},
 }
 
 func isAdminCommand(name string) bool {
@@ -73,7 +78,7 @@ var errUsage = errors.New("usage")
 
 // parse reads flags before and after positional arguments, so both
 // "revoke ID -data-dir DIR" and "revoke -data-dir DIR ID" work, and checks
-// the number of positional arguments.
+// the number of positional arguments, unless wantArgs is negative.
 func parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, error) {
 	var positional []string
 	for {
@@ -86,7 +91,7 @@ func parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, error) {
 		positional = append(positional, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
-	if len(positional) != wantArgs {
+	if wantArgs >= 0 && len(positional) != wantArgs {
 		return nil, errUsage
 	}
 	return positional, nil
@@ -95,13 +100,27 @@ func parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, error) {
 func runPair(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
 	profile := fs.String("profile", "", "display name of the profile the app will act for")
 	homeOnly := fs.Bool("home-only", false, "pair the app for home-network access only")
-	if _, err := parse(fs, args, 0); err != nil {
+	valid := fs.Duration("valid", 0, "how long a remote invite stays valid, from 5m to 24h (default 5m)")
+	rest, err := parse(fs, args, -1)
+	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(*profile) == "" {
+	// The profile is positional; -profile NAME still works.
+	switch {
+	case len(rest) == 1 && *profile == "":
+		*profile = rest[0]
+	case len(rest) != 0:
 		return errUsage
 	}
-	resp, err := c.CreatePairingWithResponse(ctx, apiclient.CreatePairingJSONRequestBody{ProfileName: *profile, HomeOnly: homeOnly})
+	if strings.TrimSpace(*profile) == "" || *valid%time.Minute != 0 || *valid < 0 {
+		return errUsage
+	}
+	body := apiclient.CreatePairingJSONRequestBody{ProfileName: *profile, HomeOnly: homeOnly}
+	if *valid != 0 {
+		minutes := int(*valid / time.Minute)
+		body.ValidMinutes = &minutes
+	}
+	resp, err := c.CreatePairingWithResponse(ctx, body)
 	if err != nil {
 		return err
 	}
@@ -113,9 +132,9 @@ func runPair(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.Fla
 		return err
 	}
 	if _, err := fmt.Fprintf(out, `
-Scan this code with the Enzign Audio app before %s. It works once.
+Scan this code with the Enzign Archive app before %s. It works once.
 Pairing link: %s
-`, p.ExpiresAt.Local().Format(time.Kitchen), p.Link); err != nil {
+`, p.ExpiresAt.Local().Format(time.DateTime), p.Link); err != nil {
 		return err
 	}
 	if p.HomeOnly != nil && *p.HomeOnly {
@@ -123,6 +142,11 @@ Pairing link: %s
 		return err
 	}
 	_, err = fmt.Fprint(out, `
+Send the link privately; the app can paste it instead of scanning. The
+phone then waits for you: run "enzign-audio devices", check that the
+fingerprint matches the one the phone shows, and run
+"enzign-audio approve DEVICE-ID". Revoke a device to dismiss it.
+
 Away from home, the app's traffic may pass through an encrypted relay. The
 relay's operator can see that two devices connect and how much data flows,
 but not what. Pair with -home-only for home-network access only. Start the
@@ -143,16 +167,39 @@ func runDevices(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.
 		return problemError(resp.HTTPResponse, resp.Body)
 	}
 	if len(resp.JSON200.Items) == 0 {
-		_, err := fmt.Fprintln(out, "No paired devices. Pair one with: enzign-audio pair -profile NAME")
+		_, err := fmt.Fprintln(out, "No paired devices. Pair one with: enzign-audio pair PROFILE")
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "ID\tNAME\tPROFILE ID\tPAIRED")
+	_, _ = fmt.Fprintln(w, "ID\tNAME\tPROFILE ID\tPAIRED\tSTATUS\tFINGERPRINT")
 	for _, d := range resp.JSON200.Items {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", printable(d.Id), printable(d.Name), printable(d.ProfileId),
-			d.PairedAt.Local().Format(time.DateTime))
+		fingerprint, status := "-", apiclient.Approved
+		if d.Fingerprint != nil {
+			fingerprint = *d.Fingerprint
+		}
+		if d.Status != nil {
+			status = *d.Status
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", printable(d.Id), printable(d.Name), printable(d.ProfileId),
+			d.PairedAt.Local().Format(time.DateTime), printable(string(status)), printable(fingerprint))
 	}
 	return w.Flush()
+}
+
+func runApprove(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
+	rest, err := parse(fs, args, 1)
+	if err != nil {
+		return err
+	}
+	resp, err := c.ApproveDeviceWithResponse(ctx, rest[0])
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode() != http.StatusNoContent {
+		return problemError(resp.HTTPResponse, resp.Body)
+	}
+	_, err = fmt.Fprintln(out, "Approved. The device can now use the server.")
+	return err
 }
 
 func runRevoke(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {

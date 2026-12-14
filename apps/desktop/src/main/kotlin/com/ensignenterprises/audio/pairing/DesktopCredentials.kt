@@ -1,7 +1,8 @@
 package com.ensignenterprises.audio.pairing
 
-import com.ensignenterprises.audio.api.infrastructure.Serializer
-import com.ensignenterprises.audio.api.models.LANConnection
+import com.ensignenterprises.audio.connection.PairingRecord
+import com.ensignenterprises.audio.connection.decodePairingRecord
+import com.ensignenterprises.audio.connection.encode
 import com.sun.jna.Platform
 import com.sun.jna.platform.win32.Crypt32Util
 import java.nio.file.Files
@@ -19,21 +20,20 @@ internal fun secretTool(path: String?): String =
         ?.toString() ?: "/usr/bin/secret-tool"
 
 internal class DesktopCredentials : CredentialStore {
-    private val json = Serializer.moshi.adapter(LANConnection::class.java)
     private val file by lazy { Path.of(System.getenv("LOCALAPPDATA"), "Enzign Audio", "home.dat") }
 
-    override fun read(): LANConnection? {
+    override fun read(): PairingRecord? {
         val text = if (Platform.isWindows()) {
             if (!Files.exists(file)) return null
             Crypt32Util.cryptUnprotectData(Files.readAllBytes(file)).decodeToString()
         } else {
             secret("lookup").ifEmpty { return null }
         }
-        return requireNotNull(json.fromJson(text))
+        return decodePairingRecord(text)
     }
 
-    override fun write(record: LANConnection) {
-        val text = json.toJson(record)
+    override fun write(record: PairingRecord) {
+        val text = record.encode()
         if (Platform.isWindows()) {
             Files.createDirectories(file.parent)
             val temp = Files.createTempFile(file.parent, "home", ".tmp")

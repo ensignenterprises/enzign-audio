@@ -1,6 +1,8 @@
 package com.ensignenterprises.audio.playback
 
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.connection.NoTunnels
+import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
 import okhttp3.mockwebserver.*
 import okio.Buffer
@@ -14,7 +16,7 @@ class PlaybackEngineTest {
     @Test
     fun authenticatedSeekBeforeSizeReadsTheRequestedBytes() {
         SyntheticHttpsServer().use { server ->
-            val connection = DeviceConnection(server.record) {}
+            val connection = DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}
             server.enqueue(MockResponse().setBody(Buffer().write(wav)))
             val offset = 8192
             server.enqueue(
@@ -38,7 +40,7 @@ class PlaybackEngineTest {
     @Test(timeout = 15000)
     fun bundledPlayerDecodesPausesSeeksAndReachesEnd() {
         SyntheticHttpsServer().use { server ->
-            val connection = DeviceConnection(server.record) {}
+            val connection = DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}
             server.dispatch(object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val range = request.getHeader("Range")

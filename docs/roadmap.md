@@ -1,6 +1,6 @@
 # Roadmap
 
-The single plan for Enzign Audio. Tick items when they merge, and edit this
+The single plan for Enzign Archive. Tick items when they merge, and edit this
 file in the PR that changes the plan. Each milestone should leave something
 usable.
 
@@ -15,6 +15,7 @@ usable.
 - [ ] Windows: restrict the data directory, database and snapshot ACLs to the service account
 - [ ] Windows: probe from an open file handle so a junction swap cannot redirect FFprobe
 - [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
+- [x] Library folders chosen from the apps: owner-only folder browser, app-added roots alongside start-up roots
 - [x] Media: Range/ETag streaming endpoint; transcode only when needed
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
@@ -25,6 +26,11 @@ usable.
 - [x] Home-network mode: HTTPS with pinned identity, per-device credentials
 - [x] Relay configuration (public relays for setup, self-hosted relay option)
 - [x] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
+- [x] Member profiles: profile API and admin commands; members pair without admin powers; apps show their profile
+- [x] Favorites per profile on the server (tracks, albums, books); Android moves device-only favorites up once
+- [x] Playlists per profile: create, rename, delete, add, remove, reorder; Android plays and shuffles them
+- [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
+- [ ] Spoken bookmarks per profile, as (track, offset) like progress
 
 ## M3: First apps
 
@@ -35,7 +41,8 @@ Shared, on Linux:
 - [x] Kotlin contract client generation and drift checks on Linux
 - [ ] Swift contract client generation and drift checks on Linux
 - [ ] Shared app fixtures in `tests/fixtures` (queue, progress and sync cases) for both platforms
-- [ ] `transport/`: Go tailcat loopback bridge with C ABI; Android and desktop builds on Linux
+- [x] `transport/`: Go tailcat loopback bridge; Android build on Linux with gomobile ([ADR 0015](decisions/0015-away-from-home-access.md))
+- [ ] `transport/`: desktop build (C ABI) and iOS xcframework
 
 Android (Linux runners only):
 - [x] Project skeleton with ktlint, detekt and unit tests in CI
@@ -43,6 +50,10 @@ Android (Linux runners only):
 - [x] Home Wi-Fi QR pairing and reconnection, album and track browsing, play, pause and seek with Media3
 - [x] Background playback and Android media controls, including on the lock screen
 - [x] Debug-signed APK task and automated pairing and playback tests with synthetic fixtures
+- [x] Native library shelves, album carousel, artists, search, local favorites and recents
+- [x] Audiobook queues, chapter seeks, speed controls and device-local resume
+- [x] Local UTF-8 bookshelf, animated preview, chapter reader and saved positions
+- [x] First-run library folder setup and Library folders settings for admins
 - [ ] Samsung proof on home Wi-Fi: QR pairing, browsing, play and seek, lock screen, relaunch and battery
 - [ ] Emulator tests in CI on Linux
 
@@ -53,6 +64,7 @@ iOS (macOS only where unavoidable):
 - [ ] Signing with an App Store Connect API key in a protected `app-store` environment; cloud-managed certificates, no `.p12` or profiles stored
 - [ ] TestFlight upload on iOS-changing merges to `main`; owner's iPhone and iPad as internal testers
 - [ ] Pair, browse, play, background playback, lock screen (AVFoundation); universal iPhone and iPad layout
+- [ ] First-run library folder setup and Library folders settings for admins
 - [ ] Optional: Xcode Cloud as a second builder within the included hours, if its first-time setup works without a Mac
 
 Desktop:
@@ -60,13 +72,15 @@ Desktop:
 - [x] Linux MPRIS, Windows media keys, unsigned AppImage and MSI CI artifacts
 - [x] Include LGPL notices, source archives, patches and build scripts with each desktop package
 - [ ] Prioritize Windows SMTC for media controls that coexist with other players
-- [x] Accept ADR 0013: keep the SHA-256-pinned prebuilt libmpv builds with their sources in each package
+- [x] Accept ADR 0016: keep the SHA-256-pinned prebuilt libmpv builds with their sources in each package
 - [ ] Verify audio, media keys, keyring recovery and MSI upgrades on physical devices
 - [ ] Add protected tag-only Windows Authenticode and Linux detached signing
 - [ ] macOS and remote pairing
 
 Then:
-- [ ] Android remote pairing over tailcat and physical-device carrier-data testing
+- [x] Android remote pairing over tailcat: pasted or scanned invite, owner approval, home first with automatic tunnel fallback
+- [ ] Physical-device proof away from home: lossless playback on carrier data, locked screen, battery
+- [ ] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile)
 - [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
 
 ## M4: Updates and releases
@@ -77,13 +91,28 @@ Then:
 - [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI
 
 ## M5: Port Local Audio features
-- [ ] Playlists, favorites, shuffle by library/album/playlist/folder
-- [ ] Spoken media: progress, chapters, bookmarks
+Reach parity with Local Audio, then move the owner's household over. The
+feature parity table, cuts, data mapping and PR order are in
+[ADR 0013](decisions/0013-migrate-from-local-audio.md).
+
+Before the switch:
+- [x] Member profiles: API, admin commands and pairing per person
+- [x] Favorites, playlists, progress and recents stored per profile on the server
+- [ ] Spoken media: bookmarks, series order, author pages
+- [ ] Player: repeat, queue editing, sleep timer, queue resume on another device
+- [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
+- [ ] Real cover art, loudness levelling
+- [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
+- [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
+- [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)
+- [x] Docker on the NAS (port 4533), and a runbook
+- [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
+
+After the switch:
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
-- [ ] Ebook reader with narration and pronunciation overrides
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
-- [ ] Import proposals, duplicates, local artwork
-- [ ] Migrate the owner's NAS from Local Audio, then retire Local Audio
+- [ ] Server-backed ebooks, EPUB reading, narration and pronunciation overrides
+- [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards
 
 ## M6: Bridges
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files

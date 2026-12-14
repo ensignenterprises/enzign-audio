@@ -20,6 +20,12 @@ type rootScan struct {
 }
 
 func (r *rootScan) open() error {
+	// An app-added root was resolved inside a starting place when it was
+	// added. A symbolic link swapped in for one of its folders since then
+	// must not redirect the scan elsewhere.
+	if !r.managed && !unlinkedPath(r.Path) {
+		return errRootChanged
+	}
 	initial, err := checkRootPath(r.Path)
 	if err != nil {
 		return err
@@ -32,7 +38,7 @@ func (r *rootScan) open() error {
 		return err
 	}
 	opened, err := dir.Stat(".")
-	if err != nil || !os.SameFile(initial, opened) {
+	if err != nil || !os.SameFile(initial, opened) || (!r.managed && !sameUnlinkedDir(r.Path, opened)) {
 		_ = dir.Close()
 		return errRootChanged
 	}

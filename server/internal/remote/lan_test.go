@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"tailscale.com/types/key"
@@ -29,7 +30,7 @@ func TestTailcatPairingAlsoGrantsLANAndSharesRevocation(t *testing.T) {
 	if err := svc.Serve(t.Context(), testAPI(svc)); err != nil {
 		t.Fatal(err)
 	}
-	p, err := svc.CreatePairing(asAdmin(t), "member", false)
+	p, err := svc.CreatePairing(asAdmin(t), "member", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +42,18 @@ func TestTailcatPairingAlsoGrantsLANAndSharesRevocation(t *testing.T) {
 	}
 	if _, status := redeem(t, tunnel(t, p.Address, phone), p.Code, "Phone"); status != http.StatusForbidden {
 		t.Fatalf("reusing code returned %d", status)
+	}
+
+	// The LAN credential of a pending device is refused like its key.
+	pending := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/whoami", nil)
+	pending.Header.Set("Authorization", "Bearer "+paired.LAN.Credential)
+	rec := httptest.NewRecorder()
+	svc.LANHandler(testAPI(svc)).ServeHTTP(rec, pending)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "device-pending-approval") {
+		t.Fatalf("pending LAN credential: %d %s", rec.Code, rec.Body)
+	}
+	if err := svc.Approve(asAdmin(t), paired.ID); err != nil {
+		t.Fatal(err)
 	}
 
 	remoteCaller, err := whoami(t.Context(), tunnel(t, paired.ServerAddress, phone))
@@ -60,7 +73,7 @@ func TestTailcatPairingAlsoGrantsLANAndSharesRevocation(t *testing.T) {
 	t.Cleanup(func() { close(released) })
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream", nil)
 	req.Header.Set("Authorization", "Bearer "+paired.LAN.Credential)
-	rec := httptest.NewRecorder()
+	rec = httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -99,7 +112,7 @@ func TestHomePairingDoesNotCreateTailcatIdentity(t *testing.T) {
 	if _, err := first.EnableLAN(t.Context(), netip.MustParseAddrPort("127.0.0.1:8090")); err != nil {
 		t.Fatal(err)
 	}
-	p, err := first.CreatePairing(asAdmin(t), "member", true)
+	p, err := first.CreatePairing(asAdmin(t), "member", true, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +130,7 @@ func TestHomePairingDoesNotCreateTailcatIdentity(t *testing.T) {
 	if _, err := first.Redeem(ctx, p.Code, "Phone", u.Query().Get("id")); !errors.Is(err, ErrInvalidCode) {
 		t.Fatal("locked-out LAN code was accepted")
 	}
-	p, err = first.CreatePairing(asAdmin(t), "member", true)
+	p, err = first.CreatePairing(asAdmin(t), "member", true, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

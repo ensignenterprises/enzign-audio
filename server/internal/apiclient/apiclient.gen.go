@@ -15,15 +15,104 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for DeviceStatus.
+const (
+	Approved DeviceStatus = "approved"
+	Pending  DeviceStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the DeviceStatus enum.
+func (e DeviceStatus) Valid() bool {
+	switch e {
+	case Approved:
+		return true
+	case Pending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FavoriteKind.
+const (
+	FavoriteKindAlbum FavoriteKind = "album"
+	FavoriteKindBook  FavoriteKind = "book"
+	FavoriteKindTrack FavoriteKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the FavoriteKind enum.
+func (e FavoriteKind) Valid() bool {
+	switch e {
+	case FavoriteKindAlbum:
+		return true
+	case FavoriteKindBook:
+		return true
+	case FavoriteKindTrack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProfileRole.
+const (
+	Admin  ProfileRole = "admin"
+	Member ProfileRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the ProfileRole enum.
+func (e ProfileRole) Valid() bool {
+	switch e {
+	case Admin:
+		return true
+	case Member:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProgressKind.
+const (
+	ProgressKindBook  ProgressKind = "book"
+	ProgressKindTrack ProgressKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the ProgressKind enum.
+func (e ProgressKind) Valid() bool {
+	switch e {
+	case ProgressKindBook:
+		return true
+	case ProgressKindTrack:
+		return true
+	default:
+		return false
+	}
+}
+
 // Device defines model for Device.
 type Device struct {
-	Id string `json:"id"`
+	// Fingerprint Short code derived from the device's tailcat key, shown by the app
+	// and the server so an admin can match a pending device to a phone.
+	// Present for devices paired over tailcat.
+	Fingerprint *DeviceFingerprint `json:"fingerprint,omitempty"`
+	Id          string             `json:"id"`
 
 	// Name Name shown to admins, 1 to 64 characters after trimming, without control characters.
 	Name      DeviceName `json:"name"`
 	PairedAt  time.Time  `json:"pairedAt"`
 	ProfileId string     `json:"profileId"`
+
+	// Status pending until an admin approves a device paired over tailcat. A
+	// pending device that is not approved within 24 hours is removed.
+	// Servers always send it; older servers omit it, which means approved.
+	Status *DeviceStatus `json:"status,omitempty"`
 }
+
+// DeviceFingerprint Short code derived from the device's tailcat key, shown by the app
+// and the server so an admin can match a pending device to a phone.
+// Present for devices paired over tailcat.
+type DeviceFingerprint = string
 
 // DeviceList defines model for DeviceList.
 type DeviceList struct {
@@ -32,6 +121,14 @@ type DeviceList struct {
 
 // DeviceName Name shown to admins, 1 to 64 characters after trimming, without control characters.
 type DeviceName = string
+
+// DeviceStatus pending until an admin approves a device paired over tailcat. A
+// pending device that is not approved within 24 hours is removed.
+// Servers always send it; older servers omit it, which means approved.
+type DeviceStatus string
+
+// FavoriteKind defines model for FavoriteKind.
+type FavoriteKind string
 
 // LANConnection Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
 type LANConnection struct {
@@ -45,9 +142,20 @@ type LANConnection struct {
 	Pin string `json:"pin"`
 }
 
+// Me defines model for Me.
+type Me struct {
+	DeviceId string  `json:"deviceId"`
+	Profile  Profile `json:"profile"`
+}
+
 // PairedDevice defines model for PairedDevice.
 type PairedDevice struct {
 	DeviceId string `json:"deviceId"`
+
+	// Fingerprint Short code derived from the device's tailcat key, shown by the app
+	// and the server so an admin can match a pending device to a phone.
+	// Present for devices paired over tailcat.
+	Fingerprint *DeviceFingerprint `json:"fingerprint,omitempty"`
 
 	// Lan Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
 	Lan       *LANConnection `json:"lan,omitempty"`
@@ -55,6 +163,11 @@ type PairedDevice struct {
 
 	// ServerAddress Main tailcat address, or the LAN HTTPS origin for a home-only device.
 	ServerAddress string `json:"serverAddress"`
+
+	// Status pending until an admin approves a device paired over tailcat. A
+	// pending device that is not approved within 24 hours is removed.
+	// Servers always send it; older servers omit it, which means approved.
+	Status *DeviceStatus `json:"status,omitempty"`
 }
 
 // Pairing defines model for Pairing.
@@ -83,6 +196,10 @@ type PairingRequest struct {
 
 	// ProfileName Display name of the profile the device will act for, matched ignoring case.
 	ProfileName string `json:"profileName"`
+
+	// ValidMinutes How long a tailcat code stays valid. Defaults to 5. Home-only
+	// codes always last five minutes and reject other values.
+	ValidMinutes *int `json:"validMinutes,omitempty"`
 }
 
 // Problem RFC 9457 problem details.
@@ -98,6 +215,47 @@ type Problem struct {
 	Type *string `json:"type,omitempty"`
 }
 
+// Profile defines model for Profile.
+type Profile struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// DisplayName Display name, 1 to 64 characters after trimming. Unique ignoring case.
+	DisplayName ProfileName `json:"displayName"`
+
+	// Id Opaque, permanent profile ID.
+	Id   string      `json:"id"`
+	Role ProfileRole `json:"role"`
+}
+
+// ProfileList defines model for ProfileList.
+type ProfileList struct {
+	Items []Profile `json:"items"`
+}
+
+// ProfileName Display name, 1 to 64 characters after trimming. Unique ignoring case.
+type ProfileName = string
+
+// ProfileRename defines model for ProfileRename.
+type ProfileRename struct {
+	// DisplayName Display name, 1 to 64 characters after trimming. Unique ignoring case.
+	DisplayName ProfileName `json:"displayName"`
+}
+
+// ProfileRequest defines model for ProfileRequest.
+type ProfileRequest struct {
+	// DisplayName Display name, 1 to 64 characters after trimming. Unique ignoring case.
+	DisplayName ProfileName `json:"displayName"`
+
+	// Role Defaults to member.
+	Role *ProfileRole `json:"role,omitempty"`
+}
+
+// ProfileRole defines model for ProfileRole.
+type ProfileRole string
+
+// ProgressKind defines model for ProgressKind.
+type ProgressKind string
+
 // RedeemPairingRequest defines model for RedeemPairingRequest.
 type RedeemPairingRequest struct {
 	Code string `json:"code"`
@@ -109,17 +267,29 @@ type RedeemPairingRequest struct {
 	PairingId *string `json:"pairingId,omitempty"`
 }
 
+// PlaylistId defines model for PlaylistId.
+type PlaylistId = string
+
 // DeviceProblem RFC 9457 problem details.
 type DeviceProblem = Problem
 
 // LANUnauthorized RFC 9457 problem details.
 type LANUnauthorized = Problem
 
+// ProfileProblem RFC 9457 problem details.
+type ProfileProblem = Problem
+
 // CreatePairingJSONRequestBody defines body for CreatePairing for application/json ContentType.
 type CreatePairingJSONRequestBody = PairingRequest
 
 // RedeemPairingJSONRequestBody defines body for RedeemPairing for application/json ContentType.
 type RedeemPairingJSONRequestBody = RedeemPairingRequest
+
+// CreateProfileJSONRequestBody defines body for CreateProfile for application/json ContentType.
+type CreateProfileJSONRequestBody = ProfileRequest
+
+// RenameProfileJSONRequestBody defines body for RenameProfile for application/json ContentType.
+type RenameProfileJSONRequestBody = ProfileRename
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -204,10 +374,12 @@ type ClientInterface interface {
 
 	// CreatePairingWithBody Create a single-use pairing code
 	//
-	// Requires an admin. Creates a code valid for five minutes. With remote
-	// access enabled, it starts tailcat on demand unless homeOnly is true.
-	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-	// code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes, or for
+	// validMinutes when pairing over tailcat. With remote access enabled,
+	// it starts tailcat on demand unless homeOnly is true. Home-only codes
+	// are redeemed over pinned HTTPS. Show link as a QR code or share it
+	// privately; the app redeems it once. A device paired over tailcat
+	// waits for approval (approveDevice).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -216,10 +388,12 @@ type ClientInterface interface {
 
 	// CreatePairing Create a single-use pairing code
 	//
-	// Requires an admin. Creates a code valid for five minutes. With remote
-	// access enabled, it starts tailcat on demand unless homeOnly is true.
-	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-	// code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes, or for
+	// validMinutes when pairing over tailcat. With remote access enabled,
+	// it starts tailcat on demand unless homeOnly is true. Home-only codes
+	// are redeemed over pinned HTTPS. Show link as a QR code or share it
+	// privately; the app redeems it once. A device paired over tailcat
+	// waits for approval (approveDevice).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -257,6 +431,79 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /devices/{deviceId} (the `RevokeDevice` operationId).
 	RevokeDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ApproveDevice Approve a pending device
+	//
+	// Requires an admin. Lets a device paired over tailcat use the server.
+	// Approving an approved device succeeds. To dismiss a pending device,
+	// revoke it.
+	//
+	// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
+	ApproveDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMe The calling device and its profile
+	//
+	// Apps show which profile they are paired as. The admin socket acts for
+	// no profile and gets 404.
+	//
+	// Corresponds with GET /me (the `GetMe` operationId).
+	GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListProfiles List household profiles
+	//
+	// Requires an admin. Profiles are ordered by display name.
+	//
+	// Corresponds with GET /profiles (the `ListProfiles` operationId).
+	ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateProfileWithBody Create a profile
+	//
+	// Requires an admin. New profiles are members unless role says admin.
+	// Members can browse, play and keep their own data, but cannot pair
+	// devices, manage profiles or scan the library.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /profiles (the `CreateProfile` operationId).
+	CreateProfileWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateProfile Create a profile
+	//
+	// Requires an admin. New profiles are members unless role says admin.
+	// Members can browse, play and keep their own data, but cannot pair
+	// devices, manage profiles or scan the library.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /profiles (the `CreateProfile` operationId).
+	CreateProfile(ctx context.Context, body CreateProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteProfile Delete a profile and everything it owns
+	//
+	// Requires an admin. Revokes the profile's devices and deletes its
+	// data. The last admin cannot be deleted, and a device cannot delete
+	// its own profile.
+	//
+	// Corresponds with DELETE /profiles/{profileId} (the `DeleteProfile` operationId).
+	DeleteProfile(ctx context.Context, profileId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RenameProfileWithBody Rename a profile
+	//
+	// Requires an admin.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
+	RenameProfileWithBody(ctx context.Context, profileId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RenameProfile Rename a profile
+	//
+	// Requires an admin.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
+	RenameProfile(ctx context.Context, profileId string, body RenameProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // ListDevices List paired devices
@@ -278,10 +525,12 @@ func (c *Client) ListDevices(ctx context.Context, reqEditors ...RequestEditorFn)
 
 // CreatePairingWithBody Create a single-use pairing code
 //
-// Requires an admin. Creates a code valid for five minutes. With remote
-// access enabled, it starts tailcat on demand unless homeOnly is true.
-// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-// code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes, or for
+// validMinutes when pairing over tailcat. With remote access enabled,
+// it starts tailcat on demand unless homeOnly is true. Home-only codes
+// are redeemed over pinned HTTPS. Show link as a QR code or share it
+// privately; the app redeems it once. A device paired over tailcat
+// waits for approval (approveDevice).
 //
 // Takes any type of body and a specified content type.
 //
@@ -300,10 +549,12 @@ func (c *Client) CreatePairingWithBody(ctx context.Context, contentType string, 
 
 // CreatePairing Create a single-use pairing code
 //
-// Requires an admin. Creates a code valid for five minutes. With remote
-// access enabled, it starts tailcat on demand unless homeOnly is true.
-// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-// code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes, or for
+// validMinutes when pairing over tailcat. With remote access enabled,
+// it starts tailcat on demand unless homeOnly is true. Home-only codes
+// are redeemed over pinned HTTPS. Show link as a QR code or share it
+// privately; the app redeems it once. A device paired over tailcat
+// waits for approval (approveDevice).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -372,6 +623,159 @@ func (c *Client) RedeemPairing(ctx context.Context, body RedeemPairingJSONReques
 // Corresponds with DELETE /devices/{deviceId} (the `RevokeDevice` operationId).
 func (c *Client) RevokeDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevokeDeviceRequest(c.Server, deviceId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ApproveDevice Approve a pending device
+//
+// Requires an admin. Lets a device paired over tailcat use the server.
+// Approving an approved device succeeds. To dismiss a pending device,
+// revoke it.
+//
+// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
+func (c *Client) ApproveDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApproveDeviceRequest(c.Server, deviceId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetMe The calling device and its profile
+//
+// Apps show which profile they are paired as. The admin socket acts for
+// no profile and gets 404.
+//
+// Corresponds with GET /me (the `GetMe` operationId).
+func (c *Client) GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListProfiles List household profiles
+//
+// Requires an admin. Profiles are ordered by display name.
+//
+// Corresponds with GET /profiles (the `ListProfiles` operationId).
+func (c *Client) ListProfiles(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProfilesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateProfileWithBody Create a profile
+//
+// Requires an admin. New profiles are members unless role says admin.
+// Members can browse, play and keep their own data, but cannot pair
+// devices, manage profiles or scan the library.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /profiles (the `CreateProfile` operationId).
+func (c *Client) CreateProfileWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProfileRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateProfile Create a profile
+//
+// Requires an admin. New profiles are members unless role says admin.
+// Members can browse, play and keep their own data, but cannot pair
+// devices, manage profiles or scan the library.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /profiles (the `CreateProfile` operationId).
+func (c *Client) CreateProfile(ctx context.Context, body CreateProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProfileRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteProfile Delete a profile and everything it owns
+//
+// Requires an admin. Revokes the profile's devices and deletes its
+// data. The last admin cannot be deleted, and a device cannot delete
+// its own profile.
+//
+// Corresponds with DELETE /profiles/{profileId} (the `DeleteProfile` operationId).
+func (c *Client) DeleteProfile(ctx context.Context, profileId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteProfileRequest(c.Server, profileId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RenameProfileWithBody Rename a profile
+//
+// Requires an admin.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
+func (c *Client) RenameProfileWithBody(ctx context.Context, profileId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenameProfileRequestWithBody(c.Server, profileId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RenameProfile Rename a profile
+//
+// Requires an admin.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
+func (c *Client) RenameProfile(ctx context.Context, profileId string, body RenameProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenameProfileRequest(c.Server, profileId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -523,6 +927,215 @@ func NewRevokeDeviceRequest(server string, deviceId string) (*http.Request, erro
 	return req, nil
 }
 
+// NewApproveDeviceRequest constructs an http.Request for the ApproveDevice method
+func NewApproveDeviceRequest(server string, deviceId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "deviceId", deviceId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/devices/" + pathParam0 + "/approval"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMeRequest constructs an http.Request for the GetMe method
+func NewGetMeRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListProfilesRequest constructs an http.Request for the ListProfiles method
+func NewListProfilesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/profiles"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateProfileRequest calls the generic CreateProfile builder with application/json body
+func NewCreateProfileRequest(server string, body CreateProfileJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateProfileRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateProfileRequestWithBody constructs an http.Request for the CreateProfile method, with any body, and a specified content type
+func NewCreateProfileRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/profiles"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteProfileRequest constructs an http.Request for the DeleteProfile method
+func NewDeleteProfileRequest(server string, profileId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "profileId", profileId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/profiles/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRenameProfileRequest calls the generic RenameProfile builder with application/json body
+func NewRenameProfileRequest(server string, profileId string, body RenameProfileJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRenameProfileRequestWithBody(server, profileId, "application/json", bodyReader)
+}
+
+// NewRenameProfileRequestWithBody constructs an http.Request for the RenameProfile method, with any body, and a specified content type
+func NewRenameProfileRequestWithBody(server string, profileId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "profileId", profileId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/profiles/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -578,10 +1191,12 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePairingWithBodyWithResponse Create a single-use pairing code
 	//
-	// Requires an admin. Creates a code valid for five minutes. With remote
-	// access enabled, it starts tailcat on demand unless homeOnly is true.
-	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-	// code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes, or for
+	// validMinutes when pairing over tailcat. With remote access enabled,
+	// it starts tailcat on demand unless homeOnly is true. Home-only codes
+	// are redeemed over pinned HTTPS. Show link as a QR code or share it
+	// privately; the app redeems it once. A device paired over tailcat
+	// waits for approval (approveDevice).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -590,10 +1205,12 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePairingWithResponse Create a single-use pairing code
 	//
-	// Requires an admin. Creates a code valid for five minutes. With remote
-	// access enabled, it starts tailcat on demand unless homeOnly is true.
-	// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-	// code; the app redeems it once.
+	// Requires an admin. Creates a code valid for five minutes, or for
+	// validMinutes when pairing over tailcat. With remote access enabled,
+	// it starts tailcat on demand unless homeOnly is true. Home-only codes
+	// are redeemed over pinned HTTPS. Show link as a QR code or share it
+	// privately; the app redeems it once. A device paired over tailcat
+	// waits for approval (approveDevice).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -633,6 +1250,87 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /devices/{deviceId} (the `RevokeDevice` operationId).
 	RevokeDeviceWithResponse(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*RevokeDeviceResponse, error)
+
+	// ApproveDeviceWithResponse Approve a pending device
+	//
+	// Requires an admin. Lets a device paired over tailcat use the server.
+	// Approving an approved device succeeds. To dismiss a pending device,
+	// revoke it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
+	ApproveDeviceWithResponse(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*ApproveDeviceResponse, error)
+
+	// GetMeWithResponse The calling device and its profile
+	//
+	// Apps show which profile they are paired as. The admin socket acts for
+	// no profile and gets 404.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me (the `GetMe` operationId).
+	GetMeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMeResponse, error)
+
+	// ListProfilesWithResponse List household profiles
+	//
+	// Requires an admin. Profiles are ordered by display name.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /profiles (the `ListProfiles` operationId).
+	ListProfilesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProfilesResponse, error)
+
+	// CreateProfileWithBodyWithResponse Create a profile
+	//
+	// Requires an admin. New profiles are members unless role says admin.
+	// Members can browse, play and keep their own data, but cannot pair
+	// devices, manage profiles or scan the library.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /profiles (the `CreateProfile` operationId).
+	CreateProfileWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProfileResponse, error)
+
+	// CreateProfileWithResponse Create a profile
+	//
+	// Requires an admin. New profiles are members unless role says admin.
+	// Members can browse, play and keep their own data, but cannot pair
+	// devices, manage profiles or scan the library.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /profiles (the `CreateProfile` operationId).
+	CreateProfileWithResponse(ctx context.Context, body CreateProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProfileResponse, error)
+
+	// DeleteProfileWithResponse Delete a profile and everything it owns
+	//
+	// Requires an admin. Revokes the profile's devices and deletes its
+	// data. The last admin cannot be deleted, and a device cannot delete
+	// its own profile.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /profiles/{profileId} (the `DeleteProfile` operationId).
+	DeleteProfileWithResponse(ctx context.Context, profileId string, reqEditors ...RequestEditorFn) (*DeleteProfileResponse, error)
+
+	// RenameProfileWithBodyWithResponse Rename a profile
+	//
+	// Requires an admin.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
+	RenameProfileWithBodyWithResponse(ctx context.Context, profileId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RenameProfileResponse, error)
+
+	// RenameProfileWithResponse Rename a profile
+	//
+	// Requires an admin.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
+	RenameProfileWithResponse(ctx context.Context, profileId string, body RenameProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameProfileResponse, error)
 }
 
 // ListDevicesResponse401Headers the declared response headers of an HTTP 401 response for ListDevices
@@ -925,6 +1623,420 @@ func (r RevokeDeviceResponse) ContentType() string {
 	return ""
 }
 
+// ApproveDeviceResponse401Headers the declared response headers of an HTTP 401 response for ApproveDevice
+type ApproveDeviceResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type ApproveDeviceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *DeviceProblem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *DeviceProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ApproveDeviceResponse401Headers
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ApproveDeviceResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ApproveDeviceResponse) GetApplicationproblemJSON403() *DeviceProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ApproveDeviceResponse) GetApplicationproblemJSON404() *DeviceProblem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r ApproveDeviceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ApproveDeviceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ApproveDeviceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ApproveDeviceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetMeResponse401Headers the declared response headers of an HTTP 401 response for GetMe
+type GetMeResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type GetMeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Me
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *ProfileProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *GetMeResponse401Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetMeResponse) GetJSON200() *Me {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetMeResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetMeResponse) GetApplicationproblemJSON404() *ProfileProblem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetMeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetMeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListProfilesResponse401Headers the declared response headers of an HTTP 401 response for ListProfiles
+type ListProfilesResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type ListProfilesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ProfileList
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *ProfileProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ListProfilesResponse401Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListProfilesResponse) GetJSON200() *ProfileList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListProfilesResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListProfilesResponse) GetApplicationproblemJSON403() *ProfileProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetBody returns the raw response body bytes
+func (r ListProfilesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProfilesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProfilesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListProfilesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateProfileResponse401Headers the declared response headers of an HTTP 401 response for CreateProfile
+type CreateProfileResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type CreateProfileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Profile
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProfileProblem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *ProfileProblem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *ProfileProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *CreateProfileResponse401Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateProfileResponse) GetJSON201() *Profile {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateProfileResponse) GetApplicationproblemJSON400() *ProfileProblem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateProfileResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateProfileResponse) GetApplicationproblemJSON403() *ProfileProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateProfileResponse) GetApplicationproblemJSON409() *ProfileProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateProfileResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateProfileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateProfileResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateProfileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// DeleteProfileResponse401Headers the declared response headers of an HTTP 401 response for DeleteProfile
+type DeleteProfileResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type DeleteProfileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *ProfileProblem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *ProfileProblem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *ProfileProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *DeleteProfileResponse401Headers
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r DeleteProfileResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r DeleteProfileResponse) GetApplicationproblemJSON403() *ProfileProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r DeleteProfileResponse) GetApplicationproblemJSON404() *ProfileProblem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r DeleteProfileResponse) GetApplicationproblemJSON409() *ProfileProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteProfileResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteProfileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteProfileResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteProfileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RenameProfileResponse401Headers the declared response headers of an HTTP 401 response for RenameProfile
+type RenameProfileResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type RenameProfileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Profile
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProfileProblem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *ProfileProblem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *ProfileProblem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *ProfileProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RenameProfileResponse401Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RenameProfileResponse) GetJSON200() *Profile {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RenameProfileResponse) GetApplicationproblemJSON400() *ProfileProblem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RenameProfileResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RenameProfileResponse) GetApplicationproblemJSON403() *ProfileProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RenameProfileResponse) GetApplicationproblemJSON404() *ProfileProblem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RenameProfileResponse) GetApplicationproblemJSON409() *ProfileProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r RenameProfileResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RenameProfileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RenameProfileResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RenameProfileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListDevicesWithResponse List paired devices
 //
 // Requires an admin. Devices are ordered by pairing time.
@@ -942,10 +2054,12 @@ func (c *ClientWithResponses) ListDevicesWithResponse(ctx context.Context, reqEd
 
 // CreatePairingWithBodyWithResponse Create a single-use pairing code
 //
-// Requires an admin. Creates a code valid for five minutes. With remote
-// access enabled, it starts tailcat on demand unless homeOnly is true.
-// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-// code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes, or for
+// validMinutes when pairing over tailcat. With remote access enabled,
+// it starts tailcat on demand unless homeOnly is true. Home-only codes
+// are redeemed over pinned HTTPS. Show link as a QR code or share it
+// privately; the app redeems it once. A device paired over tailcat
+// waits for approval (approveDevice).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -960,10 +2074,12 @@ func (c *ClientWithResponses) CreatePairingWithBodyWithResponse(ctx context.Cont
 
 // CreatePairingWithResponse Create a single-use pairing code
 //
-// Requires an admin. Creates a code valid for five minutes. With remote
-// access enabled, it starts tailcat on demand unless homeOnly is true.
-// Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-// code; the app redeems it once.
+// Requires an admin. Creates a code valid for five minutes, or for
+// validMinutes when pairing over tailcat. With remote access enabled,
+// it starts tailcat on demand unless homeOnly is true. Home-only codes
+// are redeemed over pinned HTTPS. Show link as a QR code or share it
+// privately; the app redeems it once. A device paired over tailcat
+// waits for approval (approveDevice).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -1026,6 +2142,135 @@ func (c *ClientWithResponses) RevokeDeviceWithResponse(ctx context.Context, devi
 		return nil, err
 	}
 	return ParseRevokeDeviceResponse(rsp)
+}
+
+// ApproveDeviceWithResponse Approve a pending device
+//
+// Requires an admin. Lets a device paired over tailcat use the server.
+// Approving an approved device succeeds. To dismiss a pending device,
+// revoke it.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
+func (c *ClientWithResponses) ApproveDeviceWithResponse(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*ApproveDeviceResponse, error) {
+	rsp, err := c.ApproveDevice(ctx, deviceId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApproveDeviceResponse(rsp)
+}
+
+// GetMeWithResponse The calling device and its profile
+//
+// Apps show which profile they are paired as. The admin socket acts for
+// no profile and gets 404.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me (the `GetMe` operationId).
+func (c *ClientWithResponses) GetMeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMeResponse, error) {
+	rsp, err := c.GetMe(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMeResponse(rsp)
+}
+
+// ListProfilesWithResponse List household profiles
+//
+// Requires an admin. Profiles are ordered by display name.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /profiles (the `ListProfiles` operationId).
+func (c *ClientWithResponses) ListProfilesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProfilesResponse, error) {
+	rsp, err := c.ListProfiles(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProfilesResponse(rsp)
+}
+
+// CreateProfileWithBodyWithResponse Create a profile
+//
+// Requires an admin. New profiles are members unless role says admin.
+// Members can browse, play and keep their own data, but cannot pair
+// devices, manage profiles or scan the library.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /profiles (the `CreateProfile` operationId).
+func (c *ClientWithResponses) CreateProfileWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProfileResponse, error) {
+	rsp, err := c.CreateProfileWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProfileResponse(rsp)
+}
+
+// CreateProfileWithResponse Create a profile
+//
+// Requires an admin. New profiles are members unless role says admin.
+// Members can browse, play and keep their own data, but cannot pair
+// devices, manage profiles or scan the library.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /profiles (the `CreateProfile` operationId).
+func (c *ClientWithResponses) CreateProfileWithResponse(ctx context.Context, body CreateProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProfileResponse, error) {
+	rsp, err := c.CreateProfile(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProfileResponse(rsp)
+}
+
+// DeleteProfileWithResponse Delete a profile and everything it owns
+//
+// Requires an admin. Revokes the profile's devices and deletes its
+// data. The last admin cannot be deleted, and a device cannot delete
+// its own profile.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /profiles/{profileId} (the `DeleteProfile` operationId).
+func (c *ClientWithResponses) DeleteProfileWithResponse(ctx context.Context, profileId string, reqEditors ...RequestEditorFn) (*DeleteProfileResponse, error) {
+	rsp, err := c.DeleteProfile(ctx, profileId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteProfileResponse(rsp)
+}
+
+// RenameProfileWithBodyWithResponse Rename a profile
+//
+// Requires an admin.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
+func (c *ClientWithResponses) RenameProfileWithBodyWithResponse(ctx context.Context, profileId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RenameProfileResponse, error) {
+	rsp, err := c.RenameProfileWithBody(ctx, profileId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRenameProfileResponse(rsp)
+}
+
+// RenameProfileWithResponse Rename a profile
+//
+// Requires an admin.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
+func (c *ClientWithResponses) RenameProfileWithResponse(ctx context.Context, profileId string, body RenameProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameProfileResponse, error) {
+	rsp, err := c.RenameProfile(ctx, profileId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRenameProfileResponse(rsp)
 }
 
 // ParseListDevicesResponse parses an HTTP response from a ListDevicesWithResponse call
@@ -1269,6 +2514,372 @@ func ParseRevokeDeviceResponse(rsp *http.Response) (*RevokeDeviceResponse, error
 	switch {
 	case rsp.StatusCode == 401:
 		var headers RevokeDeviceResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseApproveDeviceResponse parses an HTTP response from a ApproveDeviceWithResponse call
+func ParseApproveDeviceResponse(rsp *http.Response) (*ApproveDeviceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ApproveDeviceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest DeviceProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest DeviceProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ApproveDeviceResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetMeResponse parses an HTTP response from a GetMeWithResponse call
+func ParseGetMeResponse(rsp *http.Response) (*GetMeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Me
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers GetMeResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListProfilesResponse parses an HTTP response from a ListProfilesWithResponse call
+func ParseListProfilesResponse(rsp *http.Response) (*ListProfilesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProfilesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProfileList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ListProfilesResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateProfileResponse parses an HTTP response from a CreateProfileWithResponse call
+func ParseCreateProfileResponse(rsp *http.Response) (*CreateProfileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateProfileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Profile
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers CreateProfileResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDeleteProfileResponse parses an HTTP response from a DeleteProfileWithResponse call
+func ParseDeleteProfileResponse(rsp *http.Response) (*DeleteProfileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteProfileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers DeleteProfileResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRenameProfileResponse parses an HTTP response from a RenameProfileWithResponse call
+func ParseRenameProfileResponse(rsp *http.Response) (*RenameProfileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RenameProfileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Profile
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ProfileProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RenameProfileResponse401Headers
 		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

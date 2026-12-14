@@ -1,0 +1,105 @@
+package com.ensignenterprises.audio.library
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.api.models.LibraryArtist
+import com.ensignenterprises.audio.api.models.LibrarySearchHit
+import com.ensignenterprises.audio.connection.DeviceConnection
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun Artists(
+    connection: DeviceConnection,
+    search: (String) -> Unit,
+) {
+    PagedResults<LibraryArtist>(fetch = { offset ->
+        connection.library.listLibraryArtists(offset = offset).let { it.items to it.nextOffset }
+    }) { artist ->
+        LibraryRow(artist.name, null, "›", { search(artist.name) })
+    }
+}
+
+@Composable
+internal fun Search(
+    connection: DeviceConnection,
+    query: String,
+    change: (String) -> Unit,
+    open: (ShelfEntry) -> Unit,
+) {
+    Column {
+        OutlinedTextField(value = query, onValueChange = {
+            change(it.take(MAX_QUERY))
+        }, label = {
+            Text(
+                "Track, artist or collection",
+            )
+        }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+        val term = query.trim()
+        if (term.isNotEmpty()) {
+            key(term) {
+                PagedResults<LibrarySearchHit>(fetch = { offset ->
+                    if (offset == 0) delay(SEARCH_DELAY)
+                    connection.library.searchLibrary(term, offset = offset).let { it.items to it.nextOffset }
+                }) { hit ->
+                    val id = hit.albumId ?: hit.bookId
+                    LibraryRow(hit.title, hit.collection, "›", {
+                        if (id != null) open(ShelfEntry(id, hit.collection, hit.artist, hit.bookId != null))
+                    }, id != null)
+                }
+            }
+        }
+    }
+}
+
+private const val MAX_QUERY = 200
+private const val SEARCH_DELAY = 300L
+
+@Composable
+private fun <T> PagedResults(
+    fetch: suspend (Int) -> Pair<kotlin.collections.List<T>, Int?>,
+    row: @Composable (T) -> Unit,
+) {
+    var results by remember { mutableStateOf(emptyList<T>()) }
+    var next by remember { mutableStateOf<Int?>(0) }
+    var request by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(request) {
+        loading = true
+        val page = loadLibrary { fetch(next ?: 0) }
+        failed = page == null
+        if (page != null) {
+            results = results + page.first
+            next = page.second
+        }
+        loading = false
+    }
+    LazyColumn {
+        items(results) { row(it) }
+        item {
+            when {
+                loading -> LibraryLoading(Modifier.fillMaxWidth())
+                failed -> LibraryMessage(R.string.library_unavailable, { request++ })
+                next != null -> TextButton(onClick = { request++ }, modifier = Modifier.fillMaxWidth()) { Text("More") }
+                results.isEmpty() -> Text("No results", Modifier.padding(20.dp))
+            }
+        }
+    }
+}

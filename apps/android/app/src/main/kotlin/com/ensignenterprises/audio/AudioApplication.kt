@@ -1,7 +1,10 @@
 package com.ensignenterprises.audio
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
+import com.ensignenterprises.audio.connection.TailcatTunnels
 import com.ensignenterprises.audio.pairing.KeystoreCredentialStore
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingRepository
@@ -11,7 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 
 class AudioApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    internal val pairing by lazy { PairingRepository(KeystoreCredentialStore(this), scope) }
+    internal val pairing by lazy { PairingRepository(KeystoreCredentialStore(this), scope, TailcatTunnels) }
     internal val pairingActions by lazy {
         val deviceName =
             Build.MODEL
@@ -19,6 +22,18 @@ class AudioApplication : Application() {
                 .take(MAX_DEVICE_NAME_LENGTH)
                 .ifBlank { "Android" }
         PairingActions(pairing, scope, deviceName)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Joining or leaving a network may put the home server in or out of reach.
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = pairing.networkChanged()
+
+                override fun onLost(network: Network) = pairing.networkChanged()
+            },
+        )
     }
 
     private companion object {

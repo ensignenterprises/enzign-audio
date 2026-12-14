@@ -1,6 +1,6 @@
 package com.ensignenterprises.audio.pairing
 
-import com.ensignenterprises.audio.api.models.LANConnection
+import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.PinnedServer
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
 import java.io.File
@@ -36,15 +36,15 @@ class HomeConnectionTest {
     fun forgetUnreadableRecordCanRetryAndCannotClearANewPairing() = runBlocking {
         val store = object : CredentialStore {
             var locked = true
-            var saved: LANConnection? = null
-            override fun read(): LANConnection? = error("Corrupt record")
-            override fun write(record: LANConnection) { saved = record }
+            var saved: PairingRecord? = null
+            override fun read(): PairingRecord? = error("Corrupt record")
+            override fun write(record: PairingRecord) { saved = record }
             override fun clear() {
                 check(!locked)
                 saved = null
             }
         }
-        val repository = PairingRepository(store, this)
+        val repository = PairingRepository(store, this, HomeOnlyTunnels)
         val unavailable = PairingState.Unpaired(LostConnection.STORAGE)
         withTimeout(5000) { repository.state.first { it == unavailable } }
         assertTrue(runCatching { repository.forgetUnreadable() }.isFailure)
@@ -56,28 +56,28 @@ class HomeConnectionTest {
             server.enqueuePairingResponse()
             repository.pair(server.qr(), "Desktop")
             repository.forgetUnreadable()
-            assertEquals(server.record, store.saved)
+            assertEquals(PairingRecord(lan = server.record), store.saved)
         }
     }
 
     @Test
     fun pastedLinkMustMatchThePinAndRevocationForgetsTheSavedDevice() = runBlocking {
         val store = object : CredentialStore {
-            var saved: LANConnection? = null
+            var saved: PairingRecord? = null
             override fun read() = saved
-            override fun write(record: LANConnection) { saved = record }
+            override fun write(record: PairingRecord) { saved = record }
             override fun clear() { saved = null }
         }
         SyntheticHttpsServer().use { server ->
-            val repository = PairingRepository(store, this)
+            val repository = PairingRepository(store, this, HomeOnlyTunnels)
             withTimeout(5000) { repository.state.first { it is PairingState.Unpaired } }
             val rejected = runCatching { repository.pair(server.qr(server.credential), "Desktop") }
             assertTrue(rejected.exceptionOrNull() is SSLException)
             assertEquals(0, server.requestCount)
             server.enqueuePairingResponse()
             repository.pair(server.qr(), "Desktop")
-            assertEquals(server.record, store.saved)
-            val restored = PairingRepository(store, this)
+            assertEquals(PairingRecord(lan = server.record), store.saved)
+            val restored = PairingRepository(store, this, HomeOnlyTunnels)
             withTimeout(5000) { restored.state.first { it is PairingState.Connected } }
             server.enqueue(MockResponse().setResponseCode(401))
             val result = runCatching { restored.connection!!.library.listLibraryBooks() }
@@ -85,5 +85,21 @@ class HomeConnectionTest {
             withTimeout(5000) { restored.state.first { it is PairingState.Unpaired } }
             assertNull(store.saved)
         }
+    }
+
+    @Test
+    fun tailcatInviteIsRefusedWithoutSavingAnything() = runBlocking {
+        val store = object : CredentialStore {
+            var saved: PairingRecord? = null
+            override fun read() = saved
+            override fun write(record: PairingRecord) { saved = record }
+            override fun clear() { saved = null }
+        }
+        val repository = PairingRepository(store, this, HomeOnlyTunnels)
+        withTimeout(5000) { repository.state.first { it is PairingState.Unpaired } }
+        val refused = runCatching { repository.pair("enzign-audio://pair?addr=tcPAIRING&code=SYNTHETIC", "Desktop") }
+        assertTrue(refused.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(PairingState.Unpaired(), repository.state.value)
+        assertNull(store.saved)
     }
 }

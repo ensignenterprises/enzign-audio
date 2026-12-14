@@ -1,107 +1,114 @@
 package com.ensignenterprises.audio.playback
 
-import android.text.format.DateUtils
-import androidx.annotation.OptIn
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
 import com.ensignenterprises.audio.R
-import java.util.concurrent.TimeUnit.MILLISECONDS
+import com.ensignenterprises.audio.library.Cover
 
 @Composable
 internal fun NowPlayingBar(player: Player) {
     val progress by rememberPlaybackProgress(player)
-    val title = progress.title ?: return
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    var expanded by rememberSaveable(player) { mutableStateOf(false) }
+    if (progress.item == null) return
+
+    val cues =
+        remember(progress.timeline, progress.isBook, progress.shuffle) {
+            progress.timeline.playbackCues(progress.isBook, progress.shuffle)
+        }
+    val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClickLabel = "Open player") { expanded = true }
+                        .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Cover(progress.coverTitle, Modifier.size(44.dp), book = progress.isBook)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (progress.isBook) progress.coverTitle else progress.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = FontFamily.Serif,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val artist = progress.artist
+                    if (artist != null) {
+                        Text(
+                            artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 PlayPauseButton(player, progress)
+                PlaybackSkipButton(player, progress, cues.getOrNull(activeCue + 1), forward = true)
             }
-            if (progress.failed) Text(stringResource(R.string.playback_failed), color = MaterialTheme.colorScheme.error)
-            SeekBar(player, progress)
+            if (progress.failed) PlaybackError(Modifier.padding(start = 12.dp, bottom = 8.dp))
+            MiniProgress(progress)
         }
     }
-}
 
-@OptIn(UnstableApi::class)
-@Composable
-private fun PlayPauseButton(
-    player: Player,
-    progress: PlaybackProgress,
-) {
-    FilledIconButton(onClick = { Util.handlePlayPauseButtonAction(player) }) {
-        if (progress.showPlay) {
-            Icon(Icons.Filled.PlayArrow, stringResource(R.string.play))
-        } else {
-            Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause))
-        }
+    if (expanded) {
+        FullPlayer(player, progress, cues, activeCue, onDismiss = { expanded = false })
     }
 }
 
 @Composable
-private fun SeekBar(
-    player: Player,
-    progress: PlaybackProgress,
-) {
-    var dragPosition by remember(player, progress.mediaId) { mutableStateOf<Float?>(null) }
-    val end = progress.durationMs.coerceAtLeast(1).toFloat()
-    val position = (dragPosition ?: progress.positionMs.toFloat()).coerceIn(0f, end)
-    val slider = remember(end) { SliderState(position, trackRange = 0f..end) }
-    SideEffect { slider.value = position }
-    val seek = stringResource(R.string.seek)
-    Slider(
-        state = slider,
-        onValueChange = { dragPosition = it },
-        onValueChangeFinished = {
-            dragPosition?.let { player.seekTo(it.toLong()) }
-            dragPosition = null
-        },
-        enabled = progress.seekable && progress.durationMs > 0,
-        modifier = Modifier.semantics { contentDescription = seek },
-        colors =
-            SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.onSurface,
-                activeTrackColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
+private fun MiniProgress(progress: PlaybackProgress) {
+    val active = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.outlineVariant
+    val fraction = progress.fraction
+    val semantics = if (progress.durationMs > 0) Modifier.progressSemantics(fraction) else Modifier
+    Canvas(semantics.fillMaxWidth().height(2.dp)) {
+        drawRect(track)
+        drawRect(active, size = Size(size.width * fraction, size.height))
+    }
+}
+
+@Composable
+internal fun PlaybackError(modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.playback_failed),
+        modifier,
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(
-            DateUtils.formatElapsedTime(MILLISECONDS.toSeconds(position.toLong())),
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Text(
-            DateUtils.formatElapsedTime(MILLISECONDS.toSeconds(progress.durationMs)),
-            style = MaterialTheme.typography.labelMedium,
-        )
-    }
 }

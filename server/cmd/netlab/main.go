@@ -1,5 +1,5 @@
 // Command netlab runs the private DERP/STUN fixture and stand-in app used by
-// tests/netlab. The Enzign Audio server runs as its own production binary.
+// tests/netlab. The Enzign Archive server runs as its own production binary.
 package main
 
 import (

@@ -89,7 +89,7 @@ func TestSystemInfo(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status %d", status)
 	}
-	if info.Name != "Enzign Audio" || len(info.ApiVersions) != 1 || info.ApiVersions[0] != "v1" {
+	if info.Name != "Enzign Archive" || len(info.ApiVersions) != 1 || info.ApiVersions[0] != "v1" {
 		t.Fatalf("unexpected info %+v", info)
 	}
 	if info.Capabilities == nil {

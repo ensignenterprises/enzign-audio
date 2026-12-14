@@ -4,6 +4,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -23,7 +24,16 @@ type Device struct {
 	ProfileID string
 	Name      string
 	PairedAt  time.Time
+	// Key is the device's tailcat key, zero for a home-only device.
+	Key key.NodePublic
+	// Approved is false while a device paired over tailcat waits for an
+	// admin (ADR 0015). A pending device can reach the server only to learn
+	// that it is pending.
+	Approved bool
 }
+
+// Fingerprint is the device's short key code, empty for a home-only device.
+func (d Device) Fingerprint() string { return Fingerprint(d.Key) }
 
 // Error is a remote-access error that callers can handle by kind.
 type Error string
@@ -51,7 +61,13 @@ const (
 	ErrNotPairingAddress Error = "pairing codes are redeemed on the pairing address"
 	// ErrAlreadyPaired means the device's key is bound already.
 	ErrAlreadyPaired Error = "this device is already paired"
+	// ErrInvalidLifetime means a pairing code's requested lifetime is not allowed.
+	ErrInvalidLifetime Error = "remote pairing codes last 5 to 1440 minutes; home-only codes last 5"
 )
+
+// PendingTTL is how long a device paired over tailcat may wait for approval
+// before it is removed.
+const PendingTTL = 24 * time.Hour
 
 // Profiles is what remote needs to know about household profiles.
 type Profiles interface {
@@ -145,12 +161,24 @@ func (s *Service) keepStarting() {
 	}
 }
 
-// List returns all paired devices. It requires an admin.
+// List returns all paired devices, pending ones included. It requires an admin.
 func (s *Service) List(ctx context.Context) ([]Device, error) {
 	if err := requireAdmin(ctx); err != nil {
 		return nil, err
 	}
-	return s.store.listDevices(ctx)
+	return s.store.listDevices(ctx, time.Now())
+}
+
+// Approve lets a pending device use the server. It requires an admin.
+func (s *Service) Approve(ctx context.Context, id string) error {
+	if err := requireAdmin(ctx); err != nil {
+		return err
+	}
+	if err := s.store.approveDevice(ctx, id, time.Now()); err != nil {
+		return err
+	}
+	s.log.Info("device approved", "device", id)
+	return nil
 }
 
 // Revoke removes a device, then disconnects it and closes its connections.
@@ -159,6 +187,25 @@ func (s *Service) Revoke(ctx context.Context, id string) error {
 	if err := requireAdmin(ctx); err != nil {
 		return err
 	}
+	return s.revoke(ctx, id)
+}
+
+// RevokeProfile revokes every device paired with a profile. The caller has
+// already checked that it may delete the profile.
+func (s *Service) RevokeProfile(ctx context.Context, profileID string) error {
+	ids, err := s.store.profileDevices(ctx, profileID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := s.revoke(ctx, id); err != nil && !errors.Is(err, ErrDeviceNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) revoke(ctx context.Context, id string) error {
 	k, err := s.store.deleteDevice(ctx, id)
 	if err != nil {
 		return err

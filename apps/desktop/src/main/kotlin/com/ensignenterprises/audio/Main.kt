@@ -21,6 +21,7 @@ import com.ensignenterprises.audio.playback.PlayerBar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.awt.Dimension
+import java.net.URI
 import javax.imageio.ImageIO
 
 private val icon by lazy {
@@ -29,7 +30,7 @@ private val icon by lazy {
 
 fun main() = application {
     val scope = rememberCoroutineScope()
-    val pairing = remember { PairingRepository(DesktopCredentials(), scope) }
+    val pairing = remember { PairingRepository(DesktopCredentials(), scope, HomeOnlyTunnels) }
     val state by pairing.state.collectAsState()
     Window(
         title = "Enzign Audio",
@@ -55,6 +56,8 @@ fun main() = application {
                     PairingState.Restoring -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     is PairingState.Unpaired -> PairScreen(pairing, session.reason)
                     is PairingState.Connected -> key(session.connection) { Home(pairing, session.connection) }
+                    // Home pairings are approved at once, and desktop cannot pair over tailcat yet.
+                    is PairingState.AwaitingApproval -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
             }
         }
@@ -80,7 +83,7 @@ private fun Home(pairing: PairingRepository, connection: DeviceConnection) {
         Row(Modifier.fillMaxWidth().padding(24.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Wordmark()
             Spacer(Modifier.weight(1f))
-            Text(connection.server.origin.host, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(connection.record.lan?.let { URI(it.address).host }.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { confirm = true }) { Text("Disconnect") }
         }
         HorizontalDivider()

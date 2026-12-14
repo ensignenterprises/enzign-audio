@@ -25,6 +25,7 @@ jobs:
       server: ${{ steps.filter.outputs.server }}
       android: ${{ steps.filter.outputs.android }}
       desktop: ${{ steps.filter.outputs.desktop }}
+      deploy: ${{ steps.filter.outputs.deploy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -33,6 +34,7 @@ jobs:
           filters: |
             server:
               - 'server/**'
+              - 'transport/**'
               - 'api/**'
               - 'tests/fixtures/**'
               - 'mise.toml'
@@ -52,9 +54,18 @@ jobs:
             android:
               - 'shared/kotlin/**'
               - 'apps/android/**'
+              - 'transport/**'
+              - 'tools/build-transport.sh'
               - 'api/**'
               - 'tests/fixtures/**'
               - '.editorconfig' # ktlint reads it
+              - 'mise.toml'
+              - '.github/workflows/ci.yml'
+            deploy:
+              - 'deploy/**'
+              - 'server/**'
+              - 'tests/deploy/**'
+              - 'tests/fixtures/**'
               - 'mise.toml'
               - '.github/workflows/ci.yml'
 
@@ -75,19 +86,20 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cache/golangci-lint
-          key: go-${{ runner.os }}-${{ hashFiles('server/go.sum', 'mise.toml') }}
+          key: go-${{ runner.os }}-${{ hashFiles('server/go.sum', 'transport/go.sum', 'mise.toml') }}
           restore-keys: go-${{ runner.os }}-
       - name: Install FFmpeg for audio fixture tests
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
       - run: mise run server:check
+      - run: mise run transport:check
 
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-24.04 # the hosted image includes the Android SDK
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -103,6 +115,15 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
+      # The app embeds the tailcat bridge, which gomobile builds from Go.
+      - name: Go build cache for the bridge
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-android-${{ runner.os }}-${{ hashFiles('transport/go.sum', 'mise.toml') }}
+          restore-keys: go-android-${{ runner.os }}-
       - name: Install FFmpeg for Android playback fixture tests
         run: |
           sudo apt-get update
@@ -113,6 +134,29 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop == 'true' || github.event_name != 'pull_request'
     uses: ./.github/workflows/desktop.yml
+
+  deploy:
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: go
+          cache: true
+      - name: Install FFmpeg for audio fixtures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the image for amd64 and arm64
+        run: docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile server
+      - run: mise run deploy:smoke
 
   dependency-review:
     if: github.event_name == 'pull_request'
@@ -129,7 +173,7 @@ jobs:
 
   gate:
     if: always()
-    needs: [changes, server, android, desktop, dependency-review]
+    needs: [changes, server, android, desktop, deploy, dependency-review]
     runs-on: ubuntu-24.04
     steps:
       - name: Check required jobs
@@ -138,6 +182,7 @@ jobs:
           SERVER_CHANGED: ${{ needs.changes.outputs.server }}
           DESKTOP_CHANGED: ${{ needs.changes.outputs.desktop }}
           ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
+          DEPLOY_CHANGED: ${{ needs.changes.outputs.deploy }}
           EVENT: ${{ github.event_name }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
@@ -149,6 +194,7 @@ jobs:
           case "$SERVER_CHANGED" in true|false) ;; *) fail "server filter output missing ('$SERVER_CHANGED')" ;; esac
           case "$DESKTOP_CHANGED" in true|false) ;; *) fail "desktop filter output missing" ;; esac
           case "$ANDROID_CHANGED" in true|false) ;; *) fail "android filter output missing ('$ANDROID_CHANGED')" ;; esac
+          case "$DEPLOY_CHANGED" in true|false) ;; *) fail "deploy filter output missing ('$DEPLOY_CHANGED')" ;; esac
 
           # A job must succeed when it was expected to run, and be skipped only when it wasn't.
           expect() { # job, expected (true/false)
@@ -160,11 +206,13 @@ jobs:
             expect server "$SERVER_CHANGED"
             expect android "$ANDROID_CHANGED"
             expect desktop "$DESKTOP_CHANGED"
+            expect deploy "$DEPLOY_CHANGED"
             expect dependency-review true
           else
             expect server true
             expect android true
             expect desktop true
+            expect deploy true
             expect dependency-review false
           fi
           echo "All required jobs passed."

@@ -31,6 +31,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ensignenterprises.audio.library.LibraryScreen
+import com.ensignenterprises.audio.pairing.ApprovalScreen
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingPanel
 import com.ensignenterprises.audio.pairing.PairingScreen
@@ -95,6 +96,8 @@ private fun ConnectedContent(
     when (state) {
         PairingState.Restoring -> Unit
         is PairingState.Unpaired -> PairingScreen(actions, state.reason)
+        is PairingState.AwaitingApproval ->
+            ApprovalScreen(state.fingerprint, onCancel = { actions.forget(state.connection) })
         is PairingState.Connected ->
             key(state.connection) {
                 val progress by actions.progress.collectAsStateWithLifecycle()

@@ -32,12 +32,13 @@ func (s *Service) scanLibrary(ctx context.Context, options scanOptions, scan *ap
 		s.log.Debug("could not start library generation", "error", err)
 		return
 	}
-	for _, r := range s.roots {
+	for _, r := range s.rootList() {
 		if ctx.Err() != nil {
 			return
 		}
 		unavailable, err := s.refreshRoot(ctx, r, generation, options, scan)
-		if err != nil && ctx.Err() == nil {
+		// A root removed during the scan is no longer the scan's business.
+		if err != nil && ctx.Err() == nil && !errors.Is(err, errRootRemoved) {
 			s.recordRootError(scan, err, unavailable)
 		}
 	}
@@ -66,7 +67,11 @@ func (s *Service) refreshRoot(ctx context.Context, r root, generation int64, opt
 			RootId: r.id, PreviouslyCataloged: previous, Discovered: discovered,
 		})
 	} else {
-		count, err := s.store.pruneRoot(ctx, r.id, generation)
+		var count int
+		err := s.whileRootActive(r.id, func() (err error) {
+			count, err = s.store.pruneRoot(ctx, r.id, generation)
+			return err
+		})
 		if err != nil {
 			return false, err
 		}
@@ -147,7 +152,9 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64,
 		return errRootChanged
 	}
 	if len(changes) != 0 {
-		if err := s.store.applyBatch(ctx, r.root, generation, changes); err != nil {
+		if err := s.whileRootActive(r.id, func() error {
+			return s.store.applyBatch(ctx, r.root, generation, changes)
+		}); err != nil {
 			return err
 		}
 	}
@@ -206,7 +213,7 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 	if err != nil {
 		return probeOutcome{}, err
 	}
-	if !full && old.id != "" && !old.invalid && old.identity != "" &&
+	if !full && old.id != "" && !old.invalid && !old.reprobe && old.identity != "" &&
 		file.fileStamp == old.fileStamp && file.identity == old.identity {
 		return probeOutcome{file: file, unchanged: true}, nil
 	}

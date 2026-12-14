@@ -4,8 +4,9 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
-import com.ensignenterprises.audio.api.infrastructure.Serializer
-import com.ensignenterprises.audio.api.models.LANConnection
+import com.ensignenterprises.audio.connection.PairingRecord
+import com.ensignenterprises.audio.connection.decodePairingRecord
+import com.ensignenterprises.audio.connection.encode
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -19,9 +20,8 @@ internal class KeystoreCredentialStore(
     context: Context,
 ) : CredentialStore {
     private val file = AtomicFile(File(context.noBackupFilesDir, "paired-server"))
-    private val json = Serializer.moshi.adapter(LANConnection::class.java)
 
-    override fun read(): LANConnection? {
+    override fun read(): PairingRecord? {
         val encrypted =
             try {
                 file.readFully()
@@ -33,14 +33,14 @@ internal class KeystoreCredentialStore(
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(create = false), params)
         val plaintext = cipher.doFinal(encrypted, IV_SIZE, encrypted.size - IV_SIZE)
-        return requireNotNull(json.fromJson(plaintext.decodeToString()))
+        return decodePairingRecord(plaintext.decodeToString())
     }
 
-    override fun write(record: LANConnection) {
+    override fun write(record: PairingRecord) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
         check(cipher.iv.size == IV_SIZE)
-        val encrypted = cipher.iv + cipher.doFinal(json.toJson(record).encodeToByteArray())
+        val encrypted = cipher.iv + cipher.doFinal(record.encode().encodeToByteArray())
         val output = file.startWrite()
         var written = false
         try {

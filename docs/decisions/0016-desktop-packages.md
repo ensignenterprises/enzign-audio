@@ -1,4 +1,4 @@
-# 0013. Native desktop previews for Windows and Linux
+# 0016. Native desktop previews for Windows and Linux
 
 Status: Accepted
 Date: 2026-12-13 (proposed 2026-12-12)

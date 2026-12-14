@@ -1,11 +1,11 @@
 package com.ensignenterprises.audio.pairing
 
-import com.ensignenterprises.audio.api.models.LANConnection
+import com.ensignenterprises.audio.connection.PairingRecord
 
 internal interface CredentialStore {
-    fun read(): LANConnection?
+    fun read(): PairingRecord?
 
-    fun write(record: LANConnection)
+    fun write(record: PairingRecord)
 
     fun clear()
 }

@@ -26,6 +26,7 @@ internal fun PairScreen(repository: PairingRepository, reason: LostConnection?) 
     var busy by remember { mutableStateOf(false) }
     var error by remember(reason) { mutableStateOf(when (reason) {
         LostConnection.REVOKED -> "Access was revoked. Create a new pairing link."
+        LostConnection.NOT_APPROVED -> "The server’s admin didn’t approve this device. Create a new pairing link."
         LostConnection.STORAGE -> "Can’t read the saved connection. Unlock secure storage and restart, or forget this connection and pair again."
         null -> null
     }) }
