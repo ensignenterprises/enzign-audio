@@ -30,6 +30,7 @@ import com.squareup.moshi.JsonClass
 /**
  * @param profileName Display name of the profile the device will act for, matched ignoring case.
  * @param homeOnly Create a LAN-only pairing without starting tailcat. Always used if remote access is off.
+ * @param validMinutes How long a tailcat code stays valid. Defaults to 5. Home-only codes always last five minutes and reject other values.
  */
 
 
@@ -41,7 +42,11 @@ data class PairingRequest (
 
     /* Create a LAN-only pairing without starting tailcat. Always used if remote access is off. */
     @Json(name = "homeOnly")
-    val homeOnly: kotlin.Boolean? = null
+    val homeOnly: kotlin.Boolean? = null,
+
+    /* How long a tailcat code stays valid. Defaults to 5. Home-only codes always last five minutes and reject other values.  */
+    @Json(name = "validMinutes")
+    val validMinutes: kotlin.Int? = null
 
 ) {
 

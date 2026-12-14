@@ -54,6 +54,17 @@ run = "go run ./cmd/enzign-audio -data-dir ../out/dev-data -log-level debug"
 description = "Pair, stream and seek through simulated NATs and a private TLS relay (Linux)"
 run = "tests/netlab/run.sh"
 
+# ---- Transport (tailcat bridge for the apps, ADR 0015) --------------------
+
+[tasks."transport:check"]
+description = "Check formatting, lint and test the tailcat bridge"
+dir = "transport"
+run = [
+  "golangci-lint fmt -c ../server/.golangci.yml --diff ./...",
+  "golangci-lint run --allow-serial-runners -c ../server/.golangci.yml ./...",
+  "go test -race -count=1 ./...",
+]
+
 # ---- Android ----------------------------------------------------------------
 # These need the Android SDK (set ANDROID_HOME); Gradle installs missing platforms.
 
@@ -113,6 +124,11 @@ description = "Format the synthetic media generator"
 dir = "tests/fixtures"
 run = "golangci-lint fmt -c ../../server/.golangci.yml ./..."
 
+[tasks."transport:fmt"]
+description = "Format the tailcat bridge"
+dir = "transport"
+run = "golangci-lint fmt -c ../server/.golangci.yml ./..."
+
 [tasks."fixtures:lint"]
 description = "Check formatting and lint the synthetic media generator"
 dir = "tests/fixtures"
@@ -127,7 +143,7 @@ depends = ["server:gen", "android:gen"]
 
 [tasks.fmt]
 description = "Format everything"
-depends = ["server:fmt", "fixtures:fmt"]
+depends = ["server:fmt", "fixtures:fmt", "transport:fmt"]
 
 [tasks.size]
 description = "Report source files over 400 lines"
@@ -135,7 +151,7 @@ run = "tools/size-report.sh"
 
 [tasks.check]
 description = "Run every check that applies locally"
-depends = ["server:check", "size"]
+depends = ["server:check", "transport:check", "size"]
 run = """
 if [ -d "${ANDROID_HOME:-}" ] || [ -d "${ANDROID_SDK_ROOT:-}" ] || grep -qs '^sdk[.]dir=' apps/android/local.properties; then
   mise run android:check

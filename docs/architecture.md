@@ -42,7 +42,8 @@ and the reasons in [decisions/](decisions/).
     music tracks for regrouping. The eighth records whether each library root
     came from server settings or an app. The ninth creates `favorites`. The
     tenth creates `playlists` and `playlist_items`. The eleventh creates
-    `progress` and `recents`.
+    `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
+    and approves every existing device.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -219,14 +220,30 @@ and the reasons in [decisions/](decisions/).
 - `mise run fixtures` uses FFmpeg to generate synthetic audio under
   `out/fixtures/`. Probe integration tests generate the same files in a
   temporary directory and skip when FFmpeg or FFprobe is unavailable.
+- `transport/` is a separate Go module, the tailcat bridge the apps embed
+  ([ADR 0015](decisions/0015-away-from-home-access.md)). `bridge` serves one
+  server's tailcat address on an ephemeral `127.0.0.1` port. It forwards
+  only requests whose `Host` is that listener and whose path starts with a
+  random 256-bit prefix, strips the prefix and forwarding headers, and
+  streams responses unbuffered. Other requests get 404 and never use the
+  tunnel. It refuses addresses without a server key or relay, and relay
+  nodes that skip TLS verification. Opening a stream through the tunnel
+  times out after 15 seconds. When that fails, or a forwarded request fails
+  without the caller cancelling it, the bridge replaces its tailcat client
+  with a new one for the same key, so it reconnects after the server
+  restarts. `mobile` exposes it to Android through
+  gomobile. `tools/build-transport.sh` builds the AAR for arm64, armv7 and
+  x86_64 with tailcat's release build tags and `ts_omit_ssh`; the Android
+  Gradle build runs it. `mise run transport:check` lints and tests it,
+  including a relay-only stream with seeks over a loopback DERP relay.
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
   fixture sources change. It builds and smoke-tests the Docker image (see
   [Running in Docker](#running-in-docker)) when server, deploy or fixture
   sources change. An always-run `gate` job is the required check.
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
-  Android 10 and newer). It scans the home-only QR with an on-device
-  scanner and uses the generated Kotlin client to redeem it and browse
+  Android 10 and newer). It scans a pairing QR with an on-device scanner,
+  or pastes a pairing link, and uses the generated Kotlin client to redeem it and browse
   albums, artists, tracks and spoken books. Search opens the matching album or book.
   Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
   OpenAPI contract. `mise run android:check` checks generation drift,
@@ -369,8 +386,8 @@ and typography settings belong to the device and survive re-pairing. Removing
 a book deletes the imported copy and its position, leaving the source intact.
 
 Media3 plays the original audio from the API's relative media URL, including
-byte-range requests for seeking. The service uses the same origin, TLS pin
-and bearer as the library client. It owns the player and presents Android
+byte-range requests for seeking. The service uses the same client and
+route as the library client, at home or through the tunnel. It owns the player and presents Android
 media controls during foreground playback, including when the screen
 locks. The queue stays in memory. `mise run android:device-tests` exercises
 Media3 with synthetic audio on a dedicated emulator or test phone.
@@ -451,20 +468,35 @@ The listener determines how a request is authenticated.
   requires an admin. Deleting a profile deletes its devices.
 
 `enzign-audio pair PROFILE`, `enzign-audio devices`,
-`enzign-audio revoke DEVICE-ID`, `enzign-audio profiles`,
-`enzign-audio add-profile NAME [-admin]`,
+`enzign-audio approve DEVICE-ID`, `enzign-audio revoke DEVICE-ID`,
+`enzign-audio profiles`, `enzign-audio add-profile NAME [-admin]`,
 `enzign-audio rename-profile PROFILE NEW-NAME` and
 `enzign-audio delete-profile PROFILE -yes` use the admin socket. PROFILE is
-a profile ID or display name (ignoring case). Each takes
+a display name (ignoring case); the profile commands also accept a profile
+ID, but `pair` does not. Each takes
 `-data-dir` (default `ENZIGN_AUDIO_DATA_DIR`, then `data`). Pair friends and
 family with member profiles; a device paired with an admin profile can
 administer the server. Use
 `enzign-audio pair PROFILE -home-only` for a home-network QR while
-remote access is enabled. With `-remote=false` or
+remote access is enabled. `pair -valid DURATION` keeps a tailcat code open
+for 5 minutes to 24 hours (whole minutes). With `-remote=false` or
 `ENZIGN_AUDIO_REMOTE=false`, all new pairings are home-only.
 
+**Approval.** A device that redeems a tailcat code is pending
+([ADR 0015](decisions/0015-away-from-home-access.md)). Every request from a
+pending device, by key or LAN credential, gets 403 with the problem type
+`device-pending-approval`. `enzign-audio devices` shows each device's status
+and, for tailcat devices, a fingerprint of its key (`XXXX-XXXX-XXXX-XXXX`)
+that the redemption response also returns. An admin approves with
+`enzign-audio approve DEVICE-ID` or `POST /api/v1/devices/{id}/approval`;
+approving twice succeeds. Revoking a pending device dismisses it. A pending
+device not approved within 24 hours is ignored everywhere and deleted when
+the next device pairs, which also frees its key. Home-only redemptions are
+approved at once.
+
 **Pairing.** An admin creates a code for a profile. Codes are 128 random
-bits, expire after five minutes and allow five wrong attempts. The server
+bits, expire after five minutes (tailcat codes optionally up to 24 hours)
+and allow five wrong attempts. The server
 allows at most three pairings at a time. A home-only QR carries the HTTPS
 origin, an ID that selects the pending pairing, its code and a TLS public
 key pin. The pin is the unpadded base64url SHA-256 digest of the leaf
@@ -487,12 +519,32 @@ and the server discloses the credential only in the redemption response.
 Device names and pairing secrets are omitted from request logs.
 
 Android checks the certificate's public-key pin and IP address in the TLS
-handshake before sending the QR code. It encrypts the LAN connection
-record with an Android Keystore key and saves it in the app's private
-directory excluded from backup. The app restores that connection on
-launch. A 401 from the paired server clears the record and playback session
-and offers a new scan. Android 17 and newer ask for local-network access
-before connecting.
+handshake before sending the QR code. For a tailcat link it creates a
+device key, starts the bridge to the pairing address, redeems the code and
+closes that bridge. It saves the home connection, the main tailcat address
+and the device key as one record, encrypted with an Android Keystore key in
+the app's private directory excluded from backup; records saved by earlier
+versions still load. The app restores the record on launch. While the
+device is pending it shows the fingerprint and checks the server's health
+until it is approved, every five seconds at first and backing off to once a
+minute. A dismissed or expired device gets no answer through the tunnel, so
+24 hours after redemption the app removes the pairing and asks for a new
+invite. A 401 from the paired server
+clears the record and playback session and offers a new scan. Android 17
+and newer ask for local-network access before connecting.
+
+Library and media requests address `https://paired-server.invalid`, and
+the app's HTTP client sends each one home or away. With both routes, it
+first sends the bearer credential to the pinned home server's health
+endpoint, with a 1.5-second connect timeout, and uses the home server if it
+answers. Otherwise it starts the bridge to the main tailcat address and uses
+that. A GET or HEAD that fails at home is retried once through the tunnel.
+A 502 from the bridge or a tunnel failure makes the next request try home
+again. While away, the app rechecks home in the background at most once a
+minute, and any network change starts again at home. The credential is
+never sent through the tunnel. The bridge runs in the app's process until
+the pairing is removed; during playback, Media3's foreground service keeps
+the process and its network running.
 
 **Restart and revocation.** The TLS key persists in `lan_identity` and
 the server reissues the self-signed leaf certificate with the configured
@@ -506,7 +558,9 @@ also closes the device's connections and drops its key two seconds later,
 unless the key has been paired again. A tailcat device revoking itself can
 finish sending its response before its connections close.
 
-**Privacy.** Home-only pairing and use make no tailcat connections. With
+**Privacy.** Home-only pairing and use make no tailcat connections.
+The app opens a tunnel only for a tailcat pairing that the home server
+doesn't answer. With
 remote access enabled, tailcat starts on demand when creating a tailcat
 pairing or in the background at startup when a device still has a tailcat
 key. Startup retries use intervals from five seconds to five minutes.

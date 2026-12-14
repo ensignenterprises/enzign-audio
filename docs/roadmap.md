@@ -41,7 +41,8 @@ Shared, on Linux:
 - [x] Kotlin contract client generation and drift checks on Linux
 - [ ] Swift contract client generation and drift checks on Linux
 - [ ] Shared app fixtures in `tests/fixtures` (queue, progress and sync cases) for both platforms
-- [ ] `transport/`: Go tailcat loopback bridge with C ABI; Android and desktop builds on Linux
+- [x] `transport/`: Go tailcat loopback bridge; Android build on Linux with gomobile ([ADR 0015](decisions/0015-away-from-home-access.md))
+- [ ] `transport/`: desktop build (C ABI) and iOS xcframework
 
 Android (Linux runners only):
 - [x] Project skeleton with ktlint, detekt and unit tests in CI
@@ -67,7 +68,9 @@ iOS (macOS only where unavoidable):
 - [ ] Optional: Xcode Cloud as a second builder within the included hours, if its first-time setup works without a Mac
 
 Then:
-- [ ] Android remote pairing over tailcat and physical-device carrier-data testing
+- [x] Android remote pairing over tailcat: pasted or scanned invite, owner approval, home first with automatic tunnel fallback
+- [ ] Physical-device proof away from home: lossless playback on carrier data, locked screen, battery
+- [ ] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile)
 - [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
 - [ ] Desktop: pair, browse, play with libmpv, OS media controls
 

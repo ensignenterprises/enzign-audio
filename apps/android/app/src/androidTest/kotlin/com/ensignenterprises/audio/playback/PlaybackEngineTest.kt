@@ -10,6 +10,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ensignenterprises.audio.api.models.LANConnection
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.connection.PairingRecord
+import com.ensignenterprises.audio.connection.Tunnel
+import com.ensignenterprises.audio.connection.Tunnels
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -49,7 +52,7 @@ class PlaybackEngineTest {
             val pin = MessageDigest.getInstance("SHA-256").digest(leaf.certificate.publicKey.encoded).base64()
             val credential = ByteArray(32) { 7 }.base64()
             val record = LANConnection(address = "https://127.0.0.1:${server.port}", pin = pin, credential = credential)
-            val connection = DeviceConnection(record) { error("Unexpected revocation") }
+            val connection = DeviceConnection(PairingRecord(lan = record), HomeOnly) { error("Unexpected revocation") }
             exercisePlayer(connection)
             val request = requireNotNull(server.takeRequest(10, TimeUnit.SECONDS))
             assertEquals("/api/v1/media/fixture-track?fixture=wav", request.path)
@@ -102,4 +105,16 @@ class PlaybackEngineTest {
     }
 
     private fun ByteArray.base64(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(this)
+}
+
+/** A home-only pairing never opens a tunnel. */
+private object HomeOnly : Tunnels {
+    override fun newDeviceKey(): String = error("Unexpected tunnel")
+
+    override fun checkAddress(address: String): Unit = error("Unexpected tunnel")
+
+    override fun open(
+        address: String,
+        deviceKey: String,
+    ): Tunnel = error("Unexpected tunnel")
 }

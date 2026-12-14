@@ -15,9 +15,25 @@ import com.ensignenterprises.audio.api.models.RedeemPairingRequest
 
 interface DevicesApi {
     /**
+     * POST devices/{deviceId}/approval
+     * Approve a pending device
+     * Requires an admin. Lets a device paired over tailcat use the server. Approving an approved device succeeds. To dismiss a pending device, revoke it.
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 204: The device is approved.
+     *  - 403: RFC 9457 problem details.
+     *  - 404: RFC 9457 problem details.
+     *
+     * @param deviceId
+     * @return [Unit]
+     */
+    @POST("devices/{deviceId}/approval")
+    suspend fun approveDevice(@Path("deviceId") deviceId: kotlin.String)
+
+    /**
      * POST devices/pairings
      * Create a single-use pairing code
-     * Requires an admin. Creates a code valid for five minutes. With remote access enabled, it starts tailcat on demand unless homeOnly is true. Home-only codes are redeemed over pinned HTTPS. Show link as a QR code; the app redeems it once.
+     * Requires an admin. Creates a code valid for five minutes, or for validMinutes when pairing over tailcat. With remote access enabled, it starts tailcat on demand unless homeOnly is true. Home-only codes are redeemed over pinned HTTPS. Show link as a QR code or share it privately; the app redeems it once. A device paired over tailcat waits for approval (approveDevice).
      * Responses:
      *  - 401: The LAN HTTPS request did not provide a valid device credential.
      *  - 201: The pairing code and the address that accepts it.

@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -35,21 +36,25 @@ func (s store) hasRemoteDevices(ctx context.Context) (found bool, err error) {
 	return found, err
 }
 
-func (s store) listDevices(ctx context.Context) ([]Device, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, profile_id, name, paired_at_ms
-		FROM devices ORDER BY paired_at_ms, id`)
+// deviceColumns are the columns scanDevice reads, in order.
+const deviceColumns = `id, profile_id, name, paired_at_ms, node_key, approved_at_ms IS NOT NULL`
+
+// pendingCutoff is the pairing time before which pending devices are expired.
+func pendingCutoff(now time.Time) int64 { return now.Add(-PendingTTL).UnixMilli() }
+
+func (s store) listDevices(ctx context.Context, now time.Time) ([]Device, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+deviceColumns+` FROM devices
+		WHERE approved_at_ms IS NOT NULL OR paired_at_ms >= ? ORDER BY paired_at_ms, id`, pendingCutoff(now))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	devices := []Device{}
 	for rows.Next() {
-		var d Device
-		var paired int64
-		if err := rows.Scan(&d.ID, &d.ProfileID, &d.Name, &paired); err != nil {
+		d, err := scanDevice(rows)
+		if err != nil {
 			return nil, err
 		}
-		d.PairedAt = time.UnixMilli(paired).UTC()
 		devices = append(devices, d)
 	}
 	return devices, rows.Err()
@@ -73,42 +78,87 @@ func (s store) profileDevices(ctx context.Context, profileID string) ([]string, 
 	return ids, rows.Err()
 }
 
-// deviceByKey returns the device bound to k, or ErrDeviceNotFound.
+// deviceByKey returns the device bound to k, pending or approved, or
+// ErrDeviceNotFound. Expired pending devices are not found.
 func (s store) deviceByKey(ctx context.Context, k key.NodePublic) (Device, error) {
-	return scanDevice(s.db.QueryRowContext(ctx, `SELECT id, profile_id, name, paired_at_ms
-		FROM devices WHERE node_key = ?`, k.String()))
+	return scanOne(s.db.QueryRowContext(ctx, `SELECT `+deviceColumns+` FROM devices
+		WHERE node_key = ? AND (approved_at_ms IS NOT NULL OR paired_at_ms >= ?)`, k.String(), pendingCutoff(time.Now())))
 }
 
 func (s store) deviceByDigest(ctx context.Context, digest [32]byte) (Device, error) {
-	return scanDevice(s.db.QueryRowContext(ctx, `SELECT id, profile_id, name, paired_at_ms
-		FROM devices WHERE lan_digest = ?`, digest[:]))
+	return scanOne(s.db.QueryRowContext(ctx, `SELECT `+deviceColumns+` FROM devices
+		WHERE lan_digest = ? AND (approved_at_ms IS NOT NULL OR paired_at_ms >= ?)`, digest[:], pendingCutoff(time.Now())))
 }
 
-func scanDevice(row *sql.Row) (Device, error) {
-	var d Device
-	var paired int64
-	err := row.Scan(&d.ID, &d.ProfileID, &d.Name, &paired)
+type scanner interface{ Scan(dest ...any) error }
+
+func scanOne(row *sql.Row) (Device, error) {
+	d, err := scanDevice(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, ErrDeviceNotFound
 	}
-	d.PairedAt = time.UnixMilli(paired).UTC()
 	return d, err
 }
 
+func scanDevice(row scanner) (Device, error) {
+	var d Device
+	var paired int64
+	var nodeKey sql.NullString
+	if err := row.Scan(&d.ID, &d.ProfileID, &d.Name, &paired, &nodeKey, &d.Approved); err != nil {
+		return Device{}, err
+	}
+	d.PairedAt = time.UnixMilli(paired).UTC()
+	if nodeKey.Valid {
+		if err := d.Key.UnmarshalText([]byte(nodeKey.String)); err != nil {
+			return Device{}, err
+		}
+	}
+	return d, nil
+}
+
+// approveDevice approves a pending device. Approving an approved device
+// succeeds; an unknown or expired one is ErrDeviceNotFound.
+func (s store) approveDevice(ctx context.Context, id string, now time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE devices SET approved_at_ms = coalesce(approved_at_ms, ?)
+		WHERE id = ? AND (approved_at_ms IS NOT NULL OR paired_at_ms >= ?)`, now.UnixMilli(), id, pendingCutoff(now))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, error(ErrDeviceNotFound))
+	}
+	return nil
+}
+
+// deleteExpired removes pending devices older than PendingTTL, so their
+// keys and credentials can never be approved or used.
+func (s store) deleteExpired(ctx context.Context, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM devices
+		WHERE approved_at_ms IS NULL AND paired_at_ms < ?`, pendingCutoff(now))
+	return err
+}
+
 // insertDevice binds the available transport credentials to one profile.
-func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePublic, name string, digest []byte) (Device, error) {
-	d := Device{ID: rand.Text(), ProfileID: profileID, Name: name, PairedAt: time.UnixMilli(time.Now().UnixMilli()).UTC()}
-	var nodeKey, lanDigest any
+// Unless approved, the device waits for an admin's approval.
+func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePublic, name string, digest []byte, approved bool) (Device, error) {
+	if err := s.deleteExpired(ctx, time.Now()); err != nil { // frees the key of an expired request
+		return Device{}, err
+	}
+	d := Device{ID: rand.Text(), ProfileID: profileID, Name: name, PairedAt: time.UnixMilli(time.Now().UnixMilli()).UTC(), Key: k, Approved: approved}
+	var nodeKey, lanDigest, approvedAt any
 	if !k.IsZero() {
 		nodeKey = k.String()
 	}
 	if digest != nil {
 		lanDigest = digest
 	}
+	if approved {
+		approvedAt = d.PairedAt.UnixMilli()
+	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `INSERT INTO devices (id, profile_id, node_key, name, paired_at_ms, lan_digest)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (node_key) DO NOTHING RETURNING id`,
-		d.ID, profileID, nodeKey, name, d.PairedAt.UnixMilli(), lanDigest).Scan(&id)
+	err := s.db.QueryRowContext(ctx, `INSERT INTO devices (id, profile_id, node_key, name, paired_at_ms, lan_digest, approved_at_ms)
+		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (node_key) DO NOTHING RETURNING id`,
+		d.ID, profileID, nodeKey, name, d.PairedAt.UnixMilli(), lanDigest, approvedAt).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, ErrAlreadyPaired
 	}

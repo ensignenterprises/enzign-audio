@@ -5,7 +5,6 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.io.IOException
-import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 import java.net.Proxy
 import java.net.URI
 import java.security.MessageDigest
@@ -37,13 +36,6 @@ internal class PinnedServer(
             callFactory = client,
         )
 
-    fun mediaUrl(relative: String): HttpUrl {
-        require(relative.startsWith('/') && !relative.startsWith("//") && '\\' !in relative)
-        val url = requireNotNull(origin.resolve(relative))
-        require(sameOrigin(url) && url.fragment == null)
-        return url
-    }
-
     fun sameOrigin(url: HttpUrl): Boolean =
         url.isHttps &&
             url.host == origin.host &&
@@ -51,33 +43,23 @@ internal class PinnedServer(
             url.username.isEmpty() &&
             url.password.isEmpty()
 
-    fun client(
-        credential: String? = null,
-        unauthorized: () -> Unit = {},
-    ): OkHttpClient {
+    /** Applies this server's TLS pin to [builder] and bypasses any proxy. */
+    fun pinned(builder: OkHttpClient.Builder): OkHttpClient.Builder {
         val trust = LeafPinTrustManager(digest)
         val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
-        return OkHttpClient
-            .Builder()
-            .sslSocketFactory(ssl.socketFactory, trust)
-            .proxy(Proxy.NO_PROXY)
+        return builder.sslSocketFactory(ssl.socketFactory, trust).proxy(Proxy.NO_PROXY)
+    }
+
+    /** A client for pairing: pinned, same-origin only, and without credentials. */
+    fun client(): OkHttpClient =
+        pinned(OkHttpClient.Builder())
             .followRedirects(false)
             .followSslRedirects(false)
-            .retryOnConnectionFailure(credential != null)
+            .retryOnConnectionFailure(false)
             .addInterceptor { chain ->
-                val original = chain.request()
-                if (!sameOrigin(original.url)) throw IOException("Request outside the paired server")
-                val request =
-                    if (credential == null) {
-                        original
-                    } else {
-                        original.newBuilder().header("Authorization", "Bearer $credential").build()
-                    }
-                chain.proceed(request).also {
-                    if (credential != null && it.code == HTTP_UNAUTHORIZED) unauthorized()
-                }
+                if (!sameOrigin(chain.request().url)) throw IOException("Request outside the paired server")
+                chain.proceed(chain.request())
             }.build()
-    }
 
     private class LeafPinTrustManager(
         private val pin: ByteArray,

@@ -11,6 +11,10 @@ info:
     requires it except POST /devices/pairings/redeem, which uses the QR code.
     Missing or invalid credentials there produce a 401 Problem response.
     Tailcat authenticates by node key and the private admin socket by OS access.
+    A device paired over tailcat waits for an admin's approval. Until then,
+    every operation except redeem returns 403 with the problem type
+    https://github.com/ensignenterprises/enzign-audio/problems/device-pending-approval
+    on both transports.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -476,16 +480,38 @@ paths:
           description: The device was revoked.
         "403": {$ref: "#/components/responses/DeviceProblem"}
         "404": {$ref: "#/components/responses/DeviceProblem"}
+  /devices/{deviceId}/approval:
+    post:
+      operationId: approveDevice
+      tags: [devices]
+      summary: Approve a pending device
+      description: |
+        Requires an admin. Lets a device paired over tailcat use the server.
+        Approving an approved device succeeds. To dismiss a pending device,
+        revoke it.
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The device is approved.
+        "403": {$ref: "#/components/responses/DeviceProblem"}
+        "404": {$ref: "#/components/responses/DeviceProblem"}
   /devices/pairings:
     post:
       operationId: createPairing
       tags: [devices]
       summary: Create a single-use pairing code
       description: |
-        Requires an admin. Creates a code valid for five minutes. With remote
-        access enabled, it starts tailcat on demand unless homeOnly is true.
-        Home-only codes are redeemed over pinned HTTPS. Show link as a QR
-        code; the app redeems it once.
+        Requires an admin. Creates a code valid for five minutes, or for
+        validMinutes when pairing over tailcat. With remote access enabled,
+        it starts tailcat on demand unless homeOnly is true. Home-only codes
+        are redeemed over pinned HTTPS. Show link as a QR code or share it
+        privately; the app redeems it once. A device paired over tailcat
+        waits for approval (approveDevice).
       requestBody:
         required: true
         content:
@@ -1021,6 +1047,21 @@ components:
         name: {$ref: "#/components/schemas/DeviceName"}
         profileId: {type: string}
         pairedAt: {type: string, format: date-time}
+        status: {$ref: "#/components/schemas/DeviceStatus"}
+        fingerprint: {$ref: "#/components/schemas/DeviceFingerprint"}
+    DeviceStatus:
+      type: string
+      enum: [approved, pending]
+      description: |
+        pending until an admin approves a device paired over tailcat. A
+        pending device that is not approved within 24 hours is removed.
+        Servers always send it; older servers omit it, which means approved.
+    DeviceFingerprint:
+      type: string
+      description: |
+        Short code derived from the device's tailcat key, shown by the app
+        and the server so an admin can match a pending device to a phone.
+        Present for devices paired over tailcat.
     DeviceList:
       type: object
       required: [items]
@@ -1038,6 +1079,13 @@ components:
         homeOnly:
           type: boolean
           description: Create a LAN-only pairing without starting tailcat. Always used if remote access is off.
+        validMinutes:
+          type: integer
+          minimum: 5
+          maximum: 1440
+          description: |
+            How long a tailcat code stays valid. Defaults to 5. Home-only
+            codes always last five minutes and reject other values.
     Pairing:
       type: object
       required: [link, address, code, expiresAt]
@@ -1074,6 +1122,8 @@ components:
       properties:
         deviceId: {type: string}
         profileId: {type: string}
+        status: {$ref: "#/components/schemas/DeviceStatus"}
+        fingerprint: {$ref: "#/components/schemas/DeviceFingerprint"}
         serverAddress:
           type: string
           description: Main tailcat address, or the LAN HTTPS origin for a home-only device.

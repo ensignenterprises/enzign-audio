@@ -22,8 +22,10 @@ import (
 )
 
 const (
-	// PairingTTL is how long a pairing code stays valid (ADR 0006).
+	// PairingTTL is how long a pairing code stays valid by default (ADR 0006).
 	PairingTTL = 5 * time.Minute
+	// MaxRemotePairingTTL caps a tailcat code's lifetime (ADR 0015).
+	MaxRemotePairingTTL = 24 * time.Hour
 	// maxPairings caps active codes across both transports.
 	maxPairings = 3
 	// maxCodeFailures closes a pairing address after this many wrong codes.
@@ -68,13 +70,22 @@ type session struct {
 	http     *http.Server
 }
 
-// CreatePairing opens a pairing for profileName. Home-only pairings use
-// the HTTPS listener and leave remote access alone. It requires an admin.
-func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnly bool) (Pairing, error) {
+// CreatePairing opens a pairing for profileName, valid for validFor (zero
+// means PairingTTL). Home-only pairings use the HTTPS listener and leave
+// remote access alone; their devices are approved on redemption. A device
+// paired over tailcat waits for approval, so its code may last up to
+// MaxRemotePairingTTL. It requires an admin.
+func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnly bool, validFor time.Duration) (Pairing, error) {
 	if err := requireAdmin(ctx); err != nil {
 		return Pairing{}, err
 	}
 	homeOnly = homeOnly || !s.opts.Enabled
+	switch {
+	case validFor == 0:
+		validFor = PairingTTL
+	case homeOnly && validFor != PairingTTL, validFor < PairingTTL, validFor > MaxRemotePairingTTL:
+		return Pairing{}, ErrInvalidLifetime
+	}
 	if homeOnly && s.lan.address == "" {
 		return Pairing{}, ErrLANUnavailable
 	}
@@ -82,7 +93,7 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnl
 	if err != nil {
 		return Pairing{}, err
 	}
-	sess := &session{code: newCode(), profileID: profileID, expires: time.Now().Add(PairingTTL)}
+	sess := &session{code: newCode(), profileID: profileID, expires: time.Now().Add(validFor)}
 	if homeOnly {
 		sess.lanID = rand.Text()
 	}
@@ -193,6 +204,7 @@ func addrOf(remote string) net.Addr {
 
 // Redeem binds a device to the code's profile. Its first correct use
 // consumes the code and returns the credentials for the enabled transports.
+// A device redeeming over tailcat waits for an admin's approval.
 func (s *Service) Redeem(ctx context.Context, code, deviceName, pairingID string) (PairedDevice, error) {
 	pr, ok := ctx.Value(pairingContext{}).(pairingRequest)
 	if !ok {
@@ -233,14 +245,14 @@ func (s *Service) Redeem(ctx context.Context, code, deviceName, pairingID string
 	if pr.sess.lanID != "" || s.lan.nonLoopback {
 		lan, digest = s.lan.newCredential()
 	}
-	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name, digest)
+	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name, digest, pr.sess.lanID != "")
 	if errors.Is(err, ErrProfileNotFound) {
 		return PairedDevice{}, ErrInvalidCode // the code's profile was deleted
 	}
 	if err != nil {
 		return PairedDevice{}, err
 	}
-	s.log.Info("device paired", "device", dev.ID, "profile", dev.ProfileID)
+	s.log.Info("device paired", "device", dev.ID, "profile", dev.ProfileID, "approved", dev.Approved)
 	return PairedDevice{Device: dev, ServerAddress: address, LAN: lan}, nil
 }
 

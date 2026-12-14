@@ -14,20 +14,15 @@ import com.ensignenterprises.audio.api.models.LibraryBook
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryChapter
 import com.ensignenterprises.audio.api.models.LibraryTrack
-import com.ensignenterprises.audio.connection.PinnedServer
+import com.ensignenterprises.audio.connection.PairedOrigin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Base64
 
 @OptIn(UnstableApi::class)
 class PlaybackQueueTest {
-    private val server =
-        PinnedServer(
-            address = "https://127.0.0.1:8443",
-            pin = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32)),
-        )
+    private val server = PairedOrigin
 
     @Test
     fun bookResumesAtPartOffsetAndKeepsChaptersAfterMediaSessionSerialization() =
@@ -57,7 +52,7 @@ class PlaybackQueueTest {
             assertTrue(player.playRequested)
 
             val item = player.items.first()
-            assertEquals("https://127.0.0.1:8443/api/v1/media/first", item.requestMetadata.mediaUri.toString())
+            assertEquals("https://paired-server.invalid/api/v1/media/first", item.requestMetadata.mediaUri.toString())
             assertEquals("Test book", item.mediaMetadata.albumTitle)
             assertEquals("book", item.mediaMetadata.extras?.getString(BOOK_ID))
             assertEquals("Test author", item.mediaMetadata.artist)

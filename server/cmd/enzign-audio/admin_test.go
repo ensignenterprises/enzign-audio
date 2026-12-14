@@ -72,8 +72,15 @@ func TestAdminCommands(t *testing.T) {
 	if _, err := admin(dataDir, "revoke", "missing"); err == nil || !strings.Contains(err.Error(), "device not found") {
 		t.Fatalf("revoke unknown device: %v", err)
 	}
+	if _, err := admin(dataDir, "approve", "missing"); err == nil || !strings.Contains(err.Error(), "device not found") {
+		t.Fatalf("approve unknown device: %v", err)
+	}
+	if _, err := admin(dataDir, "pair", "Owner", "-valid", "1h"); err == nil ||
+		!strings.Contains(err.Error(), "home-only codes last 5") {
+		t.Fatalf("long code with remote access off: %v", err)
+	}
 	for _, args := range [][]string{
-		{"pair"}, {"pair", "a", "b"}, {"revoke"}, {"devices", "extra"},
+		{"pair"}, {"pair", "a", "b"}, {"revoke"}, {"approve"}, {"devices", "extra"}, {"pair", "Owner", "-valid", "90s"},
 		{"add-profile"}, {"rename-profile", "a"}, {"delete-profile"}, {"profiles", "extra"},
 	} {
 		if _, err := admin(dataDir, args...); err == nil || !strings.Contains(err.Error(), "usage:") {

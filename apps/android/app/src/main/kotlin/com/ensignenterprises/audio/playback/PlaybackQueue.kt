@@ -10,12 +10,12 @@ import androidx.media3.common.Timeline
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryTrack
-import com.ensignenterprises.audio.connection.PinnedServer
+import com.ensignenterprises.audio.connection.PairedOrigin
 
 internal fun Player.playAlbum(
     detail: LibraryAlbumDetail,
     index: Int,
-    server: PinnedServer,
+    server: PairedOrigin,
 ) {
     val album = detail.album
     val items =
@@ -39,7 +39,7 @@ internal fun Player.playAlbum(
 internal fun Player.playTracks(
     tracks: List<LibraryTrack>,
     index: Int,
-    server: PinnedServer,
+    server: PairedOrigin,
     shuffle: Boolean = false,
 ) {
     require(index in tracks.indices)
@@ -63,7 +63,7 @@ internal fun Player.playTracks(
 internal fun Player.playBook(
     detail: LibraryBookDetail,
     index: Int,
-    server: PinnedServer,
+    server: PairedOrigin,
     positionMs: Long = 0L,
 ) {
     require(index in detail.parts.indices)
@@ -86,7 +86,7 @@ internal fun Player.playBook(
 }
 
 private fun LibraryTrack.queueItem(
-    server: PinnedServer,
+    server: PairedOrigin,
     metadata: MediaMetadata.Builder.() -> Unit,
 ): MediaItem =
     MediaItem

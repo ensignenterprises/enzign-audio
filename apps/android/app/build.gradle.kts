@@ -81,6 +81,23 @@ ktlint {
     }
 }
 
+// The tailcat bridge (transport/, ADR 0015) built for Android with gomobile.
+// Needs Go from mise.toml; the NDK comes from the SDK Gradle uses.
+val repoRoot = rootProject.file("../..")
+val transportAar = layout.buildDirectory.file("transport/transport.aar")
+val buildTransport by tasks.registering(Exec::class) {
+    description = "Builds the tailcat bridge AAR with gomobile"
+    inputs.files(
+        fileTree(repoRoot.resolve("transport")) { include("**/*.go", "go.mod", "go.sum") },
+        repoRoot.resolve("tools/build-transport.sh"),
+    )
+    outputs.file(transportAar)
+    workingDir = repoRoot
+    val sdk = androidComponents.sdkComponents.sdkDirectory
+    doFirst { environment("ANDROID_HOME", sdk.get().asFile.absolutePath) }
+    commandLine("bash", "tools/build-transport.sh", transportAar.get().asFile.absolutePath)
+}
+
 tasks.withType<Test>().configureEach {
     val mediaFixture = rootProject.file("../../out/fixtures/tagged.wav")
     inputs.file(mediaFixture)
@@ -88,6 +105,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation(files(transportAar).builtBy(buildTransport))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

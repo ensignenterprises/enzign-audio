@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.pairing
 
-import com.ensignenterprises.audio.api.models.LANConnection
+import com.ensignenterprises.audio.connection.NoTunnels
+import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -32,7 +33,7 @@ class HomePairingTest {
                 first.pair(server.qr(), "Fixture Phone")
 
                 assertRedemption(server)
-                assertEquals(server.record, store.record)
+                assertEquals(PairingRecord(lan = server.record), store.record)
 
                 val restored = readyRepository(store, this)
                 val connection = requireNotNull(restored.connection)
@@ -78,7 +79,7 @@ class HomePairingTest {
                 assertNull(store.record)
                 server.enqueuePairingResponse()
                 restored.pair(server.qr(), "Fixture Phone")
-                assertEquals(server.record, store.record)
+                assertEquals(PairingRecord(lan = server.record), store.record)
             }
         }
 
@@ -105,10 +106,10 @@ class HomePairingTest {
                 val store = MemoryCredentials()
                 val repository = readyRepository(store, this)
                 assertThrows(IllegalArgumentException::class.java) {
-                    HomePairingCode.parse(server.qr().replace("%3A%2F%2F127.0.0.1", "%3A%2F%2Fexample.invalid"))
+                    PairingCode.parse(server.qr().replace("%3A%2F%2F127.0.0.1", "%3A%2F%2Fexample.invalid"))
                 }
                 assertThrows(IllegalArgumentException::class.java) {
-                    HomePairingCode.parse(server.qr() + "&id=duplicate")
+                    PairingCode.parse(server.qr() + "&id=duplicate")
                 }
 
                 server.enqueuePairingResponse(issuedAddress = "https://127.0.0.2")
@@ -132,7 +133,7 @@ class HomePairingTest {
                 }.cancelAndJoin()
 
                 withTimeout(5_000) { repository.state.first { it is PairingState.Connected } }
-                assertEquals(server.record, store.record)
+                assertEquals(PairingRecord(lan = server.record), store.record)
             }
         }
 
@@ -151,7 +152,7 @@ class HomePairingTest {
                 actions.forget(connection)
                 withTimeout(5_000) { actions.progress.first { it.forgetFailed } }
                 assertSame(connection, repository.connection)
-                assertEquals(server.record, store.record)
+                assertEquals(PairingRecord(lan = server.record), store.record)
 
                 store.failClear = false
                 actions.forget(connection)
@@ -175,34 +176,7 @@ class HomePairingTest {
         store: MemoryCredentials,
         scope: CoroutineScope,
     ): PairingRepository =
-        PairingRepository(store, scope).also { repository ->
+        PairingRepository(store, scope, NoTunnels).also { repository ->
             withTimeout(5_000) { repository.state.first { it != PairingState.Restoring } }
         }
-
-    private class MemoryCredentials : CredentialStore {
-        var failClear = false
-        var record: LANConnection? = null
-            private set
-
-        override fun read() = record
-
-        override fun write(record: LANConnection) {
-            this.record = record
-        }
-
-        override fun clear() {
-            if (failClear) throw IOException("Synthetic storage failure")
-            record = null
-        }
-    }
-}
-
-private suspend inline fun <reified T : Exception> suspendFailure(block: () -> Unit): T {
-    try {
-        block()
-    } catch (error: Exception) {
-        if (error is T) return error
-        throw error
-    }
-    error("Expected ${T::class.java.simpleName}")
 }

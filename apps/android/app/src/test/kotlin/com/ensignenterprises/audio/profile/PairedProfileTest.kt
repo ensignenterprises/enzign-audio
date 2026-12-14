@@ -2,6 +2,8 @@ package com.ensignenterprises.audio.profile
 
 import com.ensignenterprises.audio.api.models.ProfileRole
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.connection.NoTunnels
+import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -12,7 +14,8 @@ class PairedProfileTest {
     @Test
     fun readsTheProfileThisDeviceActsFor() {
         SyntheticHttpsServer().use { server ->
-            val connection = DeviceConnection(server.record) { error("Unexpected revocation") }
+            val connection =
+                DeviceConnection(PairingRecord(lan = server.record), NoTunnels) { error("Unexpected revocation") }
             server.enqueue(
                 MockResponse().setHeader("Content-Type", "application/json").setBody(
                     """

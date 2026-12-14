@@ -14,7 +14,7 @@ class PlaybackTransportTest {
     @Test
     fun originalAudioAndSeekRangesUseThePairedTransport() {
         SyntheticHttpsServer().use { server ->
-            val connection = DeviceConnection(server.record) { error("Unexpected revocation") }
+            val connection = homeConnection(server)
             val media = connection.server.mediaUrl("/api/v1/media/fixture-track?variant=original")
             val fixture = File(requireNotNull(System.getProperty("enzign.fixture.wav"))).readBytes()
             val seekOffset = 8192
@@ -56,7 +56,7 @@ class PlaybackTransportTest {
     fun mediaRedirectAndOffOriginUrlNeverReceiveCredentials() {
         SyntheticHttpsServer().use { server ->
             SyntheticHttpsServer().use { other ->
-                val connection = DeviceConnection(server.record) { error("Unexpected revocation") }
+                val connection = homeConnection(server)
                 val redirected = "${other.address}/audio"
                 assertThrows(IllegalArgumentException::class.java) { connection.server.mediaUrl(redirected) }
                 assertThrows(IllegalArgumentException::class.java) { connection.server.mediaUrl("//127.0.0.1/audio") }
@@ -77,3 +77,6 @@ class PlaybackTransportTest {
         }
     }
 }
+
+private fun homeConnection(server: SyntheticHttpsServer) =
+    DeviceConnection(PairingRecord(lan = server.record), NoTunnels) { error("Unexpected revocation") }
