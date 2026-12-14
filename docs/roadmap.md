@@ -71,12 +71,22 @@ Then:
 - [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI
 
 ## M5: Port Local Audio features
-- [ ] Playlists, favorites, shuffle by library/album/playlist/folder
-- [ ] Spoken media: progress, chapters, bookmarks
+Reach parity with Local Audio, then move the owner's household over. The
+feature parity table, proposed cuts, data mapping and PR order are in
+[ADR 0013](decisions/0013-migrate-from-local-audio.md) (proposed).
+
+- [ ] Member profiles: API, admin commands and pairing per person
+- [ ] Favorites, playlists, progress and recents stored per profile on the server
+- [ ] Spoken media: bookmarks, series order, author pages
+- [ ] Player: repeat, queue editing, sleep timer, queue resume on another device
+- [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
+- [ ] Real cover art, loudness levelling
+- [ ] Library admin: scan interval, metadata and cover overrides, duplicate report (import proposals are a proposed cut, see ADR 0013)
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
 - [ ] Server-backed ebooks, EPUB reading, narration and pronunciation overrides
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
-- [ ] Import proposals, duplicates, local artwork
+- [ ] Local Audio importer: track matching, unmatched report, dry run
+- [ ] NAS install files and runbook
 - [ ] Migrate the owner's NAS from Local Audio, then retire Local Audio
 
 ## M6: Bridges

@@ -1,0 +1,225 @@
+# 0013. Migrate households from Local Audio
+
+Status: Proposed
+Date: 2026-12-14
+
+## Context
+Local Audio is the server Enzign Archive replaces (roadmap M5). The owner's
+household runs it on a NAS, and moving must not lose anyone's account,
+favorites, playlists or listening progress. The owner runs the move with
+one command on the server machine. This record inventories Local Audio's features
+and proposes what to keep, improve or cut. It maps Local Audio's per-person
+data onto Enzign Archive, decides how sign-in and tracks carry over, and
+lists what we must build first. Facts below come from Local Audio's
+`master` branch (migrations 00001–00022).
+
+### Local Audio at runtime
+| Item | Value |
+| --- | --- |
+| Install | `scripts/nas-setup.sh`: a 10-stage wizard on the owner's PC. It builds the image, copies it over SSH, and runs `scripts/nas-install.sh` (sudo) on the NAS. That script makes the folders, loads the images and runs `docker compose up`. `scripts/nas-update.sh` handles later updates. |
+| Containers | Compose project `local-audio`: `app` (Go, read-only rootfs, internal network only) and `proxy` (Caddy), published on `LAN_IP:APP_PORT` (default 4533). |
+| Database | SQLite (modernc, goose migrations) at `<APP_DATA>/app.db`, mounted at `/data`. Default `APP_DATA` is `/volume1/docker/local-audio/data`. |
+| Library roots | `MEDIA_ROOT` mounted read-only at `/media`. Optional `LOCAL_AUDIO_MEDIA_ROOTS` (`name\|path\|mode\|watch\|kind;…`, container paths), plus `/stories` and `/incoming`. Each root is a `library_root` row (`id`, `path`, `kind`). |
+| Track identity | `asset(root_id, rel_path)` with random IDs. `asset_hash` holds a whole-file SHA-256 (`file_sha256_v1`). Per-person rows point at **logical** IDs: `recording`, `release`, `spoken_edition`, plus `book` for ebooks. |
+
+### Accounts and sign-in
+| Local Audio | Detail |
+| --- | --- |
+| `app_user.role` | `admin`, `listener` (household member, password set once at first sign-in) or `guest` (throwaway, deleted after 12 h). |
+| Passwords | Argon2id (`golang.org/x/crypto/argon2.IDKey`). 16-byte random salt and the raw 32-byte hash are stored as BLOBs, with per-row `argon2_time/memory/threads/keylen` (current values 1, 64 MiB, 4, 32). `password_registered=0` means a listener who never set a password; that row's hash is random filler. `must_change_password` flags weak passwords. |
+| Sessions | Cookie token. `session` stores its hash, a CSRF token and a 30-day expiry. |
+| Enzign Archive | No passwords at all. A device pairs to a profile by QR (ADR 0006, ADR 0012), and roles are `admin` and `member`. |
+
+## Decision
+
+### Sign-in: don't carry passwords
+Old hashes could be verified (the parameters are stored per row and the
+library is one we already use), but Enzign Archive has no password sign-in
+to verify them against. Adding one only for migration would build a second
+authentication surface for a one-time event. So:
+
+- The migration creates one **profile** per `admin` and `listener` account,
+  with the same display name and role (`listener` → `member`). Guests and
+  their data are skipped.
+- Password hashes, salts and sessions are **not copied**.
+- At the end, the script prints how to pair each person, using
+  `enzign-audio pair <name>` over the admin socket. Each person scans their
+  QR once on their phone, and their history is already there. That is the
+  same effort as signing in once.
+
+### Data mapping
+Keys: `user_id` → new `profile_id`. Media IDs → Enzign track, album or book
+IDs through track matching (below).
+
+| Local Audio table | Fields that matter | Enzign Archive target | Status |
+| --- | --- | --- | --- |
+| `app_user` | `username`, `role`, `theme`, `created_at_ms` | `profiles` (`display_name`, `role`, `created_at_ms`). Theme → app setting. | Profiles exist. Member creation needs an API (build plan 1). |
+| `favorite` | `media_kind` ∈ recording/release/spoken_edition, `created_at_ms` | favorites per profile: track, album, book | Missing (build plan 2) |
+| `playlist`, `playlist_item` | owner `user_id`, `name`, `ordinal` (dense, unique), `media_kind` | playlists owned by a profile, ordered items. Local Audio has no sharing. | Missing (build plan 3) |
+| `playback_progress` | `position_ms`, `duration_ms`, `state`, `playback_rate`, `hidden`, `finished_at_ms`, `updated_at_ms` | progress per profile and track or book. A spoken edition's global position becomes (track, offset) through `edition_asset.global_start_ms`. | Missing (build plan 4) |
+| `bookmark` | `position_ms`, `label`, `note` | spoken bookmarks, mapped the same way as progress | Missing (build plan 5) |
+| `play_history` | one row per item, `played_at_ms` (latest play only, no counts) | recents per profile | Missing (build plan 4) |
+| `play_queue` | `items_json` (kind, id, …), `idx`, `position_ms` | Not migrated: a queue is short-lived and the apps rebuild it. | Skip |
+| `book`, `book_revision`, `book_progress`, `book_annotation`, `narration*`, `voice` | Ebooks are stored **inside** the database (content BLOBs), with word-based progress and highlights | Exported to an archive file next to the new database, imported when server-side ebooks land (M5). | Deferred |
+| `learn_attempt`, `learn_settings` | music-practice history | Exported to the same archive only; no target feature yet. | Deferred |
+| `lyrics`, `sound_analysis` | worker output keyed by asset | Not migrated; workers recompute it. | Skip |
+| `guest_block`, `account_access_request`, `user_edit`, organizer tables | admin and library state | Not migrated. Optional report of `user_edit` overrides. | Skip |
+
+### Track matching
+1. **Roots.** Turn each old `library_root.path` (container path) into a host
+   path with the old Compose mounts (`/media` → `MEDIA_ROOT`,
+   `/stories` → `STORIES_ROOT`). The owner configures Enzign Archive with
+   the same host folders (`ENZIGN_AUDIO_LIBRARY`, `music=` or `spoken=`).
+2. **Path match.** Old `root + rel_path` → absolute path → the Enzign
+   `library_tracks` row whose root contains it, with `relative_path` under
+   that root. This covers nested roots (a Stories folder inside Music).
+3. **Fallback, content.** For assets that don't match by path, look up the
+   old `asset_hash` SHA-256. Hash only Enzign tracks of the same
+   `size_bytes` that nothing else matched, and take a unique hit.
+4. **Fallback, tags.** Same normalized title, artist and album, with
+   duration within 2 s, and a single candidate only.
+5. **Logical items.** A `recording` maps through its preferred
+   `recording_asset`. A `release` maps to the Enzign album that holds most
+   of its matched tracks. A `spoken_edition` maps to the Enzign book that
+   holds its `edition_asset` files.
+
+**Unmatched report** (`unmatched.csv` in the run folder, local only): owner
+profile, kind (favorite, playlist item, progress or bookmark), old media
+kind and ID, old root name and `rel_path`, title, and the strategy tried.
+Playlist items that don't match are dropped, and the list keeps its order.
+
+### How it runs
+- One command on the server machine:
+  `enzign-audio import-local-audio --from <APP_DATA>/app.db` (name to be
+  settled). Enzign Archive's server must be stopped and its library scanned.
+- It opens the old database **read-only**, after copying it with SQLite's
+  backup API so the old server can keep running. Local Audio is never
+  modified, so going back means starting the old container again.
+- On the new side it uses the normal snapshot and restore path. All
+  imported data goes in one transaction, so a failure leaves nothing
+  behind. It refuses a second run unless given `--replace`.
+- `--dry-run` prints the counts and the unmatched report without writing.
+
+### Feature parity
+Local Audio's capabilities, taken from its API routes and web UI, compared
+with Enzign Archive's server and Android app on `main`. Parity means the
+same capability in a native app, not the same screens. **Every verdict is a
+proposal for the owner to decide.** Anything that holds household data
+that must carry over is never `cut`, even when its UI is redone.
+
+Today: **has**, **partial** or **missing**.
+
+| Area | Local Audio feature | Today | Proposed verdict | Reason |
+| --- | --- | --- | --- | --- |
+| Accounts | Admin and listener accounts | partial: profiles have no API | keep | Every person keeps their own data (member role). |
+| Accounts | Password sign-in, sessions, CSRF, backoff | has, better: QR pairing | improve | Pairing replaces passwords and works away from home. |
+| Accounts | Invites, access requests, recovery codes | partial: admin `pair` command | improve | A new pairing QR replaces invites and resets. |
+| Accounts | Profile list and delete | partial: no API | keep | Admins need it. |
+| Accounts | Guest mode and guest blocks | missing | cut | Throwaway accounts with no data to keep. A short-lived pairing covers visitors. |
+| Settings | Theme per person (light, dark, warm) | missing | improve | Follow the system theme, with an optional warm theme. |
+| Browse | Albums, artists, spoken books, search | has | keep | Already there. |
+| Browse | Track list, filters on long lists | partial | keep | Large libraries need filter and sort. |
+| Browse | Music folder browse | missing | keep | Messy libraries are easiest to browse by folder. The roadmap's "shuffle by folder" needs it. |
+| Browse | Authors and narrators (people), series order | partial: books grouped, no series order | improve | Series in order, author pages. |
+| Browse | Similar songs, style categories (sound worker) | missing | cut | Needs a PC worker. Quality is unverified and it is rarely used. |
+| Artwork | Embedded and sidecar covers, placeholders | partial: titles drawn on the device | improve | Serve real covers and keep generated ones as fallback. |
+| Playback | Range streaming, AAC transcode | has | keep | Already there. |
+| Playback | Transcode cache cap, prewarm | partial | keep | Needed for long ALAC or WMA files on phones. |
+| Playback | Loudness levelling (EBU R128) | missing | keep | Mixed libraries jump in volume. |
+| Playback | Queue: play next, add, edit | partial | keep | Basic control. |
+| Playback | Shuffle | has | keep | Already there. |
+| Playback | Repeat (off, all, one) | missing | keep | Basic control. |
+| Playback | Speed | has | keep | Already there. |
+| Playback | Skip −15 / +30 s for spoken audio | has | keep | Already there. |
+| Playback | Sleep timer (minutes, end of chapter) | missing | keep | Widely used for bedtime stories. |
+| Playback | Lock screen and media keys | has (Media3) | keep | Already there. |
+| Playback | Queue saved on the server, resumed on another device | missing | improve | Continue on another device, from a native app. |
+| Playback | Next-song preload | partial: ExoPlayer | keep | Check gapless playback on real albums. |
+| Playback | Keyboard shortcuts | n/a | cut | Web-only. The desktop app gets native media keys. |
+| Your data | Favorites (song, album, story) | partial: on the device only | improve | Store on the server so they survive a new phone. Migrated. |
+| Your data | Playlists (create, add, remove, delete, play all) | missing | improve | Add reorder. Migrated. |
+| Your data | Spoken progress, finished, hidden | partial: on the device only | improve | Sync on the server across devices. Migrated. |
+| Your data | Spoken bookmarks with label and note | missing | keep | Migrated. |
+| Your data | Recents (play history) | missing | keep | Home screen "continue". Migrated. |
+| Books | Upload and read TXT, EPUB, PDF in the browser | partial: TXT on the device only | improve | Books stored on the server, native EPUB reader (roadmap M5). |
+| Books | Reader progress, bookmarks, highlights, notes | partial: on the device only | keep | Migrated from the export archive. |
+| Books | GPU narration jobs, read-along sync | missing | keep | Core of the vision ("ebooks with narration"). |
+| Books | Pronunciation overrides | missing | keep | On the roadmap. Needed for narration of names. |
+| Books | Live narration (Kokoro on the NAS, device voices as fallback) | missing | improve | On-device text-to-speech first, a server voice as an option. |
+| Books | Voice Lab: custom cloned voices | missing | cut | Complex, raises consent questions, one person uses it. Revisit after narration ships. |
+| Lyrics | Karaoke lyrics from a GPU worker | missing | keep | In the vision. Rebuilt on the worker protocol (ADR 0008). |
+| Workers | Send to PC, PC jobs and runners pages | missing | improve | Workers pull jobs themselves (ADR 0008). Admins see status only. |
+| Admin | Scan now, scan interval, scan status | partial: startup scan and API | keep | Needed for new music. |
+| Admin | Edit metadata and covers (stored as overrides) | missing | keep | Fixes bad tags without writing to files. |
+| Admin | Organizer: import proposals, quarantine, file moves | missing | cut | Writing into the library is the riskiest code. Owners can organize files themselves. |
+| Admin | Duplicate report (SHA-256) | missing | keep | Report only. |
+| Admin | Privacy diagnostics page | partial: CI outbound test | cut | The server makes no outbound calls by design, and CI proves it. |
+| Admin | AI Lab benchmark | n/a | cut | Development tool, not a product feature. |
+| Learn | Learn Music lessons, practice history | missing | keep (data only) | Saved in the export archive. Rebuilding it is an open question. |
+| Ops | Live updates over SSE | n/a | cut | Native apps refresh on demand. Scan progress already polls. |
+| Ops | Health, request log, pre-migration backups | has | keep | Already there. |
+| Ops | NAS install wizard and updates | missing | improve | Signed, staged updates (ADR 0007). Needs `deploy/`. |
+| Reach | Home network only | has, better: tailcat | keep | Works away from home. |
+
+### Build plan
+Only `keep` and `improve` items, ordered so the household can switch once
+the last PR before the import lands. Each item is one draft PR unless it
+says otherwise. Size: S < 300 lines, M 300–1,000, L > 1,000 (handwritten,
+tests included).
+
+| # | PR | Size |
+| --- | --- | --- |
+| 1 | Member profiles: contract, admin socket commands, pairing a member's device, profile list and delete | M |
+| 2 | Favorites stored on the server (track, album, book). Android moves its local favorites over. | M |
+| 3 | Playlists: create, rename, delete, add, remove, reorder, play and shuffle | L |
+| 4 | Progress on the server (position, rate, finished, hidden) and recents. Android syncs and adds "continue". | L |
+| 5 | Spoken bookmarks, series order, author pages | M |
+| 6 | Player: repeat, queue editing, sleep timer (minutes and end of chapter), queue resume on another device | M |
+| 7 | Browse: track list, folder browse, shuffle by library, album, playlist or folder, sort and filter, theme setting | M |
+| 8 | Covers: serve embedded and sidecar art, with generated fallback | M |
+| 9 | Loudness levelling: measure during scans, apply gain in the player | M |
+| 10 | Library admin: scan interval and status in the app, metadata and cover overrides, duplicate report, transcode cache cap | M |
+| 11 | Worker protocol (`api/worker/`) and worker status for admins | L |
+| 12 | Lyrics and karaoke with the first GPU worker | L |
+| 13 | Server-side ebooks: import TXT, EPUB and PDF, native reader, progress and annotations synced | L, two PRs |
+| 14 | Narration: GPU jobs, read-along sync, pronunciation overrides, on-device live narration | L, two PRs |
+| 15 | Importer, part 1: read-only Local Audio reader (synthetic fixture databases) and track matcher with the unmatched report | M |
+| 16 | Importer, part 2: `import-local-audio` with dry run, one transaction, refusal to rerun, and loading the export archive into ebooks | M |
+| 17 | NAS install files (`deploy/`, Compose for UGOS) and a runbook in `architecture.md` | M |
+| — | Cutover: dry run, import, pair each person, keep Local Audio stopped but intact for 30 days, then retire it | owner |
+
+PRs 1–4 come first because every later screen and the importer depend on
+them. PRs 11–14 are the long pole. If the owner accepts deferring ebooks or
+lyrics until after the switch, PRs 15–17 can follow PR 10 directly.
+
+## Consequences
+- Nobody types a password again. Each person scans one QR instead.
+- Per-person features are built for every household, not only for the
+  migration. The importer only fills them.
+- Proposed cuts remove about a third of Local Audio's surface: guest mode,
+  the organizer, similar songs, Voice Lab, AI Lab, privacy diagnostics,
+  keyboard shortcuts and SSE. None of them holds data that has to carry over.
+- Ebooks and learn-music history wait for their features, so the archive
+  file must be kept until then.
+- The importer must follow Local Audio's schema as of migration 00022. A
+  newer source database is refused.
+
+## Open questions for the owner
+1. Is the NAS still on `/volume1/docker/local-audio/data`, with music at
+   `MEDIA_ROOT` and stories via `LOCAL_AUDIO_MEDIA_ROOTS` or `STORIES_ROOT`?
+2. Which accounts are real people? Should the shared listener account
+   (`LOCAL_AUDIO_LISTENER_USER`, for example "Family") become one profile,
+   or be merged into someone's?
+3. Do ebooks in Local Audio (reader progress, highlights, narrations) need
+   to carry over before you retire it, or can they wait for M5 ebooks?
+4. Will Enzign Archive run in Docker on the NAS, like Local Audio, or as a
+   native binary?
+5. Keep Local Audio running in parallel for a while, or switch in one
+   evening?
+6. Do you accept the proposed cuts (guest mode, the file-moving organizer,
+   similar songs and style categories, Voice Lab, AI Lab, privacy
+   diagnostics page, keyboard shortcuts, SSE live updates)?
+7. Must ebooks with narration and lyrics reach parity before the switch, or
+   may they follow it? That decides whether PRs 11–14 block the cutover.
+8. Is Learn Music wanted in Enzign Archive, or should its history only be
+   kept in the export archive?
