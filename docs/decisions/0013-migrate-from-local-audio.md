@@ -1,6 +1,6 @@
 # 0013. Migrate households from Local Audio
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-14
 
 ## Context
@@ -70,8 +70,11 @@ IDs through track matching (below).
 ### Track matching
 1. **Roots.** Turn each old `library_root.path` (container path) into a host
    path with the old Compose mounts (`/media` → `MEDIA_ROOT`,
-   `/stories` → `STORIES_ROOT`). The owner configures Enzign Archive with
-   the same host folders (`ENZIGN_AUDIO_LIBRARY`, `music=` or `spoken=`).
+   `/stories` → `STORIES_ROOT`). The owner's NAS keeps one library share
+   with a folder per kind (music, stories, books). The importer reads how
+   Local Audio classified each top-level folder (its assets' music or
+   spoken kind) and prints the matching `ENZIGN_AUDIO_LIBRARY` lines
+   (`music=` or `spoken=`), so the owner doesn't sort folders by hand.
 2. **Path match.** Old `root + rel_path` → absolute path → the Enzign
    `library_tracks` row whose root contains it, with `relative_path` under
    that root. This covers nested roots (a Stories folder inside Music).
@@ -91,15 +94,19 @@ kind and ID, old root name and `rel_path`, title, and the strategy tried.
 Playlist items that don't match are dropped, and the list keeps its order.
 
 ### How it runs
-- Enzign Archive runs in **Docker on the same NAS**, next to Local Audio,
-  with its own Compose project, data folder and port. Both mount the
-  library read-only.
+- Enzign Archive runs in **Docker on the same NAS**, with its own Compose
+  project and data folder, on Local Audio's port (4533). The two don't run
+  at the same time. Both mount the library read-only.
 - One command inside the Enzign Archive container:
   `enzign-audio import-local-audio --from <path>/app.db` (name to be
   settled), with Local Audio's data folder mounted read-only. Enzign
   Archive's server must be stopped and its library scanned.
+- `--people` takes the list of accounts to keep. Other accounts and their
+  data are skipped.
 - It copies the old database with SQLite's backup API and reads only the
-  copy. **It never stops, writes or deletes anything of Local Audio's.**
+  copy. **It never writes or deletes anything of Local Audio's.** The
+  cutover only stops Local Audio's containers (`docker compose stop`), so
+  going back means stopping Enzign Archive and starting them again.
 - On the new side it uses the normal snapshot and restore path. All
   imported data goes in one transaction, so a failure leaves nothing
   behind. It refuses a second run unless given `--replace`, which is only
@@ -248,8 +255,8 @@ included).
 | 10 | Library admin: scan interval and status in the app, metadata and cover overrides, duplicate report, transcode cache cap | M |
 | 11 | Importer, part 1: read-only Local Audio reader (synthetic fixture databases) and track matcher with the unmatched report | M |
 | 12 | Importer, part 2: `import-local-audio` with dry run, one transaction, refusal to rerun, and the export archive (ebooks, voices, learn history) | M |
-| 13 | Docker on the NAS: image, Compose next to Local Audio (own project, port and data folder), runbook in `architecture.md` | M |
-| — | Cutover (owner): dry run, import, pair each person. Local Audio keeps running beside it. Nothing in this plan stops or deletes it. The owner retires it by hand later. | owner |
+| 13 | Docker on the NAS: image, Compose (own project and data folder, port 4533), runbook in `architecture.md` | M |
+| — | Cutover (owner): dry run, stop Local Audio (`stop`, never `down` or delete), import, start Enzign Archive on 4533, pair each person. The owner retires Local Audio's files by hand later. | owner |
 
 **After the switch**
 
@@ -276,17 +283,16 @@ them.
   beyond the export archive.
 - Ebooks, custom voices and learn history wait in the export archive, so
   that file must be kept until their features import it.
-- Listening done in Local Audio after the import is not carried over.
-  People should move to Enzign Archive once it has been imported.
+- Local Audio is stopped before the import, so nothing played in it is
+  left behind.
 - Voice Lab needs model downloads on the person's device, and the desktop
   app for whole books.
 - The importer must follow Local Audio's schema as of migration 00022. A
   newer source database is refused.
 
-## Open questions for the owner
-1. Is the NAS still on `/volume1/docker/local-audio/data`, with music at
-   `MEDIA_ROOT` and stories via `LOCAL_AUDIO_MEDIA_ROOTS` or `STORIES_ROOT`?
-2. Which accounts are real people? Should the shared listener account
-   (`LOCAL_AUDIO_LISTENER_USER`, for example "Family") become one profile,
-   or be merged into someone's?
-3. Which port should Enzign Archive use on the NAS beside Local Audio's 4533?
+## Answers from the owner (2026-12-14)
+- Local Audio's data is still in `/volume1/docker/local-audio/data`.
+- The library is one share with a folder per kind (music, stories, books).
+  The importer derives the roots from Local Audio's own labels.
+- Enzign Archive takes port 4533, and Local Audio is stopped, not run beside it.
+- The owner will send the list of accounts to keep (`--people`).

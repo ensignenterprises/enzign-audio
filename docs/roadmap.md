@@ -73,7 +73,7 @@ Then:
 ## M5: Port Local Audio features
 Reach parity with Local Audio, then move the owner's household over. The
 feature parity table, cuts, data mapping and PR order are in
-[ADR 0013](decisions/0013-migrate-from-local-audio.md) (proposed).
+[ADR 0013](decisions/0013-migrate-from-local-audio.md).
 
 Before the switch:
 - [ ] Member profiles: API, admin commands and pairing per person
@@ -84,8 +84,8 @@ Before the switch:
 - [ ] Real cover art, loudness levelling
 - [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
 - [ ] Local Audio importer: track matching, unmatched report, dry run, export archive
-- [ ] Docker on the NAS next to Local Audio, and a runbook
-- [ ] Switch the household over. Local Audio keeps running until the owner retires it by hand.
+- [ ] Docker on the NAS (port 4533), and a runbook
+- [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
 
 After the switch:
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
