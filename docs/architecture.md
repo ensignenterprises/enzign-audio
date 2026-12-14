@@ -111,8 +111,9 @@ and the reasons in [decisions/](decisions/).
     listener's favorites, playlists (order kept), progress, bookmarks and
     recents to tracks, albums and books, turning a book position into a
     track and offset only when that track belongs to the same book. It prints account names, counts and suggested
-    `ENZIGN_AUDIO_LIBRARY` lines from how Local Audio classified each
-    top-level folder, and writes items it can't carry over to
+    `ENZIGN_AUDIO_LIBRARY` lines from how Local Audio classified its files
+    (one line per root or separately mounted folder, split by top-level
+    folder only when music and spoken files mix), and writes items it can't carry over to
     `unmatched.csv` (mode 0600, cells that look like formulas prefixed with
     `'`). It writes nothing to either database yet.
   - `internal/apiclient` holds the Go client generated from the contract's

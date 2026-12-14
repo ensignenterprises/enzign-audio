@@ -49,7 +49,8 @@ func TestMountForAFolderInsideARootWins(t *testing.T) {
 	for _, r := range p.Roots {
 		roots = append(roots, r.Line())
 	}
-	if want := []string{"music=" + filepath.Join(h.library, "Music"), "spoken=" + stories}; !reflect.DeepEqual(roots, want) {
+	// The rest of /media now holds only music, so it is one folder.
+	if want := []string{"music=" + h.library, "spoken=" + stories}; !reflect.DeepEqual(roots, want) {
 		t.Errorf("suggested roots = %v, want %v", roots, want)
 	}
 }
@@ -91,5 +92,35 @@ func TestSelectPeopleNeverMixesNamesBeyondASCII(t *testing.T) {
 	got, _ := selectPeople(accounts, nil)
 	if !reflect.DeepEqual(got, accounts) {
 		t.Errorf("no names should select everyone, got %+v", got)
+	}
+}
+
+func TestSuggestRoots(t *testing.T) {
+	snap := &snapshot{
+		Roots: []root{{ID: "m", Path: "/media", Kind: "auto"}, {ID: "s", Path: "/talk", Kind: "spoken"}},
+		Assets: []asset{
+			{RootID: "m", RelPath: "Artist A/Album/1.flac", MediaKind: "music"},
+			{RootID: "m", RelPath: "Artist B/Album/1.flac", MediaKind: "music"},
+			{RootID: "m", RelPath: "Artist B/Album/2.flac", MediaKind: "spoken"},
+			{RootID: "s", RelPath: "Kids/one.mp3", MediaKind: "music"},
+			{RootID: "s", RelPath: "Sermons/two.mp3", MediaKind: "spoken"},
+		},
+	}
+	lines := func(mounts []Mount) []string {
+		var out []string
+		for _, r := range suggestRoots(snap, mounts) {
+			out = append(out, r.Line())
+		}
+		return out
+	}
+	// Artist folders of one kind stay one music folder, not one per artist;
+	// a root Local Audio was told is spoken stays spoken.
+	if got, want := lines([]Mount{{From: "/media", To: "/lib"}, {From: "/talk", To: "/t"}}), []string{"music=/lib", "spoken=/t"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("uniform roots = %v, want %v", got, want)
+	}
+	// A nested mount inside a spoken root gets its own line.
+	got := lines([]Mount{{From: "/media", To: "/lib"}, {From: "/talk", To: "/t"}, {From: "/talk/Kids", To: "/kids"}})
+	if want := []string{"spoken=/kids", "music=/lib", "spoken=/t"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("nested mount = %v, want %v", got, want)
 	}
 }

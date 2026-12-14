@@ -1,6 +1,7 @@
 package localaudio
 
 import (
+	"cmp"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -22,51 +23,75 @@ type RootSuggestion struct {
 // Line is the folder as an ENZIGN_AUDIO_LIBRARY line.
 func (r RootSuggestion) Line() string { return r.Kind + "=" + r.Path }
 
-// suggestRoots proposes one root per top-level folder of each Local Audio
-// root, by the kind most of its files have. A root Local Audio was told is
-// spoken stays spoken as a whole.
+// suggestRoots proposes library folders from how Local Audio classified its
+// files. Each Local Audio root, or a folder inside it that has its own
+// mount, becomes one folder when all its files share a kind (or Local Audio
+// was told its kind), and is split by top-level folder only when kinds mix.
 func suggestRoots(snap *snapshot, mounts []Mount) []RootSuggestion {
-	type key struct{ root, folder string }
-	counts := map[key]map[string]int{}
+	type unit struct {
+		fixed   string
+		folders map[string]map[string]int // folder -> kind -> files
+	}
+	units := map[string]*unit{}
+	roots := map[string]root{}
+	for _, r := range snap.Roots {
+		roots[r.ID] = r
+	}
 	for _, a := range snap.Assets {
-		if a.MediaKind != "music" && a.MediaKind != "spoken" {
+		r, ok := roots[a.RootID]
+		if !ok || (a.MediaKind != "music" && a.MediaKind != "spoken") {
 			continue
 		}
-		folder, _, nested := strings.Cut(a.RelPath, "/")
+		full := path.Join(r.Path, a.RelPath)
+		base := path.Clean(r.Path)
+		for _, m := range mounts {
+			if from := path.Clean(m.From); len(from) > len(base) && strings.HasPrefix(full, from+"/") {
+				base = from
+			}
+		}
+		kind, fixed := a.MediaKind, ""
+		if r.Kind == "music" || r.Kind == "spoken" {
+			kind, fixed = r.Kind, r.Kind
+		}
+		folder, _, nested := strings.Cut(strings.TrimPrefix(full, base+"/"), "/")
 		if !nested {
 			folder = ""
 		}
-		k := key{a.RootID, folder}
-		if counts[k] == nil {
-			counts[k] = map[string]int{}
+		u := units[base]
+		if u == nil {
+			u = &unit{fixed: fixed, folders: map[string]map[string]int{}}
+			units[base] = u
 		}
-		counts[k][a.MediaKind]++
+		if u.folders[folder] == nil {
+			u.folders[folder] = map[string]int{}
+		}
+		u.folders[folder][kind]++
 	}
 	var out []RootSuggestion
-	for _, r := range snap.Roots {
-		base := mapPath(r.Path, mounts)
-		if r.Kind == "spoken" || r.Kind == "music" {
-			n := 0
-			for k, c := range counts {
-				if k.root == r.ID {
-					n += c["music"] + c["spoken"]
-				}
-			}
-			if n > 0 {
-				out = append(out, RootSuggestion{Kind: r.Kind, Path: base, Files: n})
-			}
-			continue
-		}
-		for k, c := range counts {
-			if k.root != r.ID {
-				continue
-			}
+	for base, u := range units {
+		kinds := map[string]int{}
+		byFolder := map[string]string{}
+		total := 0
+		for folder, c := range u.folders {
 			kind := "music"
 			if c["spoken"] > c["music"] {
 				kind = "spoken"
 			}
-			// Map the whole folder path, so a mount for this folder wins.
-			out = append(out, RootSuggestion{Kind: kind, Path: mapPath(path.Join(r.Path, k.folder), mounts), Files: c["music"] + c["spoken"]})
+			byFolder[folder] = kind
+			kinds[kind] += c["music"] + c["spoken"]
+			total += c["music"] + c["spoken"]
+		}
+		if u.fixed != "" || len(kinds) == 1 {
+			kind := u.fixed
+			for k := range kinds {
+				kind = cmp.Or(kind, k)
+			}
+			out = append(out, RootSuggestion{Kind: kind, Path: mapPath(base, mounts), Files: total})
+			continue
+		}
+		for folder, kind := range byFolder {
+			c := u.folders[folder]
+			out = append(out, RootSuggestion{Kind: kind, Path: mapPath(path.Join(base, folder), mounts), Files: c["music"] + c["spoken"]})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
