@@ -84,8 +84,8 @@ feature parity table, cuts, data mapping and PR order are in
 [ADR 0013](decisions/0013-migrate-from-local-audio.md).
 
 Before the switch:
-- [ ] Member profiles: API, admin commands and pairing per person
-- [ ] Favorites, playlists, progress and recents stored per profile on the server
+- [x] Member profiles: API, admin commands and pairing per person
+- [x] Favorites, playlists, progress and recents stored per profile on the server
 - [ ] Spoken media: bookmarks, series order, author pages
 - [ ] Player: repeat, queue editing, sleep timer, queue resume on another device
 - [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
