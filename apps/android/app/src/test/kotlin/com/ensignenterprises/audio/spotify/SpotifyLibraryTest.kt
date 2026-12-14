@@ -32,6 +32,21 @@ class SpotifyLibraryTest {
     fun stop() = server.shutdown()
 
     @Test
+    fun artworkUsesOnlySpotifyCdnsOverHttps() {
+        val allowed = "https://mosaic.scdn.co/cover"
+        assertEquals(allowed, allowed.spotifyArtworkUrl())
+        val rejected =
+            listOf(
+                "http://mosaic.scdn.co/cover",
+                "https://mosaic.scdn.co.example.com/cover",
+                "https://evil.example/cover",
+                "https://mosaic.scdn.co:8443/cover",
+                "https://name@mosaic.scdn.co/cover",
+            )
+        rejected.forEach { assertNull(it.spotifyArtworkUrl()) }
+    }
+
+    @Test
     fun playlistsUseTheRenamedItemsFieldAndKeepSpotifysOwnNames() =
         runBlocking {
             server.enqueue(

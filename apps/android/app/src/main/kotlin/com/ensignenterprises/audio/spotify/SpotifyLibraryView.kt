@@ -17,6 +17,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,8 @@ internal fun SpotifyLibraryView(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val artworkLoader = remember(context) { spotifyArtworkLoader(context.applicationContext) }
+    DisposableEffect(artworkLoader) { onDispose(artworkLoader::shutdown) }
     var selected by rememberSaveable { mutableStateOf(SpotifyShelf.PLAYLISTS) }
     var confirmSignOut by remember { mutableStateOf(false) }
     var fallback by remember { mutableStateOf<SpotifyFallback?>(null) }
@@ -75,7 +78,7 @@ internal fun SpotifyLibraryView(
             }
         }
         LazyColumn(Modifier.weight(1f)) {
-            items(shelf.items, key = { it.uri }) { item -> SpotifyRow(item) { play(item) } }
+            items(shelf.items, key = { it.uri }) { item -> SpotifyRow(item, artworkLoader) { play(item) } }
             item { ShelfFooter(shelf) }
         }
         fallback?.let { Text(stringResource(it.message), Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }

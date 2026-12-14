@@ -19,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,10 +29,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
 import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.CachePolicy
-import coil3.request.ImageRequest
 import com.ensignenterprises.audio.R
 
 // Spotify's artwork is shown whole: never cropped, covered or tinted, with 4dp corners.
@@ -43,6 +40,7 @@ private val ArtworkShape = RoundedCornerShape(4.dp)
 @Composable
 internal fun SpotifyRow(
     item: SpotifyItem,
+    artworkLoader: ImageLoader,
     play: () -> Unit,
 ) {
     Row(
@@ -55,16 +53,7 @@ internal fun SpotifyRow(
     ) {
         Box(Modifier.size(56.dp).clip(ArtworkShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
             if (item.artwork != null) {
-                val context = LocalPlatformContext.current
-                val artwork = remember(context, item.artwork) {
-                    ImageRequest
-                        .Builder(context)
-                        .data(item.artwork)
-                        .diskCachePolicy(CachePolicy.DISABLED)
-                        .memoryCachePolicy(CachePolicy.DISABLED)
-                        .build()
-                }
-                AsyncImage(artwork, null, Modifier.size(56.dp), contentScale = ContentScale.Fit)
+                AsyncImage(item.artwork, null, artworkLoader, Modifier.size(56.dp), contentScale = ContentScale.Fit)
             }
         }
         Column(Modifier.weight(1f)) {

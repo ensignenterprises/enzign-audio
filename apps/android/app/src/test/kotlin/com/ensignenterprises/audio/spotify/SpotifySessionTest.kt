@@ -216,16 +216,18 @@ class SpotifySessionTest {
                         awaitCancellation()
                     }
                 screen.cancelAndJoin()
-                assertEquals(StreamingAccount.SigningOut, signedIn.account.value)
-                assertNull(signedIn.beginSignIn())
+                assertEquals(
+                    StreamingAccount.SignedOut,
+                    withTimeout(TIMEOUT) { signedIn.account.first { it == StreamingAccount.SignedOut } },
+                )
+                assertNull(store.read())
+                assertNull(key.key)
+                assertFalse(refresh.isCompleted)
             } finally {
                 delayed.release()
             }
             assertNull(refresh.await())
-            assertEquals(
-                StreamingAccount.SignedOut,
-                withTimeout(TIMEOUT) { signedIn.account.first { it == StreamingAccount.SignedOut } },
-            )
+            assertEquals(StreamingAccount.SignedOut, signedIn.account.value)
             assertNull(store.read())
             assertNull(key.key)
         }

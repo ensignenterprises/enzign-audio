@@ -157,9 +157,8 @@ private const val ARTWORK_SIZE = 300
 
 /** The image closest to the size a row shows, served from Spotify's own image host over HTTPS. */
 private fun List<ImageJson>.artwork(): String? =
-    filter { it.url?.startsWith("https://") == true }
-        .minByOrNull { abs((it.width ?: ARTWORK_SIZE) - ARTWORK_SIZE) }
-        ?.url
+    sortedBy { abs((it.width ?: ARTWORK_SIZE) - ARTWORK_SIZE) }
+        .firstNotNullOfOrNull { it.url?.spotifyArtworkUrl() }
 
 @get:StringRes
 internal val SpotifyLoadProblem.message: Int

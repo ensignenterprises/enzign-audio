@@ -557,12 +557,14 @@ server or us.
   no-backup storage, with the file name bound in. The app refreshes the
   access token a minute before it expires, or when Spotify answers 401, and
   saves rotated refresh tokens. A refused refresh, an unreadable file or
-  Sign out deletes the file and destroys the Keystore key.
+  Sign out deletes the file and destroys the Keystore key. Sign-out can
+  clear credentials while a network refresh is still pending.
 - **Library.** The Spotify page lists the user's playlists, liked songs and
   saved albums from the Web API, 50 at a time, with Spotify's own titles,
   artwork and explicit labels, and ends with an Open Spotify (or Get Spotify
-  free) link. Nothing from the Web API is stored on the phone. Spotify
-  content stays on its own page and is never mixed into the server's shelves.
+  free) link. Library data and Spotify CDN artwork are displayed without a
+  persistent cache. Spotify content stays on its own page and is never mixed
+  into the server's shelves.
 - **Playback.** Tapping an item asks the installed Spotify app to play it
   through the App Remote SDK, which the build downloads from Spotify's GitHub
   release and checks against a pinned SHA-256. App Remote connects on the

@@ -39,6 +39,7 @@ internal class SpotifySession(
     override val account = mutableAccount.asStateFlow()
 
     private val lock = Mutex()
+    private val refreshLock = Mutex()
     private var tokens: SpotifyTokens? = null
     private var pending: PendingSignIn? = null
     private var redeeming: PendingSignIn? = null
@@ -155,22 +156,30 @@ internal class SpotifySession(
      */
     suspend fun accessToken(rejected: String? = null): String? {
         val auth = authorization ?: return null
-        return lock.withLock {
-            if (account.value != StreamingAccount.SignedIn) return@withLock null
-            val current = tokens ?: return@withLock null
+        return refreshLock.withLock {
+            val current = lock.withLock { tokens.takeIf { account.value == StreamingAccount.SignedIn } } ?: return@withLock null
             val stale = rejected != null && rejected == current.accessToken
             if (!stale && current.freshAt(clock())) return@withLock current.accessToken
-            val renewed =
-                try {
-                    auth.refresh(current)
-                } catch (_: SpotifyAuthRejected) {
-                    tokens = null
-                    clearQuietly()
-                    mutableAccount.compareAndSet(StreamingAccount.SignedIn, StreamingAccount.Failed(SignInProblem.EXPIRED))
-                    return@withLock null
-                }
-            if (account.value != StreamingAccount.SignedIn) return@withLock null
+            refresh(auth, current)
+        }
+    }
+
+    private suspend fun refresh(auth: SpotifyAuthorization, current: SpotifyTokens): String? {
+        // Sign-out can delete credentials while the network request is still pending.
+        val renewed =
+            try {
+                auth.refresh(current)
+            } catch (_: SpotifyAuthRejected) {
+                null
+            }
+        return lock.withLock {
+            if (tokens !== current || account.value != StreamingAccount.SignedIn) return@withLock null
             tokens = renewed
+            if (renewed == null) {
+                clearQuietly()
+                mutableAccount.compareAndSet(StreamingAccount.SignedIn, StreamingAccount.Failed(SignInProblem.EXPIRED))
+                return@withLock null
+            }
             try {
                 withContext(io) { store.write(renewed) }
             } catch (_: IOException) {
