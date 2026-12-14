@@ -30,6 +30,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0014](0014-library-folders-from-apps.md) | Choose library folders from the apps | Proposed |
 | [0015](0015-away-from-home-access.md) | Away-from-home access: embedded tailcat, home first, owner approval | Proposed |
 | [0016](0016-desktop-packages.md) | Native desktop previews for Windows and Linux | Accepted |
+| [0017](0017-streaming-sign-in-in-apps.md) | Sign in to Spotify and Apple Music from the apps | Accepted |
 
 ## Template
 
