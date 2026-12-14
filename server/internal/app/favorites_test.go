@@ -23,6 +23,7 @@ func TestFavoritesBelongToEachProfile(t *testing.T) {
 	h.do(one, http.MethodPut, "/me/favorites/book/album-1", "", http.StatusNotFound, nil)
 	h.do(one, http.MethodPut, "/me/favorites/track/missing", "", http.StatusNotFound, nil)
 	h.do(one, http.MethodPut, "/me/favorites/artist/x", "", http.StatusNotFound, nil)
+	h.do(one, http.MethodDelete, "/me/favorites/artist/x", "", http.StatusNoContent, nil)
 
 	var list apigen.FavoriteList
 	h.do(one, http.MethodGet, "/me/favorites", "", http.StatusOK, &list)

@@ -106,10 +106,11 @@ func (s *Service) Add(ctx context.Context, profileID string, kind Kind, itemID s
 	return s.store.add(ctx, profileID, kind, itemID, time.Now())
 }
 
-// Remove unmarks an item. Removing a missing favorite succeeds.
+// Remove unmarks an item. Removing a missing favorite, or one of a kind
+// that cannot be a favorite, succeeds: afterwards it is not a favorite.
 func (s *Service) Remove(ctx context.Context, profileID string, kind Kind, itemID string) error {
 	if !kind.valid() {
-		return ErrInvalidKind
+		return nil
 	}
 	return s.store.remove(ctx, profileID, kind, itemID)
 }
