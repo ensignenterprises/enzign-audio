@@ -76,3 +76,17 @@ call -X PUT -H 'Content-Type: application/json' --data "$release" "$api/edits/$e
 call -X POST "$api/edits/$edit_id:commit" > /dev/null
 committed=1
 echo "Released versionCode $version_code of $package to internal testing."
+
+# Read the internal track back through a throwaway edit, so the log shows what
+# Play now holds. The cleanup trap deletes this edit without committing it.
+# The release is already done, so a failed read-back only warns.
+show_internal_track() {
+  committed=
+  # set -e is off inside a function called with ||, so check each step.
+  edit_id=$(call -X POST "$api/edits" | jq -er .id) || return 1
+  local track
+  track=$(call "$api/edits/$edit_id/tracks/internal") || return 1
+  echo "Internal track now holds:"
+  jq -r '.releases[]? | "  \(.name // "(no name)"): status \(.status), versionCodes \(.versionCodes // [] | join(","))"' <<< "$track" || return 1
+}
+show_internal_track || echo "::warning::could not read the internal track back from Google Play"

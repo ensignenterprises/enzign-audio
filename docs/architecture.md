@@ -144,8 +144,9 @@ and the reasons in [decisions/](decisions/).
   run number. When the `android-beta` environment holds
   `PLAY_SERVICE_ACCOUNT_JSON`, `tools/play-upload.sh` then releases the bundle
   to Google Play's internal testing track through the Play Developer API.
-  The script can only target the internal track. Without the secret, the step
-  only logs a notice.
+  The script can only target the internal track, and afterwards logs the
+  track's releases and version codes. Without the secret, the step only logs a
+  notice.
 
 ## Library
 
