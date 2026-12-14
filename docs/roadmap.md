@@ -91,7 +91,8 @@ Before the switch:
 - [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
 - [ ] Real cover art, loudness levelling
 - [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
-- [ ] Local Audio importer: track matching, unmatched report, dry run, export archive
+- [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
+- [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)
 - [x] Docker on the NAS (port 4533), and a runbook
 - [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
 

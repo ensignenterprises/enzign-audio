@@ -119,3 +119,16 @@ INSERT INTO play_history (user_id, media_kind, media_item_id, played_at_ms) VALU
 	}
 	return h
 }
+
+// exec changes a household's Local Audio database, for one test's case.
+func (h household) exec(t *testing.T, stmt string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(stmt); err != nil {
+		t.Fatal(err)
+	}
+}

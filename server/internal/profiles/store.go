@@ -82,10 +82,20 @@ func (w writeTx) isLastAdmin(ctx context.Context, id string) (last bool, err err
 }
 
 func (w writeTx) insert(ctx context.Context, name string, role Role) (Profile, error) {
+	return w.insertAt(ctx, name, role, time.Now())
+}
+
+// insertAt creates a profile that was created at createdAt elsewhere, such
+// as in Local Audio. It is updated now.
+func (w writeTx) insertAt(ctx context.Context, name string, role Role, createdAt time.Time) (Profile, error) {
 	now := time.Now().UnixMilli()
 	return scanProfile(w.tx.QueryRowContext(ctx, `INSERT INTO profiles
 		(id, display_name, name_key, role, created_at_ms, updated_at_ms)
-		VALUES (?, ?, ?, ?, ?, ?) RETURNING `+profileColumns, rand.Text(), name, nameKey(name), role, now, now))
+		VALUES (?, ?, ?, ?, ?, ?) RETURNING `+profileColumns, rand.Text(), name, nameKey(name), role, min(createdAt.UnixMilli(), now), now))
+}
+
+func (w writeTx) getByKey(ctx context.Context, key string) (Profile, error) {
+	return scanProfile(w.tx.QueryRowContext(ctx, `SELECT `+profileColumns+` FROM profiles WHERE name_key = ?`, key))
 }
 
 func (w writeTx) setRole(ctx context.Context, id string, role Role) (Profile, error) {

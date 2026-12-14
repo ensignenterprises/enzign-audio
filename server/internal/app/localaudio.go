@@ -1,17 +1,30 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/library"
 	"github.com/ensignenterprises/enzign-audio/server/internal/localaudio"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
+	"github.com/ensignenterprises/enzign-audio/server/internal/playlists"
+	"github.com/ensignenterprises/enzign-audio/server/internal/profiles"
+	"github.com/ensignenterprises/enzign-audio/server/internal/progress"
 )
+
+// ErrLocalAudioImported means the server already holds an import.
+var ErrLocalAudioImported = localaudio.ErrAlreadyImported
+
+// LocalAudioImported reports whether database already holds an import.
+func LocalAudioImported(ctx context.Context, database *db.DB) (bool, error) {
+	return localaudio.Imported(ctx, database)
+}
 
 // Mount maps a folder as Local Audio saw it to this server's view of it.
 type Mount = localaudio.Mount
@@ -24,8 +37,11 @@ type LocalAudioImport struct {
 	Mounts []Mount
 	// People names the accounts to carry over. Empty selects all.
 	People []string
-	// WorkDir receives the database copy and unmatched.csv.
+	// WorkDir receives the database copy, unmatched.csv and, when writing,
+	// a snapshot of this server's database and bookmarks.json.
 	WorkDir string
+	// Replace redoes an earlier import (WriteLocalAudioImport only).
+	Replace bool
 }
 
 // PlanLocalAudioImport plans an import into database and writes a summary to
@@ -62,4 +78,86 @@ func PlanLocalAudioImport(ctx context.Context, database *db.DB, opts LocalAudioI
 // LocalAudioWorkDir is where an import run keeps its files.
 func LocalAudioWorkDir(dataDir string, now time.Time) string {
 	return filepath.Join(dataDir, "imports", "local-audio-"+now.UTC().Format("20060102T150405Z"))
+}
+
+// WriteLocalAudioImport stores plan in database in one transaction, after
+// saving a snapshot of database in WorkDir, and prints what each person got
+// and how to pair them. database must come from db.OpenCurrentWritable.
+// Local Audio's database is never opened here.
+func WriteLocalAudioImport(ctx context.Context, database *db.DB, plan localaudio.Plan, opts LocalAudioImport, out io.Writer) error {
+	files, err := library.TrackFiles(ctx, database)
+	if err != nil {
+		return fmt.Errorf("read library index: %w", err)
+	}
+	lib := localaudio.Library{Durations: make(map[string]int64, len(files))}
+	for _, f := range files {
+		lib.Durations[f.ID] = f.DurationMS
+	}
+	if lib.AlbumTracks, lib.BookTracks, err = library.TrackOrder(ctx, database); err != nil {
+		return fmt.Errorf("read library order: %w", err)
+	}
+	// Write checks again inside its transaction; this only refuses early.
+	if imported, err := localaudio.Imported(ctx, database); err != nil || (imported && !opts.Replace) {
+		return cmp.Or(err, ErrLocalAudioImported)
+	}
+	snapshot := filepath.Join(opts.WorkDir, "enzign-audio-before-import.db")
+	if err := database.Snapshot(ctx, snapshot); err != nil {
+		return fmt.Errorf("snapshot this server's database: %w", err)
+	}
+	written, err := localaudio.Write(ctx, database, plan, localaudio.WriteOptions{
+		Replace:          opts.Replace,
+		Profiles:         importProfiles{},
+		Library:          lib,
+		MaxPlaylistItems: playlists.MaxItems,
+		MaxRecents:       progress.MaxRecents,
+		BookmarksPath:    filepath.Join(opts.WorkDir, "bookmarks.json"),
+	})
+	if err != nil {
+		return err
+	}
+	return writeImported(out, written, snapshot)
+}
+
+// importProfiles creates the import's profiles through internal/profiles.
+type importProfiles struct{}
+
+func (importProfiles) Ensure(ctx context.Context, tx *db.Tx, name string, admin bool, createdAtMS int64) (string, bool, error) {
+	role := profiles.Member
+	if admin {
+		role = profiles.Admin
+	}
+	p, created, err := profiles.EnsureTx(ctx, tx, name, role, time.UnixMilli(createdAtMS))
+	return p.ID, created, err
+}
+
+func writeImported(out io.Writer, written []localaudio.Written, snapshot string) error {
+	b := &strings.Builder{}
+	b.WriteString("\nImported:\n")
+	for _, w := range written {
+		role, profile := "member", "new profile"
+		if w.Admin {
+			role = "admin"
+		}
+		if !w.Created {
+			profile = "existing profile"
+		}
+		fmt.Fprintf(b, "  %s (%s, %s): %d favorites, %d playlists (%d tracks), %d progress, %d recents; %d bookmarks exported\n",
+			w.Name, role, profile, w.Favorites, w.Playlists, w.PlaylistTracks, w.Progress, w.Recents, w.Bookmarks)
+		if w.Dropped > 0 {
+			fmt.Fprintf(b, "    %d playlist tracks or recents were past this server's limits and left out\n", w.Dropped)
+		}
+	}
+	fmt.Fprintf(b, "\nBookmarks are kept in bookmarks.json until this server stores them.\n"+
+		"This server's database before the import: %s\n", snapshot)
+	b.WriteString("\nStart the server, then pair each person's phone (add -home-only for home-network access only):\n")
+	for _, w := range written {
+		fmt.Fprintf(b, "  enzign-audio pair -profile %s\n", shellQuote(w.Name))
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
+}
+
+// shellQuote quotes s for a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
