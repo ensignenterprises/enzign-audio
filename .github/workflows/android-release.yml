@@ -1,5 +1,7 @@
 # Builds a release Android App Bundle signed with the upload key from the
 # protected `android-beta` environment and keeps it as a workflow artifact.
+# When the environment also holds PLAY_SERVICE_ACCOUNT_JSON, the bundle is then
+# released to Google Play's internal testing track, never a wider track.
 name: android-release
 
 on:
@@ -86,3 +88,19 @@ jobs:
           name: enzign-audio-${{ github.run_number }}-aab
           path: apps/android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+
+      - name: Release to Play internal testing
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_RELEASE_NAME: ${{ env.ANDROID_VERSION_NAME }}
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set in the android-beta environment, so the bundle was not sent to Google Play."
+            exit 0
+          fi
+          package=$(sed -n 's/^ *applicationId = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          [ -n "$package" ] || { echo "::error::could not read applicationId from app/build.gradle.kts"; exit 1; }
+          key="$RUNNER_TEMP/play-service-account.json"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$key")
+          PLAY_SERVICE_ACCOUNT_JSON_FILE="$key" ../../tools/play-upload.sh "$package" app/build/outputs/bundle/release/app-release.aab
