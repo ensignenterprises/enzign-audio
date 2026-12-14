@@ -60,6 +60,24 @@ func (s store) listDevices(ctx context.Context, now time.Time) ([]Device, error)
 	return devices, rows.Err()
 }
 
+// profileDevices returns the IDs of the devices paired with a profile.
+func (s store) profileDevices(ctx context.Context, profileID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM devices WHERE profile_id = ? ORDER BY id`, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // deviceByKey returns the device bound to k, pending or approved, or
 // ErrDeviceNotFound. Expired pending devices are not found.
 func (s store) deviceByKey(ctx context.Context, k key.NodePublic) (Device, error) {

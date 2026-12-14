@@ -3,6 +3,7 @@ package profiles
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
@@ -45,7 +46,18 @@ const (
 	ErrAdminRequired Error = "the first profile must be an admin"
 	// ErrLastAdmin means the requested change would leave no admin.
 	ErrLastAdmin Error = "cannot remove the last admin"
+	// ErrForbidden means the caller is not an admin.
+	ErrForbidden Error = "an admin is required"
+	// ErrOwnProfile means a device tried to delete the profile it acts for.
+	ErrOwnProfile Error = "a device cannot delete its own profile; use another admin device or the server command"
+	// ErrNoProfile means the caller acts for no profile, as on the admin socket.
+	ErrNoProfile Error = "this caller is not paired with a profile"
 )
+
+// Devices revokes the devices paired with a profile.
+type Devices interface {
+	RevokeProfile(ctx context.Context, profileID string) error
+}
 
 // Service manages profiles without exposing them over HTTP.
 type Service struct{ store store }
@@ -146,6 +158,23 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	})
 }
 
+// DeleteWithDevices checks that the profile can be deleted, revokes its
+// devices so open connections close, then deletes the profile and, through
+// foreign keys, everything it owns. If another admin change wins the race
+// after the revoke, the devices stay revoked and the profile stays.
+func (s *Service) DeleteWithDevices(ctx context.Context, id string, devices Devices) error {
+	if _, err := s.store.get(ctx, id); err != nil {
+		return err
+	}
+	if err := s.store.write(ctx, func(tx writeTx) error { return checkAdminRemoval(ctx, tx, id) }); err != nil {
+		return err
+	}
+	if err := devices.RevokeProfile(ctx, id); err != nil {
+		return err
+	}
+	return s.Delete(ctx, id)
+}
+
 // EnsureOwner creates the local admin if there are no profiles yet.
 func (s *Service) EnsureOwner(ctx context.Context, name string) error {
 	return s.store.write(ctx, func(tx writeTx) error {
@@ -160,6 +189,44 @@ func (s *Service) EnsureOwner(ctx context.Context, name string) error {
 		_, err = tx.insert(ctx, name, Admin)
 		return err
 	})
+}
+
+// EnsureTx makes sure a profile with name exists inside tx, for an offline
+// importer that writes a whole household in one transaction. tx must come
+// from the server database opened with immediate transactions. A missing
+// profile is created with role and createdAt. An existing one (matched as
+// FindByName does) is reused and promoted to admin when role is Admin; it is
+// never demoted. Like Create, a member needs an admin to exist first.
+func EnsureTx(ctx context.Context, tx *db.Tx, name string, role Role, createdAt time.Time) (p Profile, created bool, err error) {
+	name, valid := normalizeName(name)
+	if !valid {
+		return Profile{}, false, ErrInvalidName
+	}
+	if role != Admin && role != Member {
+		return Profile{}, false, ErrInvalidRole
+	}
+	w := writeTx{tx: tx}
+	p, err = w.getByKey(ctx, nameKey(name))
+	switch {
+	case err == nil && role == Admin && p.Role != Admin:
+		p, err = w.setRole(ctx, p.ID, Admin)
+		return p, false, err
+	case err == nil:
+		return p, false, nil
+	case !errors.Is(err, ErrNotFound):
+		return Profile{}, false, err
+	}
+	if role == Member {
+		hasAdmin, err := w.hasAdmin(ctx)
+		if err != nil {
+			return Profile{}, false, err
+		}
+		if !hasAdmin {
+			return Profile{}, false, ErrAdminRequired
+		}
+	}
+	p, err = w.insertAt(ctx, name, role, createdAt)
+	return p, err == nil, err
 }
 
 func checkAdminRemoval(ctx context.Context, tx writeTx, id string) error {

@@ -15,6 +15,7 @@ usable.
 - [ ] Windows: restrict the data directory, database and snapshot ACLs to the service account
 - [ ] Windows: probe from an open file handle so a junction swap cannot redirect FFprobe
 - [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
+- [x] Library folders chosen from the apps: owner-only folder browser, app-added roots alongside start-up roots
 - [x] Media: Range/ETag streaming endpoint; transcode only when needed
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
@@ -25,6 +26,11 @@ usable.
 - [x] Home-network mode: HTTPS with pinned identity, per-device credentials
 - [x] Relay configuration (public relays for setup, self-hosted relay option)
 - [x] Cross-component tests: local relay, simulated NATs (port the spike's netlab)
+- [x] Member profiles: profile API and admin commands; members pair without admin powers; apps show their profile
+- [x] Favorites per profile on the server (tracks, albums, books); Android moves device-only favorites up once
+- [x] Playlists per profile: create, rename, delete, add, remove, reorder; Android plays and shuffles them
+- [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
+- [ ] Spoken bookmarks per profile, as (track, offset) like progress
 
 ## M3: First apps (Android and iOS in parallel)
 
@@ -47,6 +53,7 @@ Android (Linux runners only):
 - [x] Native library shelves, album carousel, artists, search, local favorites and recents
 - [x] Audiobook queues, chapter seeks, speed controls and device-local resume
 - [x] Local UTF-8 bookshelf, animated preview, chapter reader and saved positions
+- [x] First-run library folder setup and Library folders settings for admins
 - [ ] Samsung proof on home Wi-Fi: QR pairing, browsing, play and seek, lock screen, relaunch and battery
 - [ ] Emulator tests in CI on Linux
 
@@ -57,6 +64,7 @@ iOS (macOS only where unavoidable):
 - [ ] Signing with an App Store Connect API key in a protected `app-store` environment; cloud-managed certificates, no `.p12` or profiles stored
 - [ ] TestFlight upload on iOS-changing merges to `main`; owner's iPhone and iPad as internal testers
 - [ ] Pair, browse, play, background playback, lock screen (AVFoundation); universal iPhone and iPad layout
+- [ ] First-run library folder setup and Library folders settings for admins
 - [ ] Optional: Xcode Cloud as a second builder within the included hours, if its first-time setup works without a Mac
 
 Then:
@@ -86,7 +94,8 @@ Before the switch:
 - [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
 - [ ] Real cover art, loudness levelling
 - [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
-- [ ] Local Audio importer: track matching, unmatched report, dry run, export archive
+- [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
+- [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)
 - [x] Docker on the NAS (port 4533), and a runbook
 - [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
 

@@ -1,6 +1,10 @@
 package com.ensignenterprises.audio.connection
 
+import com.ensignenterprises.audio.api.apis.FavoritesApi
 import com.ensignenterprises.audio.api.apis.LibraryApi
+import com.ensignenterprises.audio.api.apis.PlaylistsApi
+import com.ensignenterprises.audio.api.apis.ProfilesApi
+import com.ensignenterprises.audio.api.apis.ProgressApi
 import java.io.Closeable
 import java.security.MessageDigest
 
@@ -24,6 +28,10 @@ internal class DeviceConnection(
             .joinToString("") { "%02x".format(it) }
     val client get() = routes.client
     val library: LibraryApi by lazy { server.api(client).createService(LibraryApi::class.java) }
+    val favorites: FavoritesApi by lazy { server.api(client).createService(FavoritesApi::class.java) }
+    val playlists: PlaylistsApi by lazy { server.api(client).createService(PlaylistsApi::class.java) }
+    val progress: ProgressApi by lazy { server.api(client).createService(ProgressApi::class.java) }
+    val profiles: ProfilesApi by lazy { server.api(client).createService(ProfilesApi::class.java) }
 
     /** The device changed networks, so the next request tries home first. */
     fun networkChanged() = routes.selector.networkChanged()

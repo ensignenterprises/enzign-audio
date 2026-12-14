@@ -8,7 +8,7 @@ import (
 
 func TestUpgradeKeepsExistingDevicesApprovedAndRestores(t *testing.T) {
 	ctx := t.Context()
-	previous := migrationsThrough(t, "00007_regroup_albums.sql")
+	previous := migrationsThrough(t, "00011_progress.sql")
 	path := filepath.Join(t.TempDir(), "test.db")
 	old := openWithMigrations(t, path, previous)
 	for _, statement := range []struct {
@@ -57,7 +57,7 @@ func TestUpgradeKeepsExistingDevicesApprovedAndRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snapshots, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*-v7-to-v12.db"))
+	snapshots, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*-v11-to-v12.db"))
 	if err != nil || len(snapshots) != 1 {
 		t.Fatalf("snapshots = %v, %v", snapshots, err)
 	}
@@ -65,7 +65,7 @@ func TestUpgradeKeepsExistingDevicesApprovedAndRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 	rolledBack := openWithMigrations(t, path, previous)
-	checkState(t, rolledBack, 7, "before")
+	checkState(t, rolledBack, 11, "before")
 	var count int
 	if err := rolledBack.QueryRowContext(ctx, `SELECT count(*) FROM devices`).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("restored database has %d devices, error %v", count, err)

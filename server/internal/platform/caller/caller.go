@@ -45,3 +45,9 @@ func From(ctx context.Context) Caller {
 func (c Caller) IsAdmin() bool {
 	return c.Kind == LocalAdmin || (c.Kind == Device && c.Admin)
 }
+
+// Profile returns the profile a paired device acts for. Other callers, such
+// as the admin socket, have none.
+func (c Caller) Profile() (string, bool) {
+	return c.ProfileID, c.Kind == Device && c.ProfileID != ""
+}

@@ -18,48 +18,6 @@ import (
 
 type store struct{ db *db.DB }
 
-func (s store) configure(ctx context.Context, roots []config.LibraryRoot) ([]root, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	old, err := queryRows(ctx, tx, func(row scanner) (id string, err error) {
-		err = row.Scan(&id)
-		return id, err
-	}, `SELECT id FROM library_roots`)
-	if err != nil {
-		return nil, err
-	}
-	active := make([]root, 0, len(roots))
-	keep := make(map[string]bool, len(roots))
-	for _, cfg := range roots {
-		r := root{LibraryRoot: cfg}
-		err := tx.QueryRowContext(ctx, `INSERT INTO library_roots (id, path, kind) VALUES (?, ?, ?)
-			ON CONFLICT (path, kind) DO UPDATE SET kind = excluded.kind RETURNING id`, rand.Text(), cfg.Path, cfg.Kind).Scan(&r.id)
-		if err != nil {
-			return nil, err
-		}
-		keep[r.id] = true
-		active = append(active, r)
-	}
-	removed := false
-	for _, id := range old {
-		if !keep[id] {
-			removed = true
-			if _, err := tx.ExecContext(ctx, `DELETE FROM library_roots WHERE id = ?`, id); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if removed {
-		if err := pruneGroups(ctx, tx); err != nil {
-			return nil, err
-		}
-	}
-	return active, tx.Commit()
-}
-
 func (s store) nextGeneration(ctx context.Context) (generation int64, err error) {
 	err = s.db.QueryRowContext(ctx, `UPDATE library_scan_generation SET generation = generation + 1 RETURNING generation`).Scan(&generation)
 	return
@@ -327,6 +285,131 @@ type querier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
+// configure makes the start-up roots managed, drops managed roots that are no
+// longer configured and keeps roots added from an app. A start-up root takes
+// over an app-added row for the same path; a different kind replaces it, and
+// an app-added root inside or around a start-up root is dropped.
+// It returns managed roots in configured order, then app-added roots.
+func (s store) configure(ctx context.Context, roots []config.LibraryRoot) ([]root, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	existing, err := listRoots(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	active := make([]root, 0, len(roots)+len(existing))
+	keep := make(map[string]bool, len(roots))
+	removed := false
+	for _, cfg := range roots {
+		r := root{LibraryRoot: cfg, managed: true}
+		err := tx.QueryRowContext(ctx, `INSERT INTO library_roots (id, path, kind, source) VALUES (?, ?, ?, ?)
+			ON CONFLICT (path, kind) DO UPDATE SET source = excluded.source RETURNING id`,
+			rand.Text(), cfg.Path, cfg.Kind, sourceConfig).Scan(&r.id)
+		if err != nil {
+			return nil, err
+		}
+		keep[r.id] = true
+		active = append(active, r)
+	}
+	for _, old := range existing {
+		switch {
+		case keep[old.id]:
+		case old.managed || overlapsConfigured(roots, old.Path):
+			if err := deleteRoot(ctx, tx, old.id); err != nil {
+				return nil, err
+			}
+			removed = true
+		default:
+			active = append(active, old)
+		}
+	}
+	if removed {
+		if err := pruneGroups(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	return active, tx.Commit()
+}
+
+func listRoots(ctx context.Context, tx *sql.Tx) ([]root, error) {
+	return queryRows(ctx, tx, func(row scanner) (r root, err error) {
+		var source string
+		err = row.Scan(&r.id, &r.Path, &r.Kind, &source)
+		r.managed = source == sourceConfig
+		return r, err
+	}, `SELECT id, path, kind, source FROM library_roots ORDER BY rowid`)
+}
+
+func deleteRoot(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM library_roots WHERE id = ?`, id)
+	return err
+}
+
+// addRoot stores an app-added root.
+func (s store) addRoot(ctx context.Context, cfg config.LibraryRoot) (root, error) {
+	r := root{LibraryRoot: cfg, id: rand.Text()}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO library_roots (id, path, kind, source) VALUES (?, ?, ?, ?)`,
+		r.id, cfg.Path, cfg.Kind, sourceOwner)
+	return r, err
+}
+
+// removeRoot deletes an app-added root with its catalog entries.
+func (s store) removeRoot(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `DELETE FROM library_roots WHERE id = ? AND source = ?`, id, sourceOwner)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return errNotFound
+	}
+	if err := pruneGroups(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// items returns summaries of the listed albums, books and tracks that are in
+// the catalog, keyed by ID. Tracks include their collection.
+func (s store) items(ctx context.Context, albumIDs, bookIDs, trackIDs []string) (Items, error) {
+	items := Items{Albums: map[string]apigen.LibraryAlbum{}, Books: map[string]apigen.LibraryBook{}, Tracks: map[string]apigen.LibraryTrack{}}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return items, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const ids = ` IN (SELECT value FROM json_each(?))`
+	albums, err := queryRows(ctx, tx, readAlbum, albumSummary+` WHERE a.id`+ids+` GROUP BY a.id`, jsonIDs(albumIDs))
+	if err != nil {
+		return items, err
+	}
+	books, err := queryRows(ctx, tx, readBook, bookSummary+` WHERE b.id`+ids+` GROUP BY b.id`, jsonIDs(bookIDs))
+	if err != nil {
+		return items, err
+	}
+	tracks, err := queryRows(ctx, tx, readListedTrack, `SELECT id, title, artist, disc_number, track_number,
+		duration_ms, codec, has_cover, chapters, collection, album_id, book_id FROM library_tracks WHERE id`+ids, jsonIDs(trackIDs))
+	for _, a := range albums {
+		items.Albums[a.Id] = a
+	}
+	for _, b := range books {
+		items.Books[b.Id] = b
+	}
+	for _, t := range tracks {
+		items.Tracks[t.Id] = t
+	}
+	return items, err
+}
+
 func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
 	return queryRows(ctx, s.db, func(row scanner) (f TrackFile, err error) {
 		var root, rel string
@@ -337,4 +420,23 @@ func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
 		t.size_bytes, t.duration_ms, t.title, coalesce(t.artist, ''), t.collection
 		FROM library_tracks t JOIN library_roots r ON r.id = t.root_id
 		WHERE t.invalid_media = 0 ORDER BY r.path, t.relative_path`)
+}
+
+func (s store) trackOrder(ctx context.Context) (albums, books map[string][]string, err error) {
+	type entry struct{ id, album, book string }
+	rows, err := queryRows(ctx, s.db, func(row scanner) (e entry, err error) {
+		err = row.Scan(&e.id, &e.album, &e.book)
+		return e, err
+	}, `SELECT id, coalesce(album_id, ''), coalesce(book_id, '') FROM library_tracks
+		WHERE invalid_media = 0 AND (album_id IS NOT NULL OR book_id IS NOT NULL) ORDER BY `+partOrder)
+	albums, books = map[string][]string{}, map[string][]string{}
+	for _, e := range rows {
+		if e.album != "" {
+			albums[e.album] = append(albums[e.album], e.id)
+		}
+		if e.book != "" {
+			books[e.book] = append(books[e.book], e.id)
+		}
+	}
+	return albums, books, err
 }

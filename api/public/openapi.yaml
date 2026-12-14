@@ -29,6 +29,14 @@ tags:
     description: Play tracks and book parts from the local library.
   - name: devices
     description: Pair apps with a household profile and revoke them.
+  - name: profiles
+    description: Household profiles. Admins manage them; every device can read its own.
+  - name: favorites
+    description: The calling profile's favorite tracks, albums and books.
+  - name: playlists
+    description: The calling profile's ordered track lists.
+  - name: progress
+    description: The calling profile's listening positions and recently played items.
 paths:
   /system/health:
     get:
@@ -115,6 +123,95 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+  /library/roots:
+    get:
+      operationId: listLibraryRoots
+      tags: [library]
+      summary: List library folders
+      description: |
+        Requires an admin. Lists folders from the server's start-up settings
+        (managed, read-only here) followed by folders added from an app.
+        setupNeeded is true when no folder is configured.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Library folders on the server.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryRootList"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+    post:
+      operationId: addLibraryRoot
+      tags: [library]
+      summary: Add a library folder
+      description: |
+        Requires an admin. The path must be a readable folder inside one of
+        the folder browser's starting places, and must not contain or sit
+        inside another library folder. The server stores the resolved path
+        and starts a scan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LibraryRootRequest"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: The folder was added.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryRoot"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "409": {$ref: "#/components/responses/LibraryProblem"}
+  /library/roots/{rootId}:
+    delete:
+      operationId: removeLibraryRoot
+      tags: [library]
+      summary: Remove a library folder
+      description: |
+        Requires an admin. Removes a folder added from an app and its catalog
+        entries. Files on disk are untouched. Managed folders return 409.
+      parameters:
+        - name: rootId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The folder was removed.
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "409": {$ref: "#/components/responses/LibraryProblem"}
+  /library/folders:
+    get:
+      operationId: browseServerFolders
+      tags: [library]
+      summary: Browse folders on the server
+      description: |
+        Requires an admin. Without path, lists the starting places: the
+        server user's home folder, the system's drive and mount folders
+        that exist, and the folder holding each start-up library folder.
+        With path, lists the visible subfolders of that folder. Only folder
+        names are returned, never files. Paths outside the starting places
+        after resolving symbolic links, or through a hidden folder, return 404.
+      parameters:
+        - name: path
+          in: query
+          description: Absolute folder path on the server, as returned by this operation.
+          schema: {type: string, maxLength: 4096}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Subfolders, or the starting places.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerFolderList"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
   /library/albums:
     get:
@@ -461,6 +558,415 @@ paths:
         "400": {$ref: "#/components/responses/DeviceProblem"}
         "403": {$ref: "#/components/responses/DeviceProblem"}
         "409": {$ref: "#/components/responses/DeviceProblem"}
+  /me:
+    get:
+      operationId: getMe
+      tags: [profiles]
+      summary: The calling device and its profile
+      description: |
+        Apps show which profile they are paired as. The admin socket acts for
+        no profile and gets 404.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The caller's device and profile.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Me"}
+        "404": {$ref: "#/components/responses/ProfileProblem"}
+  /profiles:
+    get:
+      operationId: listProfiles
+      tags: [profiles]
+      summary: List household profiles
+      description: Requires an admin. Profiles are ordered by display name.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: All profiles.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProfileList"}
+        "403": {$ref: "#/components/responses/ProfileProblem"}
+    post:
+      operationId: createProfile
+      tags: [profiles]
+      summary: Create a profile
+      description: |
+        Requires an admin. New profiles are members unless role says admin.
+        Members can browse, play and keep their own data, but cannot pair
+        devices, manage profiles or scan the library.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProfileRequest"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: The new profile.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Profile"}
+        "400": {$ref: "#/components/responses/ProfileProblem"}
+        "403": {$ref: "#/components/responses/ProfileProblem"}
+        "409": {$ref: "#/components/responses/ProfileProblem"}
+  /profiles/{profileId}:
+    parameters:
+      - name: profileId
+        in: path
+        required: true
+        schema: {type: string}
+    patch:
+      operationId: renameProfile
+      tags: [profiles]
+      summary: Rename a profile
+      description: Requires an admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProfileRename"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The renamed profile.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Profile"}
+        "400": {$ref: "#/components/responses/ProfileProblem"}
+        "403": {$ref: "#/components/responses/ProfileProblem"}
+        "404": {$ref: "#/components/responses/ProfileProblem"}
+        "409": {$ref: "#/components/responses/ProfileProblem"}
+    delete:
+      operationId: deleteProfile
+      tags: [profiles]
+      summary: Delete a profile and everything it owns
+      description: |
+        Requires an admin. Revokes the profile's devices and deletes its
+        data. The last admin cannot be deleted, and a device cannot delete
+        its own profile.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The profile was deleted.
+        "403": {$ref: "#/components/responses/ProfileProblem"}
+        "404": {$ref: "#/components/responses/ProfileProblem"}
+        "409": {$ref: "#/components/responses/ProfileProblem"}
+  /me/favorites:
+    get:
+      operationId: listFavorites
+      tags: [favorites]
+      summary: List the profile's favorites, newest first
+      description: |
+        Requires a paired device; the admin socket has no profile. Items
+        missing from the library, for example on an unplugged drive, are
+        listed without details.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: All of the profile's favorites.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FavoriteList"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/favorites/{kind}/{itemId}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: {$ref: "#/components/schemas/FavoriteKind"}
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+    put:
+      operationId: addFavorite
+      tags: [favorites]
+      summary: Add a favorite
+      description: Idempotent. The item must be in the library.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The item is a favorite.
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    delete:
+      operationId: removeFavorite
+      tags: [favorites]
+      summary: Remove a favorite
+      description: Idempotent.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The item is not a favorite.
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/playlists:
+    get:
+      operationId: listPlaylists
+      tags: [playlists]
+      summary: List the profile's playlists by name
+      description: Requires a paired device.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: All of the profile's playlists.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistList"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+    post:
+      operationId: createPlaylist
+      tags: [playlists]
+      summary: Create a playlist, optionally with tracks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaylistCreate"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: The new playlist.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+  /me/playlists/{playlistId}:
+    parameters:
+      - $ref: "#/components/parameters/PlaylistId"
+    get:
+      operationId: getPlaylist
+      tags: [playlists]
+      summary: Get a playlist and its items in order
+      description: Items whose track is missing from the library are listed without track details.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The playlist.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    patch:
+      operationId: renamePlaylist
+      tags: [playlists]
+      summary: Rename a playlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaylistRename"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The renamed playlist.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Playlist"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    delete:
+      operationId: deletePlaylist
+      tags: [playlists]
+      summary: Delete a playlist
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The playlist was deleted.
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+  /me/playlists/{playlistId}/items:
+    parameters:
+      - $ref: "#/components/parameters/PlaylistId"
+    post:
+      operationId: addPlaylistItems
+      tags: [playlists]
+      summary: Add tracks at a position, or at the end
+      description: Every track must be in the library. A playlist holds at most 5000 items.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaylistAdd"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The playlist after adding.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    put:
+      operationId: reorderPlaylist
+      tags: [playlists]
+      summary: Put the playlist's items in a new order
+      description: itemIds must list every current item exactly once, or the server answers 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaylistOrder"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The playlist in its new order.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+        "409": {$ref: "#/components/responses/MeProblem"}
+  /me/playlists/{playlistId}/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/PlaylistId"
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string}
+    delete:
+      operationId: removePlaylistItem
+      tags: [playlists]
+      summary: Remove one item
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The playlist after removing.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaylistDetail"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+  /me/progress:
+    get:
+      operationId: listProgress
+      tags: [progress]
+      summary: List listening positions, most recently updated first
+      parameters:
+        - name: state
+          in: query
+          description: continue lists unfinished, visible items for a "continue listening" row; all lists everything.
+          schema: {type: string, enum: [continue, all], default: continue}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Positions, with library details for items that are present.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgressList"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/progress/{kind}/{itemId}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: {$ref: "#/components/schemas/ProgressKind"}
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+    get:
+      operationId: getProgress
+      tags: [progress]
+      summary: Get the position in one track or book
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The saved position.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Progress"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    put:
+      operationId: saveProgress
+      tags: [progress]
+      summary: Save the position in a track or book
+      description: |
+        Replaces the saved state; omitted optional fields take their
+        defaults, so playing a finished or hidden item again shows it again.
+        The newest updatedAt wins: a save older than the stored one changes
+        nothing and returns the stored state. updatedAt later than the
+        server's clock counts as now. The item must be in the library, and
+        a book's trackId must be one of its parts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProgressUpdate"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The stored state after the save.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Progress"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    delete:
+      operationId: deleteProgress
+      tags: [progress]
+      summary: Forget the position in a track or book
+      description: Idempotent.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: No position is saved.
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/recents:
+    get:
+      operationId: listRecents
+      tags: [progress]
+      summary: List recently played items, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 40}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Recently played items, with library details for items that are present.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RecentList"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/recents/{kind}/{itemId}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: {$ref: "#/components/schemas/FavoriteKind"}
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+    put:
+      operationId: markPlayed
+      tags: [progress]
+      summary: Record that the profile played a track, album or book
+      description: The server keeps the latest play of each item, up to 200 items.
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlayedUpdate"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: Recorded.
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
 components:
   headers:
     MediaAcceptRanges:
@@ -479,6 +985,11 @@ components:
       description: Modification time of the original file as an HTTP date.
       schema: {type: string}
   parameters:
+    PlaylistId:
+      name: playlistId
+      in: path
+      required: true
+      schema: {type: string}
     LibraryLimit:
       name: limit
       in: query
@@ -503,6 +1014,16 @@ components:
     MediaProblemHeaders:
       description: Headers of an RFC 9457 problem response.
     DeviceProblem:
+      description: RFC 9457 problem details.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    MeProblem:
+      description: RFC 9457 problem details. 403 means the caller is not a paired device.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    ProfileProblem:
       description: RFC 9457 problem details.
       content:
         application/problem+json:
@@ -621,6 +1142,213 @@ components:
         credential:
           type: string
           description: Unpadded base64url bearer credential. Disclosed only at redemption. Store it in device secure storage.
+    ProfileName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Display name, 1 to 64 characters after trimming. Unique ignoring case.
+    ProfileRole:
+      type: string
+      enum: [admin, member]
+    Profile:
+      type: object
+      required: [id, displayName, role, createdAt]
+      properties:
+        id:
+          type: string
+          description: Opaque, permanent profile ID.
+        displayName: {$ref: "#/components/schemas/ProfileName"}
+        role: {$ref: "#/components/schemas/ProfileRole"}
+        createdAt: {type: string, format: date-time}
+    ProfileList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Profile"}
+    ProfileRequest:
+      type: object
+      required: [displayName]
+      properties:
+        displayName: {$ref: "#/components/schemas/ProfileName"}
+        role:
+          $ref: "#/components/schemas/ProfileRole"
+          description: Defaults to member.
+    ProfileRename:
+      type: object
+      required: [displayName]
+      properties:
+        displayName: {$ref: "#/components/schemas/ProfileName"}
+    Me:
+      type: object
+      required: [deviceId, profile]
+      properties:
+        deviceId: {type: string}
+        profile: {$ref: "#/components/schemas/Profile"}
+    FavoriteKind:
+      type: string
+      enum: [track, album, book]
+    Favorite:
+      type: object
+      required: [kind, id, createdAt]
+      properties:
+        kind: {$ref: "#/components/schemas/FavoriteKind"}
+        id:
+          type: string
+          description: Library ID of the track, album or book.
+        createdAt: {type: string, format: date-time}
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+        album: {$ref: "#/components/schemas/LibraryAlbum"}
+        book: {$ref: "#/components/schemas/LibraryBook"}
+    FavoriteList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Favorite"}
+    PlaylistName:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: 1 to 100 characters after trimming, without control characters. Need not be unique.
+    TrackIds:
+      type: array
+      maxItems: 1000
+      items: {type: string, minLength: 1, maxLength: 128}
+    Playlist:
+      type: object
+      required: [id, name, itemCount, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        name: {$ref: "#/components/schemas/PlaylistName"}
+        itemCount: {$ref: "#/components/schemas/LibraryCount"}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    PlaylistItem:
+      type: object
+      required: [id, trackId, addedAt]
+      properties:
+        id:
+          type: string
+          description: Identifies this entry; the same track can appear more than once.
+        trackId: {type: string}
+        addedAt: {type: string, format: date-time}
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+    PlaylistDetail:
+      type: object
+      required: [playlist, items]
+      properties:
+        playlist: {$ref: "#/components/schemas/Playlist"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/PlaylistItem"}
+    PlaylistList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Playlist"}
+    PlaylistCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {$ref: "#/components/schemas/PlaylistName"}
+        trackIds: {$ref: "#/components/schemas/TrackIds"}
+    PlaylistRename:
+      type: object
+      required: [name]
+      properties:
+        name: {$ref: "#/components/schemas/PlaylistName"}
+    PlaylistAdd:
+      type: object
+      required: [trackIds]
+      properties:
+        trackIds: {$ref: "#/components/schemas/TrackIds"}
+        position:
+          type: integer
+          minimum: 0
+          description: Insert before the item at this index. Omitted or past the end appends.
+    PlaylistOrder:
+      type: object
+      required: [itemIds]
+      properties:
+        itemIds:
+          type: array
+          items: {type: string}
+    ProgressKind:
+      type: string
+      enum: [track, book]
+    Progress:
+      type: object
+      required: [kind, id, trackId, positionMs, playbackRate, hidden, updatedAt]
+      properties:
+        kind: {$ref: "#/components/schemas/ProgressKind"}
+        id:
+          type: string
+          description: Library ID of the track or book.
+        trackId:
+          type: string
+          description: The track playing. For a book, the part that positionMs is within.
+        positionMs: {$ref: "#/components/schemas/LibraryDuration"}
+        durationMs: {$ref: "#/components/schemas/LibraryDuration"}
+        playbackRate: {type: number, format: float, minimum: 0.25, maximum: 4}
+        finishedAt: {type: string, format: date-time}
+        hidden:
+          type: boolean
+          description: Hidden from the continue-listening list.
+        updatedAt: {type: string, format: date-time}
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+        book: {$ref: "#/components/schemas/LibraryBook"}
+    ProgressList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Progress"}
+    ProgressUpdate:
+      type: object
+      required: [positionMs]
+      properties:
+        trackId:
+          type: string
+          description: Required for a book. For a track, omit it or send the track's ID.
+        positionMs: {$ref: "#/components/schemas/LibraryDuration"}
+        durationMs: {$ref: "#/components/schemas/LibraryDuration"}
+        playbackRate: {type: number, format: float, minimum: 0.25, maximum: 4, default: 1}
+        finished: {type: boolean, default: false}
+        hidden: {type: boolean, default: false}
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the device recorded this position. Defaults to now.
+    Recent:
+      type: object
+      required: [kind, id, playedAt]
+      properties:
+        kind: {$ref: "#/components/schemas/FavoriteKind"}
+        id: {type: string}
+        playedAt: {type: string, format: date-time}
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+        album: {$ref: "#/components/schemas/LibraryAlbum"}
+        book: {$ref: "#/components/schemas/LibraryBook"}
+    RecentList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Recent"}
+    PlayedUpdate:
+      type: object
+      properties:
+        playedAt:
+          type: string
+          format: date-time
+          description: When the item was played. Defaults to now.
     Problem:
       type: object
       description: RFC 9457 problem details.
@@ -714,6 +1442,71 @@ components:
           description: Opaque ID of the configured root.
         previouslyCataloged: {$ref: "#/components/schemas/LibraryCount"}
         discovered: {$ref: "#/components/schemas/LibraryCount"}
+    LibraryKind:
+      type: string
+      enum: [music, spoken]
+      description: music groups tracks into albums; spoken groups parts into audiobooks and stories.
+    LibraryRoot:
+      type: object
+      required: [id, path, kind, managed, available]
+      properties:
+        id:
+          type: string
+          description: Opaque ID, the same as LibrarySuspectRoot.rootId.
+        path:
+          type: string
+          description: Absolute folder path on the server.
+        kind: {$ref: "#/components/schemas/LibraryKind"}
+        managed:
+          type: boolean
+          description: Set by the server's start-up settings (-library flag or ENZIGN_AUDIO_LIBRARY). Change it there; apps cannot remove it.
+        available:
+          type: boolean
+          description: Whether the server can currently read the folder.
+    LibraryRootList:
+      type: object
+      required: [setupNeeded, roots]
+      properties:
+        setupNeeded:
+          type: boolean
+          description: True when no library folder is configured.
+        roots:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryRoot"}
+    LibraryRootRequest:
+      type: object
+      required: [path, kind]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Absolute folder path on the server, usually from the folder browser.
+        kind: {$ref: "#/components/schemas/LibraryKind"}
+    ServerFolder:
+      type: object
+      required: [name, path]
+      properties:
+        name: {type: string}
+        path:
+          type: string
+          description: Absolute path to pass back as path or LibraryRootRequest.path.
+    ServerFolderList:
+      type: object
+      required: [folders, truncated]
+      properties:
+        path:
+          type: string
+          description: Resolved folder that was listed. Absent for the starting places.
+        parent:
+          type: string
+          description: Folder one level up, when it is still inside a starting place.
+        folders:
+          type: array
+          items: {$ref: "#/components/schemas/ServerFolder"}
+        truncated:
+          type: boolean
+          description: True when the folder had more subfolders than the server returns.
     LibraryDuration:
       type: integer
       format: int64
@@ -764,6 +1557,11 @@ components:
         chapters:
           type: array
           items: {$ref: "#/components/schemas/LibraryChapter"}
+        collection:
+          type: string
+          description: Title of the album or book. Set where tracks are listed outside it, as in favorites.
+        albumId: {type: string, description: Set with collection for music.}
+        bookId: {type: string, description: Set with collection for spoken audio.}
     LibraryChapter:
       type: object
       required: [title, startMs, endMs]

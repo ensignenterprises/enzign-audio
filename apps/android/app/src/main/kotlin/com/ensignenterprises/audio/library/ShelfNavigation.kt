@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.api.models.Me
+import com.ensignenterprises.audio.profile.PairedProfileRow
+import com.ensignenterprises.audio.progress.ServerListening
 
 @Composable
 internal fun LibraryTabs(
@@ -84,12 +89,14 @@ internal fun LibraryTabs(
 internal fun HomeShelf(
     albums: ShelfPage,
     books: ShelfPage,
-    history: ListeningHistory,
+    listening: ServerListening,
     open: (ShelfEntry) -> Unit,
     navigate: (Destination) -> Unit,
 ) {
+    val recents = listening.recent
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        history.recent.firstOrNull()?.let { recent ->
+        continueRow(listening.continuing, open)
+        recents.firstOrNull()?.let { recent ->
             item {
                 Row(
                     Modifier
@@ -138,9 +145,9 @@ internal fun HomeShelf(
         item { SectionTitle(Destination.STORIES, navigate) }
         item { if (books.entries.isEmpty()) ShelfFooter(books) else CoverStrip(books.entries, open) }
         item { ReaderLink { navigate(Destination.READER) } }
-        if (history.recent.size > 1) {
+        if (recents.size > 1) {
             item { SectionTitle(Destination.RECENT, navigate) }
-            shelfRows(history.recent.drop(1), open)
+            shelfRows(recents.drop(1), open)
         }
     }
 }
@@ -160,6 +167,25 @@ private fun SectionTitle(
         Text(tab.label, fontFamily = FontFamily.Serif, fontSize = 24.sp)
         Text(" ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 22.sp)
     }
+}
+
+private fun LazyListScope.continueRow(
+    entries: List<ShelfEntry>,
+    open: (ShelfEntry) -> Unit,
+) {
+    if (entries.isEmpty()) return
+    item { ContinueTitle() }
+    item { CoverStrip(entries, open) }
+}
+
+@Composable
+private fun ContinueTitle() {
+    Text(
+        stringResource(R.string.continue_listening),
+        Modifier.padding(start = 20.dp, top = 16.dp, bottom = 10.dp, end = 20.dp),
+        fontFamily = FontFamily.Serif,
+        fontSize = 24.sp,
+    )
 }
 
 @Composable
@@ -233,14 +259,20 @@ internal fun SavedShelf(
 internal fun MoreScreen(
     navigate: (Destination) -> Unit,
     forget: () -> Unit,
+    owner: Boolean,
+    me: Me?,
 ) {
     val sections =
-        mapOf(
-            Destination.ARTISTS to Icons.Default.Person,
-            Destination.SEARCH to Icons.Default.Search,
-            Destination.FAVORITES to Icons.Default.FavoriteBorder,
-        )
+        buildMap {
+            put(Destination.ARTISTS, Icons.Default.Person)
+            put(Destination.SEARCH, Icons.Default.Search)
+            put(Destination.FAVORITES, Icons.Default.FavoriteBorder)
+            put(Destination.PLAYLISTS, Icons.AutoMirrored.Filled.List)
+            // Only admins can change what the server indexes.
+            if (owner) put(Destination.FOLDERS, Icons.Default.Settings)
+        }
     LazyColumn {
+        item { PairedProfileRow(me) }
         sections.forEach { (tab, image) ->
             item {
                 Row(

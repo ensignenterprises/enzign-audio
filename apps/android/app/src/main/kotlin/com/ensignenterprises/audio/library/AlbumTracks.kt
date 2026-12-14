@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
@@ -27,6 +28,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,21 +38,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.api.apis.PlaylistsApi
+import com.ensignenterprises.audio.api.models.FavoriteKind
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryTrack
+import com.ensignenterprises.audio.api.models.Progress
+import com.ensignenterprises.audio.api.models.ProgressKind
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.favorites.ServerFavorites
 import com.ensignenterprises.audio.playback.playAlbum
 import com.ensignenterprises.audio.playback.playBook
+import com.ensignenterprises.audio.playlists.AddToPlaylistDialog
+import com.ensignenterprises.audio.progress.BookPosition
+import com.ensignenterprises.audio.progress.newerPosition
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun CollectionDetail(
     id: String,
     connection: DeviceConnection,
     player: Player?,
-    history: ListeningHistory,
+    listening: Listening,
 ) {
     key(id) {
+        val scope = rememberCoroutineScope()
+        var remote by remember { mutableStateOf<Progress?>(null) }
         var album by remember { mutableStateOf<LibraryAlbumDetail?>(null) }
         var book by remember { mutableStateOf<LibraryBookDetail?>(null) }
         var loading by remember { mutableStateOf(true) }
@@ -61,6 +74,7 @@ internal fun CollectionDetail(
             val key = id.substringAfter('/')
             if (id.startsWith("book/")) {
                 book = loadLibrary { connection.library.getLibraryBook(key) }
+                remote = loadLibrary { connection.progress.getProgress(ProgressKind.book, key) }
             } else {
                 album = loadLibrary { connection.library.getLibraryAlbum(key) }
             }
@@ -77,14 +91,16 @@ internal fun CollectionDetail(
                         try {
                             book?.let { player.playBook(it, i, connection.server, ms) }
                             album?.let { player.playAlbum(it, i, connection.server) }
-                            history.listened(entry)
+                            scope.launch { listening.server.listened(entry) }
                             invalid = false
                         } catch (_: IllegalArgumentException) {
                             invalid = true
                         }
                     }
                 }
-                TrackList(entry, tracks, history, player != null, invalid, play)
+                val resume = { if (entry.book) newerPosition(listening.history.position(entry), remote) else null }
+                val favorites = listening.favorites
+                TrackList(entry, tracks, resume, favorites, connection.playlists, player != null, invalid, play)
             }
         }
     }
@@ -95,23 +111,29 @@ internal fun CollectionDetail(
 private fun TrackList(
     entry: ShelfEntry,
     tracks: List<LibraryTrack>,
-    history: ListeningHistory,
+    resume: () -> BookPosition?,
+    favorites: ServerFavorites,
+    playlists: PlaylistsApi,
     enabled: Boolean,
     invalid: Boolean,
     play: (Int, Long) -> Unit,
 ) {
-    val favorite = history.favorites.any { it.key == entry.key }
-    val savedPart = history.resume(entry).first
+    val scope = rememberCoroutineScope()
+    var adding by remember { mutableStateOf<String?>(null) }
+    adding?.let { AddToPlaylistDialog(playlists, it) { adding = null } }
+    val kind = if (entry.book) FavoriteKind.book else FavoriteKind.album
+    val favorite = favorites.contains(kind, entry.id)
+    val savedPart = resume()?.partId
     val index = tracks.indexOfFirst { it.id == savedPart }
     LazyColumn {
         item {
-            DetailHeader(entry, favorite) { history.toggle(entry) }
+            DetailHeader(entry, favorite) { scope.launch { favorites.toggle(kind, entry.id) } }
             if (invalid) Text(stringResource(R.string.invalid_media), Modifier.padding(16.dp))
             if (tracks.isNotEmpty()) {
                 Button(onClick = {
-                    val (part, ms) = history.resume(entry)
-                    val resume = tracks.indexOfFirst { it.id == part }
-                    play(resume.coerceAtLeast(0), if (resume < 0) 0 else ms)
+                    val position = resume()
+                    val at = tracks.indexOfFirst { it.id == position?.partId }
+                    play(at.coerceAtLeast(0), if (at < 0) 0 else position?.positionMs ?: 0)
                 }, enabled = enabled, modifier = Modifier.padding(horizontal = 20.dp)) {
                     Icon(Icons.Default.PlayArrow, null)
                     Text(if (index < 0) "Play" else "Resume")
@@ -125,7 +147,15 @@ private fun TrackList(
                 DateUtils.formatElapsedTime(track.durationMs / SECOND),
                 { play(i, 0L) },
                 enabled,
-            )
+            ) {
+                val liked = favorites.contains(FavoriteKind.track, track.id)
+                IconButton(onClick = { scope.launch { favorites.toggle(FavoriteKind.track, track.id) } }) {
+                    FavoriteIcon(liked)
+                }
+                IconButton(onClick = { adding = track.id }) {
+                    Icon(Icons.Default.Add, stringResource(R.string.add_to_playlist))
+                }
+            }
             if (entry.book) {
                 track.chapters.forEach { chapter ->
                     Row(
@@ -164,13 +194,16 @@ private fun DetailHeader(
         Column(Modifier.weight(1f)) {
             Text(entry.title, fontFamily = FontFamily.Serif, fontSize = 23.sp)
             entry.artist?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            IconButton(onClick = toggle) {
-                if (favorite) {
-                    Icon(Icons.Default.Favorite, "Remove favorite")
-                } else {
-                    Icon(Icons.Default.FavoriteBorder, "Favorite")
-                }
-            }
+            IconButton(onClick = toggle) { FavoriteIcon(favorite) }
         }
+    }
+}
+
+@Composable
+private fun FavoriteIcon(favorite: Boolean) {
+    if (favorite) {
+        Icon(Icons.Default.Favorite, "Remove favorite")
+    } else {
+        Icon(Icons.Default.FavoriteBorder, "Favorite")
     }
 }

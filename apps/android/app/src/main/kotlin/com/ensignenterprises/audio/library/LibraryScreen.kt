@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,16 +29,24 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.favorites.FavoritesShelf
+import com.ensignenterprises.audio.folders.LibraryFolders
+import com.ensignenterprises.audio.folders.LibraryFoldersScreen
+import com.ensignenterprises.audio.folders.LibrarySetupScreen
+import com.ensignenterprises.audio.folders.rememberFolderSetup
+import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.rememberPlaybackController
+import com.ensignenterprises.audio.playlists.PlaylistsScreen
+import com.ensignenterprises.audio.profile.rememberPairedProfile
 import com.ensignenterprises.audio.reader.ReaderLibrary
 
 @Composable
@@ -46,11 +55,7 @@ internal fun LibraryScreen(
     onForget: () -> Unit,
     forgetFailed: Boolean,
 ) {
-    val context = LocalContext.current.applicationContext
-    val history =
-        remember(connection) {
-            ListeningHistory(context.getSharedPreferences("shelf-" + connection.libraryKey, 0))
-        }
+    val listening = rememberListening(connection)
     var attempt by remember { mutableIntStateOf(0) }
     val playback by rememberPlaybackController(attempt)
     val player = playback.controller
@@ -60,8 +65,17 @@ internal fun LibraryScreen(
     val page = nav.page
     val detail = nav.selected
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
-    val albums = rememberShelf(connection, false)
-    val books = rememberShelf(connection, true)
+    val folders = rememberLibraryFolders(connection)
+    val albums = rememberShelf(connection, false, folders.changes)
+    val books = rememberShelf(connection, true, folders.changes)
+    val setup = rememberFolderSetup(connection, folders)
+    // A failed admin check hides folder settings; try again when More opens.
+    LaunchedEffect(folders, page) { if (page == Destination.MORE) folders.refreshIfUnavailable() }
+    // A device demoted to member while setup is open falls back to the library.
+    if (setup.open && folders.isOwner) {
+        LibrarySetupScreen(connection.library, folders, setup::finish)
+        return
+    }
     if (page == Destination.READER) {
         ReaderLibrary(Modifier.safeDrawingPadding())
         return
@@ -82,10 +96,10 @@ internal fun LibraryScreen(
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (detail != null) {
-                CollectionDetail(detail, connection, player, history)
+                CollectionDetail(detail, connection, player, listening)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, history) { confirm = true }
+                    LibraryPage(nav, albums, books, connection, listening, folders, player) { confirm = true }
                 }
             }
         }
@@ -100,16 +114,20 @@ private fun LibraryPage(
     albums: ShelfPage,
     books: ShelfPage,
     connection: DeviceConnection,
-    history: ListeningHistory,
+    listening: Listening,
+    folders: LibraryFolders,
+    player: Player?,
     forget: () -> Unit,
 ) {
     when (nav.page) {
-        Destination.HOME -> HomeShelf(albums, books, history, nav::open, nav::navigate)
+        Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
-        Destination.RECENT -> SavedShelf(history.recent, nav::open)
-        Destination.FAVORITES -> SavedShelf(history.favorites, nav::open)
-        Destination.MORE -> MoreScreen(nav::navigate, forget)
+        Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
+        Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
+        Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
+        Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value)
+        Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
         Destination.READER -> Unit

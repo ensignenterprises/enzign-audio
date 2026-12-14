@@ -30,7 +30,11 @@ export GOTMPDIR="$work/tmp" TMPDIR="$work/tmp"
 
 # tailcat's release tags omit Tailscale features it doesn't use; the app
 # needs no SSH or SFTP server either.
-tags="$(tr -d '[:space:]' <"$(go list -m -f '{{.Dir}}' github.com/tailscale/tailcat)/build-tags.txt"),ts_omit_ssh"
+# go list -m reports no directory until the module is downloaded, as on a
+# clean CI runner, so download it first.
+go mod download github.com/tailscale/tailcat
+tailcat="$(go list -m -f '{{.Dir}}' github.com/tailscale/tailcat)"
+tags="$(tr -d '[:space:]' <"$tailcat/build-tags.txt"),ts_omit_ssh"
 gomobile bind \
   -target=android/arm64,android/arm,android/amd64 \
   -androidapi 29 \

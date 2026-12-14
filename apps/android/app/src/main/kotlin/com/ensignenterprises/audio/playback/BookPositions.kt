@@ -2,6 +2,11 @@ package com.ensignenterprises.audio.playback
 
 import android.content.SharedPreferences
 import androidx.media3.common.Player
+import com.ensignenterprises.audio.progress.FINISHED_PREFIX
+import com.ensignenterprises.audio.progress.PART_PREFIX
+import com.ensignenterprises.audio.progress.POSITION_PREFIX
+import com.ensignenterprises.audio.progress.RATE_PREFIX
+import com.ensignenterprises.audio.progress.UPDATED_PREFIX
 
 internal const val BOOK_ID = "com.ensignenterprises.audio.bookId"
 
@@ -31,11 +36,13 @@ internal class BookPositions(
     fun save(player: Player) {
         val item = player.currentMediaItem ?: return
         val book = item.mediaMetadata.extras?.getString(BOOK_ID) ?: return
-        val finished = player.playbackState == Player.STATE_ENDED
         preferences
             .edit()
-            .putString("part/book/$book", if (finished) "" else item.mediaId)
-            .putLong("position/book/$book", if (finished) 0L else player.currentPosition.coerceAtLeast(0))
+            .putString(PART_PREFIX + book, item.mediaId)
+            .putLong(POSITION_PREFIX + book, player.currentPosition.coerceAtLeast(0))
+            .putLong(UPDATED_PREFIX + book, System.currentTimeMillis())
+            .putFloat(RATE_PREFIX + book, player.playbackParameters.speed)
+            .putBoolean(FINISHED_PREFIX + book, player.playbackState == Player.STATE_ENDED)
             .apply()
     }
 }
