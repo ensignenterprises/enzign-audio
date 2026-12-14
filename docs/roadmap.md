@@ -74,13 +74,27 @@ Then:
 - [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI
 
 ## M5: Port Local Audio features
-- [ ] Playlists, favorites, shuffle by library/album/playlist/folder
-- [ ] Spoken media: progress, chapters, bookmarks
+Reach parity with Local Audio, then move the owner's household over. The
+feature parity table, cuts, data mapping and PR order are in
+[ADR 0013](decisions/0013-migrate-from-local-audio.md).
+
+Before the switch:
+- [ ] Member profiles: API, admin commands and pairing per person
+- [ ] Favorites, playlists, progress and recents stored per profile on the server
+- [ ] Spoken media: bookmarks, series order, author pages
+- [ ] Player: repeat, queue editing, sleep timer, queue resume on another device
+- [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
+- [ ] Real cover art, loudness levelling
+- [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
+- [ ] Local Audio importer: track matching, unmatched report, dry run, export archive
+- [ ] Docker on the NAS (port 4533), and a runbook
+- [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
+
+After the switch:
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
-- [ ] Server-backed ebooks, EPUB reading, narration and pronunciation overrides
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
-- [ ] Import proposals, duplicates, local artwork
-- [ ] Migrate the owner's NAS from Local Audio, then retire Local Audio
+- [ ] Server-backed ebooks, EPUB reading, narration and pronunciation overrides
+- [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards
 
 ## M6: Bridges
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files

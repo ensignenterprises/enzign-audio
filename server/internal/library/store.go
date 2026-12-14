@@ -284,7 +284,7 @@ type querier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// Root sources, stored in library_roots.source (ADR 0013).
+// Root sources, stored in library_roots.source (ADR 0014).
 const (
 	sourceConfig = "config"
 	sourceOwner  = "owner"

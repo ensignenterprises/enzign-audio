@@ -1,7 +1,7 @@
 -- +goose Up
 -- Library folders come from start-up settings ('config', re-synced at every
 -- start) or are added from an app ('owner', kept until removed). Every
--- existing row came from start-up settings (ADR 0013).
+-- existing row came from start-up settings (ADR 0014).
 ALTER TABLE library_roots ADD COLUMN source TEXT NOT NULL DEFAULT 'config' CHECK (source IN ('config', 'owner'));
 
 -- +goose Down

@@ -141,7 +141,12 @@ and the reasons in [decisions/](decisions/).
   decodes the upload keystore into the runner's temporary directory, builds
   the bundle, checks the signer matches the upload key, deletes the keystore
   and uploads the `.aab` as a workflow artifact. Its versionCode is the workflow
-  run number.
+  run number. When the `android-beta` environment holds
+  `PLAY_SERVICE_ACCOUNT_JSON`, `tools/play-upload.sh` then releases the bundle
+  to Google Play's internal testing track through the Play Developer API.
+  The script can only target the internal track, and afterwards logs the
+  track's releases and version codes. Without the secret, the step only logs a
+  notice.
 
 ## Library
 
@@ -152,7 +157,7 @@ Flags replace the environment list. Relative paths resolve from the server's
 working directory. Configure separate directories for each root.
 
 Admins can also add and remove roots from an app
-([ADR 0013](decisions/0013-library-folders-from-apps.md)). `library_roots.source`
+([ADR 0014](decisions/0014-library-folders-from-apps.md)). `library_roots.source`
 records whether a root came from start-up settings (`config`, shown as
 managed and not removable from apps) or from an app (`owner`, kept across
 restarts). A configured path takes over an app-added root with the same path
