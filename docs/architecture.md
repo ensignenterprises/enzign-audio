@@ -389,7 +389,7 @@ membership verification with `derper -verify-clients` is unsuitable for them.
 A relay operator can see connection metadata and bandwidth usage. The relay
 carries encrypted tunnel traffic.
 
-Start Enzign Audio with the relay's address, for example:
+Start Enzign Archive with the relay's address, for example:
 
 ```sh
 enzign-audio -derp-host derp.example.net
@@ -406,7 +406,7 @@ contains only that relay, so relay
 failure can interrupt connections until it comes back.
 
 To change the advertised host or either port, or to switch between public
-and custom relays, restart Enzign Audio with the new settings. Devices save
+and custom relays, restart Enzign Archive with the new settings. Devices save
 the relay in their main address. Revoke their old registrations locally
 (`enzign-audio devices`, then `enzign-audio revoke DEVICE-ID`) and pair them
 again to pick up the new address. Keeping the advertised name and ports

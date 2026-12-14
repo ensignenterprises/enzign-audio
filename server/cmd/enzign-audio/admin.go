@@ -113,7 +113,7 @@ func runPair(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.Fla
 		return err
 	}
 	if _, err := fmt.Fprintf(out, `
-Scan this code with the Enzign Audio app before %s. It works once.
+Scan this code with the Enzign Archive app before %s. It works once.
 Pairing link: %s
 `, p.ExpiresAt.Local().Format(time.Kitchen), p.Link); err != nil {
 		return err

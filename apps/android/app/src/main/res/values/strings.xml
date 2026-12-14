@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Enzign Audio</string>
+    <string name="app_name">Enzign Archive</string>
     <string name="scan_qr">Scan pairing QR</string>
     <string name="scan_prompt">Scan the server’s home Wi-Fi pairing QR</string>
-    <string name="invalid_qr">Scan a home Wi-Fi pairing QR from Enzign Audio.</string>
+    <string name="invalid_qr">Scan a home Wi-Fi pairing QR from Enzign Archive.</string>
     <string name="pairing_tls_failure">Couldn’t verify the server. Generate and scan a fresh QR on the server.</string>
     <string name="pairing_rejected">Pairing was rejected. Generate a new QR.</string>
     <string name="pairing_unavailable">Couldn’t complete pairing. Check home Wi-Fi and scan a fresh QR.</string>
