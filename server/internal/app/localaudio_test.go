@@ -146,7 +146,15 @@ INSERT INTO play_history (user_id, media_kind, media_item_id, played_at_ms) VALU
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := LocalAudioImport{From: la, Mounts: []Mount{{From: "/media", To: fixtures}}, WorkDir: LocalAudioWorkDir(dataDir, time.Now())}
+	now := time.Now()
+	work, err := NewLocalAudioWorkDir(dataDir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := NewLocalAudioWorkDir(dataDir, now); err != nil || again == work {
+		t.Fatalf("two runs in the same second share %q (%v)", again, err)
+	}
+	opts := LocalAudioImport{From: la, Mounts: []Mount{{From: "/media", To: fixtures}}, WorkDir: work}
 	var out strings.Builder
 	plan, err := PlanLocalAudioImport(t.Context(), database, opts, &out)
 	if err != nil {

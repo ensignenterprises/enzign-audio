@@ -75,7 +75,10 @@ func runImportLocalAudio(args []string, getenv func(string) string, out io.Write
 			names = append(names, n)
 		}
 	}
-	work := app.LocalAudioWorkDir(*dataDir, time.Now())
+	work, err := app.NewLocalAudioWorkDir(*dataDir, time.Now())
+	if err != nil {
+		return fmt.Errorf("create the run folder: %w", err)
+	}
 	opts := app.LocalAudioImport{From: *from, Mounts: maps, People: names, WorkDir: work, Replace: *replace}
 	plan, err := app.PlanLocalAudioImport(ctx, database, opts, out)
 	if err != nil {

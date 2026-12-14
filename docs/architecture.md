@@ -137,7 +137,7 @@ and the reasons in [decisions/](decisions/).
     refuses a missing database, a pending replacement or another schema
     version, and opens SQLite read-only, so it never creates, upgrades,
     finishes replacing or changes the permissions of the database. It copies Local Audio's database
-    (and its write-ahead log) into `<data-dir>/imports/local-audio-<time>/`
+    (and its write-ahead log) into a new `<data-dir>/imports/local-audio-<time>-<random>/` for each run
     and reads only the copy read-only (`db.OpenForeign`), refusing schemas other than Local Audio
     migrations 19–22. It matches each Local Audio file to an indexed track
     by path (after the longest `-map` prefix rewrites Local Audio's container
@@ -663,7 +663,7 @@ also builds the arm64 image, when server, deploy or fixture files change.
    ```
 
    Read the counts and `unmatched.csv` in
-   `ENZIGN_DATA/imports/local-audio-<time>/`. When they look right, run the
+   the newest `ENZIGN_DATA/imports/local-audio-<time>-<random>/`. When they look right, run the
    same command without `-dry-run`. It writes everything or nothing, never
    touches Local Audio's files, and refuses to run a second time. The real
    run (not the dry run) also keeps `enzign-audio-before-import.db` in its
