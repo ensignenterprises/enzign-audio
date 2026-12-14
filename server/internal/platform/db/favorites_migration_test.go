@@ -8,7 +8,7 @@ import (
 func TestFavoritesFollowTheirProfile(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "test.db")
-	database := openWithMigrations(t, path, migrationsThrough(t, "00007_regroup_albums.sql"))
+	database := openWithMigrations(t, path, migrationsThrough(t, "00008_library_root_source.sql"))
 	for _, statement := range []string{
 		`INSERT INTO server_meta (key, value) VALUES ('test', 'before')`,
 		`INSERT INTO profiles VALUES ('test-profile', 'Test Member', 'test member', 'member', 1, 1)`,
@@ -21,8 +21,8 @@ func TestFavoritesFollowTheirProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upgraded := openWithMigrations(t, path, migrationsThrough(t, "00008_favorites.sql"))
-	checkState(t, upgraded, 8, "before")
+	upgraded := openWithMigrations(t, path, migrationsThrough(t, "00009_favorites.sql"))
+	checkState(t, upgraded, 9, "before")
 	for _, bad := range []string{
 		`INSERT INTO favorites VALUES ('test-profile', 'artist', 'x', 1)`,
 		`INSERT INTO favorites VALUES ('test-profile', 'track', '', 1)`,
@@ -45,14 +45,14 @@ func TestFavoritesFollowTheirProfile(t *testing.T) {
 	if err := upgraded.Close(); err != nil {
 		t.Fatal(err)
 	}
-	snapshots, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*-v7-to-v8.db"))
+	snapshots, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*-v8-to-v9.db"))
 	if err != nil || len(snapshots) != 1 {
 		t.Fatalf("snapshots = %v, %v", snapshots, err)
 	}
 	if err := Restore(snapshots[0], path); err != nil {
 		t.Fatal(err)
 	}
-	rolledBack := openWithMigrations(t, path, migrationsThrough(t, "00007_regroup_albums.sql"))
+	rolledBack := openWithMigrations(t, path, migrationsThrough(t, "00008_library_root_source.sql"))
 	if err := rolledBack.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name = 'favorites'`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("restored database has %d favorites tables, %v", count, err)
 	}
