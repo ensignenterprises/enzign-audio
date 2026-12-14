@@ -34,7 +34,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The release workflow sets these; local builds use the defaults.
         versionCode = env("ANDROID_VERSION_CODE")?.toInt() ?: 1
-        versionName = env("ANDROID_VERSION_NAME") ?: "0.0.0-dev"
+        versionName = env("ANDROID_VERSION_NAME") ?: "0.2.0"
     }
 
     if (releaseSigning != null) {
@@ -131,8 +131,11 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.okhttp.tls)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.okhttp.tls)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

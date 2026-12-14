@@ -242,8 +242,11 @@ and the reasons in [decisions/](decisions/).
   [Running in Docker](#running-in-docker)) when server, deploy or fixture
   sources change. An always-run `gate` job is the required check.
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
-  Android 10 and newer). It scans a pairing QR with an on-device scanner,
-  or pastes a pairing link, and uses the generated Kotlin client to redeem it and browse
+  Android 10 and newer). A phone without a paired server opens a welcome
+  page. Connect opens pairing, where the user can scan a QR code or paste an
+  invite link. Read books opens the local bookshelf, which needs no server.
+  No server yet? opens the NAS install steps. The Spotify and Apple Music
+  rows are disabled. The app uses the generated Kotlin client to redeem the invite and browse
   albums, artists, tracks and spoken books. Search opens the matching album or book.
   Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
   OpenAPI contract. `mise run android:check` checks generation drift,
@@ -563,8 +566,9 @@ until it is approved, every five seconds at first and backing off to once a
 minute. A dismissed or expired device gets no answer through the tunnel, so
 24 hours after redemption the app removes the pairing and asks for a new
 invite. A 401 from the paired server
-clears the record and playback session and offers a new scan. Android 17
-and newer ask for local-network access before connecting.
+clears the record and playback session and returns to the welcome page.
+Android 17 and newer ask for local-network access when the user starts pairing
+or resumes using a paired server.
 
 Library and media requests address `https://paired-server.invalid`, and
 the app's HTTP client sends each one home or away. With both routes, it

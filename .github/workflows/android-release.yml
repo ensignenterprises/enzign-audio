@@ -45,7 +45,7 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           # Play needs a higher versionCode for every upload; run numbers only grow.
-          if [ "$REF_TYPE" = tag ]; then name="${REF_NAME#v}"; else name="0.0.0-dev.$RUN_NUMBER"; fi
+          if [ "$REF_TYPE" = tag ]; then name="${REF_NAME#v}"; else name="0.2.0-dev.$RUN_NUMBER"; fi
           echo "ANDROID_VERSION_CODE=$RUN_NUMBER" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_NAME=$name" >> "$GITHUB_ENV"
 

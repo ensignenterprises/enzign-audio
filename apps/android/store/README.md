@@ -11,9 +11,11 @@ and no workflow uploads it.
 | `draft/feature-graphic-1024x500.png` | Feature graphic | 1024 x 500, 24-bit PNG, no alpha |
 | `draft/*.svg` | Sources for the two PNGs | Re-render with `rsvg-convert` |
 
-The art reuses the waveform from the desktop app icon (dark teal `#183633`,
-mint `#95F3C8`, one peach bar `#FFC686`) so every platform shares one mark. The
-launcher icon in `app/src/main/res` draws the same waveform.
+The art follows the app's Warm palette: near-black `#12100D`, gold `#D9A35B`
+and ivory `#F1EBE1`. The mark is Lucide's `audio-lines`, the same glyph the app
+uses for "now playing". The title is set in Noto Serif as a stand-in for
+Newsreader. The launcher icon in `app/src/main/res` draws the same mark on the
+same ground.
 
 ## Draft listing text
 

@@ -1,19 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Enzign Archive waveform, shared with the desktop app icon. It sits
-     inside the 66dp adaptive-icon safe zone so every launcher mask keeps it whole. -->
+<!-- Lucide's audio-lines glyph, the one the app uses for "now playing". Every
+     stroke sits inside the 66dp adaptive-icon safe zone, so every launcher
+     mask keeps it whole. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M34,51V57M44,39V69M54,45.5V62.5M64,35.5V72.5"
+        android:pathData="M30,49.2V56.4M39.6,39.6V66M49.2,32.4V75.6M58.8,44.4V61.2M68.4,37.2V68.4M78,49.2V56.4"
         android:strokeColor="@color/ic_launcher_wave"
         android:strokeLineCap="round"
-        android:strokeWidth="5" />
-    <path
-        android:pathData="M74,50V58"
-        android:strokeColor="@color/ic_launcher_accent"
-        android:strokeLineCap="round"
-        android:strokeWidth="5" />
+        android:strokeLineJoin="round"
+        android:strokeWidth="5.2" />
 </vector>

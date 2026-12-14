@@ -81,4 +81,10 @@
         <item quantity="other">%d tracks</item>
     </plurals>
     <string name="favorites_unavailable">Favorites could not be loaded or saved. Check the connection.</string>
+    <string name="welcome_tagline">Your music, audiobooks and books in one place.</string>
+    <string name="welcome_connect">Connect to your server</string>
+    <string name="welcome_read_books">Read books on this phone</string>
+    <string name="welcome_no_server">No server yet?</string>
+    <string name="welcome_spotify">Spotify — coming soon</string>
+    <string name="welcome_apple_music">Apple Music — coming soon</string>
 </resources>

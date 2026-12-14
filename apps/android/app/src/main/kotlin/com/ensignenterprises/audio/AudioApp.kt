@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +37,9 @@ import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingPanel
 import com.ensignenterprises.audio.pairing.PairingScreen
 import com.ensignenterprises.audio.pairing.PairingState
+import com.ensignenterprises.audio.pairing.message
+import com.ensignenterprises.audio.welcome.WelcomeScreen
+import com.ensignenterprises.audio.welcome.showsWelcome
 
 @Suppress("MagicNumber")
 private val warmColors =
@@ -71,12 +75,22 @@ internal fun AudioApp(actions: PairingActions) {
         onPauseOrDispose { }
     }
 
+    // A saved pairing ends this visit to setup, even while approval is pending.
+    val hasPairing = state is PairingState.Connected || state is PairingState.AwaitingApproval
+    var connecting by rememberSaveable(hasPairing) { mutableStateOf(false) }
+    BackHandler(enabled = connecting && state is PairingState.Unpaired) { connecting = false }
+
     MaterialTheme(colorScheme = warmColors) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when (val current = state) {
                 PairingState.Restoring -> PairingPanel(busy = true)
                 else ->
-                    if (networkAccess != LocalNetworkAccess.GRANTED) {
+                    if (showsWelcome(current, connecting)) {
+                        WelcomeScreen(
+                            onConnect = { connecting = true },
+                            notice = (current as? PairingState.Unpaired)?.reason?.message?.let { stringResource(it) },
+                        )
+                    } else if (networkAccess != LocalNetworkAccess.GRANTED) {
                         LocalNetworkPanel(networkAccess == LocalNetworkAccess.SETTINGS) {
                             permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                         }
