@@ -70,6 +70,12 @@ class SpotifySessionTest {
     }
 
     @Test
+    fun appRemoteShipsOnlyWithSpotifyConfiguration() {
+        val appRemote = javaClass.classLoader?.getResource("com/spotify/android/appremote/api/SpotifyAppRemote.class")
+        assertEquals(SpotifyConfig.fromBuild() != null, appRemote != null)
+    }
+
+    @Test
     fun signingInSealsTheTokensAndSignOutDeletesThem() =
         runBlocking {
             val session = session()

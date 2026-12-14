@@ -24,6 +24,9 @@ internal enum class Destination(
     SPOTIFY("Spotify"),
 }
 
+private val morePages =
+    setOf(Destination.ARTISTS, Destination.FAVORITES, Destination.FOLDERS, Destination.PLAYLISTS, Destination.SPOTIFY)
+
 internal class LibraryNavigation(
     current: MutableState<Destination>,
     last: MutableState<Destination>,
@@ -53,14 +56,7 @@ internal class LibraryNavigation(
         when {
             selected != null -> selected = null
             page == Destination.READER || page == Destination.SEARCH -> page = previous
-            page in setOf(
-                Destination.ARTISTS,
-                Destination.FAVORITES,
-                Destination.FOLDERS,
-                Destination.PLAYLISTS,
-                Destination.SPOTIFY,
-            ) ->
-                page = Destination.MORE
+            page in morePages -> page = Destination.MORE
             else -> page = Destination.HOME
         }
     }
