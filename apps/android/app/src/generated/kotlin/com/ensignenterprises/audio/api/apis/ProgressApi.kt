@@ -1,0 +1,131 @@
+package com.ensignenterprises.audio.api.apis
+
+import com.ensignenterprises.audio.api.infrastructure.CollectionFormats.*
+import retrofit2.http.*
+import retrofit2.Response
+import okhttp3.RequestBody
+import com.squareup.moshi.Json
+
+import com.ensignenterprises.audio.api.models.FavoriteKind
+import com.ensignenterprises.audio.api.models.PlayedUpdate
+import com.ensignenterprises.audio.api.models.Problem
+import com.ensignenterprises.audio.api.models.Progress
+import com.ensignenterprises.audio.api.models.ProgressKind
+import com.ensignenterprises.audio.api.models.ProgressList
+import com.ensignenterprises.audio.api.models.ProgressUpdate
+import com.ensignenterprises.audio.api.models.RecentList
+
+interface ProgressApi {
+    /**
+     * DELETE me/progress/{kind}/{itemId}
+     * Forget the position in a track or book
+     * Idempotent.
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 204: No position is saved.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param kind
+     * @param itemId
+     * @return [Unit]
+     */
+    @DELETE("me/progress/{kind}/{itemId}")
+    suspend fun deleteProgress(@Path("kind") kind: ProgressKind, @Path("itemId") itemId: kotlin.String)
+
+    /**
+     * GET me/progress/{kind}/{itemId}
+     * Get the position in one track or book
+     *
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: The saved position.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *  - 404: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param kind
+     * @param itemId
+     * @return [Progress]
+     */
+    @GET("me/progress/{kind}/{itemId}")
+    suspend fun getProgress(@Path("kind") kind: ProgressKind, @Path("itemId") itemId: kotlin.String): Progress
+
+
+    /**
+    * enum for parameter state
+    */
+    enum class StateListProgress(val value: kotlin.String) {
+        @Json(name = "continue") `continue`("continue"),
+        @Json(name = "all") all("all")
+    }
+
+    /**
+     * GET me/progress
+     * List listening positions, most recently updated first
+     *
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: Positions, with library details for items that are present.
+     *  - 400: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param state continue lists unfinished, visible items for a \&quot;continue listening\&quot; row; all lists everything. (optional, default to State.`continue`)
+     * @param limit  (optional, default to 20)
+     * @return [ProgressList]
+     */
+    @GET("me/progress")
+    suspend fun listProgress(@Query("state") state: StateListProgress? = StateListProgress.`continue`, @Query("limit") limit: kotlin.Int? = 20): ProgressList
+
+    /**
+     * GET me/recents
+     * List recently played items, newest first
+     *
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: Recently played items, with library details for items that are present.
+     *  - 400: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param limit  (optional, default to 40)
+     * @return [RecentList]
+     */
+    @GET("me/recents")
+    suspend fun listRecents(@Query("limit") limit: kotlin.Int? = 40): RecentList
+
+    /**
+     * PUT me/recents/{kind}/{itemId}
+     * Record that the profile played a track, album or book
+     * The server keeps the latest play of each item, up to 200 items.
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 204: Recorded.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *  - 404: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param kind
+     * @param itemId
+     * @param playedUpdate  (optional)
+     * @return [Unit]
+     */
+    @PUT("me/recents/{kind}/{itemId}")
+    suspend fun markPlayed(@Path("kind") kind: FavoriteKind, @Path("itemId") itemId: kotlin.String, @Body playedUpdate: PlayedUpdate? = null)
+
+    /**
+     * PUT me/progress/{kind}/{itemId}
+     * Save the position in a track or book
+     * Replaces the saved state; omitted optional fields take their defaults, so playing a finished or hidden item again shows it again. The newest updatedAt wins: a save older than the stored one changes nothing and returns the stored state. updatedAt later than the server&#39;s clock counts as now. The item must be in the library, and a book&#39;s trackId must be one of its parts.
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: The stored state after the save.
+     *  - 400: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *  - 404: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param kind
+     * @param itemId
+     * @param progressUpdate
+     * @return [Progress]
+     */
+    @PUT("me/progress/{kind}/{itemId}")
+    suspend fun saveProgress(@Path("kind") kind: ProgressKind, @Path("itemId") itemId: kotlin.String, @Body progressUpdate: ProgressUpdate): Progress
+
+}

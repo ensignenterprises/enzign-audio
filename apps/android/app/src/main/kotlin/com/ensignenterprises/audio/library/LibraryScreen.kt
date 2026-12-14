@@ -49,6 +49,7 @@ import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.rememberPlaybackController
 import com.ensignenterprises.audio.playlists.PlaylistsScreen
 import com.ensignenterprises.audio.profile.rememberPairedProfile
+import com.ensignenterprises.audio.progress.ServerListening
 import com.ensignenterprises.audio.reader.ReaderLibrary
 
 @Composable
@@ -67,6 +68,12 @@ internal fun LibraryScreen(
             ServerFavorites(connection.favorites, { history.deviceFavorites }, history::forgetDeviceFavorites)
         }
     LaunchedEffect(favorites) { favorites.refresh() }
+    val listening =
+        remember(connection) {
+            val preferences = context.getSharedPreferences("shelf-" + connection.libraryKey, 0)
+            ServerListening(connection.progress, history, preferences)
+        }
+    LaunchedEffect(listening) { listening.refresh() }
     var attempt by remember { mutableIntStateOf(0) }
     val playback by rememberPlaybackController(attempt)
     val player = playback.controller
@@ -107,10 +114,10 @@ internal fun LibraryScreen(
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (detail != null) {
-                CollectionDetail(detail, connection, player, history, favorites)
+                CollectionDetail(detail, connection, player, Listening(history, listening, favorites))
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, history, folders, favorites, player) { confirm = true }
+                    LibraryPage(nav, albums, books, connection, listening, folders, favorites, player) { confirm = true }
                 }
             }
         }
@@ -125,17 +132,17 @@ private fun LibraryPage(
     albums: ShelfPage,
     books: ShelfPage,
     connection: DeviceConnection,
-    history: ListeningHistory,
+    listening: ServerListening,
     folders: LibraryFolders,
     favorites: ServerFavorites,
     player: Player?,
     forget: () -> Unit,
 ) {
     when (nav.page) {
-        Destination.HOME -> HomeShelf(albums, books, history, nav::open, nav::navigate)
+        Destination.HOME -> HomeShelf(albums, books, listening, nav::open, nav::navigate)
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
-        Destination.RECENT -> SavedShelf(history.recent, nav::open)
+        Destination.RECENT -> SavedShelf(listening.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
         Destination.MORE -> MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value)

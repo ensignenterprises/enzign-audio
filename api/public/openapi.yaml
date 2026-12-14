@@ -31,6 +31,8 @@ tags:
     description: The calling profile's favorite tracks, albums and books.
   - name: playlists
     description: The calling profile's ordered track lists.
+  - name: progress
+    description: The calling profile's listening positions and recently played items.
 paths:
   /system/health:
     get:
@@ -815,6 +817,130 @@ paths:
               schema: {$ref: "#/components/schemas/PlaylistDetail"}
         "403": {$ref: "#/components/responses/MeProblem"}
         "404": {$ref: "#/components/responses/MeProblem"}
+  /me/progress:
+    get:
+      operationId: listProgress
+      tags: [progress]
+      summary: List listening positions, most recently updated first
+      parameters:
+        - name: state
+          in: query
+          description: continue lists unfinished, visible items for a "continue listening" row; all lists everything.
+          schema: {type: string, enum: [continue, all], default: continue}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Positions, with library details for items that are present.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgressList"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/progress/{kind}/{itemId}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: {$ref: "#/components/schemas/ProgressKind"}
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+    get:
+      operationId: getProgress
+      tags: [progress]
+      summary: Get the position in one track or book
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The saved position.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Progress"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    put:
+      operationId: saveProgress
+      tags: [progress]
+      summary: Save the position in a track or book
+      description: |
+        Replaces the saved state; omitted optional fields take their
+        defaults, so playing a finished or hidden item again shows it again.
+        The newest updatedAt wins: a save older than the stored one changes
+        nothing and returns the stored state. updatedAt later than the
+        server's clock counts as now. The item must be in the library, and
+        a book's trackId must be one of its parts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProgressUpdate"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The stored state after the save.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Progress"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    delete:
+      operationId: deleteProgress
+      tags: [progress]
+      summary: Forget the position in a track or book
+      description: Idempotent.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: No position is saved.
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/recents:
+    get:
+      operationId: listRecents
+      tags: [progress]
+      summary: List recently played items, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 40}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Recently played items, with library details for items that are present.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RecentList"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/recents/{kind}/{itemId}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: {$ref: "#/components/schemas/FavoriteKind"}
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+    put:
+      operationId: markPlayed
+      tags: [progress]
+      summary: Record that the profile played a track, album or book
+      description: The server keeps the latest play of each item, up to 200 items.
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlayedUpdate"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: Recorded.
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
 components:
   headers:
     MediaAcceptRanges:
@@ -1102,6 +1228,77 @@ components:
         itemIds:
           type: array
           items: {type: string}
+    ProgressKind:
+      type: string
+      enum: [track, book]
+    Progress:
+      type: object
+      required: [kind, id, trackId, positionMs, playbackRate, hidden, updatedAt]
+      properties:
+        kind: {$ref: "#/components/schemas/ProgressKind"}
+        id:
+          type: string
+          description: Library ID of the track or book.
+        trackId:
+          type: string
+          description: The track playing. For a book, the part that positionMs is within.
+        positionMs: {$ref: "#/components/schemas/LibraryDuration"}
+        durationMs: {$ref: "#/components/schemas/LibraryDuration"}
+        playbackRate: {type: number, format: float, minimum: 0.25, maximum: 4}
+        finishedAt: {type: string, format: date-time}
+        hidden:
+          type: boolean
+          description: Hidden from the continue-listening list.
+        updatedAt: {type: string, format: date-time}
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+        book: {$ref: "#/components/schemas/LibraryBook"}
+    ProgressList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Progress"}
+    ProgressUpdate:
+      type: object
+      required: [positionMs]
+      properties:
+        trackId:
+          type: string
+          description: Required for a book. For a track, omit it or send the track's ID.
+        positionMs: {$ref: "#/components/schemas/LibraryDuration"}
+        durationMs: {$ref: "#/components/schemas/LibraryDuration"}
+        playbackRate: {type: number, format: float, minimum: 0.25, maximum: 4, default: 1}
+        finished: {type: boolean, default: false}
+        hidden: {type: boolean, default: false}
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the device recorded this position. Defaults to now.
+    Recent:
+      type: object
+      required: [kind, id, playedAt]
+      properties:
+        kind: {$ref: "#/components/schemas/FavoriteKind"}
+        id: {type: string}
+        playedAt: {type: string, format: date-time}
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+        album: {$ref: "#/components/schemas/LibraryAlbum"}
+        book: {$ref: "#/components/schemas/LibraryBook"}
+    RecentList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Recent"}
+    PlayedUpdate:
+      type: object
+      properties:
+        playedAt:
+          type: string
+          format: date-time
+          description: When the item was played. Defaults to now.
     Problem:
       type: object
       description: RFC 9457 problem details.

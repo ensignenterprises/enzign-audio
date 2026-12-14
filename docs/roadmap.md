@@ -29,6 +29,8 @@ usable.
 - [x] Member profiles: profile API and admin commands; members pair without admin powers; apps show their profile
 - [x] Favorites per profile on the server (tracks, albums, books); Android moves device-only favorites up once
 - [x] Playlists per profile: create, rename, delete, add, remove, reorder; Android plays and shuffles them
+- [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
+- [ ] Spoken bookmarks per profile, as (track, offset) like progress
 
 ## M3: First apps (Android and iOS in parallel)
 

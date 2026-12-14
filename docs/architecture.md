@@ -41,7 +41,8 @@ and the reasons in [decisions/](decisions/).
     existing tailcat pairings and identity for rollback. The seventh flags
     music tracks for regrouping. The eighth records whether each library root
     came from server settings or an app. The ninth creates `favorites`. The
-    tenth creates `playlists` and `playlist_items`.
+    tenth creates `playlists` and `playlist_items`. The eleventh creates
+    `progress` and `recents`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -107,6 +108,18 @@ and the reasons in [decisions/](decisions/).
     edits apply one after another. A playlist holds at most 5000 items. A
     track missing from the library keeps its place without details. Apps play
     and shuffle the listed tracks themselves.
+  - `internal/progress` keeps each profile's listening positions under
+    `/api/v1/me/progress` and recently played items under `/api/v1/me/recents`.
+    A position belongs to a track or a book. A spoken position is a part of
+    the book (`trackId`) and an offset within it. Each save carries the time
+    the device recorded it; the newest wins, and times after the server's
+    clock count as now. A save replaces the state, so playing a finished or
+    hidden item again shows it again. The continue list holds unfinished,
+    visible positions. Recents keep the latest play of up to 200 tracks,
+    albums and books. The Android app uploads book positions every five
+    seconds while connected, retries ones the server could not take, and
+    resumes from the newer of its own and the server's position. Once, it
+    moves positions and recents it had saved only on the phone.
   - `internal/platform/caller` records who made each request: the local
     administrator, a paired device or an unauthenticated caller.
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS

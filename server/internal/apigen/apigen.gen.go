@@ -19,19 +19,19 @@ import (
 
 // Defines values for FavoriteKind.
 const (
-	Album FavoriteKind = "album"
-	Book  FavoriteKind = "book"
-	Track FavoriteKind = "track"
+	FavoriteKindAlbum FavoriteKind = "album"
+	FavoriteKindBook  FavoriteKind = "book"
+	FavoriteKindTrack FavoriteKind = "track"
 )
 
 // Valid indicates whether the value is a known member of the FavoriteKind enum.
 func (e FavoriteKind) Valid() bool {
 	switch e {
-	case Album:
+	case FavoriteKindAlbum:
 		return true
-	case Book:
+	case FavoriteKindBook:
 		return true
-	case Track:
+	case FavoriteKindTrack:
 		return true
 	default:
 		return false
@@ -92,6 +92,42 @@ func (e ProfileRole) Valid() bool {
 	case Admin:
 		return true
 	case Member:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProgressKind.
+const (
+	ProgressKindBook  ProgressKind = "book"
+	ProgressKindTrack ProgressKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the ProgressKind enum.
+func (e ProgressKind) Valid() bool {
+	switch e {
+	case ProgressKindBook:
+		return true
+	case ProgressKindTrack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListProgressParamsState.
+const (
+	All      ListProgressParamsState = "all"
+	Continue ListProgressParamsState = "continue"
+)
+
+// Valid indicates whether the value is a known member of the ListProgressParamsState enum.
+func (e ListProgressParamsState) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Continue:
 		return true
 	default:
 		return false
@@ -418,6 +454,12 @@ type PairingRequest struct {
 	ProfileName string `json:"profileName"`
 }
 
+// PlayedUpdate defines model for PlayedUpdate.
+type PlayedUpdate struct {
+	// PlayedAt When the item was played. Defaults to now.
+	PlayedAt *time.Time `json:"playedAt,omitempty"`
+}
+
 // Playlist defines model for Playlist.
 type Playlist struct {
 	CreatedAt time.Time    `json:"createdAt"`
@@ -528,6 +570,72 @@ type ProfileRequest struct {
 
 // ProfileRole defines model for ProfileRole.
 type ProfileRole string
+
+// Progress defines model for Progress.
+type Progress struct {
+	Book *LibraryBook `json:"book,omitempty"`
+
+	// DurationMs Time in milliseconds.
+	DurationMs *LibraryDuration `json:"durationMs,omitempty"`
+	FinishedAt *time.Time       `json:"finishedAt,omitempty"`
+
+	// Hidden Hidden from the continue-listening list.
+	Hidden bool `json:"hidden"`
+
+	// Id Library ID of the track or book.
+	Id           string       `json:"id"`
+	Kind         ProgressKind `json:"kind"`
+	PlaybackRate float32      `json:"playbackRate"`
+
+	// PositionMs Time in milliseconds.
+	PositionMs LibraryDuration `json:"positionMs"`
+	Track      *LibraryTrack   `json:"track,omitempty"`
+
+	// TrackId The track playing. For a book, the part that positionMs is within.
+	TrackId   string    `json:"trackId"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// ProgressKind defines model for ProgressKind.
+type ProgressKind string
+
+// ProgressList defines model for ProgressList.
+type ProgressList struct {
+	Items []Progress `json:"items"`
+}
+
+// ProgressUpdate defines model for ProgressUpdate.
+type ProgressUpdate struct {
+	// DurationMs Time in milliseconds.
+	DurationMs   *LibraryDuration `json:"durationMs,omitempty"`
+	Finished     *bool            `json:"finished,omitempty"`
+	Hidden       *bool            `json:"hidden,omitempty"`
+	PlaybackRate *float32         `json:"playbackRate,omitempty"`
+
+	// PositionMs Time in milliseconds.
+	PositionMs LibraryDuration `json:"positionMs"`
+
+	// TrackId Required for a book. For a track, omit it or send the track's ID.
+	TrackId *string `json:"trackId,omitempty"`
+
+	// UpdatedAt When the device recorded this position. Defaults to now.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+}
+
+// Recent defines model for Recent.
+type Recent struct {
+	Album    *LibraryAlbum `json:"album,omitempty"`
+	Book     *LibraryBook  `json:"book,omitempty"`
+	Id       string        `json:"id"`
+	Kind     FavoriteKind  `json:"kind"`
+	PlayedAt time.Time     `json:"playedAt"`
+	Track    *LibraryTrack `json:"track,omitempty"`
+}
+
+// RecentList defines model for RecentList.
+type RecentList struct {
+	Items []Recent `json:"items"`
+}
 
 // RedeemPairingRequest defines model for RedeemPairingRequest.
 type RedeemPairingRequest struct {
@@ -649,6 +757,21 @@ type SearchLibraryParams struct {
 	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListProgressParams defines parameters for ListProgress.
+type ListProgressParams struct {
+	// State continue lists unfinished, visible items for a "continue listening" row; all lists everything.
+	State *ListProgressParamsState `form:"state,omitempty" json:"state,omitempty"`
+	Limit *int                     `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListProgressParamsState defines parameters for ListProgress.
+type ListProgressParamsState string
+
+// ListRecentsParams defines parameters for ListRecents.
+type ListRecentsParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // GetTrackMediaParams defines parameters for GetTrackMedia.
 type GetTrackMediaParams struct {
 	// Formats Comma-separated container:codec pairs the client can play, using the
@@ -702,6 +825,12 @@ type AddPlaylistItemsJSONRequestBody = PlaylistAdd
 
 // ReorderPlaylistJSONRequestBody defines body for ReorderPlaylist for application/json ContentType.
 type ReorderPlaylistJSONRequestBody = PlaylistOrder
+
+// SaveProgressJSONRequestBody defines body for SaveProgress for application/json ContentType.
+type SaveProgressJSONRequestBody = ProgressUpdate
+
+// MarkPlayedJSONRequestBody defines body for MarkPlayed for application/json ContentType.
+type MarkPlayedJSONRequestBody = PlayedUpdate
 
 // CreateProfileJSONRequestBody defines body for CreateProfile for application/json ContentType.
 type CreateProfileJSONRequestBody = ProfileRequest
@@ -795,6 +924,24 @@ type ServerInterface interface {
 	// RemovePlaylistItem Remove one item
 	// (DELETE /me/playlists/{playlistId}/items/{itemId})
 	RemovePlaylistItem(w http.ResponseWriter, r *http.Request, playlistId PlaylistId, itemId string)
+	// ListProgress List listening positions, most recently updated first
+	// (GET /me/progress)
+	ListProgress(w http.ResponseWriter, r *http.Request, params ListProgressParams)
+	// DeleteProgress Forget the position in a track or book
+	// (DELETE /me/progress/{kind}/{itemId})
+	DeleteProgress(w http.ResponseWriter, r *http.Request, kind ProgressKind, itemId string)
+	// GetProgress Get the position in one track or book
+	// (GET /me/progress/{kind}/{itemId})
+	GetProgress(w http.ResponseWriter, r *http.Request, kind ProgressKind, itemId string)
+	// SaveProgress Save the position in a track or book
+	// (PUT /me/progress/{kind}/{itemId})
+	SaveProgress(w http.ResponseWriter, r *http.Request, kind ProgressKind, itemId string)
+	// ListRecents List recently played items, newest first
+	// (GET /me/recents)
+	ListRecents(w http.ResponseWriter, r *http.Request, params ListRecentsParams)
+	// MarkPlayed Record that the profile played a track, album or book
+	// (PUT /me/recents/{kind}/{itemId})
+	MarkPlayed(w http.ResponseWriter, r *http.Request, kind FavoriteKind, itemId string)
 	// GetTrackMedia Stream the selected audio representation
 	// (GET /media/tracks/{trackId})
 	GetTrackMedia(w http.ResponseWriter, r *http.Request, trackId string, params GetTrackMediaParams)
@@ -1597,6 +1744,225 @@ func (siw *ServerInterfaceWrapper) RemovePlaylistItem(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListProgress operation middleware
+func (siw *ServerInterfaceWrapper) ListProgress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListProgressParams
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProgress(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteProgress operation middleware
+func (siw *ServerInterfaceWrapper) DeleteProgress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind ProgressKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteProgress(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProgress operation middleware
+func (siw *ServerInterfaceWrapper) GetProgress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind ProgressKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProgress(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveProgress operation middleware
+func (siw *ServerInterfaceWrapper) SaveProgress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind ProgressKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveProgress(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRecents operation middleware
+func (siw *ServerInterfaceWrapper) ListRecents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRecentsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRecents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkPlayed operation middleware
+func (siw *ServerInterfaceWrapper) MarkPlayed(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind FavoriteKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkPlayed(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTrackMedia operation middleware
 func (siw *ServerInterfaceWrapper) GetTrackMedia(w http.ResponseWriter, r *http.Request) {
 
@@ -2044,6 +2410,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/playlists/{playlistId}/items", wrapper.AddPlaylistItems)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/playlists/{playlistId}/items", wrapper.ReorderPlaylist)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/playlists/{playlistId}/items/{itemId}", wrapper.RemovePlaylistItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/progress", wrapper.ListProgress)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/progress/{kind}/{itemId}", wrapper.DeleteProgress)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/progress/{kind}/{itemId}", wrapper.GetProgress)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/progress/{kind}/{itemId}", wrapper.SaveProgress)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/recents", wrapper.ListRecents)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/recents/{kind}/{itemId}", wrapper.MarkPlayed)
 
 	return m
 }
@@ -4303,6 +4675,462 @@ func (response RemovePlaylistItem404ApplicationProblemPlusJSONResponse) VisitRem
 	return err
 }
 
+type ListProgressRequestObject struct {
+	Params ListProgressParams
+}
+
+type ListProgressResponseObject interface {
+	VisitListProgressResponse(w http.ResponseWriter) error
+}
+
+type ListProgress200JSONResponse ProgressList
+
+func (response ListProgress200JSONResponse) VisitListProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProgress400ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListProgress400ApplicationProblemPlusJSONResponse) VisitListProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProgress401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListProgress401ApplicationProblemPlusJSONResponse) VisitListProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProgress403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListProgress403ApplicationProblemPlusJSONResponse) VisitListProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProgressRequestObject struct {
+	Kind   ProgressKind `json:"kind"`
+	ItemId string       `json:"itemId"`
+}
+
+type DeleteProgressResponseObject interface {
+	VisitDeleteProgressResponse(w http.ResponseWriter) error
+}
+
+type DeleteProgress204Response struct {
+}
+
+func (response DeleteProgress204Response) VisitDeleteProgressResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteProgress401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteProgress401ApplicationProblemPlusJSONResponse) VisitDeleteProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProgress403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteProgress403ApplicationProblemPlusJSONResponse) VisitDeleteProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProgressRequestObject struct {
+	Kind   ProgressKind `json:"kind"`
+	ItemId string       `json:"itemId"`
+}
+
+type GetProgressResponseObject interface {
+	VisitGetProgressResponse(w http.ResponseWriter) error
+}
+
+type GetProgress200JSONResponse Progress
+
+func (response GetProgress200JSONResponse) VisitGetProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProgress401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetProgress401ApplicationProblemPlusJSONResponse) VisitGetProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProgress403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetProgress403ApplicationProblemPlusJSONResponse) VisitGetProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProgress404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetProgress404ApplicationProblemPlusJSONResponse) VisitGetProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProgressRequestObject struct {
+	Kind   ProgressKind `json:"kind"`
+	ItemId string       `json:"itemId"`
+	Body   *SaveProgressJSONRequestBody
+}
+
+type SaveProgressResponseObject interface {
+	VisitSaveProgressResponse(w http.ResponseWriter) error
+}
+
+type SaveProgress200JSONResponse Progress
+
+func (response SaveProgress200JSONResponse) VisitSaveProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProgress400ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SaveProgress400ApplicationProblemPlusJSONResponse) VisitSaveProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProgress401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SaveProgress401ApplicationProblemPlusJSONResponse) VisitSaveProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProgress403ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveProgress403ApplicationProblemPlusJSONResponse) VisitSaveProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProgress404ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveProgress404ApplicationProblemPlusJSONResponse) VisitSaveProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecentsRequestObject struct {
+	Params ListRecentsParams
+}
+
+type ListRecentsResponseObject interface {
+	VisitListRecentsResponse(w http.ResponseWriter) error
+}
+
+type ListRecents200JSONResponse RecentList
+
+func (response ListRecents200JSONResponse) VisitListRecentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecents400ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListRecents400ApplicationProblemPlusJSONResponse) VisitListRecentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecents401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListRecents401ApplicationProblemPlusJSONResponse) VisitListRecentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecents403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecents403ApplicationProblemPlusJSONResponse) VisitListRecentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkPlayedRequestObject struct {
+	Kind   FavoriteKind `json:"kind"`
+	ItemId string       `json:"itemId"`
+	Body   *MarkPlayedJSONRequestBody
+}
+
+type MarkPlayedResponseObject interface {
+	VisitMarkPlayedResponse(w http.ResponseWriter) error
+}
+
+type MarkPlayed204Response struct {
+}
+
+func (response MarkPlayed204Response) VisitMarkPlayedResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkPlayed401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response MarkPlayed401ApplicationProblemPlusJSONResponse) VisitMarkPlayedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkPlayed403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response MarkPlayed403ApplicationProblemPlusJSONResponse) VisitMarkPlayedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkPlayed404ApplicationProblemPlusJSONResponse Problem
+
+func (response MarkPlayed404ApplicationProblemPlusJSONResponse) VisitMarkPlayedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTrackMediaRequestObject struct {
 	TrackId string `json:"trackId"`
 	Params  GetTrackMediaParams
@@ -5578,6 +6406,24 @@ type StrictServerInterface interface {
 	// RemovePlaylistItem Remove one item
 	// (DELETE /me/playlists/{playlistId}/items/{itemId})
 	RemovePlaylistItem(ctx context.Context, request RemovePlaylistItemRequestObject) (RemovePlaylistItemResponseObject, error)
+	// ListProgress List listening positions, most recently updated first
+	// (GET /me/progress)
+	ListProgress(ctx context.Context, request ListProgressRequestObject) (ListProgressResponseObject, error)
+	// DeleteProgress Forget the position in a track or book
+	// (DELETE /me/progress/{kind}/{itemId})
+	DeleteProgress(ctx context.Context, request DeleteProgressRequestObject) (DeleteProgressResponseObject, error)
+	// GetProgress Get the position in one track or book
+	// (GET /me/progress/{kind}/{itemId})
+	GetProgress(ctx context.Context, request GetProgressRequestObject) (GetProgressResponseObject, error)
+	// SaveProgress Save the position in a track or book
+	// (PUT /me/progress/{kind}/{itemId})
+	SaveProgress(ctx context.Context, request SaveProgressRequestObject) (SaveProgressResponseObject, error)
+	// ListRecents List recently played items, newest first
+	// (GET /me/recents)
+	ListRecents(ctx context.Context, request ListRecentsRequestObject) (ListRecentsResponseObject, error)
+	// MarkPlayed Record that the profile played a track, album or book
+	// (PUT /me/recents/{kind}/{itemId})
+	MarkPlayed(ctx context.Context, request MarkPlayedRequestObject) (MarkPlayedResponseObject, error)
 	// GetTrackMedia Stream the selected audio representation
 	// (GET /media/tracks/{trackId})
 	GetTrackMedia(ctx context.Context, request GetTrackMediaRequestObject) (GetTrackMediaResponseObject, error)
@@ -6401,6 +7247,183 @@ func (sh *strictHandler) RemovePlaylistItem(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RemovePlaylistItemResponseObject); ok {
 		if err := validResponse.VisitRemovePlaylistItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListProgress operation middleware
+func (sh *strictHandler) ListProgress(w http.ResponseWriter, r *http.Request, params ListProgressParams) {
+	var request ListProgressRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListProgress(ctx, request.(ListProgressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProgress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProgressResponseObject); ok {
+		if err := validResponse.VisitListProgressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteProgress operation middleware
+func (sh *strictHandler) DeleteProgress(w http.ResponseWriter, r *http.Request, kind ProgressKind, itemId string) {
+	var request DeleteProgressRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteProgress(ctx, request.(DeleteProgressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteProgress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteProgressResponseObject); ok {
+		if err := validResponse.VisitDeleteProgressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProgress operation middleware
+func (sh *strictHandler) GetProgress(w http.ResponseWriter, r *http.Request, kind ProgressKind, itemId string) {
+	var request GetProgressRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProgress(ctx, request.(GetProgressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProgress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProgressResponseObject); ok {
+		if err := validResponse.VisitGetProgressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveProgress operation middleware
+func (sh *strictHandler) SaveProgress(w http.ResponseWriter, r *http.Request, kind ProgressKind, itemId string) {
+	var request SaveProgressRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	var body SaveProgressJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SaveProgress(ctx, request.(SaveProgressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveProgress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveProgressResponseObject); ok {
+		if err := validResponse.VisitSaveProgressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRecents operation middleware
+func (sh *strictHandler) ListRecents(w http.ResponseWriter, r *http.Request, params ListRecentsParams) {
+	var request ListRecentsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRecents(ctx, request.(ListRecentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRecents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRecentsResponseObject); ok {
+		if err := validResponse.VisitListRecentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkPlayed operation middleware
+func (sh *strictHandler) MarkPlayed(w http.ResponseWriter, r *http.Request, kind FavoriteKind, itemId string) {
+	var request MarkPlayedRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	var body MarkPlayedJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkPlayed(ctx, request.(MarkPlayedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkPlayed")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkPlayedResponseObject); ok {
+		if err := validResponse.VisitMarkPlayedResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

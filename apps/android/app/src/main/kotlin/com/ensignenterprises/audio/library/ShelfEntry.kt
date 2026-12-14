@@ -6,6 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.models.LibraryAlbum
 import com.ensignenterprises.audio.api.models.LibraryBook
+import com.ensignenterprises.audio.progress.BookPosition
+import com.ensignenterprises.audio.progress.PART_PREFIX
+import com.ensignenterprises.audio.progress.POSITION_PREFIX
+import com.ensignenterprises.audio.progress.UPDATED_PREFIX
 import org.json.JSONArray
 import org.json.JSONException
 
@@ -43,8 +47,22 @@ internal class ListeningHistory(
         preferences.edit().remove("favorites").apply()
     }
 
-    fun resume(entry: ShelfEntry): Pair<String?, Long> =
-        preferences.getString("part/" + entry.key, null) to preferences.getLong("position/" + entry.key, 0)
+    /** Replaces the cached recents with the server's list. */
+    fun cache(entries: List<ShelfEntry>) {
+        recent = entries.take(HISTORY_LIMIT)
+        save("recent", recent)
+    }
+
+    /** Where this phone last was in a book, if anywhere. */
+    fun position(entry: ShelfEntry): BookPosition? {
+        val part = preferences.getString(PART_PREFIX + entry.id, null)?.takeIf { it.isNotEmpty() } ?: return null
+        return BookPosition(
+            entry.id,
+            part,
+            preferences.getLong(POSITION_PREFIX + entry.id, 0),
+            preferences.getLong(UPDATED_PREFIX + entry.id, 0),
+        )
+    }
 
     private fun save(
         name: String,

@@ -13,6 +13,7 @@ import com.ensignenterprises.audio.AudioApplication
 import com.ensignenterprises.audio.MainActivity
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.pairing.PairingState
+import com.ensignenterprises.audio.progress.ProgressUploader
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
     private var positions: BookPositions? = null
+    private var uploader: ProgressUploader? = null
     private var connection: DeviceConnection? = null
 
     override fun onCreate() {
@@ -42,6 +44,7 @@ class PlaybackService : MediaSessionService() {
             while (true) {
                 delay(POSITION_INTERVAL)
                 if (player.isPlaying) positions?.save(player)
+                uploader?.flush()
             }
         }
         session =
@@ -75,7 +78,10 @@ class PlaybackService : MediaSessionService() {
 
     private fun createPlayer(paired: DeviceConnection?): ExoPlayer {
         val engine = playbackEngine(this, paired)
-        positions = paired?.let { BookPositions(getSharedPreferences("shelf-" + it.libraryKey, 0)) }
+        val preferences = paired?.let { getSharedPreferences("shelf-" + it.libraryKey, 0) }
+        val upload = paired?.let { ProgressUploader(it.progress, requireNotNull(preferences)) }
+        uploader = upload
+        positions = preferences?.let { BookPositions(it) { position -> upload?.record(position) } }
         positions?.let(engine::addListener)
         return engine
     }
