@@ -163,3 +163,22 @@ func TestMapPathUsesTheLongestMount(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildReportsPositionsInWholeAlbums(t *testing.T) {
+	h := newHousehold(t, SchemaVersion)
+	h.exec(t, `INSERT INTO playback_progress (user_id, media_kind, media_item_id, position_ms, duration_ms, state, playback_rate, hidden, updated_at_ms)
+		VALUES ('u2', 'release', 'rel1', 5, 10, 'in_progress', 1, 0, 60);
+		INSERT INTO bookmark (id, user_id, media_kind, media_item_id, position_ms, created_at_ms) VALUES ('b2', 'u2', 'release', 'rel1', 5, 61)`)
+	p := plan(t, h, Options{People: []string{"Mom"}})
+	if mom := p.People[0]; len(mom.Progress) != 0 || len(mom.Bookmarks) != 0 {
+		t.Errorf("album position carried over: %+v", mom)
+	}
+	var reasons []string
+	for _, u := range p.Unmatched {
+		reasons = append(reasons, u.What+"/"+u.MediaID+"/"+u.Reason)
+	}
+	want := []string{"progress/rel1/a position in a whole album is not carried over", "bookmark/rel1/a position in a whole album is not carried over"}
+	if !reflect.DeepEqual(reasons, want) {
+		t.Errorf("unmatched = %v, want %v", reasons, want)
+	}
+}

@@ -70,3 +70,65 @@ func TestOpenCurrentNeverChangesTheDatabase(t *testing.T) {
 		t.Errorf("OpenCurrent touched the pending install: %v", err)
 	}
 }
+
+func TestOpenCurrentWritableWritesOnlyCurrentDatabases(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.db")
+	if _, err := OpenCurrentWritable(missing); !errors.Is(err, ErrNotCurrent) {
+		t.Fatalf("missing database: err = %v, want ErrNotCurrent", err)
+	}
+	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("OpenCurrentWritable created a database")
+	}
+	old := filepath.Join(dir, "old.db")
+	database, err := open(old, migrationsThrough(t, "00002_library.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = database.Close()
+	if _, err := OpenCurrentWritable(old); !errors.Is(err, ErrNotCurrent) {
+		t.Fatalf("old schema: err = %v, want ErrNotCurrent", err)
+	}
+
+	current := filepath.Join(dir, "current.db")
+	database, err = Open(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = database.Close()
+	database, err = OpenCurrentWritable(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	if _, err := Open(current); err == nil {
+		t.Error("the server could open the database during an import")
+	}
+	if _, err := database.Exec("INSERT INTO server_meta (key, value) VALUES ('k', 'v')"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	var fk int
+	if err := database.QueryRow("PRAGMA foreign_keys").Scan(&fk); err != nil || fk != 1 {
+		t.Errorf("foreign_keys = %d, %v; want on", fk, err)
+	}
+
+	snap := filepath.Join(dir, "snap.db")
+	if err := database.Snapshot(t.Context(), snap); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(snap); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("snapshot: %v, %v; want mode 0600", info, err)
+	}
+	if err := database.Snapshot(t.Context(), snap); err == nil {
+		t.Error("Snapshot overwrote an existing file")
+	}
+	copyDB, err := OpenForeign(t.Context(), snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = copyDB.Close() }()
+	var v string
+	if err := copyDB.QueryRow("SELECT value FROM server_meta WHERE key = 'k'").Scan(&v); err != nil || v != "v" {
+		t.Errorf("snapshot value = %q, %v", v, err)
+	}
+}

@@ -421,3 +421,22 @@ func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
 		FROM library_tracks t JOIN library_roots r ON r.id = t.root_id
 		WHERE t.invalid_media = 0 ORDER BY r.path, t.relative_path`)
 }
+
+func (s store) trackOrder(ctx context.Context) (albums, books map[string][]string, err error) {
+	type entry struct{ id, album, book string }
+	rows, err := queryRows(ctx, s.db, func(row scanner) (e entry, err error) {
+		err = row.Scan(&e.id, &e.album, &e.book)
+		return e, err
+	}, `SELECT id, coalesce(album_id, ''), coalesce(book_id, '') FROM library_tracks
+		WHERE invalid_media = 0 AND (album_id IS NOT NULL OR book_id IS NOT NULL) ORDER BY `+partOrder)
+	albums, books = map[string][]string{}, map[string][]string{}
+	for _, e := range rows {
+		if e.album != "" {
+			albums[e.album] = append(albums[e.album], e.id)
+		}
+		if e.book != "" {
+			books[e.book] = append(books[e.book], e.id)
+		}
+	}
+	return albums, books, err
+}

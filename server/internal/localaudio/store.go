@@ -2,7 +2,12 @@ package localaudio
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
 // Source is a read-only snapshot of a Local Audio database.
@@ -171,4 +176,125 @@ func (s *Source) each(ctx context.Context, query string, scan func(*sql.Rows) er
 		}
 	}
 	return rows.Err()
+}
+
+// sink writes an import into this server's tables. The favorites, playlists
+// and progress migrations allow an importer to write rows directly with the
+// original timestamps; profiles go through internal/profiles.
+type sink struct{ tx *sql.Tx }
+
+// importMarker records an import in server_meta, so a second run is refused.
+type importMarker struct {
+	Profiles []string `json:"profiles"`
+}
+
+const markerKey = "local_audio_import"
+
+func (s sink) marker(ctx context.Context) (m importMarker, found bool, err error) {
+	var value string
+	err = s.tx.QueryRowContext(ctx, `SELECT value FROM server_meta WHERE key = ?`, markerKey).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, false, nil
+	}
+	if err != nil {
+		return m, false, err
+	}
+	return m, true, json.Unmarshal([]byte(value), &m)
+}
+
+func (s sink) setMarker(ctx context.Context, m importMarker) error {
+	value, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	_, err = s.tx.ExecContext(ctx, `INSERT INTO server_meta (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, markerKey, string(value))
+	return err
+}
+
+// clear removes the favorites, playlists, progress and recents of profiles.
+func (s sink) clear(ctx context.Context, profileIDs []string) error {
+	ids, err := json.Marshal(profileIDs)
+	if err != nil {
+		return err
+	}
+	for _, stmt := range []string{
+		`DELETE FROM favorites WHERE profile_id IN (SELECT value FROM json_each(?))`,
+		`DELETE FROM playlists WHERE profile_id IN (SELECT value FROM json_each(?))`,
+		`DELETE FROM progress WHERE profile_id IN (SELECT value FROM json_each(?))`,
+		`DELETE FROM recents WHERE profile_id IN (SELECT value FROM json_each(?))`,
+	} {
+		if _, err := s.tx.ExecContext(ctx, stmt, string(ids)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s sink) favorite(ctx context.Context, profileID, kind, itemID string, createdAtMS int64) error {
+	_, err := s.tx.ExecContext(ctx, `INSERT INTO favorites (profile_id, kind, item_id, created_at_ms) VALUES (?, ?, ?, ?)
+		ON CONFLICT DO UPDATE SET created_at_ms = min(created_at_ms, excluded.created_at_ms)`, profileID, kind, itemID, createdAtMS)
+	return err
+}
+
+func (s sink) playlist(ctx context.Context, profileID, name string, createdAtMS, updatedAtMS int64, tracks []string) error {
+	id := rand.Text()
+	if _, err := s.tx.ExecContext(ctx, `INSERT INTO playlists (id, profile_id, name, created_at_ms, updated_at_ms)
+		VALUES (?, ?, ?, ?, ?)`, id, profileID, name, createdAtMS, max(createdAtMS, updatedAtMS)); err != nil {
+		return err
+	}
+	insert, err := s.tx.PrepareContext(ctx, `INSERT INTO playlist_items (id, playlist_id, position, track_id, added_at_ms)
+		VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = insert.Close() }()
+	for i, track := range tracks {
+		if _, err := insert.ExecContext(ctx, rand.Text(), id, i, track, max(createdAtMS, updatedAtMS)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type progressRow struct {
+	kind, itemID, trackID    string
+	positionMS               int64
+	durationMS, finishedAtMS *int64 // nil is NULL
+	rate                     float64
+	hidden                   bool
+	updatedAtMS              int64
+}
+
+// progress saves a position unless the profile has a newer one.
+func (s sink) progress(ctx context.Context, profileID string, r progressRow) error {
+	_, err := s.tx.ExecContext(ctx, `INSERT INTO progress (profile_id, kind, item_id, track_id, position_ms,
+		duration_ms, playback_rate, finished_at_ms, hidden, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT DO UPDATE SET track_id = excluded.track_id, position_ms = excluded.position_ms,
+			duration_ms = excluded.duration_ms, playback_rate = excluded.playback_rate,
+			finished_at_ms = excluded.finished_at_ms, hidden = excluded.hidden, updated_at_ms = excluded.updated_at_ms
+		WHERE excluded.updated_at_ms > progress.updated_at_ms`,
+		profileID, r.kind, r.itemID, r.trackID, r.positionMS, r.durationMS, r.rate, r.finishedAtMS, r.hidden, r.updatedAtMS)
+	return err
+}
+
+func (s sink) recent(ctx context.Context, profileID, kind, itemID string, playedAtMS int64) error {
+	_, err := s.tx.ExecContext(ctx, `INSERT INTO recents (profile_id, kind, item_id, played_at_ms) VALUES (?, ?, ?, ?)
+		ON CONFLICT DO UPDATE SET played_at_ms = max(played_at_ms, excluded.played_at_ms)`, profileID, kind, itemID, playedAtMS)
+	return err
+}
+
+// trimRecents keeps a profile's newest keep recents, as the server does.
+func (s sink) trimRecents(ctx context.Context, profileID string, keep int) error {
+	_, err := s.tx.ExecContext(ctx, `DELETE FROM recents WHERE profile_id = ?1 AND (kind, item_id) NOT IN
+		(SELECT kind, item_id FROM recents WHERE profile_id = ?1 ORDER BY played_at_ms DESC, kind, item_id LIMIT ?2)`,
+		profileID, keep)
+	return err
+}
+
+// Imported reports whether database already holds a Local Audio import.
+func Imported(ctx context.Context, database *db.DB) (bool, error) {
+	var found bool
+	err := database.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM server_meta WHERE key = ?)`, markerKey).Scan(&found)
+	return found, err
 }

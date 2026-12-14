@@ -19,6 +19,8 @@ linters:
             - "$all"
             - "!**/store.go"
             - "!**/store_test.go"
+            # Tests that build another program's synthetic database, such as Local Audio's.
+            - "!**/*_fixture_test.go"
             - "!**/internal/platform/db/**"
           deny:
             - pkg: database/sql
