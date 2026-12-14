@@ -82,13 +82,7 @@ internal fun LibraryScreen(
         fullscreen(Modifier.safeDrawingPadding())
         return
     }
-    Scaffold(topBar = {
-        LibraryHeader(
-            if (detail == null) page.label else nav.title,
-            if (nav.showBack) nav::back else null,
-            if (page == Destination.SEARCH) null else ({ nav.search() }),
-        )
-    }, bottomBar = {
+    Scaffold(topBar = { LibraryHeader(nav) }, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             if (playback.failed) LibraryMessage(R.string.playback_unavailable, { attempt++ })
             if (forgetFailed) Text(stringResource(R.string.pairing_removal_failed), Modifier.padding(16.dp))
@@ -160,25 +154,23 @@ private fun LibraryPage(
 }
 
 @Composable
-private fun LibraryHeader(
-    title: String,
-    back: (() -> Unit)?,
-    search: (() -> Unit)?,
-) {
+private fun LibraryHeader(nav: LibraryNavigation) {
     Row(
         Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        if (nav.showBack) IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         Text(
-            title,
+            if (nav.selected == null) nav.page.label else nav.title,
             Modifier.weight(1f).padding(6.dp),
             fontFamily = FontFamily.Serif,
             fontSize = if (back == null) 36.sp else 26.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (search != null) IconButton(onClick = search) { Icon(Icons.Default.Search, "Search") }
+        if (nav.page != Destination.SEARCH) {
+            IconButton(onClick = { nav.search() }) { Icon(Icons.Default.Search, "Search") }
+        }
     }
 }
 

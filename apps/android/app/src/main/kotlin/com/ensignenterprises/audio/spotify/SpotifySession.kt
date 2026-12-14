@@ -123,9 +123,11 @@ internal class SpotifySession(
         val fresh =
             try {
                 auth.exchange(code, request)
-            } catch (e: IOException) {
-                val problem = if (e is SpotifyAuthRejected) SignInProblem.REJECTED else SignInProblem.NETWORK
-                finishRedemption(request, StreamingAccount.Failed(problem))
+            } catch (_: SpotifyAuthRejected) {
+                finishRedemption(request, StreamingAccount.Failed(SignInProblem.REJECTED))
+                return
+            } catch (_: IOException) {
+                finishRedemption(request, StreamingAccount.Failed(SignInProblem.NETWORK))
                 return
             }
         lock.withLock {
