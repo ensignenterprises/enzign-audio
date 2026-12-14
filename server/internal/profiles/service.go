@@ -3,6 +3,7 @@ package profiles
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
@@ -188,6 +189,44 @@ func (s *Service) EnsureOwner(ctx context.Context, name string) error {
 		_, err = tx.insert(ctx, name, Admin)
 		return err
 	})
+}
+
+// EnsureTx makes sure a profile with name exists inside tx, for an offline
+// importer that writes a whole household in one transaction. tx must come
+// from the server database opened with immediate transactions. A missing
+// profile is created with role and createdAt. An existing one (matched as
+// FindByName does) is reused and promoted to admin when role is Admin; it is
+// never demoted. Like Create, a member needs an admin to exist first.
+func EnsureTx(ctx context.Context, tx *db.Tx, name string, role Role, createdAt time.Time) (p Profile, created bool, err error) {
+	name, valid := normalizeName(name)
+	if !valid {
+		return Profile{}, false, ErrInvalidName
+	}
+	if role != Admin && role != Member {
+		return Profile{}, false, ErrInvalidRole
+	}
+	w := writeTx{tx: tx}
+	p, err = w.getByKey(ctx, nameKey(name))
+	switch {
+	case err == nil && role == Admin && p.Role != Admin:
+		p, err = w.setRole(ctx, p.ID, Admin)
+		return p, false, err
+	case err == nil:
+		return p, false, nil
+	case !errors.Is(err, ErrNotFound):
+		return Profile{}, false, err
+	}
+	if role == Member {
+		hasAdmin, err := w.hasAdmin(ctx)
+		if err != nil {
+			return Profile{}, false, err
+		}
+		if !hasAdmin {
+			return Profile{}, false, ErrAdminRequired
+		}
+	}
+	p, err = w.insertAt(ctx, name, role, createdAt)
+	return p, err == nil, err
 }
 
 func checkAdminRemoval(ctx context.Context, tx writeTx, id string) error {

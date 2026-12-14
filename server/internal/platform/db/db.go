@@ -30,6 +30,10 @@ type DB struct {
 	lock *flock.Flock
 }
 
+// Tx is a transaction on the server database. Offline tools pass one across
+// features when a write must be all or nothing, such as an import.
+type Tx = sql.Tx
+
 // Open opens a SQLite database, creating it and applying pending migrations.
 func Open(path string) (*DB, error) {
 	source, err := fs.Sub(migrations, "migrations")

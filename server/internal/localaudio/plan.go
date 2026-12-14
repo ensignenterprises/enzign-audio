@@ -248,9 +248,20 @@ func (r *resolver) resolve(acct Account, what string, it item) (Target, bool) {
 }
 
 // position maps a position: a book position becomes a track and offset.
+// This server keeps positions in tracks and books only, so a position in a
+// whole album is reported instead.
 func (r *resolver) position(acct Account, what string, it item, positionMS int64) (Target, bool) {
-	if it.Kind != kindEdition {
-		return r.resolve(acct, what, it)
+	switch it.Kind {
+	case kindRelease:
+		r.miss(acct, what, it, r.firstAsset(it), "a position in a whole album is not carried over")
+		return Target{}, false
+	case kindEdition:
+	default:
+		t, ok := r.resolve(acct, what, it)
+		if ok && t.Kind == TargetTrack {
+			t.TrackID, t.OffsetMS = t.ID, max(0, positionMS)
+		}
+		return t, ok
 	}
 	t, ok := r.resolve(acct, what, it)
 	if !ok {
@@ -269,7 +280,8 @@ func (r *resolver) position(acct Account, what string, it item, positionMS int64
 			return t, true
 		}
 	}
-	return t, true
+	r.miss(acct, what, it, "", "the book has no parts")
+	return Target{}, false
 }
 
 func (r *resolver) book(edition string) string {

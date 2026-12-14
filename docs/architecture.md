@@ -129,7 +129,7 @@ and the reasons in [decisions/](decisions/).
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS
     and tailcat requests. Production use of tailcat (pinned to v0.8.0 in
     `go.mod`) stays in this package.
-  - `internal/localaudio` plans moving a Local Audio household over
+  - `internal/localaudio` moves a Local Audio household over
     ([ADR 0013](decisions/0013-migrate-from-local-audio.md)). With the
     server stopped, `enzign-audio import-local-audio -from <app.db> -dry-run
     [-map FROM=TO]... [-people NAME,NAME]` opens this server's database
@@ -137,7 +137,7 @@ and the reasons in [decisions/](decisions/).
     refuses a missing database, a pending replacement or another schema
     version, and opens SQLite read-only, so it never creates, upgrades,
     finishes replacing or changes the permissions of the database. It copies Local Audio's database
-    (and its write-ahead log) into `<data-dir>/imports/local-audio-<time>/`
+    (and its write-ahead log) into a new `<data-dir>/imports/local-audio-<time>-<random>/` for each run
     and reads only the copy read-only (`db.OpenForeign`), refusing schemas other than Local Audio
     migrations 19–22. It matches each Local Audio file to an indexed track
     by path (after the longest `-map` prefix rewrites Local Audio's container
@@ -154,7 +154,43 @@ and the reasons in [decisions/](decisions/).
     (one line per root or separately mounted folder, split by top-level
     folder only when music and spoken files mix), and writes items it can't carry over to
     `unmatched.csv` (mode 0600, cells that look like formulas prefixed with
-    `'`). It writes nothing to either database yet.
+    `'`). The dry run writes nothing to either database.
+
+    Without `-dry-run` the same command opens the database with
+    `db.OpenCurrentWritable` (same lock and refusals, but read-write, and it
+    still never migrates), builds the same plan, and refuses to go on if
+    `server_meta` already records an import, unless given `-replace`. It saves
+    `enzign-audio-before-import.db` (a `VACUUM INTO` copy, mode 0600) in the
+    run folder, then writes everything in one transaction. Each selected
+    person becomes a profile through `profiles.EnsureTx`: a profile with the
+    same name (as uniqueness compares names) is reused, a Local Audio admin
+    is promoted to admin, and nobody is demoted. Admins go first, because a
+    member needs an admin. It writes favorites (one a profile already has
+    stays as it is);
+    playlists with albums and books expanded into their tracks in play order
+    (`library.TrackOrder`), names fitted to 100 characters and items capped at
+    `playlists.MaxItems`; progress as a track position, or for a book as a part
+    and offset, with the part's duration and the rate clamped to 0.25–4 (the
+    newest position wins); and recents, newest first, adding new ones only
+    while the profile has fewer than `progress.MaxRecents`, so it never
+    pushes out history the profile already had. Positions in a whole album, which this server
+    doesn't keep, go to `unmatched.csv`. Bookmarks, which it can't store yet,
+    go to `bookmarks.json` (mode 0600) in the run folder as the first part of
+    the export archive. Last, it records the import under
+    `server_meta` key `local_audio_import`, with the rows it inserted (rows
+    a profile already had are not listed). `-replace` first deletes exactly
+    those rows, keeping profiles, their paired devices and earlier rows, and
+    refuses to drop anyone the earlier import carried over. Before opening
+    for writing, the command refuses a `-from` that is this server's own
+    database under another name. `db.OpenCurrent` and
+    `db.OpenCurrentWritable` check read-only that the version and every
+    table's columns match what the embedded migrations create (built in an
+    in-memory database), so a foreign file is never opened for writing or
+    switched to WAL.
+    Bookmarks are staged and appear as `bookmarks.json` only after the
+    transaction commits. The command prints each person's role after the
+    import (an existing admin stays one), the rows they now have from it, and
+    an `enzign-audio pair -profile NAME` line for each.
   - `internal/apiclient` holds the Go client generated from the contract's
     `devices` and `profiles` operations, used by the admin subcommands. Don't edit it.
   - `internal/app` wires features into the generated router.
@@ -609,6 +645,40 @@ also builds the arm64 image, when server, deploy or fixture files change.
    Use the `OWNER_NAME` from `.env` as the profile. Scan the QR with the
    app while on the home network. To rescan the library, run
    `docker compose exec server curl -fsS -X POST --unix-socket /data/admin.sock http://admin/api/v1/library/scans`.
+
+6. **Move from Local Audio.** Start the server once so it creates its
+   database and scans the library, and wait for the scan to finish
+   (`docker compose logs server`). Then stop Local Audio
+   (`docker compose stop` in its folder, never `down`) and this server, and
+   run the import as a one-off container with Local Audio's data mounted
+   read-only (the image's entry point is `enzign-audio`, so the subcommand
+   follows the service name). `/media` is where Local Audio saw the library; repeat `-map`
+   for each Local Audio folder:
+
+   ```sh
+   docker compose stop server
+   docker compose -f compose.yaml -f compose.local-audio.yaml run --rm server \
+     import-local-audio -from /import/local-audio/app.db \
+     -map /media=/library -people 'Name One,Name Two' -dry-run
+   ```
+
+   Read the counts and `unmatched.csv` in
+   the newest `ENZIGN_DATA/imports/local-audio-<time>-<random>/`. When they look right, run the
+   same command without `-dry-run`. It writes everything or nothing, never
+   touches Local Audio's files, and refuses to run a second time. The real
+   run (not the dry run) also keeps `enzign-audio-before-import.db` in its
+   run folder: this server's database just before the import. To redo the
+   import, run it again with `-replace` and the same `-people`. It deletes
+   the favorites, playlists, positions and recents the earlier import
+   added, including any changes people made to them since, so use it only
+   before anyone has used the server. What a profile had before the import
+   stays. To go back to Local Audio, stop this server and start Local Audio
+   again.
+7. **Pair everyone.** Run `docker compose up -d`, then the
+   `enzign-audio pair -profile NAME` line the import printed for each person,
+   prefixed with `docker compose exec server` (add `-home-only` for
+   home-network access only). Each person scans their QR once, and their
+   favorites, playlists, positions and recents are already there.
 
 To update, load a new image under the same tag and run
 `docker compose up -d`. The server snapshots the database before

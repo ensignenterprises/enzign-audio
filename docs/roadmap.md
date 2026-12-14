@@ -84,14 +84,15 @@ feature parity table, cuts, data mapping and PR order are in
 [ADR 0013](decisions/0013-migrate-from-local-audio.md).
 
 Before the switch:
-- [ ] Member profiles: API, admin commands and pairing per person
-- [ ] Favorites, playlists, progress and recents stored per profile on the server
+- [x] Member profiles: API, admin commands and pairing per person
+- [x] Favorites, playlists, progress and recents stored per profile on the server
 - [ ] Spoken media: bookmarks, series order, author pages
 - [ ] Player: repeat, queue editing, sleep timer, queue resume on another device
 - [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
 - [ ] Real cover art, loudness levelling
 - [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
-- [ ] Local Audio importer: track matching, unmatched report, dry run, export archive
+- [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
+- [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)
 - [x] Docker on the NAS (port 4533), and a runbook
 - [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
 
