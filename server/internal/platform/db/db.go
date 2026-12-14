@@ -39,33 +39,7 @@ func Open(path string) (*DB, error) {
 	return open(path, source)
 }
 
-// ErrNotCurrent reports a database OpenCurrent won't open: missing, in the
-// middle of a replacement, or on an older schema.
-var ErrNotCurrent = errors.New("db: database is not current; start the server once to create or upgrade it")
-
-// OpenCurrent opens the existing server database like Open, but never
-// creates, upgrades or finishes replacing it. Use it for tools that must not
-// change the database, such as a dry run.
-func OpenCurrent(path string) (*DB, error) {
-	source, err := fs.Sub(migrations, "migrations")
-	if err != nil {
-		return nil, err
-	}
-	if path, err = filepath.Abs(path); err != nil {
-		return nil, fmt.Errorf("resolve database path: %w", err)
-	}
-	if _, err := os.Stat(path); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNotCurrent, err)
-	}
-	if _, err := os.Lstat(installMarker(path)); err == nil {
-		return nil, fmt.Errorf("%w: a database replacement is pending", ErrNotCurrent)
-	}
-	return openWith(path, source, true)
-}
-
-func open(path string, source fs.FS) (*DB, error) { return openWith(path, source, false) }
-
-func openWith(path string, source fs.FS, currentOnly bool) (_ *DB, retErr error) {
+func open(path string, source fs.FS) (_ *DB, retErr error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve database path: %w", err)
@@ -116,7 +90,7 @@ func openWith(path string, source fs.FS, currentOnly bool) (_ *DB, retErr error)
 	if journalMode != "wal" {
 		return nil, fmt.Errorf("open SQLite in WAL mode: SQLite reported %q", journalMode)
 	}
-	if rollBack, err := migrate(ctx, pool, path, source, currentOnly); err != nil {
+	if rollBack, err := migrate(ctx, pool, path, source); err != nil {
 		if !rollBack {
 			return nil, err
 		}

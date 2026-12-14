@@ -94,11 +94,12 @@ and the reasons in [decisions/](decisions/).
     ([ADR 0013](decisions/0013-migrate-from-local-audio.md)). With the
     server stopped, `enzign-audio import-local-audio -from <app.db> -dry-run
     [-map FROM=TO]... [-people NAME,NAME]` opens this server's database
-    with `db.OpenCurrent`, which refuses a missing database, a pending
-    replacement or an older schema instead of creating, finishing or
-    upgrading it. It copies Local Audio's database
+    with `db.OpenCurrent`. It resolves symlinks, takes the server's lock,
+    refuses a missing database, a pending replacement or another schema
+    version, and opens SQLite read-only, so it never creates, upgrades,
+    finishes replacing or changes the permissions of the database. It copies Local Audio's database
     (and its write-ahead log) into `<data-dir>/imports/local-audio-<time>/`
-    and reads only the copy, refusing schemas other than Local Audio
+    and reads only the copy read-only (`db.OpenForeign`), refusing schemas other than Local Audio
     migrations 19–22. It matches each Local Audio file to an indexed track
     by path (after the longest `-map` prefix rewrites Local Audio's container
     path; a file indexed under two roots goes to the entry of its kind), then by

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+	"path"
 	"sort"
 	"strings"
 )
@@ -65,7 +65,8 @@ func suggestRoots(snap *snapshot, mounts []Mount) []RootSuggestion {
 			if c["spoken"] > c["music"] {
 				kind = "spoken"
 			}
-			out = append(out, RootSuggestion{Kind: kind, Path: filepath.Join(base, filepath.FromSlash(k.folder)), Files: c["music"] + c["spoken"]})
+			// Map the whole folder path, so a mount for this folder wins.
+			out = append(out, RootSuggestion{Kind: kind, Path: mapPath(path.Join(r.Path, k.folder), mounts), Files: c["music"] + c["spoken"]})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })

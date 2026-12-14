@@ -45,6 +45,13 @@ func TestMountForAFolderInsideARootWins(t *testing.T) {
 	if p.Files[ByPath] != 3 {
 		t.Errorf("path matches = %d, want 3 with the Stories mount", p.Files[ByPath])
 	}
+	var roots []string
+	for _, r := range p.Roots {
+		roots = append(roots, r.Line())
+	}
+	if want := []string{"music=" + filepath.Join(h.library, "Music"), "spoken=" + stories}; !reflect.DeepEqual(roots, want) {
+		t.Errorf("suggested roots = %v, want %v", roots, want)
+	}
 }
 
 func TestOneFileIndexedTwiceGoesToTheMatchingKind(t *testing.T) {

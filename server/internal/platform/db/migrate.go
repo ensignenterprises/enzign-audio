@@ -26,7 +26,7 @@ func migrationProvider(pool *sql.DB, source fs.FS) (*goose.Provider, error) {
 // it snapshots it as a pending install, which stays recorded until the
 // migration commits. On failure it reports whether that install should be
 // finished to roll back.
-func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS, currentOnly bool) (rollBack bool, _ error) {
+func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS) (rollBack bool, _ error) {
 	provider, err := migrationProvider(pool, source)
 	if err != nil {
 		return false, fmt.Errorf("load SQLite migrations: %w", err)
@@ -52,9 +52,6 @@ func migrate(ctx context.Context, pool *sql.DB, path string, source fs.FS, curre
 	}
 	if current > target {
 		return false, fmt.Errorf("SQLite schema version %d is newer than supported version %d", current, target)
-	}
-	if currentOnly && current != target {
-		return false, fmt.Errorf("%w: schema version %d, this server needs %d", ErrNotCurrent, current, target)
 	}
 	var staged string
 	if target > current && (current > 0 || hasSchema) {
