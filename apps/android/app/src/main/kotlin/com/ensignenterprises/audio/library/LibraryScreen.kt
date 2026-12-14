@@ -164,7 +164,7 @@ private fun LibraryHeader(nav: LibraryNavigation) {
             if (nav.selected == null) nav.page.label else nav.title,
             Modifier.weight(1f).padding(6.dp),
             fontFamily = FontFamily.Serif,
-            fontSize = if (back == null) 36.sp else 26.sp,
+            fontSize = if (nav.showBack) 26.sp else 36.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
