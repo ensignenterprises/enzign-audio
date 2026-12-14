@@ -17,6 +17,24 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for LibraryKind.
+const (
+	Music  LibraryKind = "music"
+	Spoken LibraryKind = "spoken"
+)
+
+// Valid indicates whether the value is a known member of the LibraryKind enum.
+func (e LibraryKind) Valid() bool {
+	switch e {
+	case Music:
+		return true
+	case Spoken:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LibraryScanState.
 const (
 	Canceled  LibraryScanState = "canceled"
@@ -176,8 +194,46 @@ type LibraryCount = int
 // LibraryDuration Time in milliseconds.
 type LibraryDuration = int64
 
+// LibraryKind music groups tracks into albums; spoken groups parts into audiobooks and stories.
+type LibraryKind string
+
 // LibraryNextOffset Offset of the next page. Omitted on the last page.
 type LibraryNextOffset = int
+
+// LibraryRoot defines model for LibraryRoot.
+type LibraryRoot struct {
+	// Available Whether the server can currently read the folder.
+	Available bool `json:"available"`
+
+	// Id Opaque ID, the same as LibrarySuspectRoot.rootId.
+	Id string `json:"id"`
+
+	// Kind music groups tracks into albums; spoken groups parts into audiobooks and stories.
+	Kind LibraryKind `json:"kind"`
+
+	// Managed Set by the server's start-up settings (-library flag or ENZIGN_AUDIO_LIBRARY). Change it there; apps cannot remove it.
+	Managed bool `json:"managed"`
+
+	// Path Absolute folder path on the server.
+	Path string `json:"path"`
+}
+
+// LibraryRootList defines model for LibraryRootList.
+type LibraryRootList struct {
+	Roots []LibraryRoot `json:"roots"`
+
+	// SetupNeeded True when no library folder is configured.
+	SetupNeeded bool `json:"setupNeeded"`
+}
+
+// LibraryRootRequest defines model for LibraryRootRequest.
+type LibraryRootRequest struct {
+	// Kind music groups tracks into albums; spoken groups parts into audiobooks and stories.
+	Kind LibraryKind `json:"kind"`
+
+	// Path Absolute folder path on the server, usually from the folder browser.
+	Path string `json:"path"`
+}
 
 // LibraryScan defines model for LibraryScan.
 type LibraryScan struct {
@@ -375,6 +431,28 @@ type RedeemPairingRequest struct {
 	PairingId *string `json:"pairingId,omitempty"`
 }
 
+// ServerFolder defines model for ServerFolder.
+type ServerFolder struct {
+	Name string `json:"name"`
+
+	// Path Absolute path to pass back as path or LibraryRootRequest.path.
+	Path string `json:"path"`
+}
+
+// ServerFolderList defines model for ServerFolderList.
+type ServerFolderList struct {
+	Folders []ServerFolder `json:"folders"`
+
+	// Parent Folder one level up, when it is still inside a starting place.
+	Parent *string `json:"parent,omitempty"`
+
+	// Path Resolved folder that was listed. Absent for the starting places.
+	Path *string `json:"path,omitempty"`
+
+	// Truncated True when the folder had more subfolders than the server returns.
+	Truncated bool `json:"truncated"`
+}
+
 // SystemInfo defines model for SystemInfo.
 type SystemInfo struct {
 	// ApiVersions Supported API major versions, such as "v1".
@@ -429,6 +507,12 @@ type ListLibraryArtistsParams struct {
 type ListLibraryBooksParams struct {
 	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// BrowseServerFoldersParams defines parameters for BrowseServerFolders.
+type BrowseServerFoldersParams struct {
+	// Path Absolute folder path on the server, as returned by this operation.
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
 }
 
 // StartLibraryScanParams defines parameters for StartLibraryScan.
@@ -486,6 +570,9 @@ type CreatePairingJSONRequestBody = PairingRequest
 // RedeemPairingJSONRequestBody defines body for RedeemPairing for application/json ContentType.
 type RedeemPairingJSONRequestBody = RedeemPairingRequest
 
+// AddLibraryRootJSONRequestBody defines body for AddLibraryRoot for application/json ContentType.
+type AddLibraryRootJSONRequestBody = LibraryRootRequest
+
 // CreateProfileJSONRequestBody defines body for CreateProfile for application/json ContentType.
 type CreateProfileJSONRequestBody = ProfileRequest
 
@@ -521,6 +608,18 @@ type ServerInterface interface {
 	// GetLibraryBook Get a book and its ordered parts
 	// (GET /library/books/{bookId})
 	GetLibraryBook(w http.ResponseWriter, r *http.Request, bookId string)
+	// BrowseServerFolders Browse folders on the server
+	// (GET /library/folders)
+	BrowseServerFolders(w http.ResponseWriter, r *http.Request, params BrowseServerFoldersParams)
+	// ListLibraryRoots List library folders
+	// (GET /library/roots)
+	ListLibraryRoots(w http.ResponseWriter, r *http.Request)
+	// AddLibraryRoot Add a library folder
+	// (POST /library/roots)
+	AddLibraryRoot(w http.ResponseWriter, r *http.Request)
+	// RemoveLibraryRoot Remove a library folder
+	// (DELETE /library/roots/{rootId})
+	RemoveLibraryRoot(w http.ResponseWriter, r *http.Request, rootId string)
 	// StartLibraryScan Start a library scan
 	// (POST /library/scans)
 	StartLibraryScan(w http.ResponseWriter, r *http.Request, params StartLibraryScanParams)
@@ -817,6 +916,93 @@ func (siw *ServerInterfaceWrapper) GetLibraryBook(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLibraryBook(w, r, bookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BrowseServerFolders operation middleware
+func (siw *ServerInterfaceWrapper) BrowseServerFolders(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params BrowseServerFoldersParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BrowseServerFolders(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListLibraryRoots operation middleware
+func (siw *ServerInterfaceWrapper) ListLibraryRoots(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLibraryRoots(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddLibraryRoot operation middleware
+func (siw *ServerInterfaceWrapper) AddLibraryRoot(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddLibraryRoot(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveLibraryRoot operation middleware
+func (siw *ServerInterfaceWrapper) RemoveLibraryRoot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "rootId" -------------
+	var rootId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "rootId", r.PathValue("rootId"), &rootId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "rootId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveLibraryRoot(w, r, rootId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1386,6 +1572,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/info", wrapper.GetSystemInfo)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/scans", wrapper.StartLibraryScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/scans/{scanId}", wrapper.GetLibraryScan)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/roots", wrapper.ListLibraryRoots)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/roots", wrapper.AddLibraryRoot)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/library/roots/{rootId}", wrapper.RemoveLibraryRoot)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/folders", wrapper.BrowseServerFolders)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums", wrapper.ListLibraryAlbums)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums/{albumId}", wrapper.GetLibraryAlbum)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/artists", wrapper.ListLibraryArtists)
@@ -2159,6 +2349,349 @@ func (response GetLibraryBook500ApplicationProblemPlusJSONResponse) VisitGetLibr
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BrowseServerFoldersRequestObject struct {
+	Params BrowseServerFoldersParams
+}
+
+type BrowseServerFoldersResponseObject interface {
+	VisitBrowseServerFoldersResponse(w http.ResponseWriter) error
+}
+
+type BrowseServerFolders200JSONResponse ServerFolderList
+
+func (response BrowseServerFolders200JSONResponse) VisitBrowseServerFoldersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BrowseServerFolders400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response BrowseServerFolders400ApplicationProblemPlusJSONResponse) VisitBrowseServerFoldersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BrowseServerFolders401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response BrowseServerFolders401ApplicationProblemPlusJSONResponse) VisitBrowseServerFoldersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BrowseServerFolders403ApplicationProblemPlusJSONResponse Problem
+
+func (response BrowseServerFolders403ApplicationProblemPlusJSONResponse) VisitBrowseServerFoldersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BrowseServerFolders404ApplicationProblemPlusJSONResponse Problem
+
+func (response BrowseServerFolders404ApplicationProblemPlusJSONResponse) VisitBrowseServerFoldersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryRootsRequestObject struct {
+}
+
+type ListLibraryRootsResponseObject interface {
+	VisitListLibraryRootsResponse(w http.ResponseWriter) error
+}
+
+type ListLibraryRoots200JSONResponse LibraryRootList
+
+func (response ListLibraryRoots200JSONResponse) VisitListLibraryRootsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryRoots401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryRoots401ApplicationProblemPlusJSONResponse) VisitListLibraryRootsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryRoots403ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryRoots403ApplicationProblemPlusJSONResponse) VisitListLibraryRootsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddLibraryRootRequestObject struct {
+	Body *AddLibraryRootJSONRequestBody
+}
+
+type AddLibraryRootResponseObject interface {
+	VisitAddLibraryRootResponse(w http.ResponseWriter) error
+}
+
+type AddLibraryRoot201JSONResponse LibraryRoot
+
+func (response AddLibraryRoot201JSONResponse) VisitAddLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddLibraryRoot400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddLibraryRoot400ApplicationProblemPlusJSONResponse) VisitAddLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddLibraryRoot401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response AddLibraryRoot401ApplicationProblemPlusJSONResponse) VisitAddLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddLibraryRoot403ApplicationProblemPlusJSONResponse Problem
+
+func (response AddLibraryRoot403ApplicationProblemPlusJSONResponse) VisitAddLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddLibraryRoot404ApplicationProblemPlusJSONResponse Problem
+
+func (response AddLibraryRoot404ApplicationProblemPlusJSONResponse) VisitAddLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddLibraryRoot409ApplicationProblemPlusJSONResponse Problem
+
+func (response AddLibraryRoot409ApplicationProblemPlusJSONResponse) VisitAddLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveLibraryRootRequestObject struct {
+	RootId string `json:"rootId"`
+}
+
+type RemoveLibraryRootResponseObject interface {
+	VisitRemoveLibraryRootResponse(w http.ResponseWriter) error
+}
+
+type RemoveLibraryRoot204Response struct {
+}
+
+func (response RemoveLibraryRoot204Response) VisitRemoveLibraryRootResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveLibraryRoot401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveLibraryRoot401ApplicationProblemPlusJSONResponse) VisitRemoveLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveLibraryRoot403ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveLibraryRoot403ApplicationProblemPlusJSONResponse) VisitRemoveLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveLibraryRoot404ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveLibraryRoot404ApplicationProblemPlusJSONResponse) VisitRemoveLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveLibraryRoot409ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveLibraryRoot409ApplicationProblemPlusJSONResponse) VisitRemoveLibraryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3688,6 +4221,18 @@ type StrictServerInterface interface {
 	// GetLibraryBook Get a book and its ordered parts
 	// (GET /library/books/{bookId})
 	GetLibraryBook(ctx context.Context, request GetLibraryBookRequestObject) (GetLibraryBookResponseObject, error)
+	// BrowseServerFolders Browse folders on the server
+	// (GET /library/folders)
+	BrowseServerFolders(ctx context.Context, request BrowseServerFoldersRequestObject) (BrowseServerFoldersResponseObject, error)
+	// ListLibraryRoots List library folders
+	// (GET /library/roots)
+	ListLibraryRoots(ctx context.Context, request ListLibraryRootsRequestObject) (ListLibraryRootsResponseObject, error)
+	// AddLibraryRoot Add a library folder
+	// (POST /library/roots)
+	AddLibraryRoot(ctx context.Context, request AddLibraryRootRequestObject) (AddLibraryRootResponseObject, error)
+	// RemoveLibraryRoot Remove a library folder
+	// (DELETE /library/roots/{rootId})
+	RemoveLibraryRoot(ctx context.Context, request RemoveLibraryRootRequestObject) (RemoveLibraryRootResponseObject, error)
 	// StartLibraryScan Start a library scan
 	// (POST /library/scans)
 	StartLibraryScan(ctx context.Context, request StartLibraryScanRequestObject) (StartLibraryScanResponseObject, error)
@@ -4003,6 +4548,113 @@ func (sh *strictHandler) GetLibraryBook(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLibraryBookResponseObject); ok {
 		if err := validResponse.VisitGetLibraryBookResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BrowseServerFolders operation middleware
+func (sh *strictHandler) BrowseServerFolders(w http.ResponseWriter, r *http.Request, params BrowseServerFoldersParams) {
+	var request BrowseServerFoldersRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BrowseServerFolders(ctx, request.(BrowseServerFoldersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BrowseServerFolders")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BrowseServerFoldersResponseObject); ok {
+		if err := validResponse.VisitBrowseServerFoldersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListLibraryRoots operation middleware
+func (sh *strictHandler) ListLibraryRoots(w http.ResponseWriter, r *http.Request) {
+	var request ListLibraryRootsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListLibraryRoots(ctx, request.(ListLibraryRootsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLibraryRoots")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListLibraryRootsResponseObject); ok {
+		if err := validResponse.VisitListLibraryRootsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddLibraryRoot operation middleware
+func (sh *strictHandler) AddLibraryRoot(w http.ResponseWriter, r *http.Request) {
+	var request AddLibraryRootRequestObject
+
+	var body AddLibraryRootJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddLibraryRoot(ctx, request.(AddLibraryRootRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddLibraryRoot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddLibraryRootResponseObject); ok {
+		if err := validResponse.VisitAddLibraryRootResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveLibraryRoot operation middleware
+func (sh *strictHandler) RemoveLibraryRoot(w http.ResponseWriter, r *http.Request, rootId string) {
+	var request RemoveLibraryRootRequestObject
+
+	request.RootId = rootId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveLibraryRoot(ctx, request.(RemoveLibraryRootRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveLibraryRoot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveLibraryRootResponseObject); ok {
+		if err := validResponse.VisitRemoveLibraryRootResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

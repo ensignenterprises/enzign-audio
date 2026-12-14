@@ -27,6 +27,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0011](0011-ios-builds-without-a-mac.md) | Build, sign and test iOS without a Mac | Accepted |
 | [0012](0012-local-admin-socket.md) | Administer the server through a local socket | Accepted |
 | [0013](0013-migrate-from-local-audio.md) | Reach parity with Local Audio, then migrate | Accepted |
+| [0014](0014-library-folders-from-apps.md) | Choose library folders from the apps | Proposed |
 
 ## Template
 

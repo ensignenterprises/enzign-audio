@@ -29,6 +29,7 @@ func (e serviceError) Error() string { return string(e) }
 const (
 	errNotFound        serviceError = "Library item not found"
 	errAdminRequired   serviceError = "Starting a scan requires an admin"
+	errAdminOnly       serviceError = "Managing library folders requires an admin"
 	errScanUnavailable serviceError = "Library scanner is shutting down"
 	errInvalidPage     serviceError = "Limit must be between 1 and 100 and offset must be nonnegative"
 	errInvalidSearch   serviceError = "Search must contain a word and have at most 200 characters"
@@ -40,18 +41,24 @@ type Service struct {
 	store   store
 	prober  Prober
 	workers int
-	roots   []root
 	log     *slog.Logger
 	ctx     context.Context
 	cancel  context.CancelFunc
+	// places lists the folder browser's starting places.
+	places func() []place
 
-	mu    sync.Mutex
-	scans []apigen.LibraryScan
-	done  chan struct{}
+	// rootsMu guards roots and orders root removal against scan writes.
+	rootsMu sync.RWMutex
+	roots   []root
+
+	mu     sync.Mutex
+	scans  []apigen.LibraryScan
+	done   chan struct{}
+	rescan bool // roots changed during the running scan
 }
 
-// New applies the configured roots and starts a background scan when a root
-// is configured. The caller must close the service before closing its database.
+// New applies the configured roots, keeps roots added from an app and starts a
+// background scan when any root exists. The caller must close the service before closing its database.
 func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, prober Prober, workers int, log *slog.Logger) (*Service, error) {
 	storage := store{db: database}
 	active, err := storage.configure(ctx, roots)
@@ -62,7 +69,10 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 		workers = config.DefaultLibraryWorkers
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &Service{store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel}
+	s := &Service{
+		store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel,
+		places: defaultPlaces,
+	}
 	if len(active) > 0 {
 		_, _ = s.startScan(scanOptions{})
 	}
@@ -89,6 +99,22 @@ func (s *Service) Close(ctx context.Context) error {
 func (s *Service) startScan(options scanOptions) (apigen.LibraryScan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.startScanLocked(options)
+}
+
+// requestScan starts a scan, or queues one after the running scan so that
+// root changes are picked up.
+func (s *Service) requestScan() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done != nil {
+		s.rescan = true
+		return
+	}
+	_, _ = s.startScanLocked(scanOptions{})
+}
+
+func (s *Service) startScanLocked(options scanOptions) (apigen.LibraryScan, error) {
 	if s.ctx.Err() != nil {
 		return apigen.LibraryScan{}, errScanUnavailable
 	}
@@ -153,4 +179,8 @@ func (s *Service) runScan(scan apigen.LibraryScan, options scanOptions) {
 	s.scans[len(s.scans)-1] = scan
 	close(s.done)
 	s.done = nil
+	if s.rescan {
+		s.rescan = false
+		_, _ = s.startScanLocked(scanOptions{})
+	}
 }

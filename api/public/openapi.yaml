@@ -114,6 +114,95 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
+  /library/roots:
+    get:
+      operationId: listLibraryRoots
+      tags: [library]
+      summary: List library folders
+      description: |
+        Requires an admin. Lists folders from the server's start-up settings
+        (managed, read-only here) followed by folders added from an app.
+        setupNeeded is true when no folder is configured.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Library folders on the server.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryRootList"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+    post:
+      operationId: addLibraryRoot
+      tags: [library]
+      summary: Add a library folder
+      description: |
+        Requires an admin. The path must be a readable folder inside one of
+        the folder browser's starting places, and must not contain or sit
+        inside another library folder. The server stores the resolved path
+        and starts a scan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LibraryRootRequest"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: The folder was added.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryRoot"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "409": {$ref: "#/components/responses/LibraryProblem"}
+  /library/roots/{rootId}:
+    delete:
+      operationId: removeLibraryRoot
+      tags: [library]
+      summary: Remove a library folder
+      description: |
+        Requires an admin. Removes a folder added from an app and its catalog
+        entries. Files on disk are untouched. Managed folders return 409.
+      parameters:
+        - name: rootId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The folder was removed.
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "409": {$ref: "#/components/responses/LibraryProblem"}
+  /library/folders:
+    get:
+      operationId: browseServerFolders
+      tags: [library]
+      summary: Browse folders on the server
+      description: |
+        Requires an admin. Without path, lists the starting places: the
+        server user's home folder, the system's drive and mount folders
+        that exist, and the folder holding each start-up library folder.
+        With path, lists the visible subfolders of that folder. Only folder
+        names are returned, never files. Paths outside the starting places
+        after resolving symbolic links, or through a hidden folder, return 404.
+      parameters:
+        - name: path
+          in: query
+          description: Absolute folder path on the server, as returned by this operation.
+          schema: {type: string, maxLength: 4096}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Subfolders, or the starting places.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerFolderList"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
   /library/albums:
     get:
       operationId: listLibraryAlbums
@@ -810,6 +899,71 @@ components:
           description: Opaque ID of the configured root.
         previouslyCataloged: {$ref: "#/components/schemas/LibraryCount"}
         discovered: {$ref: "#/components/schemas/LibraryCount"}
+    LibraryKind:
+      type: string
+      enum: [music, spoken]
+      description: music groups tracks into albums; spoken groups parts into audiobooks and stories.
+    LibraryRoot:
+      type: object
+      required: [id, path, kind, managed, available]
+      properties:
+        id:
+          type: string
+          description: Opaque ID, the same as LibrarySuspectRoot.rootId.
+        path:
+          type: string
+          description: Absolute folder path on the server.
+        kind: {$ref: "#/components/schemas/LibraryKind"}
+        managed:
+          type: boolean
+          description: Set by the server's start-up settings (-library flag or ENZIGN_AUDIO_LIBRARY). Change it there; apps cannot remove it.
+        available:
+          type: boolean
+          description: Whether the server can currently read the folder.
+    LibraryRootList:
+      type: object
+      required: [setupNeeded, roots]
+      properties:
+        setupNeeded:
+          type: boolean
+          description: True when no library folder is configured.
+        roots:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryRoot"}
+    LibraryRootRequest:
+      type: object
+      required: [path, kind]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Absolute folder path on the server, usually from the folder browser.
+        kind: {$ref: "#/components/schemas/LibraryKind"}
+    ServerFolder:
+      type: object
+      required: [name, path]
+      properties:
+        name: {type: string}
+        path:
+          type: string
+          description: Absolute path to pass back as path or LibraryRootRequest.path.
+    ServerFolderList:
+      type: object
+      required: [folders, truncated]
+      properties:
+        path:
+          type: string
+          description: Resolved folder that was listed. Absent for the starting places.
+        parent:
+          type: string
+          description: Folder one level up, when it is still inside a starting place.
+        folders:
+          type: array
+          items: {$ref: "#/components/schemas/ServerFolder"}
+        truncated:
+          type: boolean
+          description: True when the folder had more subfolders than the server returns.
     LibraryDuration:
       type: integer
       format: int64
