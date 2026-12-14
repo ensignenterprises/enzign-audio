@@ -18,6 +18,19 @@ const (
 	errRootManaged serviceError = "This folder is set in the server's start-up settings. Change it there"
 )
 
+// Root sources, stored in library_roots.source (ADR 0014).
+const (
+	sourceConfig = "config"
+	sourceOwner  = "owner"
+)
+
+// overlapsConfigured reports whether an app-added path equals, contains or
+// sits inside a start-up root, which would index the same files twice.
+// Start-up paths are compared as written and with links resolved.
+func overlapsConfigured(roots []config.LibraryRoot, path string) bool {
+	return slices.ContainsFunc(roots, func(r config.LibraryRoot) bool { return overlaps(r.Path, path) })
+}
+
 // rootList returns a copy of the active roots.
 func (s *Service) rootList() []root {
 	s.rootsMu.RLock()

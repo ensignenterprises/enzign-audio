@@ -90,6 +90,32 @@ and the reasons in [decisions/](decisions/).
   - `internal/remote` pairs apps with profiles and authenticates LAN HTTPS
     and tailcat requests. Production use of tailcat (pinned to v0.8.0 in
     `go.mod`) stays in this package.
+  - `internal/localaudio` plans moving a Local Audio household over
+    ([ADR 0013](decisions/0013-migrate-from-local-audio.md)). With the
+    server stopped, `enzign-audio import-local-audio -from <app.db> -dry-run
+    [-map FROM=TO]... [-people NAME,NAME]` opens this server's database
+    with `db.OpenCurrent`. It resolves symlinks, takes the server's lock,
+    refuses a missing database, a pending replacement or another schema
+    version, and opens SQLite read-only, so it never creates, upgrades,
+    finishes replacing or changes the permissions of the database. It copies Local Audio's database
+    (and its write-ahead log) into `<data-dir>/imports/local-audio-<time>/`
+    and reads only the copy read-only (`db.OpenForeign`), refusing schemas other than Local Audio
+    migrations 19–22. It matches each Local Audio file to an indexed track
+    by path (after the longest `-map` prefix rewrites Local Audio's container
+    path; a file indexed under two roots goes to the entry of its kind), then by
+    whole-file SHA-256 among unclaimed tracks of the same size, then by
+    title, artist and album with durations within 2 s; each fallback takes
+    only a unique candidate, and a candidate that can't be read blocks the
+    content match. Names in `-people` match exactly, then ignoring ASCII case
+    only, as Local Audio's usernames do. It resolves each selected admin's and
+    listener's favorites, playlists (order kept), progress, bookmarks and
+    recents to tracks, albums and books, turning a book position into a
+    track and offset only when that track belongs to the same book. It prints account names, counts and suggested
+    `ENZIGN_AUDIO_LIBRARY` lines from how Local Audio classified its files
+    (one line per root or separately mounted folder, split by top-level
+    folder only when music and spoken files mix), and writes items it can't carry over to
+    `unmatched.csv` (mode 0600, cells that look like formulas prefixed with
+    `'`). It writes nothing to either database yet.
   - `internal/apiclient` holds the Go client generated from the contract's
     `devices` operations, used by the admin subcommands. Don't edit it.
   - `internal/app` wires features into the generated router.
@@ -120,7 +146,9 @@ and the reasons in [decisions/](decisions/).
   temporary directory and skip when FFmpeg or FFprobe is unavailable.
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
-  fixture sources change. An always-run `gate` job is the required check.
+  fixture sources change. It builds and smoke-tests the Docker image (see
+  [Running in Docker](#running-in-docker)) when server, deploy or fixture
+  sources change. An always-run `gate` job is the required check.
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
   Android 10 and newer). It scans the home-only QR with an on-device
   scanner and uses the generated Kotlin client to redeem it and browse
@@ -468,6 +496,78 @@ both routers must still carry traffic, and the lab reports the observed
 path. Each case also checks playback after restarting the server with the
 same pairing and relay settings. Logs and synthetic data stay under `out/netlab/`.
 The lab bridge is disconnected from the host network.
+
+## Running in Docker
+
+`deploy/Dockerfile` builds a static server binary (no cgo) into an Alpine
+image with FFmpeg, FFprobe, curl and time zone data, for `linux/amd64` and
+`linux/arm64`. The image runs as UID 10001, keeps state in `/data` and
+listens on `0.0.0.0:4533`. Its health check calls `/api/v1/system/health`
+over the admin socket with curl, because the HTTPS port answers 401 to
+anything but a paired device.
+
+`deploy/compose.yaml` is the Compose project `enzign-archive` with one
+service, `server`. It runs as `APP_UID:APP_GID` with a read-only root
+filesystem, a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`
+and `restart: unless-stopped`. It mounts `ENZIGN_DATA` at `/data` and
+`LIBRARY_SHARE` read-only at `/library`, and refuses to start if either
+folder is missing. The container listens on `APP_PORT` (default 4533),
+published only on `LAN_IP`, and advertises `LAN_IP`. Pairing codes
+therefore point apps at `https://LAN_IP:APP_PORT`. `LIBRARY_ROOTS` becomes
+`ENZIGN_AUDIO_LIBRARY`, with paths under `/library`.
+`deploy/compose.local-audio.yaml` adds `LOCAL_AUDIO_DATA` read-only at
+`/import/local-audio`. `deploy/.env.example` documents every setting.
+
+`mise run deploy:smoke` builds the image, starts the Compose project on
+loopback with synthetic audio, and checks health, the 401 on the HTTPS
+port, a home-only pairing through `docker compose exec` whose pin matches
+the served key, a library scan and an FFmpeg transcode. CI runs it, and
+also builds the arm64 image, when server, deploy or fixture files change.
+
+### Install on a NAS
+
+1. **Build.** On a machine with Docker Buildx, run `mise run deploy:image`
+   for that machine's architecture. For another one, pass the platform
+   (`uname -m` on the NAS: `x86_64` is `linux/amd64`, `aarch64` is
+   `linux/arm64`):
+
+   ```sh
+   docker buildx build --platform linux/arm64 -f deploy/Dockerfile \
+     -t enzign-archive:local --load server
+   docker save enzign-archive:local | gzip > enzign-archive.tar.gz
+   ```
+
+2. **Copy.** Put `enzign-archive.tar.gz`, `deploy/compose.yaml` and
+   `deploy/.env.example` (plus `deploy/compose.local-audio.yaml` if you
+   need it) in one folder on the NAS, then run
+   `docker load -i enzign-archive.tar.gz` there.
+3. **Configure.** Copy `.env.example` to `.env` and fill it in. Create the
+   data folder owned by `APP_UID:APP_GID` with mode 700, on a local disk
+   (the admin socket doesn't work on a network share). `APP_UID` needs
+   read access to the library.
+4. **Start.** Run `docker compose up -d` in that folder. `docker compose ps`
+   shows the service as healthy once the server answers, and
+   `docker compose logs server` shows its log. The server scans the library
+   at startup. If Local Audio holds the port, stop it first with
+   `docker compose stop` in its own folder, never `down`, so it can start
+   again unchanged.
+5. **Pair.** Run the admin subcommands inside the container. They run as
+   the service's user, which owns the admin socket:
+
+   ```sh
+   docker compose exec server enzign-audio pair -profile Owner -home-only
+   docker compose exec server enzign-audio devices
+   docker compose exec server enzign-audio revoke DEVICE-ID
+   ```
+
+   Use the `OWNER_NAME` from `.env` as the profile. Scan the QR with the
+   app while on the home network. To rescan the library, run
+   `docker compose exec server curl -fsS -X POST --unix-socket /data/admin.sock http://admin/api/v1/library/scans`.
+
+To update, load a new image under the same tag and run
+`docker compose up -d`. The server snapshots the database before
+migrating (see [Today](#today)). `docker compose stop` stops the server and
+keeps everything in place.
 
 ## Planned shape (summary)
 

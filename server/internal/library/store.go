@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -284,12 +285,6 @@ type querier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// Root sources, stored in library_roots.source (ADR 0014).
-const (
-	sourceConfig = "config"
-	sourceOwner  = "owner"
-)
-
 // configure makes the start-up roots managed, drops managed roots that are no
 // longer configured and keeps roots added from an app. A start-up root takes
 // over an app-added row for the same path; a different kind replaces it, and
@@ -339,17 +334,6 @@ func (s store) configure(ctx context.Context, roots []config.LibraryRoot) ([]roo
 	return active, tx.Commit()
 }
 
-// overlapsConfigured reports whether an app-added path equals, contains or
-// sits inside a start-up root, which would index the same files twice.
-func overlapsConfigured(roots []config.LibraryRoot, path string) bool {
-	for _, r := range roots {
-		if within(r.Path, path) || within(path, r.Path) {
-			return true
-		}
-	}
-	return false
-}
-
 func listRoots(ctx context.Context, tx *sql.Tx) ([]root, error) {
 	return queryRows(ctx, tx, func(row scanner) (r root, err error) {
 		var source string
@@ -392,4 +376,16 @@ func (s store) removeRoot(ctx context.Context, id string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
+	return queryRows(ctx, s.db, func(row scanner) (f TrackFile, err error) {
+		var root, rel string
+		err = row.Scan(&f.ID, &root, &rel, &f.AlbumID, &f.BookID, &f.Size, &f.DurationMS, &f.Title, &f.Artist, &f.Collection)
+		f.Path = filepath.Join(root, filepath.FromSlash(rel))
+		return f, err
+	}, `SELECT t.id, r.path, t.relative_path, coalesce(t.album_id, ''), coalesce(t.book_id, ''),
+		t.size_bytes, t.duration_ms, t.title, coalesce(t.artist, ''), t.collection
+		FROM library_tracks t JOIN library_roots r ON r.id = t.root_id
+		WHERE t.invalid_media = 0 ORDER BY r.path, t.relative_path`)
 }
