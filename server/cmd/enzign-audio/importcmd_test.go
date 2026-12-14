@@ -1,10 +1,14 @@
 package main
 
 import (
+	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/app"
 )
 
 func TestImportLocalAudioFlags(t *testing.T) {
@@ -28,5 +32,26 @@ func TestImportLocalAudioFlags(t *testing.T) {
 	}
 	if matches, _ := filepath.Glob(filepath.Join(dataDir, "*")); len(matches) != 0 {
 		t.Errorf("the import created %v", matches)
+	}
+}
+
+func TestImportLocalAudioRefusesItsOwnDatabase(t *testing.T) {
+	dataDir := t.TempDir()
+	server := filepath.Join(dataDir, "enzign-audio.db")
+	if err := os.WriteFile(server, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "app.db")
+	if err := os.Link(server, link); err != nil {
+		t.Skip("hard links unavailable:", err)
+	}
+	for _, mode := range []string{"-dry-run", "-replace"} {
+		err := runImportLocalAudio([]string{"-from", link, "-data-dir", dataDir, mode}, func(string) string { return "" }, io.Discard)
+		if !errors.Is(err, app.ErrLocalAudioIsServer) {
+			t.Errorf("%s: err = %v, want ErrLocalAudioIsServer", mode, err)
+		}
+	}
+	if data, _ := os.ReadFile(server); string(data) != "x" {
+		t.Error("the database changed")
 	}
 }

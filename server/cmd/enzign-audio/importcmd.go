@@ -47,11 +47,15 @@ func runImportLocalAudio(args []string, getenv func(string) string, out io.Write
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *from == "" || (*dryRun && *replace) {
 		return errors.New(importUsage)
 	}
+	dbPath := filepath.Join(*dataDir, "enzign-audio.db")
+	if err := app.CheckLocalAudioSource(*from, dbPath); err != nil {
+		return err
+	}
 	open := db.OpenCurrentWritable
 	if *dryRun {
 		open = db.OpenCurrent
 	}
-	database, err := open(filepath.Join(*dataDir, "enzign-audio.db"))
+	database, err := open(dbPath)
 	if err != nil {
 		return fmt.Errorf("open this server's database (stop the server first; it must have run once): %w", err)
 	}

@@ -1,0 +1,57 @@
+package db
+
+import (
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestOpenCurrentWritableLeavesForeignDatabasesAlone(t *testing.T) {
+	// Another program's database, in rollback-journal mode, at the server's path.
+	path := filepath.Join(t.TempDir(), "enzign-audio.db")
+	other, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Exec(`CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY, version_id INTEGER, is_applied INTEGER);
+		INSERT INTO goose_db_version (version_id, is_applied) VALUES (22, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = other.Close()
+	if _, err := OpenCurrentWritable(path); !errors.Is(err, ErrNotCurrent) {
+		t.Fatalf("err = %v, want ErrNotCurrent", err)
+	}
+	if _, err := os.Stat(path + "-wal"); !errors.Is(err, os.ErrNotExist) {
+		t.Error("opening created a write-ahead log")
+	}
+	check, err := sql.Open("sqlite", fileURI(path, map[string][]string{"mode": {"ro"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = check.Close() }()
+	var mode string
+	if err := check.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "delete" {
+		t.Errorf("journal_mode = %q, %v; want delete, unchanged", mode, err)
+	}
+}
+
+func TestSnapshotRefusesAnExistingEmptyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "current.db")
+	database, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	dest := filepath.Join(t.TempDir(), "snap.db")
+	if err := os.WriteFile(dest, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Snapshot(t.Context(), dest); err == nil {
+		t.Error("Snapshot wrote into an existing file")
+	}
+	if info, err := os.Stat(dest); err != nil || info.Size() != 0 || info.Mode().Perm() != 0o644 {
+		t.Errorf("the existing file changed: %v, %v", info, err)
+	}
+}

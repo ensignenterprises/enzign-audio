@@ -257,7 +257,11 @@ func (r *resolver) position(acct Account, what string, it item, positionMS int64
 		return Target{}, false
 	case kindEdition:
 	default:
-		return r.resolve(acct, what, it)
+		t, ok := r.resolve(acct, what, it)
+		if ok && t.Kind == TargetTrack {
+			t.TrackID, t.OffsetMS = t.ID, max(0, positionMS)
+		}
+		return t, ok
 	}
 	t, ok := r.resolve(acct, what, it)
 	if !ok {

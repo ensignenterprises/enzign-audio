@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -24,6 +25,21 @@ var ErrLocalAudioImported = localaudio.ErrAlreadyImported
 // LocalAudioImported reports whether database already holds an import.
 func LocalAudioImported(ctx context.Context, database *db.DB) (bool, error) {
 	return localaudio.Imported(ctx, database)
+}
+
+// ErrLocalAudioIsServer means -from names this server's own database.
+var ErrLocalAudioIsServer = errors.New("-from is this server's own database; give Local Audio's app.db")
+
+// CheckLocalAudioSource refuses a Local Audio path that is this server's
+// database under another name (a symlink or hard link), before either is
+// opened. A missing file is left for the open to report.
+func CheckLocalAudioSource(from, dbPath string) error {
+	a, errA := os.Stat(from)
+	b, errB := os.Stat(dbPath)
+	if errA == nil && errB == nil && os.SameFile(a, b) {
+		return ErrLocalAudioIsServer
+	}
+	return nil
 }
 
 // Mount maps a folder as Local Audio saw it to this server's view of it.
@@ -121,13 +137,13 @@ func WriteLocalAudioImport(ctx context.Context, database *db.DB, plan localaudio
 // importProfiles creates the import's profiles through internal/profiles.
 type importProfiles struct{}
 
-func (importProfiles) Ensure(ctx context.Context, tx *db.Tx, name string, admin bool, createdAtMS int64) (string, bool, error) {
+func (importProfiles) Ensure(ctx context.Context, tx *db.Tx, name string, admin bool, createdAtMS int64) (string, bool, bool, error) {
 	role := profiles.Member
 	if admin {
 		role = profiles.Admin
 	}
 	p, created, err := profiles.EnsureTx(ctx, tx, name, role, time.UnixMilli(createdAtMS))
-	return p.ID, created, err
+	return p.ID, p.Role == profiles.Admin, created, err
 }
 
 func writeImported(out io.Writer, written []localaudio.Written, snapshot string) error {
@@ -143,8 +159,11 @@ func writeImported(out io.Writer, written []localaudio.Written, snapshot string)
 		}
 		fmt.Fprintf(b, "  %s (%s, %s): %d favorites, %d playlists (%d tracks), %d progress, %d recents; %d bookmarks exported\n",
 			w.Name, role, profile, w.Favorites, w.Playlists, w.PlaylistTracks, w.Progress, w.Recents, w.Bookmarks)
+		if w.Admin && !w.SourceAdmin {
+			fmt.Fprintf(b, "    already an admin here, so stays an admin (a listener in Local Audio)\n")
+		}
 		if w.Dropped > 0 {
-			fmt.Fprintf(b, "    %d playlist tracks or recents were past this server's limits and left out\n", w.Dropped)
+			fmt.Fprintf(b, "    %d items left out: past this server's limits, or older than what the profile already had\n", w.Dropped)
 		}
 	}
 	fmt.Fprintf(b, "\nBookmarks are kept in bookmarks.json until this server stores them.\n"+
