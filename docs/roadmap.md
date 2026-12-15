@@ -114,7 +114,8 @@ Before the switch:
 - [x] Embedded and sidecar cover art on the server and Android
 - [ ] Display local cover art on iOS and desktop
 - [ ] Loudness levelling
-- [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
+- [x] Automatic incremental scans with a configurable server interval
+- [ ] Library admin: metadata and cover overrides, duplicate report
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
 - [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)
 - [x] Docker on the NAS (port 4533), and a runbook

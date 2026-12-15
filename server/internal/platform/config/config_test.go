@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) string {
@@ -207,6 +208,29 @@ func TestLANAdvertisedAddress(t *testing.T) {
 		}
 		if got := cfg.LANAddress(netip.MustParseAddrPort(tc.bound)).String(); got != tc.want {
 			t.Errorf("advertise %s, want %s", got, tc.want)
+		}
+	}
+}
+
+func TestScanInterval(t *testing.T) {
+	if Defaults().ScanInterval != 6*time.Hour {
+		t.Fatal("unexpected default")
+	}
+	for _, tc := range []struct {
+		value string
+		args  []string
+		want  time.Duration
+	}{
+		{"30m", nil, 30 * time.Minute}, {"1h", []string{"-scan-interval", "0"}, 0}, {"0", []string{"-scan-interval", "1m"}, time.Minute},
+	} {
+		c, err := Load(tc.args, env(map[string]string{"ENZIGN_AUDIO_SCAN_INTERVAL": tc.value}))
+		if err != nil || c.ScanInterval != tc.want {
+			t.Fatalf("interval: %v, %v", c.ScanInterval, err)
+		}
+	}
+	for _, bad := range []string{"no", "-1h", "59s"} {
+		if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_SCAN_INTERVAL": bad})); err == nil {
+			t.Fatalf("accepted %s", bad)
 		}
 	}
 }

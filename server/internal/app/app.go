@@ -89,6 +89,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		return nil, err
 	}
 
+	catalog.SetScanInterval(cfg.ScanInterval)
+
 	trackURL := func(id string) string { return media.TrackURL(APIBase, id) }
 	streaming := media.New(libraryTracks{catalog}, cfg.FFmpeg)
 	streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)

@@ -412,6 +412,16 @@ scans reuse metadata when file identity, size, modification time and change
 time are unchanged. A full scan probes every audio candidate. The startup
 scan refreshes catalog rows from older versions so they can be played.
 
+By default the server starts another incremental scan six hours after the
+last scan finishes. Set `ENZIGN_AUDIO_SCAN_INTERVAL` or `-scan-interval`
+to a duration such as `30m` or `12h` (minimum one minute). Set it to `0`
+to disable periodic scans. Startup scans, folder changes, manual scans
+and retries for unavailable folders still work. Those retries take priority
+over the periodic interval and can delay the next scan by up to ten minutes.
+Periodic scheduling resumes once the folders return or retries run out.
+Scheduled scans keep the
+same large-removal safeguards as startup scans.
+
 The scanner reads directory entries in batches, uses indexed lookups for
 the prior catalog rows in each batch, and commits at most 128 candidates
 at a time. Set concurrent probes with `ENZIGN_AUDIO_LIBRARY_WORKERS` or

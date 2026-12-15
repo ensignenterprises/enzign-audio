@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config is the server's runtime configuration.
@@ -34,7 +35,9 @@ type Config struct {
 	// LibraryRoots are the local folders indexed by the library scanner.
 	LibraryRoots []LibraryRoot
 	// LibraryWorkers is the maximum number of concurrent FFprobe invocations.
-	LibraryWorkers    int
+	LibraryWorkers int
+	// ScanInterval is the idle time between automatic library scans. Zero disables them.
+	ScanInterval      time.Duration
 	TranscodeCacheMiB int
 	// OwnerName is the display name used when creating the first profile.
 	OwnerName string
@@ -56,9 +59,10 @@ func Defaults() Config {
 		FFprobe:           "ffprobe",
 		FFmpeg:            "ffmpeg",
 		LibraryWorkers:    DefaultLibraryWorkers,
-		TranscodeCacheMiB: 512,
+		ScanInterval:      6 * time.Hour,
 		OwnerName:         "Owner",
 		Remote:            true,
+		TranscodeCacheMiB: 512,
 	}
 }
 
@@ -107,6 +111,13 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		c.LibraryWorkers = n
 	}
 
+	if v := getenv(envPrefix + "SCAN_INTERVAL"); v != "" {
+		interval, err := time.ParseDuration(v)
+		if err != nil {
+			return Config{}, errors.New("config: scan interval must be a duration such as 6h")
+		}
+		c.ScanInterval = interval
+	}
 	if v := getenv(envPrefix + "TRANSCODE_CACHE_MIB"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -129,6 +140,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")
 	fs.IntVar(&c.TranscodeCacheMiB, "transcode-cache-mib", c.TranscodeCacheMiB, "temporary AAC cache in MiB (0 disables, maximum 65536)")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
+	fs.DurationVar(&c.ScanInterval, "scan-interval", c.ScanInterval, "time between library scans (at least 1m, 0 to disable)")
 	var roots []string
 	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {
 		roots = append(roots, value)
@@ -222,6 +234,9 @@ func (c *Config) validate(advertise string) error {
 	}
 	if strings.TrimSpace(c.FFmpeg) == "" {
 		return errors.New("config: ffmpeg must not be empty")
+	}
+	if c.ScanInterval != 0 && c.ScanInterval < time.Minute {
+		return errors.New("config: scan interval must be zero or at least one minute")
 	}
 	if c.TranscodeCacheMiB < 0 || c.TranscodeCacheMiB > 65536 {
 		return errors.New("config: transcode cache must be between 0 and 65536 MiB")
