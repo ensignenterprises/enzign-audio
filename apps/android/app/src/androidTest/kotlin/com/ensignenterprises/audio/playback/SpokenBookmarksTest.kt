@@ -66,7 +66,12 @@ class SpokenBookmarksTest {
     @Test
     fun bookmarkCapturesTheOffsetBeforeTyping() {
         val api = api()
-        val wav = InstrumentationRegistry.getInstrumentation().context.assets.open("tagged.wav").use { it.readBytes() }
+        val wav =
+            InstrumentationRegistry
+                .getInstrumentation()
+                .context.assets
+                .open("tagged.wav")
+                .use { it.readBytes() }
         val uri = "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP)
         val player = rule.runOnUiThread { ExoPlayer.Builder(rule.activity).build() }
         try {
