@@ -80,10 +80,13 @@ class LibraryArtworkTest {
             val library = api()
             val first = LibraryArtwork(library)
             val cover = requireNotNull(first.load("book/test"))
+            assertSame(cover, first.cached("book/test"))
             assertSame(cover, first.load("book/test"))
             assertEquals(1, requests.size)
             LibraryArtwork(library).load("book/test")
             assertEquals(2, requests.size)
             assertNull(first.load("track/missing"))
+            assertNull(first.load("track/missing"))
+            assertEquals(3, requests.size)
         }
 }

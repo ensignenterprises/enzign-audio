@@ -43,9 +43,7 @@ internal data class PlaybackProgress(
         get() =
             item?.let { media ->
                 val extras = media.mediaMetadata.extras
-                extras?.getString(BOOK_ID)?.let { "book/$it" }
-                    ?: extras?.getString(ALBUM_ID)?.let { "album/$it" }
-                    ?: "track/${media.mediaId}"
+                artworkKey(media.mediaId, extras?.getString(ALBUM_ID), extras?.getString(BOOK_ID))
             }
 
     val coverTitle: String
@@ -125,3 +123,14 @@ private fun Player.progress(): PlaybackProgress =
 internal fun playbackTime(positionMs: Long): String = DateUtils.formatElapsedTime(MILLISECONDS.toSeconds(positionMs))
 
 private const val PROGRESS_REFRESH_MS = 200L
+
+internal fun artworkKey(
+    track: String,
+    album: String?,
+    book: String?,
+): String =
+    when {
+        book != null -> "book/$book"
+        album != null -> "album/$album"
+        else -> "track/$track"
+    }

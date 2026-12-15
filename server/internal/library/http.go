@@ -1,6 +1,7 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -20,7 +21,7 @@ type HTTPHandlers struct {
 
 // NewHandlers builds the library handlers for the generated router's base path.
 func NewHandlers(svc *Service, basePath string, mediaURL func(string) string, ffmpeg string) *HTTPHandlers {
-	return &HTTPHandlers{covers: &coverService{catalog: svc, ffmpeg: ffmpeg, slots: make(chan struct{}, 2)}, svc: svc, scanURL: basePath + "/library/scans/", mediaURL: mediaURL}
+	return &HTTPHandlers{covers: &coverService{catalog: svc, ffmpeg: ffmpeg, slots: make(chan struct{}, 1)}, svc: svc, scanURL: basePath + "/library/scans/", mediaURL: mediaURL}
 }
 
 // StartLibraryScan starts or joins the current scan.
@@ -152,4 +153,16 @@ func problem(status int, err error) apigen.LibraryProblemApplicationProblemPlusJ
 	detail := err.Error()
 	p.Detail = &detail
 	return apigen.LibraryProblemApplicationProblemPlusJSONResponse(p)
+}
+
+// GetLibraryCover serves a re-encoded thumbnail without the original image's metadata.
+func (h *HTTPHandlers) GetLibraryCover(ctx context.Context, req apigen.GetLibraryCoverRequestObject) (apigen.GetLibraryCoverResponseObject, error) {
+	data, err := h.covers.thumbnail(ctx, req.Kind, req.ItemId)
+	if errors.Is(err, errNotFound) {
+		return apigen.GetLibraryCover404ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, errNotFound)}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetLibraryCover200ImagejpegResponse{Body: bytes.NewReader(data), ContentLength: int64(len(data))}, nil
 }

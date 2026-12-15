@@ -59,6 +59,7 @@ private fun LibraryTrack.musicItem(server: PairedOrigin): MediaItem =
     queueItem(server) {
         setArtist(this@musicItem.artist)
         setAlbumTitle(collection)
+        albumId?.let { id -> setExtras(Bundle().apply { putString(ALBUM_ID, id) }) }
         setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
     }
 

@@ -3,12 +3,10 @@ package library
 import (
 	"bytes"
 	"context"
-	"errors"
 	"image"
 	"image/jpeg"
 	_ "image/png" // Accept PNG covers as well as JPEG.
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -20,7 +18,7 @@ import (
 
 const (
 	maxCoverBytes  = 12 << 20
-	maxCoverPixels = 16_000_000
+	maxCoverPixels = 12_000_000
 	coverEdge      = 768
 )
 
@@ -33,18 +31,6 @@ type coverService struct {
 	catalog *Service
 	ffmpeg  string
 	slots   chan struct{}
-}
-
-// GetLibraryCover serves a re-encoded thumbnail without the original image's metadata.
-func (h *HTTPHandlers) GetLibraryCover(ctx context.Context, req apigen.GetLibraryCoverRequestObject) (apigen.GetLibraryCoverResponseObject, error) {
-	data, err := h.covers.thumbnail(ctx, req.Kind, req.ItemId)
-	if errors.Is(err, errNotFound) {
-		return apigen.GetLibraryCover404ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, errNotFound)}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return apigen.GetLibraryCover200ImagejpegResponse{Body: bytes.NewReader(data), ContentLength: int64(len(data))}, nil
 }
 
 func (s *coverService) thumbnail(ctx context.Context, kind apigen.GetLibraryCoverParamsKind, id string) ([]byte, error) {
