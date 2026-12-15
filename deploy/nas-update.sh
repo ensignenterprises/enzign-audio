@@ -53,6 +53,7 @@ if [ -z "$dir" ]; then
 fi
 [ -n "$dir" ] || die "could not find the install folder. Pass it: sudo bash $0 /path/to/enzign-archive"
 [ -f "$dir/.env" ] && [ -f "$dir/compose.yaml" ] || die "$dir has no .env and compose.yaml."
+dir=$(cd "$dir" && pwd -P)
 cd "$dir"
 
 # Reads one setting from .env without running the file as shell code.
@@ -60,8 +61,11 @@ setting() {
   local line
   line=$(grep -E "^$1=" .env | tail -n1) || true
   line=${line#*=}
-  line=${line%\"}
-  line=${line#\"}
+  case $line in
+    \"*) line=${line#\"} line=${line%%\"*} ;;
+    \'*) line=${line#\'} line=${line%%\'*} ;;
+    *) line=${line%%[[:space:]]#*} ;;
+  esac
   printf '%s' "$line"
 }
 LAN_IP=$(setting LAN_IP)
@@ -69,6 +73,13 @@ APP_PORT=$(setting APP_PORT)
 APP_PORT=${APP_PORT:-4533}
 ENZIGN_DATA=$(setting ENZIGN_DATA)
 LIBRARY_SHARE=$(setting LIBRARY_SHARE)
+# Host folders of the library roots: a share's mount point can exist, empty,
+# before its volume mounts, so the boot job waits for these instead.
+roots=()
+while IFS= read -r root; do
+  root=${root#*=/library}
+  [ -n "$LIBRARY_SHARE" ] && roots+=("$LIBRARY_SHARE$root")
+done < <(printf '%b\n' "$(setting LIBRARY_ROOTS)" | grep -E '^(music|spoken)=/library(/|$)' || true)
 
 has_systemd() { [ -d /run/systemd/system ] && command -v systemctl >/dev/null; }
 has_journal() { has_systemd && command -v journalctl >/dev/null; }
@@ -131,7 +142,11 @@ if ! $status_only; then
     echo '#!/usr/bin/env bash'
     echo '# Written by nas-update.sh. Starts Enzign Archive once Docker, its'
     echo '# folders and its LAN address are ready, waiting up to 15 minutes.'
+    echo 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
     printf 'dir=%q\ndata=%q\nshare=%q\nip=%q\n' "$dir" "$ENZIGN_DATA" "$LIBRARY_SHARE" "$LAN_IP"
+    printf 'roots=('
+    for root in "${roots[@]}"; do printf ' %q' "$root"; done
+    echo ' )'
     cat <<'EOF'
 missing=
 for _ in $(seq 180); do
@@ -140,6 +155,7 @@ for _ in $(seq 180); do
   [ -f "$dir/compose.yaml" ] || missing="$missing install-folder"
   [ -z "$data" ] || [ -d "$data" ] || missing="$missing data-folder"
   [ -z "$share" ] || [ -d "$share" ] || missing="$missing library-folder"
+  for root in "${roots[@]}"; do [ -d "$root" ] || missing="$missing library-root"; done
   [ -z "$ip" ] || ip -o addr show 2>/dev/null | grep -qF " $ip/" || missing="$missing lan-address"
   [ -z "$missing" ] && break
   sleep 5
@@ -162,9 +178,9 @@ After=network-online.target $docker_unit
 Wants=network-online.target $docker_unit
 
 [Service]
-Type=oneshot
+# exec, not oneshot: waiting for late storage must not hold up the boot.
+Type=exec
 ExecStart=/bin/bash $boot_script
-TimeoutStartSec=20min
 
 [Install]
 WantedBy=multi-user.target

@@ -835,8 +835,10 @@ Compose project, keeps the replaced `compose.yaml` beside the new one, loads
 the image and restarts the server. It also writes
 `/etc/enzign-archive/start-after-boot.sh` and runs it at boot through the
 systemd unit `enzign-archive-start.service`, or a root `@reboot` crontab
-line without systemd. That job waits up to 15 minutes for Docker, the
-folders and the LAN address, then runs `docker compose up -d`. The script
+line without systemd. That job runs beside the rest of the boot and waits up
+to 15 minutes for Docker, the data folder, each library root's folder (a
+share's mount point can exist before its volume mounts) and the LAN address,
+then runs `docker compose up -d`. The script
 ends with a status report: recent boots, the container's state, restart
 policy and last start error, Docker's start messages, the port's users,
 paired devices, remote access and scan lines from the log, and other Compose
