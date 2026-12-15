@@ -39,10 +39,11 @@ Windows, and macOS runs only in CI ([ADR 0011](decisions/0011-ios-builds-without
 
 Shared, on Linux:
 - [x] Kotlin contract client generation and drift checks on Linux
-- [ ] Swift contract client generation and drift checks on Linux
+- [x] Swift contract client generation and drift checks on Linux
 - [ ] Shared app fixtures in `tests/fixtures` (queue, progress and sync cases) for both platforms
 - [x] `transport/`: Go tailcat loopback bridge; Android build on Linux with gomobile ([ADR 0015](decisions/0015-away-from-home-access.md))
-- [ ] `transport/`: desktop build (C ABI) and iOS xcframework
+- [x] `transport/`: iOS xcframework
+- [ ] `transport/`: desktop build (C ABI)
 
 Android (Linux runners only):
 - [x] Project skeleton with ktlint, detekt and unit tests in CI
@@ -59,13 +60,16 @@ Android (Linux runners only):
 - [ ] Emulator tests in CI on Linux
 
 iOS (macOS only where unavoidable):
-- [ ] Swift core package (API client, queue, progress) with no Apple UI or media imports; tests on Linux
-- [ ] XcodeGen app with SwiftLint and swift-format; standard hosted macOS job builds and runs iPhone and iPad simulator tests, path-filtered
-- [ ] `transport/` iOS xcframework built on the macOS job
-- [ ] Signing with an App Store Connect API key in a protected `app-store` environment; cloud-managed certificates, no `.p12` or profiles stored
-- [ ] TestFlight upload on iOS-changing merges to `main`; owner's iPhone and iPad as internal testers
-- [ ] Pair, browse, play, background playback, lock screen (AVFoundation); universal iPhone and iPad layout
-- [ ] First-run library folder setup and Library folders settings for admins
+- [x] Swift core package (API client, queue, progress) with no Apple UI or media imports; tests on Linux
+- [x] XcodeGen app; standard hosted macOS job builds for devices and runs iPhone simulator tests, path-filtered
+- [ ] SwiftLint and swift-format; iPad simulator tests and UI tests
+- [x] `transport/` iOS xcframework built on the macOS job
+- [x] Signing with an App Store Connect API key in the protected `ios-beta` environment; cloud-managed certificates, no `.p12` or profiles stored ([ADR 0018](decisions/0018-ios-beta-releases.md))
+- [x] `ios-release` TestFlight upload from a manual run on `main` or a `v*` tag
+- [ ] First TestFlight build installed on the owner's iPhone and iPad as internal testers
+- [x] Pair, browse, play, background playback, lock screen (AVFoundation); universal iPhone and iPad layout
+- [x] First-run library folder setup and Library folders settings for admins
+- [x] Away-from-home tailcat pairing, favorites, playlists, recents, continue listening and the local reader, as on Android
 - [ ] Optional: Xcode Cloud as a second builder within the included hours, if its first-time setup works without a Mac
 
 Desktop:

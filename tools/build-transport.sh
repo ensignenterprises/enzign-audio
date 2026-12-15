@@ -1,23 +1,36 @@
 #!/usr/bin/env bash
-# Builds the tailcat bridge (transport/mobile) into an Android library with
-# gomobile. Usage: tools/build-transport.sh OUTPUT.aar
+# Builds the tailcat bridge (transport/mobile) with gomobile, for Android or iOS
+# by the output's extension. Usage:
+#   tools/build-transport.sh OUTPUT.aar           Android library
+#   tools/build-transport.sh OUTPUT.xcframework   iOS framework (macOS with Xcode)
 #
-# Needs Go (pinned in mise.toml) and the Android NDK: set ANDROID_NDK_HOME,
-# or ANDROID_HOME with the NDK under ndk/. The Android Gradle build calls
-# this with the NDK it resolved.
+# Needs Go (pinned in mise.toml). Android also needs the NDK: set
+# ANDROID_NDK_HOME, or ANDROID_HOME with the NDK under ndk/. The Android Gradle
+# build calls this with the NDK it resolved.
 set -euo pipefail
 
-out="${1:?usage: tools/build-transport.sh OUTPUT.aar}"
+out="${1:?usage: tools/build-transport.sh OUTPUT.aar|OUTPUT.xcframework}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
 
-if [ -z "${ANDROID_NDK_HOME:-}" ]; then
-  sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-  [ -n "$sdk" ] || { echo "Set ANDROID_NDK_HOME or ANDROID_HOME." >&2; exit 2; }
-  ANDROID_NDK_HOME="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)"
-  [ -n "$ANDROID_NDK_HOME" ] || { echo "No NDK under $sdk/ndk." >&2; exit 2; }
-fi
-export ANDROID_NDK_HOME
+case "$out" in
+  *.aar)
+    if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+      sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+      [ -n "$sdk" ] || { echo "Set ANDROID_NDK_HOME or ANDROID_HOME." >&2; exit 2; }
+      ANDROID_NDK_HOME="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)"
+      [ -n "$ANDROID_NDK_HOME" ] || { echo "No NDK under $sdk/ndk." >&2; exit 2; }
+    fi
+    export ANDROID_NDK_HOME
+    target=(-target=android/arm64,android/arm,android/amd64 -androidapi 29 -javapkg com.ensignenterprises.audio)
+    ;;
+  *.xcframework)
+    [ "$(uname -s)" = Darwin ] || { echo "iOS frameworks build only on macOS with Xcode." >&2; exit 2; }
+    # Matches the app's deployment target in apps/ios/project.yml.
+    target=(-target=ios,iossimulator -iosversion 17.0)
+    ;;
+  *) echo "Output must end in .aar or .xcframework." >&2; exit 2 ;;
+esac
 
 cd "$root/transport"
 work="$root/out/transport"
@@ -35,10 +48,9 @@ export GOTMPDIR="$work/tmp" TMPDIR="$work/tmp"
 go mod download github.com/tailscale/tailcat
 tailcat="$(go list -m -f '{{.Dir}}' github.com/tailscale/tailcat)"
 tags="$(tr -d '[:space:]' <"$tailcat/build-tags.txt"),ts_omit_ssh"
+rm -rf "$out"
 gomobile bind \
-  -target=android/arm64,android/arm,android/amd64 \
-  -androidapi 29 \
-  -javapkg com.ensignenterprises.audio \
+  "${target[@]}" \
   -tags "$tags" \
   -trimpath -ldflags "-s -w -buildid=" \
   -o "$out" ./mobile

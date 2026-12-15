@@ -1,5 +1,6 @@
 // Package transport is the gomobile surface of the tailcat bridge. Android
-// calls it as com.ensignenterprises.audio.transport.Transport. It uses only
+// calls it as com.ensignenterprises.audio.transport.Transport and iOS as the
+// Transport framework (TransportStart and friends). It uses only
 // strings and errors so the generated bindings stay small and stable.
 package transport
 

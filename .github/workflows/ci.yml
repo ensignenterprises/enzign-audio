@@ -26,6 +26,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       desktop: ${{ steps.filter.outputs.desktop }}
       deploy: ${{ steps.filter.outputs.deploy }}
+      ios: ${{ steps.filter.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -64,6 +65,16 @@ jobs:
               - 'mise.toml'
               - '.github/workflows/ci.yml'
               - '.github/actions/**'
+            ios:
+              - 'apps/ios/**'
+              - 'api/**'
+              - 'transport/**'
+              - 'tests/fixtures/**'
+              - 'tools/build-transport.sh'
+              - 'tools/ios-*.sh'
+              - 'tools/swift.sh'
+              - '.github/workflows/ios.yml'
+              - '.github/workflows/ci.yml'
             deploy:
               - 'deploy/**'
               - 'server/**'
@@ -139,6 +150,12 @@ jobs:
     if: needs.changes.outputs.desktop == 'true' || github.event_name != 'pull_request'
     uses: ./.github/workflows/desktop.yml
 
+  # macOS minutes go only to changes that need them, even on main (ADR 0011).
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    uses: ./.github/workflows/ios.yml
+
   deploy:
     needs: changes
     if: needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request'
@@ -177,7 +194,7 @@ jobs:
 
   gate:
     if: always()
-    needs: [changes, server, android, desktop, deploy, dependency-review]
+    needs: [changes, server, android, desktop, ios, deploy, dependency-review]
     runs-on: ubuntu-24.04
     steps:
       - name: Check required jobs
@@ -187,6 +204,7 @@ jobs:
           DESKTOP_CHANGED: ${{ needs.changes.outputs.desktop }}
           ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
           DEPLOY_CHANGED: ${{ needs.changes.outputs.deploy }}
+          IOS_CHANGED: ${{ needs.changes.outputs.ios }}
           EVENT: ${{ github.event_name }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
@@ -199,6 +217,7 @@ jobs:
           case "$DESKTOP_CHANGED" in true|false) ;; *) fail "desktop filter output missing" ;; esac
           case "$ANDROID_CHANGED" in true|false) ;; *) fail "android filter output missing ('$ANDROID_CHANGED')" ;; esac
           case "$DEPLOY_CHANGED" in true|false) ;; *) fail "deploy filter output missing ('$DEPLOY_CHANGED')" ;; esac
+          case "$IOS_CHANGED" in true|false) ;; *) fail "ios filter output missing ('$IOS_CHANGED')" ;; esac
 
           # A job must succeed when it was expected to run, and be skipped only when it wasn't.
           expect() { # job, expected (true/false)
@@ -211,12 +230,14 @@ jobs:
             expect android "$ANDROID_CHANGED"
             expect desktop "$DESKTOP_CHANGED"
             expect deploy "$DEPLOY_CHANGED"
+            expect ios "$IOS_CHANGED"
             expect dependency-review true
           else
             expect server true
             expect android true
             expect desktop true
             expect deploy true
+            expect ios "$IOS_CHANGED"
             expect dependency-review false
           fi
           echo "All required jobs passed."

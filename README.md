@@ -30,7 +30,7 @@ Read the full [vision](docs/vision.md).
 | [`api/`](api/) | The API contract every other part is generated from |
 | [`server/`](server/) | The Go server |
 | [`docs/`](docs/) | Vision, architecture, roadmap and decision records |
-| [`apps/`](apps/) | Android and desktop clients |
+| [`apps/`](apps/) | Android, iPhone and iPad, and desktop clients |
 | [`shared/kotlin/`](shared/kotlin/) | Home pairing and authenticated transport |
 
 ## Desktop preview

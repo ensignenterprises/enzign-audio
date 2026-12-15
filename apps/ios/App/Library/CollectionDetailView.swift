@@ -1,0 +1,157 @@
+import EnzignAPI
+import EnzignCore
+import SwiftUI
+
+/** An album's tracks or a book's parts and chapters, with play, resume and favorites. */
+struct CollectionDetailView: View {
+    @Environment(LibrarySession.self) private var session
+    @Environment(PlaybackModel.self) private var playback
+    let entry: ShelfEntry
+    @State private var album: LibraryAlbumDetail?
+    @State private var book: LibraryBookDetail?
+    @State private var serverPosition: ServerProgress?
+    @State private var loading = true
+    @State private var adding: String?
+
+    private var tracks: [LibraryTrack] { book?.parts ?? album?.tracks ?? [] }
+
+    var body: some View {
+        List {
+            header.listRowBackground(Theme.background).listRowSeparator(.hidden)
+            if loading {
+                ProgressView().frame(maxWidth: .infinity).listRowBackground(Theme.background)
+            } else if album == nil, book == nil {
+                RetryRow(message: "Couldn’t load the tracks.") { Task { await load() } }.listRowBackground(Theme.background)
+            }
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                trackRow(track, index: index)
+                if entry.isBook {
+                    ForEach(track.chapters.sorted { $0.startMs < $1.startMs }, id: \.startMs) { chapter in
+                        Button { play(index, at: Int64(chapter.startMs)) } label: {
+                            HStack {
+                                Text(chapter.title).foregroundStyle(Theme.muted)
+                                Spacer()
+                                Text(elapsedTime(Int64(chapter.startMs))).font(.caption.monospacedDigit()).foregroundStyle(Theme.muted)
+                            }
+                            .padding(.leading, 20)
+                        }
+                        .listRowBackground(Theme.background)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .navigationTitle(entry.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .sheet(item: Binding(get: { adding.map(TrackRef.init) }, set: { adding = $0?.id })) { ref in
+            AddToPlaylistSheet(trackId: ref.id)
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 16) {
+                CoverArt(title: entry.title, book: entry.isBook)
+                    .frame(width: 114, height: entry.isBook ? 114 / bookRatio : 114)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(entry.title).font(Theme.serif(23)).foregroundStyle(Theme.ivory)
+                    if let artist = entry.artist { Text(artist).foregroundStyle(Theme.muted) }
+                    FavoriteButton(kind: entry.kind, id: entry.itemId)
+                }
+            }
+            if !tracks.isEmpty {
+                Button {
+                    let position = resumePosition
+                    let index = tracks.firstIndex { $0.id == position?.partId }
+                    play(index ?? 0, at: index == nil ? 0 : position?.positionMs ?? 0)
+                } label: {
+                    Label(resumePosition == nil ? "Play" : "Resume", systemImage: "play.fill")
+                        .frame(minWidth: 140)
+                }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(Theme.background)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func trackRow(_ track: LibraryTrack, index: Int) -> some View {
+        HStack(spacing: 12) {
+            Button { play(index, at: 0) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title).foregroundStyle(isCurrent(track) ? Theme.gold : Theme.ivory).lineLimit(2)
+                        if let artist = track.artist, artist != entry.artist {
+                            Text(artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Text(elapsedTime(Int64(track.durationMs))).font(.caption.monospacedDigit()).foregroundStyle(Theme.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            FavoriteButton(kind: .track, id: track.id)
+            Button { adding = track.id } label: {
+                Image(systemName: "text.badge.plus").accessibilityLabel("Add to playlist")
+            }
+            .buttonStyle(.borderless)
+        }
+        .listRowBackground(Theme.background)
+    }
+
+    private func isCurrent(_ track: LibraryTrack) -> Bool {
+        playback.queue?.item.id == track.id
+    }
+
+    /** The newer of this device's and the server's place in the book. */
+    private var resumePosition: BookPosition? {
+        guard entry.isBook else { return nil }
+        return newerPosition(local: playback.savedPosition(book: entry.itemId), server: serverPosition)
+    }
+
+    private func play(_ index: Int, at milliseconds: Int64) {
+        if let book {
+            playback.playBook(book, at: index, positionMs: milliseconds)
+        } else if let album {
+            playback.playAlbum(album, at: index)
+        }
+        session.listened(entry)
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        if entry.isBook {
+            book = try? await session.client.getLibraryBook(path: .init(bookId: entry.itemId)).ok.body.json
+            serverPosition = try? await session.client.getProgress(path: .init(kind: .book, itemId: entry.itemId)).ok.body.json
+        } else {
+            album = try? await session.client.getLibraryAlbum(path: .init(albumId: entry.itemId)).ok.body.json
+        }
+    }
+}
+
+private struct TrackRef: Identifiable {
+    let id: String
+}
+
+/** A heart that adds or removes a favorite on the server. */
+struct FavoriteButton: View {
+    @Environment(LibrarySession.self) private var session
+    let kind: FavoriteKind
+    let id: String
+
+    var body: some View {
+        let liked = session.favorites.contains(kind, id)
+        Button {
+            Task { await session.favorites.toggle(kind, id) }
+        } label: {
+            Image(systemName: liked ? "heart.fill" : "heart")
+                .foregroundStyle(liked ? Theme.gold : Theme.muted)
+                .accessibilityLabel(liked ? "Remove favorite" : "Favorite")
+        }
+        .buttonStyle(.borderless)
+    }
+}
