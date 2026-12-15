@@ -27,6 +27,8 @@ tags:
     description: Scan and browse the local audio library.
   - name: reports
     description: Administrator reports on local library files.
+  - name: ebooks
+    description: Read books from the shared ebook folder.
   - name: media
     description: Play tracks and book parts from the local library.
   - name: devices
@@ -148,6 +150,43 @@ paths:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "403": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /ebooks:
+    get:
+      operationId: listEbooks
+      tags: [ebooks]
+      summary: Browse shared TXT, EPUB and PDF files by title
+      description: |
+        Lists regular files directly inside the configured ebook folder.
+        The title comes from the filename without its extension. A disabled
+        shelf returns an empty page. Refresh the list if the folder changes.
+      parameters:
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, default: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: One page of books.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EbookPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
+  /ebooks/{ebookId}/content:
+    get:
+      operationId: getEbookContent
+      tags: [ebooks]
+      summary: Download a shared ebook by its opaque version ID
+      parameters:
+        - {in: path, name: ebookId, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Original file bytes for the native reader.
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
   /library/roots:
     get:
       operationId: listLibraryRoots
@@ -1182,6 +1221,20 @@ components:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
   schemas:
+    Ebook:
+      type: object
+      required: [id, title, format, sizeBytes]
+      properties:
+        id: {type: string, description: Refresh the shelf after moving or changing a file.}
+        title: {type: string}
+        format: {type: string, enum: [txt, epub, pdf]}
+        sizeBytes: {type: integer, format: int64}
+    EbookPage:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Ebook"}}
+        nextOffset: {type: integer, minimum: 0}
     DeviceName:
       type: string
       minLength: 1

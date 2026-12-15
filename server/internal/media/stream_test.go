@@ -8,6 +8,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 )
 
 // The writer stalls until a canceled request advances the write deadline.
@@ -57,7 +59,7 @@ func TestCancelUnblocksTranscodeOutput(t *testing.T) {
 				interrupted:    make(chan struct{}),
 				flush:          tc.flush,
 			}
-			output := &transcodeOutput{stream: newStreamWriter(w, time.Minute), source: &editingFile{}, ctx: ctx, cancel: cancel}
+			output := &transcodeOutput{stream: httpx.NewStreamWriter(w, time.Minute), source: &editingFile{}, ctx: ctx, cancel: cancel}
 			finished := make(chan error, 1)
 			go func() {
 				_, err := output.Write([]byte("audio"))

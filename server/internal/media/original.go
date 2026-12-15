@@ -18,7 +18,7 @@ func (s *Service) serveOriginal(w http.ResponseWriter, r *http.Request, id, cont
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("ETag", etag)
-	output := &originalWriter{ResponseWriter: w, ctx: r.Context(), stream: newStreamWriter(w, s.writeTimeout)}
+	output := &originalWriter{ResponseWriter: w, ctx: r.Context(), stream: httpx.NewStreamWriter(w, s.writeTimeout)}
 	http.ServeContent(output, r, "", source.Modified, source.File)
 	if !source.File.Unchanged() {
 		if output.started {
@@ -82,7 +82,7 @@ func clearOriginalHeaders(h http.Header) {
 type originalWriter struct {
 	http.ResponseWriter
 	ctx     context.Context
-	stream  streamWriter
+	stream  httpx.StreamWriter
 	status  int
 	started bool
 }
@@ -97,7 +97,7 @@ func (w *originalWriter) Write(p []byte) (int, error) {
 		w.ResponseWriter.WriteHeader(w.status)
 		w.started = true
 	}
-	n, err := w.stream.writeContext(w.ctx, p, false)
+	n, err := w.stream.WriteContext(w.ctx, p, false)
 	if err != nil {
 		panic(http.ErrAbortHandler)
 	}

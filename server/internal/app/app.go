@@ -12,6 +12,7 @@ import (
 	"net/netip"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/ebooks"
 	"github.com/ensignenterprises/enzign-audio/server/internal/favorites"
 	"github.com/ensignenterprises/enzign-audio/server/internal/library"
 	"github.com/ensignenterprises/enzign-audio/server/internal/media"
@@ -34,6 +35,7 @@ const APIBase = "/api/v1"
 // Add one embedded field per feature.
 type api struct {
 	*system.Handlers
+	*ebooks.ShelfHandlers
 	*library.HTTPHandlers
 	*media.StreamingHandlers
 	*remote.DeviceHandlers
@@ -95,6 +97,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	streaming := media.New(libraryTracks{catalog}, cfg.FFmpeg)
 	streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)
 	strict := apigen.NewStrictHandlerWithOptions(api{
+		ShelfHandlers:     ebooks.NewHandlers(ebooks.New(cfg.EbookDir)),
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(streaming),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL, cfg.FFmpeg),
