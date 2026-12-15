@@ -43,7 +43,7 @@ final class FoldersModel {
         await change {
             _ = try await self.client.addLibraryRoot(body: .json(.init(path: path, kind: kind)))
             // Adding started a scan or queued one; this joins the running scan.
-            guard let scan = try? await self.client.startLibraryScan().ok.body.json else {
+            guard let scan = try? await self.client.startLibraryScan().accepted.body.json else {
                 return (.savedScanNotStarted, nil)
             }
             return (.scanStarted, scan)
@@ -59,7 +59,7 @@ final class FoldersModel {
 
     func rescan() async {
         await change {
-            (.scanStarted, try await self.client.startLibraryScan().ok.body.json)
+            (.scanStarted, try await self.client.startLibraryScan().accepted.body.json)
         }
     }
 
