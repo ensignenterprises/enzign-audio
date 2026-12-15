@@ -6,6 +6,7 @@ import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.PendingApproval
 import com.ensignenterprises.audio.connection.RemoteConnection
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -19,7 +20,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 class RemotePairingTest {
     @Volatile private var clock = 1_000L
@@ -32,9 +36,12 @@ class RemotePairingTest {
                 val home = SyntheticHttpsServer().also { it.close() }
                 val store = MemoryCredentials()
                 val repository = readyRepository(store, tunnels, this)
-                tunnels.server.enqueue(pendingRedemption(home))
+                val bridge = FakeBridge(pendingRedemption(home)).also { tunnels.server.dispatcher = it }
 
+                // The eager dispatcher starts the approval poller before pair() returns,
+                // as a busy thread pool can; it must still see the pending state.
                 repository.pair("enzign-audio://pair?addr=tcPAIRING&code=SYNTHETIC", "Friend Phone")
+                assertTrue(repository.state.value is PairingState.AwaitingApproval)
 
                 val redemption = tunnels.server.takeRequest(5, TimeUnit.SECONDS)!!
                 assertEquals("/secret/api/v1/devices/pairings/redeem", redemption.path)
@@ -46,22 +53,24 @@ class RemotePairingTest {
                 assertEquals(PendingApproval(FINGERPRINT, clock), saved.pending)
 
                 // Pending answers 403 until the owner approves; then the phone connects.
-                tunnels.server.enqueue(MockResponse().setResponseCode(403))
-                tunnels.server.enqueue(MockResponse().setBody("""{"status":"ok"}"""))
+                assertTrue(bridge.healthAnswers.isNotEmpty() && bridge.healthAnswers.all { it == 403 })
+                bridge.respond(HEALTH, MockResponse().setBody("""{"status":"ok"}"""))
                 withTimeout(10_000) { repository.state.first { it is PairingState.Connected } }
                 assertNull(requireNotNull(store.record).pending)
-                repeat(2) {
+                assertEquals(200, bridge.healthAnswers.last())
+                repeat(bridge.healthAnswers.size) {
                     val health = tunnels.server.takeRequest(5, TimeUnit.SECONDS)!!
-                    assertEquals("/secret/api/v1/system/health", health.path)
+                    assertEquals(HEALTH, health.path)
                     assertNull(health.getHeader("Authorization"))
                 }
                 assertEquals("tcMAIN" to "privkey:synthetic-1", tunnels.opened.last())
 
                 val connection = requireNotNull(repository.connection)
-                tunnels.server.enqueue(MockResponse().setBody("""{"items":[]}"""))
+                val albumsPath = "/secret/api/v1/library/albums?limit=50&offset=0"
+                bridge.respond(albumsPath, MockResponse().setBody("""{"items":[]}"""))
                 connection.library.listLibraryAlbums()
                 val albums = tunnels.server.takeRequest(5, TimeUnit.SECONDS)!!
-                assertEquals("/secret/api/v1/library/albums?limit=50&offset=0", albums.path)
+                assertEquals(albumsPath, albums.path)
                 assertNull(albums.getHeader("Authorization"))
 
                 repository.forget(connection)
@@ -110,17 +119,38 @@ class RemotePairingTest {
                 val store = MemoryCredentials()
                 val repository = readyRepository(store, tunnels, this)
                 val home = SyntheticHttpsServer().also { it.close() }
-                tunnels.server.enqueue(pendingRedemption(home))
+                // Dismissed or expired: the server drops the key, so the bridge answers 502.
+                val bridge = FakeBridge(pendingRedemption(home)).also { tunnels.server.dispatcher = it }
+                bridge.respond(HEALTH, MockResponse().setResponseCode(502))
                 repository.pair("enzign-audio://pair?addr=tcPAIRING&code=SYNTHETIC", "Friend Phone")
                 assertTrue(repository.state.value is PairingState.AwaitingApproval)
+                assertEquals(listOf(502), bridge.healthAnswers.distinct())
 
-                // Dismissed or expired: the server drops the key, so the bridge answers 502.
-                tunnels.server.dispatcher = Unreachable
                 clock += 24 * 60 * 60 * 1000L
                 val state = withTimeout(10_000) { repository.state.first { it is PairingState.Unpaired } }
                 assertEquals(PairingState.Unpaired(LostConnection.NOT_APPROVED), state)
                 assertNull(store.record)
                 assertTrue("tcMAIN" in tunnels.closed)
+            }
+        }
+
+    @Test
+    fun aPendingPairingRestoredAtLaunchKeepsWaitingForApproval() =
+        runBlocking {
+            FakeTunnels().use { tunnels ->
+                val bridge = FakeBridge().also { tunnels.server.dispatcher = it }
+                val store = MemoryCredentials()
+                val pending = PendingApproval(FINGERPRINT, clock)
+                store.write(PairingRecord(remote = RemoteConnection("tcMAIN", "privkey:k"), pending = pending))
+
+                // The poller starts as the restored state is published and finds it pending.
+                val repository = readyRepository(store, tunnels, this)
+                assertTrue(repository.state.value is PairingState.AwaitingApproval)
+                assertEquals(listOf(403), bridge.healthAnswers.distinct())
+
+                bridge.respond(HEALTH, MockResponse().setBody("""{"status":"ok"}"""))
+                withTimeout(10_000) { repository.state.first { it is PairingState.Connected } }
+                assertNull(requireNotNull(store.record).pending)
             }
         }
 
@@ -148,9 +178,8 @@ class RemotePairingTest {
         store: MemoryCredentials,
         tunnels: FakeTunnels,
         scope: CoroutineScope,
-    ) = PairingRepository(store, scope, tunnels, approvalPollMillis = 50, now = { clock }).also { repository ->
-        withTimeout(5_000) { repository.state.first { it != PairingState.Restoring } }
-    }
+    ) = PairingRepository(store, scope, tunnels, approvalPollMillis = 50, now = { clock }, io = Eager)
+        .also { repository -> withTimeout(5_000) { repository.state.first { it != PairingState.Restoring } } }
 
     private fun pendingRedemption(home: SyntheticHttpsServer) =
         MockResponse().setHeader("Content-Type", "application/json").setBody(
@@ -162,10 +191,48 @@ class RemotePairingTest {
 
     private companion object {
         const val FINGERPRINT = "ABCD-EFGH-IJKL-MNOP"
+        const val HEALTH = "/secret/api/v1/system/health"
     }
 }
 
-/** What a dismissed or expired phone gets through the bridge. */
-private object Unreachable : Dispatcher() {
-    override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(502)
+/**
+ * Answers like the Go bridge, by path and without ever blocking, so no request
+ * waits on the order the test sets up answers. Health is 403 (pending) until changed.
+ */
+private class FakeBridge(
+    redemption: MockResponse = MockResponse().setResponseCode(404),
+) : Dispatcher() {
+    private val answers =
+        ConcurrentHashMap(
+            mapOf(
+                "/secret/api/v1/devices/pairings/redeem" to redemption,
+                "/secret/api/v1/system/health" to MockResponse().setResponseCode(403),
+            ),
+        )
+    val healthAnswers = CopyOnWriteArrayList<Int>()
+
+    fun respond(
+        path: String,
+        response: MockResponse,
+    ) {
+        answers[path] = response
+    }
+
+    override fun dispatch(request: RecordedRequest): MockResponse {
+        val response = answers[request.path] ?: MockResponse().setResponseCode(404)
+        if (request.path == "/secret/api/v1/system/health") healthAnswers += response.status.split(' ')[1].toInt()
+        return response
+    }
+}
+
+/**
+ * Runs each dispatched coroutine at once on the dispatching thread: the
+ * worst case of a thread pool, where a launched coroutine runs before its
+ * launcher's next line.
+ */
+private object Eager : CoroutineDispatcher() {
+    override fun dispatch(
+        context: CoroutineContext,
+        block: Runnable,
+    ) = block.run()
 }

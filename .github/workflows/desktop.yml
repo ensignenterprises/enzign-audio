@@ -29,11 +29,32 @@ jobs:
         with:
           install_args: java go
           cache: true
+      # Without a cache every run fetches the whole Kotlin and Compose toolchain
+      # from Maven Central, which rate-limits hosted runners (HTTP 429). On a
+      # miss, start from the android job's cache: it holds the same Kotlin plugin.
+      - name: Gradle cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-desktop-${{ runner.os }}-
+            gradle-${{ runner.os }}-
+      # libmpv and its source archives come from about 17 hosts per run. Each
+      # file is SHA-256-verified before use (ADR 0016). No restore-keys: the
+      # build fails rather than replace a stale file under the same name.
+      - name: Player download cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/desktop/build/downloads
+          key: desktop-downloads-${{ runner.os }}-${{ hashFiles('apps/desktop/build.gradle.kts', 'apps/desktop/libmpv-git-sources.sha256') }}
       - name: Install AppImage build tools
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends squashfs-tools
+        uses: ./.github/actions/apt-install
+        with:
+          packages: squashfs-tools
       - name: Test and package
         run: mise run desktop:package
       # TODO(signing) Add protected tag-only steps before upload. Never expose signing inputs to PRs.
