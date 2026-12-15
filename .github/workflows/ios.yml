@@ -6,6 +6,11 @@ name: ios
 
 on:
   workflow_call:
+    inputs:
+      macos:
+        description: Also build and test the app on macOS (skipped for draft PRs)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -26,6 +31,7 @@ jobs:
         run: swift test --package-path apps/ios/EnzignKit
 
   app:
+    if: inputs.macos
     runs-on: macos-26
     timeout-minutes: 45
     env:

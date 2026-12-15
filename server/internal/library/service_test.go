@@ -55,6 +55,10 @@ func newTestServiceWithWorkers(t *testing.T, database *db.DB, roots []config.Lib
 	return svc
 }
 
+// scanTestDeadline bounds waits for scan progress. Passing runs never reach it;
+// it is long because -race on a loaded machine slows a 130-file scan past 5s.
+const scanTestDeadline = 30 * time.Second
+
 func putSyntheticFile(t *testing.T, root, relative, content string) string {
 	t.Helper()
 	path := filepath.Join(root, relative)
@@ -79,7 +83,7 @@ func latestScan(t *testing.T, s *Service) apigen.LibraryScan {
 
 func completedScan(t *testing.T, s *Service, id string) apigen.LibraryScan {
 	t.Helper()
-	timeout := time.NewTimer(5 * time.Second)
+	timeout := time.NewTimer(scanTestDeadline)
 	defer timeout.Stop()
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
@@ -216,7 +220,7 @@ func TestScanCoalescesAndCancelsOnClose(t *testing.T) {
 		}))
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(scanTestDeadline):
 		t.Fatal("startup scan did not reach FFprobe")
 	}
 	first := latestScan(t, svc)

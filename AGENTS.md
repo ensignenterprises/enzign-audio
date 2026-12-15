@@ -139,6 +139,36 @@ for a feature without data, and no app step until that app exists in `apps/`.
 - **Every bug fix adds a test** that fails without the fix.
 - **Network tests use a local relay**, never Tailscale's public relays.
 
+## Working loop
+
+The full suite takes 10 minutes or more locally and CI takes longer. Run it
+once per task, not after every edit.
+
+1. **While you work, run only what you touched.** `mise run check:quick` tests
+   the Go packages, Gradle projects and Swift package that changed since
+   `origin/main` (no `-race`, no lint, no release builds). For a narrower
+   loop, run one package or one test class directly:
+   - `mise run server:test-pkg ./internal/library/ -run TestScan`
+   - `mise run android:unit --tests '*PairingRepositoryTest'`
+   - `mise run desktop:unit --tests '*QueueTest'`
+2. **At the end, run `mise run check` once.** If it fails, fix the failure and
+   rerun only the failing task (such as `mise run server:test`), then run
+   `mise run check` once more before you push.
+3. **Push once and check CI once.** Open the PR as a draft: drafts run only the
+   fast CI jobs. Mark it ready for review when the work is done; that runs the
+   full matrix. Then wait for the result with one watcher (`gh pr checks
+   --watch`, or your tool's PR watcher), not a polling loop. If a job fails,
+   read its log, fix, and push again.
+4. **Device and emulator tests run once, at the end,** and only when the change
+   touches Android or iOS UI, pairing or playback (`mise run
+   android:device-tests`). Never run them after each edit.
+5. **Don't loop tests to prove stability** unless the task is a flake hunt.
+   Then use `-count=20` (Go) or 20 Gradle reruns at most, and stop at the
+   first failure: dump threads at the stall instead of rerunning.
+6. **Scratch files go to `~/.cache/etmp`,** not `/tmp`: mise sets `TMPDIR`,
+   `GOTMPDIR` and Java's temp dir for every task, so a small or quota-limited
+   `/tmp` no longer breaks builds. Don't set them yourself.
+
 ## Commands
 
 All commands go through [mise](https://mise.jdx.dev). It installs the pinned
@@ -146,7 +176,8 @@ toolchains.
 
 ```sh
 mise install          # pinned toolchains
-mise run check        # everything CI runs for the parts you can build locally
+mise run check:quick  # fast tests for what changed; use while working
+mise run check        # everything CI runs for the parts you can build locally; once, at the end
 mise run gen          # regenerate code from api/ contracts
 mise run server:dev   # run the server locally
 mise run size         # report files over the size limit

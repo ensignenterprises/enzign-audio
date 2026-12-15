@@ -30,7 +30,16 @@ internal interface LibMpv : Library {
             val folder = File(System.getProperty("jpackage.app-path", ".")).parentFile
             val file = if (Platform.isWindows()) "app/libmpv_windows-x86_64.dll" else "../lib/app/libmpv_linux-x86_64.so"
             val path = System.getProperty("enzign.player") ?: File(folder, file).canonicalPath
+            // mpv_create returns null unless LC_NUMERIC is "C", and the JVM sets the
+            // locale from the environment at startup (en_US.UTF-8 and so on).
+            if (Platform.isLinux()) Native.load("c", LibC::class.java).setlocale(LC_NUMERIC_LINUX, "C")
             Native.load(path, LibMpv::class.java)
         }
     }
+}
+
+private const val LC_NUMERIC_LINUX = 1
+
+private interface LibC : Library {
+    fun setlocale(category: Int, locale: String): Pointer?
 }
