@@ -57,7 +57,7 @@ final class TunnelTests: XCTestCase {
 final class StreamingTests: XCTestCase {
     func testPkceChallengeMatchesRfc7636AppendixB() {
         XCTAssertEqual(
-            SpotifyPkce.challenge("dBjftJeZ4CVP-mJ92K9I7-zv1mIgK_4lq0vvbM6QiYw"),
+            SpotifyPkce.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         )
     }
