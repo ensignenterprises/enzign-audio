@@ -312,12 +312,22 @@ type LibraryArtistPage struct {
 type LibraryBook struct {
 	Artist *string `json:"artist,omitempty"`
 
+	// Author Tagged author or collection artist.
+	Author *string `json:"author,omitempty"`
+
 	// DurationMs Time in milliseconds.
 	DurationMs LibraryDuration `json:"durationMs"`
 	HasCover   bool            `json:"hasCover"`
 	Id         string          `json:"id"`
-	PartCount  LibraryCount    `json:"partCount"`
-	Title      string          `json:"title"`
+
+	// Narrator Narrator named in the spoken audio tags.
+	Narrator  *string      `json:"narrator,omitempty"`
+	PartCount LibraryCount `json:"partCount"`
+	Series    *string      `json:"series,omitempty"`
+
+	// SeriesIndex Numeric series position including fractional entries.
+	SeriesIndex *float64 `json:"seriesIndex,omitempty"`
+	Title       string   `json:"title"`
 }
 
 // LibraryBookDetail defines model for LibraryBookDetail.

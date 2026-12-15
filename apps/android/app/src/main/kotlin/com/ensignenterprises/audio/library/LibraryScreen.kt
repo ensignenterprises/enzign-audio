@@ -142,7 +142,7 @@ private fun LibraryPage(
     when (nav.page) {
         Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
-        Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
+        Destination.STORIES -> SpokenShelves(books, nav::open) { nav.navigate(Destination.READER) }
         Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)

@@ -1519,6 +1519,20 @@ extension Components {
             public var durationMs: Components.Schemas.LibraryDuration
             /// - Remark: Generated from `#/components/schemas/LibraryBook/hasCover`.
             public var hasCover: Swift.Bool
+            /// Tagged author or collection artist.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/author`.
+            public var author: Swift.String?
+            /// Narrator named in the spoken audio tags.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/narrator`.
+            public var narrator: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/series`.
+            public var series: Swift.String?
+            /// Numeric series position including fractional entries.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/seriesIndex`.
+            public var seriesIndex: Swift.Double?
             /// Creates a new `LibraryBook`.
             ///
             /// - Parameters:
@@ -1528,13 +1542,21 @@ extension Components {
             ///   - partCount:
             ///   - durationMs:
             ///   - hasCover:
+            ///   - author: Tagged author or collection artist.
+            ///   - narrator: Narrator named in the spoken audio tags.
+            ///   - series:
+            ///   - seriesIndex: Numeric series position including fractional entries.
             public init(
                 id: Swift.String,
                 title: Swift.String,
                 artist: Swift.String? = nil,
                 partCount: Components.Schemas.LibraryCount,
                 durationMs: Components.Schemas.LibraryDuration,
-                hasCover: Swift.Bool
+                hasCover: Swift.Bool,
+                author: Swift.String? = nil,
+                narrator: Swift.String? = nil,
+                series: Swift.String? = nil,
+                seriesIndex: Swift.Double? = nil
             ) {
                 self.id = id
                 self.title = title
@@ -1542,6 +1564,10 @@ extension Components {
                 self.partCount = partCount
                 self.durationMs = durationMs
                 self.hasCover = hasCover
+                self.author = author
+                self.narrator = narrator
+                self.series = series
+                self.seriesIndex = seriesIndex
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1550,6 +1576,10 @@ extension Components {
                 case partCount
                 case durationMs
                 case hasCover
+                case author
+                case narrator
+                case series
+                case seriesIndex
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryTrack`.

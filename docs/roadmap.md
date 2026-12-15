@@ -106,7 +106,9 @@ feature parity table, cuts, data mapping and PR order are in
 Before the switch:
 - [x] Member profiles: API, admin commands and pairing per person
 - [x] Favorites, playlists, progress and recents stored per profile on the server
-- [ ] Spoken media: bookmarks, series order, author pages
+- [ ] Spoken bookmarks
+- [x] Android Stories groups books by author, narrator and series in numeric order
+- [ ] Browse these spoken groups in iOS and desktop
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
 - [ ] iOS and desktop: repeat, queue editing, sleep timer and saved queue handoff
 - [ ] Android: save queues longer than 500 items
