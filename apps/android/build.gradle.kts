@@ -26,7 +26,7 @@ val renderAndroidApi = tasks.register<JavaExec>("renderAndroidApi") {
         "--package-name", "com.ensignenterprises.audio.api",
         "--additional-properties", "useCoroutines=true,useResponseAsReturnType=false,hideGenerationTimestamp=true",
         "--global-property",
-        "apis=Devices:Favorites:Library:Playlists:Profiles:Progress,models,supportingFiles=ApiClient.kt:Serializer.kt:CollectionFormats.kt:" +
+        "apis=Devices:Favorites:Library:Playlists:Profiles:Progress:Uploads,models,supportingFiles=ApiClient.kt:Serializer.kt:CollectionFormats.kt:" +
             "OffsetDateTimeAdapter.kt:LocalDateTimeAdapter.kt:LocalDateAdapter.kt:UUIDAdapter.kt:" +
             "ByteArrayAdapter.kt:URIAdapter.kt:BigDecimalAdapter.kt:BigIntegerAdapter.kt," +
             "apiDocs=false,modelDocs=false,apiTests=false,modelTests=false",

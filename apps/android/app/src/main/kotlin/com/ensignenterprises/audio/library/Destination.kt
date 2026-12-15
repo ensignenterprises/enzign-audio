@@ -19,9 +19,14 @@ internal enum class Destination(
     ARTISTS("Artists"),
     FAVORITES("Favorites"),
     FOLDERS("Library folders"),
+    UPLOAD("Upload files"),
     PLAYLISTS("Playlists"),
     READER("Reader"),
 }
+
+/** Pages opened from More, which Back returns to. */
+private val MORE_PAGES =
+    setOf(Destination.ARTISTS, Destination.FAVORITES, Destination.FOLDERS, Destination.PLAYLISTS, Destination.UPLOAD)
 
 internal class LibraryNavigation(
     current: MutableState<Destination>,
@@ -52,8 +57,7 @@ internal class LibraryNavigation(
         when {
             selected != null -> selected = null
             page == Destination.READER || page == Destination.SEARCH -> page = previous
-            page in setOf(Destination.ARTISTS, Destination.FAVORITES, Destination.FOLDERS, Destination.PLAYLISTS) ->
-                page = Destination.MORE
+            page in MORE_PAGES -> page = Destination.MORE
             else -> page = Destination.HOME
         }
     }

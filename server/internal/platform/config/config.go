@@ -41,6 +41,8 @@ type Config struct {
 	Remote bool
 	// Relay overrides the public DERP/STUN region when Host is set.
 	Relay Relay
+	// MemberUploads lets member profiles upload files, not only admins.
+	MemberUploads bool
 }
 
 // DefaultLibraryWorkers is the normal limit on concurrent library probes.
@@ -97,6 +99,13 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		}
 		c.Remote = on
 	}
+	if v := getenv(envPrefix + "MEMBER_UPLOADS"); v != "" {
+		on, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, errors.New("config: member uploads must be true or false")
+		}
+		c.MemberUploads = on
+	}
 	if v := getenv(envPrefix + "LIBRARY_WORKERS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -115,6 +124,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&c.FFmpeg, "ffmpeg", c.FFmpeg, "FFmpeg executable name or path")
 	fs.StringVar(&c.OwnerName, "owner-name", c.OwnerName, "display name for the first admin profile")
 	fs.BoolVar(&c.Remote, "remote", c.Remote, "allow tailcat pairing and away-from-home access")
+	fs.BoolVar(&c.MemberUploads, "member-uploads", c.MemberUploads, "let member profiles upload files, not only admins")
 	relayFlag(fs, &relayHost, "derp-host", "custom DERP and STUN DNS name")
 	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")

@@ -25,6 +25,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/progress"
 	"github.com/ensignenterprises/enzign-audio/server/internal/remote"
 	"github.com/ensignenterprises/enzign-audio/server/internal/system"
+	"github.com/ensignenterprises/enzign-audio/server/internal/uploads"
 )
 
 // APIBase is where the v1 contract is mounted.
@@ -41,6 +42,7 @@ type api struct {
 	*favorites.FavoriteHandlers
 	*playlists.PlaylistHandlers
 	*progress.ListeningHandlers
+	*uploads.UploadHandlers
 }
 
 var _ apigen.StrictServerInterface = api{}
@@ -88,6 +90,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		return nil, err
 	}
 
+	prober := probe.Prober{Path: cfg.FFprobe}
+	uploader := uploads.New(uploadLibrary{catalog}, prober, uploads.Options{MemberUploads: cfg.MemberUploads, Log: log})
 	trackURL := func(id string) string { return media.TrackURL(APIBase, id) }
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		Handlers:          system.NewHandlers(sys),
@@ -98,6 +102,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		DeviceHandlers:    remote.NewHandlers(devices),
 		ProfileHandlers:   profiles.NewHandlers(household, devices),
 		FavoriteHandlers:  favorites.NewHandlers(favorites.New(database, favoriteItems{catalog}), trackURL),
+		UploadHandlers:    uploads.NewHandlers(uploader),
 	}, []apigen.StrictMiddlewareFunc{media.PlaybackRequest}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpx.BadRequest,
 		ResponseErrorHandlerFunc: httpx.InternalError,
@@ -109,7 +114,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		BaseRouter:       mux,
 		ErrorHandlerFunc: httpx.BadRequest,
 	})
-	handler := httpx.LogRequests(log, httpx.LimitRequestBodies(httpx.ProblemOnUnmatched(mux)))
+	handler := httpx.LogRequests(log, limitBodies(httpx.ProblemOnUnmatched(mux)))
 	if err := devices.Serve(ctx, handler); err != nil {
 		return nil, errors.Join(err, catalog.Close(ctx))
 	}

@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
@@ -260,6 +261,7 @@ internal fun MoreScreen(
     navigate: (Destination) -> Unit,
     forget: () -> Unit,
     owner: Boolean,
+    canUpload: Boolean,
     me: Me?,
 ) {
     val sections =
@@ -270,6 +272,7 @@ internal fun MoreScreen(
             put(Destination.PLAYLISTS, Icons.AutoMirrored.Filled.List)
             // Only admins can change what the server indexes.
             if (owner) put(Destination.FOLDERS, Icons.Default.Settings)
+            if (canUpload) put(Destination.UPLOAD, Icons.Default.Add)
         }
     LazyColumn {
         item { PairedProfileRow(me) }

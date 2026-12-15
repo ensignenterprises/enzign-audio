@@ -446,6 +446,42 @@ finds every root resets this. The server keeps the latest 16 scan statuses in me
 requests require the local administrator or a device paired to an admin
 profile.
 
+### Uploads
+
+Apps add files to a library folder through `/api/v1/uploads`. Admins may
+upload; members may too when the server runs with `-member-uploads` or
+`ENZIGN_AUDIO_MEMBER_UPLOADS=true`. `GET /uploads/policy` tells the app
+whether it may, the largest file (8 GiB) and chunk (8 MiB), and each available
+library folder by ID and folder name, with the extensions it takes: the
+scanner's audio types, plus EPUB, PDF and plain text in spoken folders.
+
+An upload is created with a folder ID, a file name, an optional subfolder of
+up to eight names and the exact size. Names that are empty, start with a dot,
+contain slashes, control characters or `:*?"<>|`, or are reserved on Windows
+are refused. Each `PATCH` appends a chunk at `Upload-Offset`, which must match
+the bytes the server holds; after a dropped connection the app reads the
+offset back and resends from there. The chunk route has its own body limit, and
+instead of the 30-second request limit it ends a chunk only after 20 seconds
+without data, so slow chunks over the tunnel finish and a dropped connection
+frees the upload for the retry. Every other route keeps the 64 KiB and
+30-second limits. A chunk cut short is answered with 409 and its bytes kept. Bytes go to
+`.enzign-uploads/<id>.part` inside the library folder, which the scanner
+skips. Every file operation goes through an `os.Root` for that folder, so no
+name or symbolic link can lead outside it.
+
+Completing an upload checks the content: FFprobe must recognize audio, a PDF
+must start with `%PDF-`, an EPUB with its stored `mimetype` entry, and text
+must be UTF-8 without control characters other than tabs, line breaks and form
+feeds. A file that fails is deleted. One that passes is renamed into place
+without replacing anything; a taken name becomes `Name (2).ext`. Audio is
+then indexed by a scan of only that file, or by a full scan queued after a
+running one. Books are stored but not listed yet. Unfinished uploads live in
+memory: one untouched for 24 hours is deleted, a profile may have 16 open, all
+together may reserve at most 32 GiB, and
+parts left by a restart are removed the next time that folder takes an upload.
+Library folders mounted read-only, as in the Docker install, refuse uploads
+with 409.
+
 ## Playback
 
 Album tracks, book parts and search results include a server-relative
@@ -465,6 +501,16 @@ server has none, it offers first-run setup to pick music and audiobook folders
 with a browser of folders on the server, which can be skipped once per
 pairing. More › Library folders adds and removes folders and starts a scan.
 Member profiles see neither.
+
+More › Upload files appears when the server allows the profile to upload. It
+lists the library folders and opens the system file picker (audio for music
+folders; audio, EPUB, PDF and text for spoken ones). Music goes into
+`Uploads`; spoken audio picked together goes into `Uploads/<first file's
+name>`, so it becomes one book. Files upload one at a time in chunks of up to
+4 MiB through the same home-or-tunnel client as other requests, with a
+progress bar each. A dropped chunk is retried from the server's offset up to
+five times. Uploads stop if the app is closed or the screen is recreated; the
+server then discards the unfinished upload.
 
 Stories also opens a local text reader. Android's local document picker copies
 UTF-8 plain text into a private SQLite database excluded from backups. The app
@@ -658,7 +704,7 @@ Tailcat uses Tailscale's public relays by default. It refuses to start if
 override the relay, or `TS_DEBUG_USE_DERP_HTTP` would disable relay TLS.
 The in-process relay tests run entirely on loopback. HTTP
 request bodies are capped at 64 KiB, and each listener allows 30 seconds to
-read a request.
+read a request, except upload chunks (see Uploads).
 
 ### Self-hosted relay
 

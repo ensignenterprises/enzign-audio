@@ -55,6 +55,8 @@ type Service struct {
 	scans  []apigen.LibraryScan
 	done   chan struct{}
 	rescan bool // roots changed during the running scan
+	// running holds the running scan's options; next, a scan to start after it.
+	running, next scanOptions
 
 	// Retrying scans that found a root unavailable (see retry.go).
 	retry     *time.Timer
@@ -125,6 +127,12 @@ func (s *Service) startScanLocked(options scanOptions) (apigen.LibraryScan, erro
 		return apigen.LibraryScan{}, errScanUnavailable
 	}
 	if s.done != nil {
+		// A one-file scan cannot stand in for a requested library scan: run that next.
+		if s.running.files != nil && options.files == nil {
+			s.rescan = true
+			s.next.full = s.next.full || options.full
+			s.next.acceptLargeRemovals = s.next.acceptLargeRemovals || options.acceptLargeRemovals
+		}
 		return s.scans[len(s.scans)-1], nil
 	}
 	scan := apigen.LibraryScan{
@@ -136,6 +144,7 @@ func (s *Service) startScanLocked(options scanOptions) (apigen.LibraryScan, erro
 	}
 	s.scans = append(s.scans, scan)
 	s.done = make(chan struct{})
+	s.running = options
 	go s.runScan(scan, options)
 	return scan, nil
 }
@@ -186,9 +195,13 @@ func (s *Service) runScan(scan apigen.LibraryScan, options scanOptions) {
 	close(s.done)
 	s.done = nil
 	if s.rescan {
-		s.rescan = false
-		_, _ = s.startScanLocked(scanOptions{})
+		next := s.next
+		s.rescan, s.next = false, scanOptions{}
+		_, _ = s.startScanLocked(next)
 		return
 	}
-	s.scheduleRetryLocked(scan)
+	// A one-file scan says nothing about other roots, so it leaves retries alone.
+	if options.files == nil {
+		s.scheduleRetryLocked(scan)
+	}
 }

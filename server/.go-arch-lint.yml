@@ -23,6 +23,7 @@ components:
   playlists: { in: internal/playlists }
   progress:  { in: internal/progress }
   localaudio: { in: internal/localaudio }
+  uploads:   { in: internal/uploads }
 commonComponents:
   - platform
   - httpx
@@ -35,7 +36,7 @@ deps:
     mayDependOn: [app, apigen, apiclient]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, system, library, media, profiles, remote, favorites, playlists, progress, localaudio]
+    mayDependOn: [apigen, system, library, media, profiles, remote, favorites, playlists, progress, localaudio, uploads]
   system:
     mayDependOn: [apigen]
   library:
@@ -51,4 +52,6 @@ deps:
   playlists:
     mayDependOn: [apigen]
   progress:
+    mayDependOn: [apigen]
+  uploads:
     mayDependOn: [apigen]

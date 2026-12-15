@@ -210,3 +210,24 @@ func TestLANAdvertisedAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestMemberUploadsSetting(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		env  string
+		want bool
+	}{
+		{nil, "", false},
+		{nil, "true", true},
+		{[]string{"-member-uploads"}, "", true},
+		{[]string{"-member-uploads=false"}, "true", false},
+	} {
+		cfg, err := Load(tc.args, env(map[string]string{"ENZIGN_AUDIO_MEMBER_UPLOADS": tc.env}))
+		if err != nil || cfg.MemberUploads != tc.want {
+			t.Errorf("%v env %q: member uploads = %v, %v", tc.args, tc.env, cfg.MemberUploads, err)
+		}
+	}
+	if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_MEMBER_UPLOADS": "maybe"})); err == nil {
+		t.Error("accepted an invalid member uploads value")
+	}
+}
