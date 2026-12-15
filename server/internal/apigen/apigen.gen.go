@@ -794,6 +794,25 @@ type ServerFolderList struct {
 	Truncated bool `json:"truncated"`
 }
 
+// SpokenBookmark defines model for SpokenBookmark.
+type SpokenBookmark struct {
+	Id       string         `json:"id"`
+	Position SpokenPosition `json:"position"`
+}
+
+// SpokenBookmarkList defines model for SpokenBookmarkList.
+type SpokenBookmarkList struct {
+	Items []SpokenBookmark `json:"items"`
+}
+
+// SpokenPosition defines model for SpokenPosition.
+type SpokenPosition struct {
+	Label      string `json:"label"`
+	Note       string `json:"note"`
+	PositionMs int64  `json:"positionMs"`
+	TrackId    string `json:"trackId"`
+}
+
 // SystemInfo defines model for SystemInfo.
 type SystemInfo struct {
 	// ApiVersions Supported API major versions, such as "v1".
@@ -941,6 +960,9 @@ type RedeemPairingJSONRequestBody = RedeemPairingRequest
 // AddLibraryRootJSONRequestBody defines body for AddLibraryRoot for application/json ContentType.
 type AddLibraryRootJSONRequestBody = LibraryRootRequest
 
+// SaveSpokenBookmarkJSONRequestBody defines body for SaveSpokenBookmark for application/json ContentType.
+type SaveSpokenBookmarkJSONRequestBody = SpokenPosition
+
 // CreatePlaylistJSONRequestBody defines body for CreatePlaylist for application/json ContentType.
 type CreatePlaylistJSONRequestBody = PlaylistCreate
 
@@ -1030,6 +1052,15 @@ type ServerInterface interface {
 	// GetMe The calling device and its profile
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListSpokenBookmarks List this profile's bookmarks for one audiobook or story
+	// (GET /me/bookmarks/{bookId})
+	ListSpokenBookmarks(w http.ResponseWriter, r *http.Request, bookId string)
+	// DeleteSpokenBookmark Forget a bookmark on this profile
+	// (DELETE /me/bookmarks/{bookId}/{bookmarkId})
+	DeleteSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string)
+	// SaveSpokenBookmark Create or replace a bookmark with a client-generated ID
+	// (PUT /me/bookmarks/{bookId}/{bookmarkId})
+	SaveSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string)
 	// ListFavorites List the profile's favorites, newest first
 	// (GET /me/favorites)
 	ListFavorites(w http.ResponseWriter, r *http.Request)
@@ -1690,6 +1721,102 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSpokenBookmarks operation middleware
+func (siw *ServerInterfaceWrapper) ListSpokenBookmarks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSpokenBookmarks(w, r, bookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSpokenBookmark operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSpokenBookmark(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "bookmarkId" -------------
+	var bookmarkId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookmarkId", r.PathValue("bookmarkId"), &bookmarkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookmarkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSpokenBookmark(w, r, bookId, bookmarkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveSpokenBookmark operation middleware
+func (siw *ServerInterfaceWrapper) SaveSpokenBookmark(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "bookmarkId" -------------
+	var bookmarkId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookmarkId", r.PathValue("bookmarkId"), &bookmarkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookmarkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveSpokenBookmark(w, r, bookId, bookmarkId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2673,6 +2800,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/playlists/{playlistId}/items", wrapper.AddPlaylistItems)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/playlists/{playlistId}/items", wrapper.ReorderPlaylist)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/playlists/{playlistId}/items/{itemId}", wrapper.RemovePlaylistItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/bookmarks/{bookId}", wrapper.ListSpokenBookmarks)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/bookmarks/{bookId}/{bookmarkId}", wrapper.DeleteSpokenBookmark)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/bookmarks/{bookId}/{bookmarkId}", wrapper.SaveSpokenBookmark)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/queue", wrapper.GetPlaybackQueue)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/queue", wrapper.SavePlaybackQueue)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/progress", wrapper.ListProgress)
@@ -4281,6 +4411,214 @@ func (response GetMe404ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w 
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.ProfileProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSpokenBookmarksRequestObject struct {
+	BookId string `json:"bookId"`
+}
+
+type ListSpokenBookmarksResponseObject interface {
+	VisitListSpokenBookmarksResponse(w http.ResponseWriter) error
+}
+
+type ListSpokenBookmarks200JSONResponse SpokenBookmarkList
+
+func (response ListSpokenBookmarks200JSONResponse) VisitListSpokenBookmarksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSpokenBookmarks401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListSpokenBookmarks401ApplicationProblemPlusJSONResponse) VisitListSpokenBookmarksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSpokenBookmarks403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSpokenBookmarks403ApplicationProblemPlusJSONResponse) VisitListSpokenBookmarksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSpokenBookmarkRequestObject struct {
+	BookId     string `json:"bookId"`
+	BookmarkId string `json:"bookmarkId"`
+}
+
+type DeleteSpokenBookmarkResponseObject interface {
+	VisitDeleteSpokenBookmarkResponse(w http.ResponseWriter) error
+}
+
+type DeleteSpokenBookmark204Response struct {
+}
+
+func (response DeleteSpokenBookmark204Response) VisitDeleteSpokenBookmarkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSpokenBookmark401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteSpokenBookmark401ApplicationProblemPlusJSONResponse) VisitDeleteSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSpokenBookmark403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteSpokenBookmark403ApplicationProblemPlusJSONResponse) VisitDeleteSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSpokenBookmarkRequestObject struct {
+	BookId     string `json:"bookId"`
+	BookmarkId string `json:"bookmarkId"`
+	Body       *SaveSpokenBookmarkJSONRequestBody
+}
+
+type SaveSpokenBookmarkResponseObject interface {
+	VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error
+}
+
+type SaveSpokenBookmark204Response struct {
+}
+
+func (response SaveSpokenBookmark204Response) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SaveSpokenBookmark400ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SaveSpokenBookmark400ApplicationProblemPlusJSONResponse) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSpokenBookmark401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SaveSpokenBookmark401ApplicationProblemPlusJSONResponse) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSpokenBookmark403ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveSpokenBookmark403ApplicationProblemPlusJSONResponse) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSpokenBookmark404ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveSpokenBookmark404ApplicationProblemPlusJSONResponse) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -7004,6 +7342,15 @@ type StrictServerInterface interface {
 	// GetMe The calling device and its profile
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ListSpokenBookmarks List this profile's bookmarks for one audiobook or story
+	// (GET /me/bookmarks/{bookId})
+	ListSpokenBookmarks(ctx context.Context, request ListSpokenBookmarksRequestObject) (ListSpokenBookmarksResponseObject, error)
+	// DeleteSpokenBookmark Forget a bookmark on this profile
+	// (DELETE /me/bookmarks/{bookId}/{bookmarkId})
+	DeleteSpokenBookmark(ctx context.Context, request DeleteSpokenBookmarkRequestObject) (DeleteSpokenBookmarkResponseObject, error)
+	// SaveSpokenBookmark Create or replace a bookmark with a client-generated ID
+	// (PUT /me/bookmarks/{bookId}/{bookmarkId})
+	SaveSpokenBookmark(ctx context.Context, request SaveSpokenBookmarkRequestObject) (SaveSpokenBookmarkResponseObject, error)
 	// ListFavorites List the profile's favorites, newest first
 	// (GET /me/favorites)
 	ListFavorites(ctx context.Context, request ListFavoritesRequestObject) (ListFavoritesResponseObject, error)
@@ -7652,6 +7999,93 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSpokenBookmarks operation middleware
+func (sh *strictHandler) ListSpokenBookmarks(w http.ResponseWriter, r *http.Request, bookId string) {
+	var request ListSpokenBookmarksRequestObject
+
+	request.BookId = bookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSpokenBookmarks(ctx, request.(ListSpokenBookmarksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSpokenBookmarks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSpokenBookmarksResponseObject); ok {
+		if err := validResponse.VisitListSpokenBookmarksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSpokenBookmark operation middleware
+func (sh *strictHandler) DeleteSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string) {
+	var request DeleteSpokenBookmarkRequestObject
+
+	request.BookId = bookId
+	request.BookmarkId = bookmarkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSpokenBookmark(ctx, request.(DeleteSpokenBookmarkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSpokenBookmark")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSpokenBookmarkResponseObject); ok {
+		if err := validResponse.VisitDeleteSpokenBookmarkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveSpokenBookmark operation middleware
+func (sh *strictHandler) SaveSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string) {
+	var request SaveSpokenBookmarkRequestObject
+
+	request.BookId = bookId
+	request.BookmarkId = bookmarkId
+
+	var body SaveSpokenBookmarkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SaveSpokenBookmark(ctx, request.(SaveSpokenBookmarkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveSpokenBookmark")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveSpokenBookmarkResponseObject); ok {
+		if err := validResponse.VisitSaveSpokenBookmarkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -66,7 +66,7 @@ class PlayerOptionsTest {
             MaterialTheme {
                 val progress by rememberPlaybackProgress(player)
                 val cues = progress.timeline.playbackCues(false, false)
-                FullPlayer(player, progress, cues, progress.itemIndex) {}
+                FullPlayer(player, progress, cues) {}
             }
         }
         rule.onNodeWithText("Repeat off").performScrollTo().performClick()

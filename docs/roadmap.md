@@ -32,7 +32,9 @@ usable.
 - [x] Favorites per profile on the server (tracks, albums, books); Android moves device-only favorites up once
 - [x] Playlists per profile: create, rename, delete, add, remove, reorder; Android plays and shuffles them
 - [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
-- [ ] Spoken bookmarks per profile, as (track, offset) like progress
+- [x] Spoken bookmarks per profile with part, offset, label and note on Android and the server
+- [ ] Spoken bookmarks on iOS and desktop
+- [ ] Android: load missing parts when jumping to a bookmark from a partial queue
 
 ## M3: First apps
 
@@ -106,7 +108,6 @@ feature parity table, cuts, data mapping and PR order are in
 Before the switch:
 - [x] Member profiles: API, admin commands and pairing per person
 - [x] Favorites, playlists, progress and recents stored per profile on the server
-- [ ] Spoken bookmarks
 - [x] Android Stories groups books by author, narrator and series in numeric order
 - [ ] Browse these spoken groups in iOS and desktop
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices

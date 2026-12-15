@@ -111,6 +111,13 @@ and the reasons in [decisions/](decisions/).
     and shuffle the listed tracks themselves.
   - `internal/progress` keeps each profile's listening positions under
     `/api/v1/me/progress` and recently played items under `/api/v1/me/recents`.
+    Android's expanded spoken player opens Bookmarks for the current book.
+    Add here captures the part and offset before the listener types a label
+    (up to 160 characters) and note (up to 4096). The profile can edit,
+    delete and revisit these positions from any paired Android device.
+    `GET /api/v1/me/bookmarks/{bookId}` lists the newest edits first.
+    PUT and DELETE append a client-generated bookmark ID to that path.
+    A missing part leaves its notes intact. Deleting the profile removes them.
     Each profile also has one saved queue under `/api/v1/me/queue`. PUT
     replaces it with up to 500 track IDs in playback order, the current
     index and offset, repeat mode, speed and optional book ID. GET resolves
@@ -180,8 +187,12 @@ and the reasons in [decisions/](decisions/).
     newest position wins); and recents, newest first, adding new ones only
     while the profile has fewer than `progress.MaxRecents`, so it never
     pushes out history the profile already had. Positions in a whole album, which this server
-    doesn't keep, go to `unmatched.csv`. Bookmarks, which it can't store yet,
-    go to `bookmarks.json` (mode 0600) in the run folder as the first part of
+    doesn't keep, go to `unmatched.csv`. Spoken bookmarks enter the same
+    transaction with their labels, notes and part offsets. Text exceeding
+    the app limits is shortened only in the app copy. Editing an imported
+    bookmark keeps the edited copy on replacement alongside the reimported
+    original. A copy of all
+    matched bookmarks, including music, goes to `bookmarks.json` (mode 0600) in the run folder as the first part of
     the export archive. Last, it records the import under
     `server_meta` key `local_audio_import`, with the rows it inserted (rows
     a profile already had are not listed). `-replace` first deletes exactly

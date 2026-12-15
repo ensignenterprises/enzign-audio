@@ -322,6 +322,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /me/playlists/{playlistId}/items/{itemId}`.
     /// - Remark: Generated from `#/paths//me/playlists/{playlistId}/items/{itemId}/delete(removePlaylistItem)`.
     func removePlaylistItem(_ input: Operations.RemovePlaylistItem.Input) async throws -> Operations.RemovePlaylistItem.Output
+    /// List this profile's bookmarks for one audiobook or story
+    ///
+    /// - Remark: HTTP `GET /me/bookmarks/{bookId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/get(listSpokenBookmarks)`.
+    func listSpokenBookmarks(_ input: Operations.ListSpokenBookmarks.Input) async throws -> Operations.ListSpokenBookmarks.Output
+    /// Create or replace a bookmark with a client-generated ID
+    ///
+    /// - Remark: HTTP `PUT /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)`.
+    func saveSpokenBookmark(_ input: Operations.SaveSpokenBookmark.Input) async throws -> Operations.SaveSpokenBookmark.Output
+    /// Forget a bookmark on this profile
+    ///
+    /// - Remark: HTTP `DELETE /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)`.
+    func deleteSpokenBookmark(_ input: Operations.DeleteSpokenBookmark.Input) async throws -> Operations.DeleteSpokenBookmark.Output
     /// Resume the last queue saved by this profile, with current media URLs
     ///
     /// - Remark: HTTP `GET /me/queue`.
@@ -963,6 +978,47 @@ extension APIProtocol {
         headers: Operations.RemovePlaylistItem.Input.Headers = .init()
     ) async throws -> Operations.RemovePlaylistItem.Output {
         try await removePlaylistItem(Operations.RemovePlaylistItem.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// List this profile's bookmarks for one audiobook or story
+    ///
+    /// - Remark: HTTP `GET /me/bookmarks/{bookId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/get(listSpokenBookmarks)`.
+    public func listSpokenBookmarks(
+        path: Operations.ListSpokenBookmarks.Input.Path,
+        headers: Operations.ListSpokenBookmarks.Input.Headers = .init()
+    ) async throws -> Operations.ListSpokenBookmarks.Output {
+        try await listSpokenBookmarks(Operations.ListSpokenBookmarks.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Create or replace a bookmark with a client-generated ID
+    ///
+    /// - Remark: HTTP `PUT /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)`.
+    public func saveSpokenBookmark(
+        path: Operations.SaveSpokenBookmark.Input.Path,
+        headers: Operations.SaveSpokenBookmark.Input.Headers = .init(),
+        body: Operations.SaveSpokenBookmark.Input.Body
+    ) async throws -> Operations.SaveSpokenBookmark.Output {
+        try await saveSpokenBookmark(Operations.SaveSpokenBookmark.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Forget a bookmark on this profile
+    ///
+    /// - Remark: HTTP `DELETE /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)`.
+    public func deleteSpokenBookmark(
+        path: Operations.DeleteSpokenBookmark.Input.Path,
+        headers: Operations.DeleteSpokenBookmark.Input.Headers = .init()
+    ) async throws -> Operations.DeleteSpokenBookmark.Output {
+        try await deleteSpokenBookmark(Operations.DeleteSpokenBookmark.Input(
             path: path,
             headers: headers
         ))

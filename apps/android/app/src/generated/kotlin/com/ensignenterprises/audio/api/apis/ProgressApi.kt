@@ -16,6 +16,8 @@ import com.ensignenterprises.audio.api.models.ProgressList
 import com.ensignenterprises.audio.api.models.ProgressUpdate
 import com.ensignenterprises.audio.api.models.QueueSnapshot
 import com.ensignenterprises.audio.api.models.RecentList
+import com.ensignenterprises.audio.api.models.SpokenBookmarkList
+import com.ensignenterprises.audio.api.models.SpokenPosition
 
 interface ProgressApi {
     /**
@@ -33,6 +35,22 @@ interface ProgressApi {
      */
     @DELETE("me/progress/{kind}/{itemId}")
     suspend fun deleteProgress(@Path("kind") kind: ProgressKind, @Path("itemId") itemId: kotlin.String)
+
+    /**
+     * DELETE me/bookmarks/{bookId}/{bookmarkId}
+     * Forget a bookmark on this profile
+     *
+     * Responses:
+     *  - 204: Bookmark absent.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param bookId
+     * @param bookmarkId
+     * @return [Unit]
+     */
+    @DELETE("me/bookmarks/{bookId}/{bookmarkId}")
+    suspend fun deleteSpokenBookmark(@Path("bookId") bookId: kotlin.String, @Path("bookmarkId") bookmarkId: kotlin.String)
 
     /**
      * GET me/queue
@@ -109,6 +127,21 @@ interface ProgressApi {
     suspend fun listRecents(@Query("limit") limit: kotlin.Int? = 40): RecentList
 
     /**
+     * GET me/bookmarks/{bookId}
+     * List this profile&#39;s bookmarks for one audiobook or story
+     *
+     * Responses:
+     *  - 200: Saved bookmarks, newest first.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param bookId
+     * @return [SpokenBookmarkList]
+     */
+    @GET("me/bookmarks/{bookId}")
+    suspend fun listSpokenBookmarks(@Path("bookId") bookId: kotlin.String): SpokenBookmarkList
+
+    /**
      * PUT me/recents/{kind}/{itemId}
      * Record that the profile played a track, album or book
      * The server keeps the latest play of each item, up to 200 items.
@@ -161,5 +194,24 @@ interface ProgressApi {
      */
     @PUT("me/progress/{kind}/{itemId}")
     suspend fun saveProgress(@Path("kind") kind: ProgressKind, @Path("itemId") itemId: kotlin.String, @Body progressUpdate: ProgressUpdate): Progress
+
+    /**
+     * PUT me/bookmarks/{bookId}/{bookmarkId}
+     * Create or replace a bookmark with a client-generated ID
+     *
+     * Responses:
+     *  - 204: Bookmark saved.
+     *  - 400: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 403: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *  - 404: RFC 9457 problem details. 403 means the caller is not a paired device.
+     *
+     * @param bookId
+     * @param bookmarkId
+     * @param spokenPosition
+     * @return [Unit]
+     */
+    @PUT("me/bookmarks/{bookId}/{bookmarkId}")
+    suspend fun saveSpokenBookmark(@Path("bookId") bookId: kotlin.String, @Path("bookmarkId") bookmarkId: kotlin.String, @Body spokenPosition: SpokenPosition)
 
 }

@@ -38,15 +38,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.Player
+import com.ensignenterprises.audio.api.apis.ProgressApi
 
 @Composable
 internal fun FullPlayer(
     player: Player,
     progress: PlaybackProgress,
     cues: List<PlaybackCue>,
-    activeCue: Int,
+    api: ProgressApi? = null,
     onDismiss: () -> Unit,
 ) {
+    val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val back = { if (queueOpen) queueOpen = false else onDismiss() }
     Dialog(
@@ -56,6 +58,7 @@ internal fun FullPlayer(
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 PlayerHeader(progress, queueOpen, back, onQueue = { queueOpen = true })
+                if (api != null && progress.isBook) BookmarkButton(api, player, progress)
                 if (queueOpen) {
                     PlayerQueue(player, progress, cues, activeCue)
                 } else {

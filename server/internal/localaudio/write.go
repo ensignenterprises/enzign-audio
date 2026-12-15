@@ -49,8 +49,7 @@ type WriteOptions struct {
 	Library          Library
 	MaxPlaylistItems int
 	MaxRecents       int
-	// BookmarksPath receives the spoken bookmarks, which this server can't
-	// store yet, as part of the export archive. It appears only after the
+	// BookmarksPath receives a copy of all bookmarks including music. It appears only after the
 	// import commits.
 	BookmarksPath string
 }
@@ -67,13 +66,13 @@ type Written struct {
 	PlaylistTracks              int
 	Progress                    int
 	Recents                     int
-	Bookmarks                   int // exported, not stored
+	Bookmarks                   int // exported, spoken bookmarks also stored
 	Dropped                     int // playlist tracks and recents past this server's limits, or kept newer
 }
 
 // Write stores plan in database in one transaction: one profile per person,
 // with favorites, playlists (albums and books expanded into their tracks,
-// order kept), progress and recents. Bookmarks go to opts.BookmarksPath. It
+// order kept), progress and recents. All bookmarks also go to opts.BookmarksPath. It
 // refuses to run twice unless opts.Replace is set.
 func Write(ctx context.Context, database *db.DB, plan Plan, opts WriteOptions) (_ []Written, retErr error) {
 	tx, err := database.BeginTx(ctx, nil)
@@ -124,6 +123,13 @@ func Write(ctx context.Context, database *db.DB, plan Plan, opts WriteOptions) (
 		}
 		w.Admin, w.Created = isAdmin, created
 		for _, b := range p.Bookmarks {
+			if b.Target.Kind == TargetBook {
+				key, err := s.bookmark(ctx, id, b)
+				if err != nil {
+					return nil, fmt.Errorf("import spoken bookmark: %w", err)
+				}
+				rows.Bookmarks = append(rows.Bookmarks, key)
+			}
 			marks = append(marks, exportedBookmark{Profile: p.Account.Name, ProfileID: id, Kind: b.Target.Kind, ItemID: b.Target.ID,
 				TrackID: b.Target.TrackID, OffsetMS: b.Target.OffsetMS, Label: b.Label, Note: b.Note, CreatedAtMS: b.CreatedAtMS})
 		}
@@ -352,4 +358,12 @@ func writeBookmarks(path string, marks []exportedBookmark) (retErr error) {
 		return err
 	}
 	return f.Sync()
+}
+
+// The JSON export always retains the original text.
+func bookmarkText(text string, limit int) string {
+	if utf8.RuneCountInString(text) > limit {
+		return string([]rune(text)[:limit])
+	}
+	return text
 }

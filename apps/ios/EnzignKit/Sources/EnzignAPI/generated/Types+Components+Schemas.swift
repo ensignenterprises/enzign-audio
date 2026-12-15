@@ -782,6 +782,79 @@ extension Components {
                 case book
             }
         }
+        /// - Remark: Generated from `#/components/schemas/SpokenPosition`.
+        public struct SpokenPosition: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SpokenPosition/trackId`.
+            public var trackId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SpokenPosition/positionMs`.
+            public var positionMs: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/SpokenPosition/label`.
+            public var label: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SpokenPosition/note`.
+            public var note: Swift.String
+            /// Creates a new `SpokenPosition`.
+            ///
+            /// - Parameters:
+            ///   - trackId:
+            ///   - positionMs:
+            ///   - label:
+            ///   - note:
+            public init(
+                trackId: Swift.String,
+                positionMs: Swift.Int64,
+                label: Swift.String,
+                note: Swift.String
+            ) {
+                self.trackId = trackId
+                self.positionMs = positionMs
+                self.label = label
+                self.note = note
+            }
+            public enum CodingKeys: String, CodingKey {
+                case trackId
+                case positionMs
+                case label
+                case note
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SpokenBookmark`.
+        public struct SpokenBookmark: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SpokenBookmark/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SpokenBookmark/position`.
+            public var position: Components.Schemas.SpokenPosition
+            /// Creates a new `SpokenBookmark`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - position:
+            public init(
+                id: Swift.String,
+                position: Components.Schemas.SpokenPosition
+            ) {
+                self.id = id
+                self.position = position
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case position
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SpokenBookmarkList`.
+        public struct SpokenBookmarkList: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SpokenBookmarkList/items`.
+            public var items: [Components.Schemas.SpokenBookmark]
+            /// Creates a new `SpokenBookmarkList`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            public init(items: [Components.Schemas.SpokenBookmark]) {
+                self.items = items
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/QueueSnapshot`.
         public struct QueueSnapshot: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/QueueSnapshot/trackIds`.
