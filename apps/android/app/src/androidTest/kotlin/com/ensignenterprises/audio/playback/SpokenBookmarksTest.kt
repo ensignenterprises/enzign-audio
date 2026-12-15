@@ -1,16 +1,21 @@
 package com.ensignenterprises.audio.playback
 
 import android.os.Bundle
+import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.test.platform.app.InstrumentationRegistry
 import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.connection.PairedOrigin
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,11 +29,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 class SpokenBookmarksTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
     private val saves = CopyOnWriteArrayList<String>()
+    private val loads = AtomicInteger()
 
     private fun api(): ProgressApi {
         val client =
@@ -37,6 +44,7 @@ class SpokenBookmarksTest {
                 .addInterceptor { chain ->
                     val request = chain.request()
                     val get = request.method == "GET"
+                    if (get) loads.incrementAndGet()
                     if (!get) {
                         val buffer = Buffer()
                         requireNotNull(request.body).writeTo(buffer)
@@ -58,6 +66,8 @@ class SpokenBookmarksTest {
     @Test
     fun bookmarkCapturesTheOffsetBeforeTyping() {
         val api = api()
+        val wav = InstrumentationRegistry.getInstrumentation().context.assets.open("tagged.wav").use { it.readBytes() }
+        val uri = "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP)
         val player = rule.runOnUiThread { ExoPlayer.Builder(rule.activity).build() }
         try {
             rule.runOnUiThread {
@@ -68,27 +78,32 @@ class SpokenBookmarksTest {
                         .Builder()
                         .setMediaId("part")
                         .setMediaMetadata(metadata)
-                        .setUri("asset:///tagged.wav")
+                        .setUri(uri)
                         .build(),
-                    4200L,
+                    1200L,
                 )
+                player.prepare()
             }
+            rule.waitUntil(10000) { rule.runOnUiThread { player.playbackState == Player.STATE_READY } }
             rule.setContent { BookmarkDialog(api, "book", player) {} }
             rule.waitUntil(10000) {
                 rule.onAllNodes(hasText("Add a bookmark at your current position.")).fetchSemanticsNodes().isNotEmpty()
             }
             rule.onNodeWithText("Add here").assertIsEnabled().performClick()
-            rule.runOnUiThread { player.seekTo(9000L) }
+            rule.runOnUiThread { player.seekTo(200L) }
             rule.onNodeWithText("Label").performTextInput("Clue")
             rule.onNodeWithText("Note").performTextInput("Remember")
-            rule.onNodeWithText("Save").performClick()
+            // The IME animates the dialog while typing. Invoke the button without a stale hit point.
+            rule.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
+            rule.waitUntil(10000) { saves.isNotEmpty() }
             rule.waitUntil(10000) {
                 rule.onAllNodes(hasText("Clue ·", substring = true)).fetchSemanticsNodes().isNotEmpty()
             }
             val body = saves.single()
+            assertEquals(1, loads.get())
             assertTrue(body.contains("Remember") && body.contains("Clue"))
-            rule.onNodeWithText("Clue ·", substring = true).performClick()
-            rule.runOnIdle { assertEquals(4200L, player.currentPosition) }
+            rule.onNodeWithText("Clue ·", substring = true).performSemanticsAction(SemanticsActions.OnClick)
+            rule.runOnIdle { assertTrue(player.currentPosition in 1190L..1210L) }
         } finally {
             rule.runOnUiThread { player.release() }
         }

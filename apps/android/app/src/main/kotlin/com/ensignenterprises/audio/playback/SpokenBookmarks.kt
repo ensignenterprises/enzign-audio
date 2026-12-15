@@ -39,7 +39,7 @@ internal fun BookmarkButton(
             ?.mediaMetadata
             ?.extras
             ?.getString(BOOK_ID) ?: return
-    var showing by remember(api, book) { mutableStateOf(false) }
+    var showing by remember(System.identityHashCode(api), book) { mutableStateOf(false) }
     TextButton(onClick = { showing = true }) { Text("Bookmarks") }
     if (showing) {
         BookmarkDialog(api, book, player) { showing = false }
@@ -58,7 +58,8 @@ internal fun BookmarkDialog(
     var edit by remember { mutableStateOf<SpokenBookmark?>(null) }
     var deleting by remember { mutableStateOf<SpokenBookmark?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(api, book) {
+    // Retrofit proxies can compare unequal to themselves. Recomposition must not reload stale rows.
+    LaunchedEffect(System.identityHashCode(api), book) {
         entries = loadLibrary { api.listSpokenBookmarks(book).items }
         if (entries == null) error = "Couldn’t load bookmarks. Check your connection."
     }
