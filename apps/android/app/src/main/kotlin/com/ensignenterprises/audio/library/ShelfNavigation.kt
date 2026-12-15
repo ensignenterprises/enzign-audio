@@ -261,6 +261,7 @@ internal fun MoreScreen(
     forget: () -> Unit,
     owner: Boolean,
     me: Me?,
+    streaming: List<Destination> = emptyList(),
 ) {
     val sections =
         buildMap {
@@ -285,6 +286,18 @@ internal fun MoreScreen(
             }
         }
         item { ReaderLink { navigate(Destination.READER) } }
+        // Each streaming service gets a generic music icon, never its own logo or colours.
+        streaming.forEach { page ->
+            item {
+                Row(
+                    Modifier.fillMaxWidth().clickable { navigate(page) }.padding(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_welcome_music), null)
+                    Text(page.label)
+                }
+            }
+        }
         item {
             TextButton(onClick = forget, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.AutoMirrored.Filled.ExitToApp, null)

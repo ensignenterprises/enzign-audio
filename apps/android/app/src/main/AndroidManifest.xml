@@ -29,6 +29,27 @@
             </intent-filter>
         </activity>
 
+        <!-- Spotify's sign-in redirect (ADR 0017). The build fills in the redirect URI
+             registered with the publisher's Spotify app, and leaves this disabled
+             when it has none. https redirects also need the host's assetlinks.json. -->
+        <activity
+            android:name=".spotify.SpotifyRedirectActivity"
+            android:enabled="${spotifyRedirectEnabled}"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="${spotifyRedirectScheme}"
+                    android:host="${spotifyRedirectHost}"
+                    android:path="${spotifyRedirectPath}" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".playback.PlaybackService"
             android:exported="true"

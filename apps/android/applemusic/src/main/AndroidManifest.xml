@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Sign-in goes through the Apple Music app, which the app checks for first. -->
+    <queries>
+        <package android:name="com.apple.android.music" />
+    </queries>
+    <application>
+        <!-- MusicKit gives this sign-in screen no theme of its own, and it needs an AppCompat one. -->
+        <activity
+            android:name="com.apple.android.sdk.authentication.SDKUriHandlerActivity"
+            android:theme="@style/MusicKitSignIn" />
+    </application>
+</manifest>

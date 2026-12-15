@@ -9,6 +9,9 @@ import UIKit
 final class AppModel {
     let pairing: PairingModel
     let playback = PlaybackModel()
+    /** Streaming services this build has keys for (ADR 0017); nil hides them. */
+    let spotify = SpotifyModel.fromBundle()
+    let appleMusic = AppleMusicModel.fromBundle()
     private(set) var session: LibrarySession?
     private(set) var pairingError: String?
     private let monitor = NetworkMonitor()
@@ -20,6 +23,13 @@ final class AppModel {
             DeviceConnection(record: record, networking: networking, unauthorized: revoked)
         }
         pairing.restore()
+        // Only one player is audible: each pauses the other as it starts.
+        if let appleMusic {
+            playback.willPlay = { [weak appleMusic] in appleMusic?.pauseForOtherPlayback() }
+            appleMusic.pauseOtherPlayback = { [weak playback] in
+                if playback?.isPlaying == true { playback?.pause() }
+            }
+        }
         monitor.start { [weak self] in self?.pairing.networkChanged() }
         sync()
     }

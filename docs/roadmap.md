@@ -121,9 +121,10 @@ After the switch:
 - [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards
 
 ## M6: Bridges
-- [ ] The owner registers a Spotify developer app and a MusicKit key ([ADR 0017](decisions/0017-streaming-sign-in-in-apps.md))
-- [ ] Android: Spotify sign-in (PKCE), library and playlists, playback through App Remote (target 0.3)
-- [ ] Android: Apple Music sign-in and playback through MusicKit for Android; developer token signed in the release workflow (target 0.3)
+- [x] Sign in to Spotify on Android without a server, browse playlists, liked songs and saved albums, and play them through the Spotify app (ADR 0017)
+- [x] Apple Music on Android, built around the publisher's MusicKit for Android SDK and a developer token signed in CI (ADR 0017)
+- [x] Spotify and Apple Music sign-in on iOS (ADR 0017)
+- [ ] Publisher keys for release builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers; the MusicKit App Service; the MusicKit key and SDK for Android
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files
-- [ ] Apple Music playback on iOS (MusicKit)
+- [x] Apple Music playback on iOS (MusicKit)
 - [ ] Send-to-Kindle; Project Gutenberg, LibriVox and podcasts

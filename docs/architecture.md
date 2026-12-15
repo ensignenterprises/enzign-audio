@@ -246,8 +246,12 @@ and the reasons in [decisions/](decisions/).
   Android 10 and newer). A phone without a paired server opens a welcome
   page. Connect opens pairing, where the user can scan a QR code or paste an
   invite link. Read books opens the local bookshelf, which needs no server.
-  No server yet? opens the NAS install steps. The Spotify and Apple Music
-  rows are disabled. The app uses the generated Kotlin client to redeem the invite and browse
+  No server yet? opens the NAS install steps.
+  Sign in to Spotify and Sign in to Apple Music open those services' pages
+  (see [Streaming services](#streaming-services)), which More also lists once
+  a server is paired. A build without a service's keys shows it as a disabled
+  "coming soon" row. The app uses the
+  generated Kotlin client to redeem the invite and browse
   albums, artists, tracks and spoken books. Search opens the matching album or book.
   Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
   OpenAPI contract. `mise run android:check` checks generation drift,
@@ -259,7 +263,8 @@ and the reasons in [decisions/](decisions/).
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
   are all set, build unsigned when none are, and fail when only some are.
   R8 shrinks and obfuscates release builds; `app/proguard-rules.pro` keeps
-  the generated API models that Moshi reads by reflection. The More screen
+  the generated API models and the Spotify and Apple Music JSON models that
+  Moshi reads by reflection. The More screen
   links to the public privacy policy, and draft Play listing art lives in
   `apps/android/store/`.
   `ANDROID_VERSION_CODE` and `ANDROID_VERSION_NAME` override the default
@@ -342,6 +347,9 @@ More › Connection shows whether the pairing can connect away from home,
 which route requests use, and when each route last worked or failed, with a
 short reason such as a timeout or a tunnel that could not reach the server.
 It holds no addresses or credentials.
+More, and a button on the pairing screen before any server is paired, open
+the Spotify and Apple Music pages when the build includes them (see
+[Streaming services](#streaming-services)).
 
 CI runs the package checks on Linux and, on a standard hosted macOS runner,
 builds the bridge, an unsigned Release build for devices and the unit tests
@@ -527,6 +535,98 @@ On Windows and systems without that descriptor path, FFmpeg needs the seekable
 `fd` protocol to read its inherited standard input. FFmpeg accepts only the
 local input protocol in use and only standalone audio containers. Its
 diagnostic output is discarded.
+
+## Streaming services
+
+[ADR 0017](decisions/0017-streaming-sign-in-in-apps.md) lets the apps sign in
+to Spotify and Apple Music on the device, with or without a paired server. The
+device talks to the service directly; nothing about the account reaches the
+user's server or us. A build without a service's keys hides it (iOS) or shows
+it as "coming soon" (Android), and still builds.
+
+### Spotify
+
+- **Keys.** Only the publisher's public client ID: `SPOTIFY_CLIENT_ID` in the
+  environment or the Gradle property `spotify.clientId` on Android, and the
+  `SPOTIFY_CLIENT_ID` build setting on iOS (Info.plist
+  `EnzignSpotifyClientID`). There is no client secret. Both apps use the
+  redirect URI `com.ensignenterprises.audio://spotify/callback`; Android can
+  override it with `SPOTIFY_REDIRECT_URI` (`spotify.redirectUri`), for example
+  for an https App Link. Android fails the build on a malformed ID or redirect,
+  and without an ID omits App Remote and disables the redirect receiver. The
+  release workflows read `SPOTIFY_CLIENT_ID` from a GitHub Actions variable;
+  `ios-release` fails on a malformed one.
+- **Sign-in.** OAuth 2.0 Authorization Code with PKCE (S256), in a Custom Tab
+  on Android and an `ASWebAuthenticationSession` on iOS, asking only for
+  `playlist-read-private`, `playlist-read-collaborative` and
+  `user-library-read`. A redirect is accepted only for the open sign-in: it
+  must match the redirect URI and carry that sign-in's random `state`.
+  Returning to the app without a redirect cancels the sign-in. iOS registers
+  no URL type for the callback scheme, so only the sign-in session receives it.
+- **Tokens.** On Android the access and refresh tokens are sealed with
+  AES-256-GCM under a key held in the Android Keystore, in one file in the
+  app's no-backup storage, with the file name bound in. On iOS they are one
+  Keychain item, readable after first unlock and only on this device. The apps
+  refresh the access token a minute before it expires, or when Spotify answers
+  401, and save rotated refresh tokens. A refused refresh, an unreadable store
+  or Sign out deletes them (on Android also the Keystore key). Android's
+  sign-out can clear credentials while a network refresh is still pending.
+- **Library.** The Spotify page lists the user's playlists, liked songs and
+  saved albums from the Web API, 50 at a time, with Spotify's own titles,
+  artwork and explicit labels, and ends with an Open Spotify (or Get Spotify
+  free) link. Artwork comes only from Spotify's CDN hosts. Android keeps
+  library data and artwork out of any persistent cache. Spotify content stays
+  on its own page and is never mixed into the server's shelves.
+- **Playback on Android.** Tapping an item asks the installed Spotify app to
+  play it through the App Remote SDK, which the build downloads from Spotify's
+  GitHub release and checks against a pinned SHA-256. App Remote connects on
+  the first tap, and the Spotify app asks the user once to allow it. Accounts
+  that can't play on demand (Spotify Free), phones without the Spotify app,
+  and failed connections get a message instead, and the item opens in
+  Spotify. The page shows what Spotify is playing, with play and pause only.
+- **Playback on iOS.** Tapping an item opens it in the Spotify app, or on
+  open.spotify.com when the app isn't installed.
+
+### Apple Music
+
+- **iOS** uses MusicKit. Apple signs the developer token for the bundle ID
+  itself once the MusicKit App Service is enabled on the App ID, so no key is
+  in the app, the repo or CI. The page shows only when the build setting
+  `APPLE_MUSIC_ENABLED` is `YES` (Info.plist `EnzignAppleMusicEnabled`;
+  `ios-release` sets it from the `APPLE_MUSIC_ENABLED` variable). It asks for
+  Media & Apple Music access, lists the user's library playlists and albums,
+  and plays them with `ApplicationMusicPlayer`, explaining a missing
+  subscription, denied access or an App ID without MusicKit.
+- **Android** uses Apple's MusicKit for Android SDK, which Apple ships only
+  behind an Apple Developer sign-in and which may not be republished. Given
+  `APPLE_MUSICKIT_SDK_DIR` (or the Gradle property `appleMusic.sdkDir`), a
+  folder holding its `MediaPlayback-*.aar` and `MusicKitAuth-*.aar`,
+  `settings.gradle.kts` includes the `apps/android/applemusic` module, which
+  carries the AARs, AppCompat and Gson, and the manifest and theme fixes for
+  Apple's sign-in screen. The app then compiles `src/appleMusic`, the only code
+  that calls the SDK; otherwise `src/withoutAppleMusic` reports it
+  unavailable. The build also needs `APPLE_MUSIC_DEVELOPER_TOKEN`
+  (`appleMusic.developerToken`), a MusicKit developer token, and fails when
+  only one of the two is set. `android-release` downloads the AARs from the
+  latest release of a private repository and signs a 180-day token with
+  `tools/musickit-token.sh` from the MusicKit key in the `android-beta`
+  environment, so the key never reaches the build or the app. A release must
+  be rebuilt before its token expires.
+- **Android sign-in** goes through the Apple Music app, which returns a Music
+  User Token. It is sealed like Spotify's tokens and deleted on sign-out or
+  when Apple answers 403. The page lists library playlists and albums from the
+  Apple Music API, 100 at a time, following only Apple's own `next` paths, and
+  plays an item's catalogue album or playlist with MusicKit's in-app player.
+  Items with no catalogue ID play only in the Apple Music app.
+
+### One player at a time
+
+On Android, `playback/AudibleOwner.kt` records which component last claimed
+the speaker. The Media3 player claims it when asked to play, Spotify when it
+starts playing and MusicKit before it starts; each pauses when another claims
+it. While a streaming page is closed, Android's audio focus does the same job.
+On iOS, the app's own player pauses Apple Music before it starts, and Apple
+Music pauses it, including when Apple Music starts from the lock screen.
 
 ## Pairing and remote access
 

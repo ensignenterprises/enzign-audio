@@ -53,3 +53,30 @@ final class TunnelTests: XCTestCase {
         XCTAssertNil(TailcatTunnels.bridgeURL("http://example.com:53412/secret/"))
     }
 }
+
+final class StreamingTests: XCTestCase {
+    func testPkceChallengeMatchesRfc7636AppendixB() {
+        XCTAssertEqual(
+            SpotifyPkce.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        )
+    }
+
+    func testSpotifyKeychainRoundTrip() throws {
+        let store = KeychainSpotifyStore()
+        try store.clear()
+        XCTAssertNil(try store.read())
+        let tokens = SpotifyTokens(accessToken: "a", refreshToken: "r", expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
+        try store.write(tokens)
+        XCTAssertEqual(try store.read(), tokens)
+        try store.clear()
+        XCTAssertNil(try store.read())
+    }
+
+    @MainActor
+    func testUnconfiguredBuildHidesStreaming() {
+        // CI builds without keys, so both services stay hidden.
+        XCTAssertNil(SpotifyModel.fromBundle())
+        XCTAssertNil(AppleMusicModel.fromBundle())
+    }
+}

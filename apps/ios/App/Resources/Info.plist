@@ -31,6 +31,17 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Streaming services (ADR 0017), set by build settings: a missing or malformed Spotify client ID,
+	     or APPLE_MUSIC_ENABLED other than YES, hides that service. -->
+	<key>EnzignSpotifyClientID</key>
+	<string>$(SPOTIFY_CLIENT_ID)</string>
+	<key>EnzignAppleMusicEnabled</key>
+	<string>$(APPLE_MUSIC_ENABLED)</string>
+	<!-- Spotify items open in the Spotify app when it's installed, otherwise on open.spotify.com. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>spotify</string>
+	</array>
 	<!-- Exempt under EAR Category 5 Part 2 Note 4: a media player whose encryption (Apple's TLS, and the
 	     tailcat bridge's WireGuard and Noise) only protects its own connection to the user's server. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -43,6 +54,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Show and play your Apple Music playlists and albums in Enzign Archive.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing QR code your Enzign Archive server shows.</string>
 	<key>NSLocalNetworkUsageDescription</key>

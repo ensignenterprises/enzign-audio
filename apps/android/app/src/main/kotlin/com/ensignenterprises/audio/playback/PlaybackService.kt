@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -34,12 +35,21 @@ class PlaybackService : MediaSessionService() {
     private var positions: BookPositions? = null
     private var uploader: ProgressUploader? = null
     private var connection: DeviceConnection? = null
+    private lateinit var audible: AudibleOwner
 
     override fun onCreate() {
         super.onCreate()
-        val pairing = (application as AudioApplication).pairing
+        val app = application as AudioApplication
+        val pairing = app.pairing
+        audible = app.audible
         connection = pairing.connection
         player = createPlayer(connection)
+        // Exactly one component plays at a time: step aside when Spotify takes the speaker.
+        scope.launch {
+            audible.claims.filterNotNull().collect { claim ->
+                if (claim.source != AudibleSource.LIBRARY) player.pause()
+            }
+        }
         scope.launch {
             while (true) {
                 delay(POSITION_INTERVAL)
@@ -83,6 +93,7 @@ class PlaybackService : MediaSessionService() {
         uploader = upload
         positions = preferences?.let(::BookPositions)
         positions?.let(engine::addListener)
+        engine.addListener(LibraryClaim(audible))
         return engine
     }
 
