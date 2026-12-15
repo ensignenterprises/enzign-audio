@@ -4,6 +4,7 @@ import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.PairedOrigin
 import com.ensignenterprises.audio.connection.Tunnels
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -42,6 +43,7 @@ internal class PairingRepository(
     private val tunnels: Tunnels,
     private val approvalPollMillis: Long = APPROVAL_POLL_MILLIS,
     private val now: () -> Long = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow<PairingState>(PairingState.Restoring)
@@ -114,7 +116,6 @@ internal class PairingRepository(
 
     private fun stateFor(connection: DeviceConnection): PairingState {
         val pending = connection.record.pending ?: return PairingState.Connected(connection)
-        scope.launch(Dispatchers.IO) { awaitApproval(connection, pending.sinceMillis) }
         return PairingState.AwaitingApproval(connection, pending.fingerprint)
     }
 
@@ -180,9 +181,22 @@ internal class PairingRepository(
         }
     }
 
+    /**
+     * Publishes the new state, then starts polling for a newly pending device.
+     * The poller stops once the state moves on, so it must not start before
+     * the state that it waits on is visible.
+     */
     private suspend fun changeState(change: suspend () -> PairingState) {
-        withContext(Dispatchers.IO) {
-            mutex.withLock { mutableState.value = change() }
+        withContext(io) {
+            mutex.withLock {
+                val previous = state.value
+                val next = change()
+                mutableState.value = next
+                if (next is PairingState.AwaitingApproval && next != previous) {
+                    val since = checkNotNull(next.connection.record.pending).sinceMillis
+                    scope.launch(io) { awaitApproval(next.connection, since) }
+                }
+            }
         }
     }
 
