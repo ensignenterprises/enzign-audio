@@ -30,7 +30,8 @@ jobs:
           install_args: java go
           cache: true
       # Without a cache every run fetches the whole Kotlin and Compose toolchain
-      # from Maven Central, which rate-limits hosted runners (HTTP 429).
+      # from Maven Central, which rate-limits hosted runners (HTTP 429). On a
+      # miss, start from the android job's cache: it holds the same Kotlin plugin.
       - name: Gradle cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -38,7 +39,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-desktop-${{ runner.os }}-
+          restore-keys: |
+            gradle-desktop-${{ runner.os }}-
+            gradle-${{ runner.os }}-
       - name: Install AppImage build tools
         if: runner.os == 'Linux'
         uses: ./.github/actions/apt-install
