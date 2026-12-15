@@ -1,0 +1,271 @@
+import AVFoundation
+import EnzignAPI
+import EnzignCore
+import Foundation
+import Observation
+
+typealias LibraryAlbumDetail = Components.Schemas.LibraryAlbumDetail
+typealias LibraryBookDetail = Components.Schemas.LibraryBookDetail
+
+/**
+ * The one owner of audible playback. It keeps the queue's order, drives an
+ * AVPlayer for the current item, saves book positions on this device and
+ * sends them to the server, and keeps the lock screen in step.
+ */
+@MainActor
+@Observable
+final class PlaybackModel {
+    private(set) var queue: PlaybackQueue?
+    private(set) var isPlaying = false
+    private(set) var buffering = false
+    private(set) var failed = false
+    private(set) var positionMs: Int64 = 0
+    private(set) var durationMs: Int64 = 0
+    private(set) var rate: Float = 1
+    var showPlayer = false
+
+    @ObservationIgnored private let player = AVPlayer()
+    @ObservationIgnored private var loader: MediaLoader?
+    @ObservationIgnored private var connection: DeviceConnection?
+    @ObservationIgnored private var positions: PositionLog?
+    @ObservationIgnored private var pendingStartMs: Int64 = 0
+    @ObservationIgnored private var lastSaved = Date.distantPast
+    @ObservationIgnored private var observers: [NSKeyValueObservation] = []
+    @ObservationIgnored private var itemObserver: NSKeyValueObservation?
+    @ObservationIgnored private let controls = NowPlayingControls()
+    @ObservationIgnored private let audio = AudioSessionEvents()
+
+    init() {
+        player.automaticallyWaitsToMinimizeStalling = true
+        player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        observers.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let status = player.timeControlStatus
+            Task { @MainActor in self?.statusChanged(status) }
+        })
+        NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) {
+            [weak self] note in
+            let item = note.object as AnyObject?
+            MainActor.assumeIsolated { self?.itemEnded(item) }
+        }
+        controls.attach(self)
+        audio.start(self)
+    }
+
+    /** Uses [connection] for media from now on; playback of the previous server stops. */
+    func attach(_ connection: DeviceConnection?, positions: PositionLog?) {
+        guard connection !== self.connection else { return }
+        stop()
+        loader?.close()
+        self.connection = connection
+        self.positions = positions
+        loader = connection.map { MediaLoader(routes: $0.routes) }
+    }
+
+    var isBook: Bool { queue?.isBook ?? false }
+    var cues: [PlaybackCue] { queue?.cues ?? [] }
+    var currentCue: Int? { queue?.currentCue(in: cues, positionMs: positionMs) }
+
+    /** Where this device last was in a book, if anywhere. */
+    func savedPosition(book: String) -> BookPosition? {
+        positions?.position(book: book)
+    }
+
+    func playAlbum(_ detail: LibraryAlbumDetail, at index: Int) {
+        let items = detail.tracks.map { QueueItem(track: $0, artist: detail.album.artist, collection: detail.album.title) }
+        rate = 1
+        start(PlaybackQueue(items: items, start: index), at: 0)
+    }
+
+    func playBook(_ detail: LibraryBookDetail, at index: Int, positionMs: Int64 = 0) {
+        let items = detail.parts.map {
+            QueueItem(track: $0, artist: detail.book.artist, collection: detail.book.title, bookId: detail.book.id)
+        }
+        if let saved = savedPosition(book: detail.book.id) { rate = Float(saved.rate) }
+        start(PlaybackQueue(items: items, start: index), at: positionMs)
+    }
+
+    /** Plays a playlist or favorites' tracks from [index], shuffled when asked. */
+    func playTracks(_ tracks: [LibraryTrack], at index: Int, shuffle: Bool = false) {
+        guard tracks.indices.contains(index) else { return }
+        let items = tracks.map { QueueItem(track: $0, artist: nil, collection: nil) }
+        rate = 1
+        start(PlaybackQueue(items: items, start: index, shuffle: shuffle), at: 0)
+    }
+
+    func togglePlay() {
+        isPlaying ? pause() : resume()
+    }
+
+    func resume() {
+        guard queue != nil else { return }
+        if player.currentItem == nil || failed { load(at: positionMs) }
+        audio.activate(spoken: isBook)
+        player.playImmediately(atRate: rate)
+    }
+
+    func pause() {
+        player.pause()
+        savePosition(force: true)
+    }
+
+    func stop() {
+        savePosition(force: true)
+        player.replaceCurrentItem(with: nil)
+        queue = nil
+        isPlaying = false
+        positionMs = 0
+        durationMs = 0
+        controls.clear()
+    }
+
+    func next() {
+        guard var queue, queue.advance() else { return }
+        self.queue = queue
+        load(at: 0)
+        resume()
+    }
+
+    func previous() {
+        guard var queue else { return }
+        if positionMs > 3000 || !queue.back() {
+            seek(to: 0)
+            return
+        }
+        self.queue = queue
+        load(at: 0)
+        resume()
+    }
+
+    func seek(to milliseconds: Int64) {
+        let target = max(0, min(milliseconds, durationMs > 0 ? durationMs : milliseconds))
+        positionMs = target
+        player.seek(to: CMTime(value: target, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+        controls.update(self)
+        savePosition(force: true)
+    }
+
+    func skip(seconds: Int64) {
+        seek(to: positionMs + seconds * 1000)
+    }
+
+    func setRate(_ newRate: Float) {
+        rate = newRate
+        if isPlaying { player.rate = newRate }
+        controls.update(self)
+        savePosition(force: true)
+    }
+
+    func jump(to cue: PlaybackCue) {
+        guard var queue else { return }
+        if cue.itemIndex == queue.current {
+            seek(to: cue.positionMs)
+            resume()
+            return
+        }
+        queue.jump(to: cue.itemIndex)
+        self.queue = queue
+        load(at: cue.positionMs)
+        resume()
+    }
+
+    func setShuffle(_ on: Bool) {
+        queue?.setShuffle(on)
+    }
+
+    private func start(_ newQueue: PlaybackQueue, at milliseconds: Int64) {
+        savePosition(force: true)
+        queue = newQueue
+        load(at: milliseconds)
+        resume()
+    }
+
+    private func load(at milliseconds: Int64) {
+        guard let item = queue?.item, let loader,
+              let url = MediaLoader.url(for: MediaFormats.path(item.mediaPath))
+        else {
+            failed = true
+            return
+        }
+        failed = false
+        positionMs = milliseconds
+        durationMs = item.durationMs
+        pendingStartMs = milliseconds
+        let asset = AVURLAsset(url: url)
+        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        let playerItem = AVPlayerItem(asset: asset)
+        playerItem.audioTimePitchAlgorithm = .timeDomain
+        itemObserver = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
+            let status = item.status
+            Task { @MainActor in self?.itemStatusChanged(status) }
+        }
+        player.replaceCurrentItem(with: playerItem)
+        controls.update(self)
+    }
+
+    private func itemStatusChanged(_ status: AVPlayerItem.Status) {
+        switch status {
+        case .readyToPlay:
+            if pendingStartMs > 0 {
+                player.seek(to: CMTime(value: pendingStartMs, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+                pendingStartMs = 0
+            }
+        case .failed:
+            failed = true
+            isPlaying = false
+        default:
+            break
+        }
+    }
+
+    private func statusChanged(_ status: AVPlayer.TimeControlStatus) {
+        isPlaying = status != .paused
+        buffering = status == .waitingToPlayAtSpecifiedRate
+        controls.update(self)
+    }
+
+    private func tick() {
+        guard let item = player.currentItem, pendingStartMs == 0 else { return }
+        let time = player.currentTime()
+        if time.isNumeric { positionMs = Int64(time.seconds * 1000) }
+        if item.duration.isNumeric, item.duration.seconds > 0 { durationMs = Int64(item.duration.seconds * 1000) }
+        if isPlaying { savePosition(force: false) }
+    }
+
+    private func itemEnded(_ item: AnyObject?) {
+        guard item === player.currentItem else { return }
+        if var queue, queue.advance() {
+            self.queue = queue
+            load(at: 0)
+            resume()
+        } else {
+            savePosition(force: true, finished: true)
+            isPlaying = false
+            player.pause()
+        }
+    }
+
+    /** Saves the book position every few seconds while playing, and at once on changes. */
+    private func savePosition(force: Bool, finished: Bool = false) {
+        guard let item = queue?.item, let book = item.bookId, let positions else { return }
+        guard force || Date().timeIntervalSince(lastSaved) >= 5 else { return }
+        lastSaved = Date()
+        positions.save(BookPosition(
+            bookId: book, partId: item.id, positionMs: positionMs, updatedAt: Date(),
+            rate: Double(rate), finished: finished
+        ))
+        flushPositions()
+    }
+
+    private func flushPositions() {
+        guard let positions, let client = connection?.client else { return }
+        Task.detached {
+            await positions.flush { position in
+                _ = try await client.saveProgress(
+                    path: .init(kind: .book, itemId: position.bookId), body: .json(position.update)
+                )
+            }
+        }
+    }
+}

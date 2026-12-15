@@ -1,0 +1,207 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import HTTPTypes
+import OpenAPIRuntime
+
+/** A running loopback bridge to one tailcat server (ADR 0015). */
+public protocol Tunnel: Sendable {
+    /** The bridge's loopback origin and secret prefix, ending in a slash. */
+    var baseURL: URL { get }
+    func close()
+}
+
+/** Opens tailcat tunnels. Tests substitute a fake. */
+public protocol Tunnels: Sendable {
+    func newDeviceKey() -> String
+    /** Throws unless [address] is a usable tailcat address. */
+    func checkAddress(_ address: String) throws
+    func open(address: String, deviceKey: String) throws -> Tunnel
+}
+
+/** The transports a connection sends through. The app builds them on URLSession. */
+public struct RouteTransports: Sendable {
+    /** Pinned to the home server's certificate. */
+    public let home: (any ClientTransport)?
+    /** The same pinning with short timeouts, to check whether home answers. */
+    public let homeProbe: (any ClientTransport)?
+    /** Plain HTTP to the tunnel's loopback bridge. */
+    public let away: any ClientTransport
+
+    public init(home: (any ClientTransport)?, homeProbe: (any ClientTransport)?, away: any ClientTransport) {
+        self.home = home
+        self.homeProbe = homeProbe
+        self.away = away
+    }
+}
+
+/**
+ * Reaches a paired server at home over pinned HTTPS or away through the
+ * tailcat tunnel (ADR 0015). Callers address the server's API as one origin;
+ * each request goes to the route [selector] picks. The bearer credential goes
+ * only to the pinned home server. An idempotent request that fails at home is
+ * retried once away.
+ */
+public final class ServerRoutes: ClientTransport, @unchecked Sendable {
+    public let home: PinnedServer?
+    private let credential: String?
+    private let away: RemoteConnection?
+    private let tunnels: Tunnels
+    private let transports: RouteTransports
+    private let unauthorized: @Sendable () -> Void
+    private let lock = NSLock()
+    private var tunnel: Tunnel?
+    private var closed = false
+    public private(set) var selector: RouteSelector!
+
+    public init(
+        record: PairingRecord,
+        tunnels: Tunnels,
+        transports: RouteTransports,
+        unauthorized: @escaping @Sendable () -> Void
+    ) {
+        home = record.lan.flatMap { try? PinnedServer(address: $0.address, pin: $0.pin) }
+        credential = record.lan?.credential
+        away = record.remote
+        self.tunnels = tunnels
+        self.transports = transports
+        self.unauthorized = unauthorized
+        selector = RouteSelector(hasHome: home != nil, hasAway: away != nil) { [weak self] in
+            await self?.probeHome() ?? false
+        }
+    }
+
+    public func send(
+        _ request: HTTPRequest,
+        body: HTTPBody?,
+        baseURL _: URL,
+        operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        let first = await selector.select()
+        do {
+            return try await finish(sendVia(first, request, body, operationID), route: first)
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw error }
+            selector.failed(first)
+            let retry = await selector.select()
+            guard retry != first, request.method == .get || request.method == .head else { throw error }
+            return try await finish(sendVia(retry, request, nil, operationID), route: retry)
+        }
+    }
+
+    /** A media request for [path] on [route], such as a track's mediaUrl with a formats query. */
+    public func mediaRequest(path: String, route: Route) throws -> URLRequest {
+        let logical = try PairedOrigin.mediaURL(path)
+        var request: URLRequest
+        switch route {
+        case .home:
+            guard let home, let credential else { throw URLError(.cannotFindHost) }
+            request = URLRequest(url: try rebase(logical, onto: home.origin))
+            request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
+        case .away:
+            request = URLRequest(url: try rebase(logical, onto: try openTunnel().baseURL))
+        }
+        return request
+    }
+
+    /** Reports a media response, so failures and revocations count as for API calls. */
+    public func mediaFinished(route: Route, status: Int?) {
+        guard let status else { return selector.failed(route) }
+        if route == .away, status == 502 { selector.failed(route) }
+        if status == 401 { unauthorized() }
+    }
+
+    public func close() {
+        let open: Tunnel? = lock.withLock {
+            closed = true
+            defer { tunnel = nil }
+            return tunnel
+        }
+        open?.close()
+    }
+
+    private func sendVia(
+        _ route: Route,
+        _ request: HTTPRequest,
+        _ body: HTTPBody?,
+        _ operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        var routed = request
+        routed.headerFields[.authorization] = nil
+        switch route {
+        case .home:
+            guard let home, let credential, let transport = transports.home else { throw URLError(.cannotFindHost) }
+            routed.headerFields[.authorization] = "Bearer \(credential)"
+            return try await transport.send(routed, body: body, baseURL: home.apiBase, operationID: operationID)
+        case .away:
+            let base = try await Task.detached { try self.openTunnel().baseURL }.value
+            return try await transports.away.send(
+                routed, body: body, baseURL: base.appendingPathComponent("api/v1"), operationID: operationID
+            )
+        }
+    }
+
+    private func finish(_ result: (HTTPResponse, HTTPBody?), route: Route) -> (HTTPResponse, HTTPBody?) {
+        // The bridge answers 502 when the tunnel can't reach the server.
+        if route == .away, result.0.status.code == 502 { selector.failed(route) }
+        if result.0.status.code == 401 { unauthorized() }
+        return result
+    }
+
+    private func openTunnel() throws -> Tunnel {
+        try lock.withLock {
+            if closed { throw URLError(.cancelled) }
+            if let tunnel { return tunnel }
+            guard let away else { throw URLError(.cannotFindHost) }
+            let opened = try tunnels.open(address: away.address, deviceKey: away.deviceKey)
+            tunnel = opened
+            return opened
+        }
+    }
+
+    private func probeHome() async -> Bool {
+        guard let home, let credential, let probe = transports.homeProbe else { return false }
+        var request = HTTPRequest(method: .get, scheme: nil, authority: nil, path: "/system/health")
+        request.headerFields[.authorization] = "Bearer \(credential)"
+        do {
+            // Any answer from the pinned server means home is reachable.
+            _ = try await probe.send(request, body: nil, baseURL: home.apiBase, operationID: "getHealth")
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
+/** Moves [logical]'s path and query under [base]. */
+func rebase(_ logical: URL, onto base: URL) throws -> URL {
+    guard let parts = URLComponents(url: logical, resolvingAgainstBaseURL: false),
+          var target = URLComponents(url: base, resolvingAgainstBaseURL: false)
+    else { throw URLError(.badURL) }
+    let prefix = target.percentEncodedPath.hasSuffix("/") ? String(target.percentEncodedPath.dropLast()) : target.percentEncodedPath
+    target.percentEncodedPath = prefix + parts.percentEncodedPath
+    target.percentEncodedQuery = parts.percentEncodedQuery
+    guard let url = target.url else { throw URLError(.badURL) }
+    return url
+}
+
+/**
+ * The paired server as one stable origin, whichever route reaches it. The
+ * name is reserved (RFC 6761), so a request that escapes routing can't resolve.
+ */
+public enum PairedOrigin {
+    public static let origin = URL(string: "https://paired-server.invalid")!
+    public static let apiBase = URL(string: "https://paired-server.invalid/api/v1")!
+
+    /** The logical URL of a server-relative media path the API returned. */
+    public static func mediaURL(_ relative: String) throws -> URL {
+        guard relative.hasPrefix("/"), !relative.hasPrefix("//"), !relative.contains("\\"),
+              let url = URL(string: relative, relativeTo: origin)?.absoluteURL,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.host == origin.host, parts.port == nil,
+              parts.user == nil, parts.password == nil, parts.fragment == nil
+        else { throw InvalidPairing("media URL outside the paired server") }
+        return url
+    }
+}

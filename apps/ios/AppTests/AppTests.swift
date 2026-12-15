@@ -1,0 +1,42 @@
+@testable import EnzignArchive
+import EnzignCore
+import XCTest
+
+final class AppTests: XCTestCase {
+    func testMediaTypesMapToUniformTypes() {
+        XCTAssertEqual(MediaLoader.uniformType("audio/mpeg"), "public.mp3")
+        XCTAssertEqual(MediaLoader.uniformType("audio/mp4"), "public.mpeg-4-audio")
+        XCTAssertEqual(MediaLoader.uniformType("audio/flac"), "org.xiph.flac")
+        XCTAssertEqual(MediaLoader.uniformType(nil), "public.audio")
+    }
+
+    func testMediaURLsKeepPathAndQuery() throws {
+        let url = try XCTUnwrap(MediaLoader.url(for: "/api/v1/media/tracks/t%201?formats=mp3:mp3"))
+        XCTAssertEqual(url.scheme, MediaLoader.scheme)
+        XCTAssertEqual(url.host, "media")
+        let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.percentEncodedPath, "/api/v1/media/tracks/t%201")
+        XCTAssertEqual(parts.percentEncodedQuery, "formats=mp3:mp3")
+    }
+
+    func testCoverHashIsStable() {
+        // Java's "abc".hashCode(), so a title draws the same cover on every launch.
+        XCTAssertEqual(CoverArt.stableHash("abc"), 96354)
+    }
+
+    func testKeychainRoundTrip() throws {
+        let store = KeychainCredentialStore()
+        try store.clear()
+        XCTAssertNil(try store.read())
+        let record = try PairingRecord(lan: LANConnection(
+            address: "https://192.168.1.20:8443",
+            pin: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            credential: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
+        ))
+        try store.write(record)
+        XCTAssertEqual(try store.read(), record)
+        try store.write(record.approving())
+        try store.clear()
+        XCTAssertNil(try store.read())
+    }
+}

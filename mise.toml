@@ -100,6 +100,30 @@ description = "Format Kotlin code in the Android app"
 dir = "apps/android"
 run = "./gradlew --no-daemon ktlintFormat"
 
+# ---- iOS --------------------------------------------------------------------
+# The Swift package builds and tests on Linux with swift.org's toolchain or,
+# without one, in Docker (tools/swift.sh). The app itself builds on macOS only.
+
+[tasks."ios:gen"]
+description = "Generate the Swift API client"
+run = "tools/ios-gen.sh"
+
+[tasks."ios:gen-check"]
+description = "Check the generated Swift client for drift"
+run = "tools/ios-gen.sh --check"
+
+[tasks."ios:test"]
+description = "Test the iOS app's Swift package (API client, pairing, routing, queue, progress, reader)"
+run = "tools/swift.sh test --package-path apps/ios/EnzignKit"
+
+[tasks."ios:check"]
+description = "Everything CI checks for iOS on Linux"
+depends = ["ios:gen-check", "ios:test"]
+
+[tasks."ios:project"]
+description = "Build the tailcat bridge for iOS and generate the Xcode project (macOS)"
+run = ["tools/build-transport.sh out/ios/Transport.xcframework", "tools/ios-project.sh"]
+
 # ---- Deploy -----------------------------------------------------------------
 # These need Docker with Buildx and Compose.
 
@@ -153,7 +177,7 @@ run = [
 
 [tasks.gen]
 description = "Regenerate all code from api/ contracts"
-depends = ["server:gen", "android:gen"]
+depends = ["server:gen", "android:gen", "ios:gen"]
 
 [tasks.fmt]
 description = "Format everything"
@@ -179,5 +203,10 @@ if [ -d "${ANDROID_HOME:-}" ] || [ -d "${ANDROID_SDK_ROOT:-}" ] || grep -qs '^sd
   mise run android:check
 else
   echo "Skipping Android checks. Set ANDROID_HOME to your Android SDK to include them."
+fi
+if command -v swift >/dev/null 2>&1 || command -v docker >/dev/null 2>&1; then
+  mise run ios:check
+else
+  echo "Skipping iOS package checks. Install Swift or Docker to include them."
 fi
 """

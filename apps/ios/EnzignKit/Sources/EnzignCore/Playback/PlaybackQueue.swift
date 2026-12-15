@@ -1,0 +1,170 @@
+import EnzignAPI
+import Foundation
+
+public typealias LibraryTrack = Components.Schemas.LibraryTrack
+
+/** One file in the queue, with what the lock screen and player show for it. */
+public struct QueueItem: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let artist: String?
+    public let collection: String?
+    public let mediaPath: String
+    public let durationMs: Int64
+    /** Set for a book's parts, so positions save per book. */
+    public let bookId: String?
+    public let chapters: [Chapter]
+
+    public struct Chapter: Equatable, Sendable {
+        public let title: String
+        public let startMs: Int64
+    }
+
+    public init(track: LibraryTrack, artist: String?, collection: String?, bookId: String? = nil) {
+        id = track.id
+        title = track.title
+        self.artist = track.artist ?? artist
+        self.collection = collection ?? track.collection
+        mediaPath = track.mediaUrl
+        durationMs = Int64(track.durationMs)
+        self.bookId = bookId
+        // One item per file keeps resume points file-relative; chapters are cues within it.
+        var seen = Set<Int64>()
+        chapters = bookId == nil ? [] : track.chapters
+            .sorted { $0.startMs < $1.startMs }
+            .compactMap { chapter in
+                let start = Int64(chapter.startMs)
+                guard seen.insert(start).inserted else { return nil }
+                return Chapter(title: chapter.title, startMs: start)
+            }
+    }
+}
+
+/** A place to jump to in the queue: a file, or a chapter within a book's file. */
+public struct PlaybackCue: Equatable, Sendable {
+    public let itemIndex: Int
+    public let title: String
+    public let positionMs: Int64
+}
+
+/**
+ * The play order: the items as given and, when shuffled, a permutation that
+ * starts at the item the listener chose. The queue owns order only; the
+ * engine owns time.
+ */
+public struct PlaybackQueue: Equatable, Sendable {
+    public private(set) var items: [QueueItem]
+    /** Index into [items] of the item playing. */
+    public private(set) var current: Int
+    public private(set) var shuffled: Bool
+    private var order: [Int]
+
+    public init(items: [QueueItem], start: Int, shuffle: Bool = false, seed: UInt64 = .random(in: .min ... .max)) {
+        precondition(items.indices.contains(start))
+        self.items = items
+        current = start
+        shuffled = shuffle
+        order = Array(items.indices)
+        if shuffle { order = Self.shuffledOrder(count: items.count, first: start, seed: seed) }
+    }
+
+    public var item: QueueItem { items[current] }
+    public var isBook: Bool { item.bookId != nil }
+    private var position: Int { order.firstIndex(of: current) ?? 0 }
+    public var hasNext: Bool { position + 1 < order.count }
+    public var hasPrevious: Bool { position > 0 }
+
+    /** Moves to the next item in play order, or returns false at the end. */
+    public mutating func advance() -> Bool {
+        guard hasNext else { return false }
+        current = order[position + 1]
+        return true
+    }
+
+    public mutating func back() -> Bool {
+        guard hasPrevious else { return false }
+        current = order[position - 1]
+        return true
+    }
+
+    public mutating func jump(to index: Int) {
+        precondition(items.indices.contains(index))
+        current = index
+    }
+
+    public mutating func setShuffle(_ on: Bool, seed: UInt64 = .random(in: .min ... .max)) {
+        guard !isBook, on != shuffled else { return }
+        shuffled = on
+        order = on ? Self.shuffledOrder(count: items.count, first: current, seed: seed) : Array(items.indices)
+    }
+
+    /** Every cue in play order: one per item, plus one per chapter in a book's parts. */
+    public var cues: [PlaybackCue] {
+        order.flatMap { index -> [PlaybackCue] in
+            let item = items[index]
+            var cues: [PlaybackCue] = []
+            if item.chapters.first?.startMs != 0 { cues.append(PlaybackCue(itemIndex: index, title: item.title, positionMs: 0)) }
+            cues += item.chapters.map { chapter in
+                PlaybackCue(itemIndex: index, title: chapter.title.isEmpty ? item.title : chapter.title, positionMs: chapter.startMs)
+            }
+            return cues
+        }
+    }
+
+    /** The cue playing at [positionMs] in the current item. */
+    public func currentCue(in cues: [PlaybackCue], positionMs: Int64) -> Int? {
+        cues.lastIndex { $0.itemIndex == current && $0.positionMs <= positionMs }
+    }
+
+    /** A deterministic Fisher-Yates permutation that starts at [first]. */
+    static func shuffledOrder(count: Int, first: Int, seed: UInt64) -> [Int] {
+        var generator = SplitMix64(seed: seed)
+        var rest = Array(0..<count).filter { $0 != first }
+        if rest.count > 1 {
+            for index in stride(from: rest.count - 1, to: 0, by: -1) {
+                let other = Int(generator.next() % UInt64(index + 1))
+                rest.swapAt(index, other)
+            }
+        }
+        return [first] + rest
+    }
+}
+
+/** A small seeded generator, so shuffles are reproducible in tests. */
+struct SplitMix64: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) { state = seed }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        return value ^ (value >> 31)
+    }
+}
+
+/**
+ * The container:codec pairs AVFoundation plays, for the media API's
+ * formats parameter. The server sends the original when it matches one and
+ * otherwise transcodes to fragmented MP4 with AAC (mp4:aac).
+ */
+public enum MediaFormats {
+    public static let playable = [
+        "mp3:mp3", "mp4:aac", "mp4:alac", "mp4:mp3", "mov:aac", "mov:alac", "aac:aac", "flac:flac",
+        "wav:pcm_s16le", "wav:pcm_s24le", "wav:pcm_f32le", "aiff:pcm_s16be", "aiff:pcm_s24be",
+        "caf:aac", "caf:alac", "caf:pcm_s16le", "caf:opus",
+    ].joined(separator: ",")
+
+    /** [mediaPath] with the formats this device plays. */
+    public static func path(_ mediaPath: String) -> String {
+        guard var parts = URLComponents(string: mediaPath) else { return mediaPath }
+        var query = parts.queryItems ?? []
+        query.removeAll { $0.name == "formats" }
+        query.append(URLQueryItem(name: "formats", value: playable))
+        parts.queryItems = query
+        // Commas and colons are safe in a query; keep the path readable in logs.
+        return parts.string ?? mediaPath
+    }
+}

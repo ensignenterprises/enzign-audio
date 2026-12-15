@@ -1,0 +1,202 @@
+import EnzignCore
+import SwiftUI
+
+/** Places the More tab and the search button lead to. */
+enum LibraryRoute: Hashable {
+    case search(String)
+    case albums
+    case stories
+    case recents
+    case artists
+    case favorites
+    case playlists
+    case playlist(String, String)
+    case folders
+    case reader
+}
+
+/** The paired library: five tabs, with the now-playing bar above them. */
+struct LibraryView: View {
+    @Environment(LibrarySession.self) private var session
+    @Environment(PlaybackModel.self) private var playback
+
+    var body: some View {
+        @Bindable var playback = playback
+        Group {
+            if session.setupOpen, session.folders.access.isOwner {
+                LibrarySetupView()
+            } else {
+                TabView {
+                    tab("Library", "books.vertical") { HomeView() }
+                    tab("Albums", "square.stack") { AlbumsView() }
+                    tab("Stories", "book") { StoriesView() }
+                    tab("Recents", "clock") { RecentsView() }
+                    tab("More", "ellipsis.circle") { MoreView() }
+                }
+            }
+        }
+        .task { await session.start() }
+        .onChange(of: session.folders.changes) { Task { await session.libraryChanged() } }
+        .sheet(isPresented: $playback.showPlayer) { FullPlayerView() }
+    }
+
+    private func tab<Content: View>(_ title: String, _ image: String, @ViewBuilder content: () -> Content) -> some View {
+        NavigationStack {
+            content()
+                .libraryDestinations()
+                .background(Theme.background)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { NowPlayingBar() }
+        .tabItem { Label(title, systemImage: image) }
+    }
+}
+
+extension View {
+    /** Where shelves, rows and the More list navigate to. */
+    func libraryDestinations() -> some View {
+        navigationDestination(for: ShelfEntry.self) { CollectionDetailView(entry: $0) }
+            .navigationDestination(for: LibraryRoute.self) { route in
+                switch route {
+                case let .search(query): SearchView(initial: query)
+                case .albums: AlbumsView()
+                case .stories: StoriesView()
+                case .recents: RecentsView()
+                case .artists: ArtistsView()
+                case .favorites: FavoritesView()
+                case .playlists: PlaylistsView()
+                case let .playlist(id, name): PlaylistDetailView(id: id, name: name)
+                case .folders: LibraryFoldersView()
+                case .reader: ReaderShelfView()
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: LibraryRoute.search("")) {
+                        Image(systemName: "magnifyingglass").accessibilityLabel("Search")
+                    }
+                }
+            }
+    }
+}
+
+struct HomeView: View {
+    @Environment(LibrarySession.self) private var session
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !session.continuing.isEmpty {
+                    Text("Continue listening").font(Theme.serif(24)).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
+                    CoverStrip(entries: session.continuing)
+                }
+                if let recent = session.recent.first {
+                    NavigationLink(value: recent) {
+                        HStack(spacing: 18) {
+                            CoverArt(title: recent.title, book: recent.isBook)
+                                .frame(width: 106, height: recent.isBook ? 106 / bookRatio : 106)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(recent.title).font(Theme.serif(24)).foregroundStyle(Theme.ivory).lineLimit(2)
+                                if let artist = recent.artist { Text(artist).foregroundStyle(Theme.muted).lineLimit(1) }
+                                Text("Recently played").font(.caption).foregroundStyle(Theme.gold).padding(.top, 8)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.plain)
+                }
+                SectionLink(title: "Albums", route: .albums)
+                shelf(session.albums)
+                SectionLink(title: "Stories", route: .stories)
+                shelf(session.books)
+                NavigationLink(value: LibraryRoute.reader) {
+                    Label("Reader", systemImage: "text.book.closed")
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                }
+                if session.recent.count > 1 {
+                    SectionLink(title: "Recents", route: .recents)
+                    ForEach(session.recent.dropFirst().prefix(10)) { entry in
+                        CompactRow(entry: entry)
+                    }
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .refreshable {
+            await session.refreshListening()
+            await session.libraryChanged()
+        }
+        .navigationTitle("Library")
+    }
+
+    @ViewBuilder
+    private func shelf(_ shelf: Shelf) -> some View {
+        if shelf.entries.isEmpty {
+            ShelfFooter(shelf: shelf).padding(.horizontal, 20)
+        } else {
+            CoverStrip(entries: shelf.entries)
+        }
+    }
+}
+
+/** A list row outside a List, for the home screen's recents. */
+private struct CompactRow: View {
+    let entry: ShelfEntry
+
+    var body: some View {
+        NavigationLink(value: entry) {
+            HStack(spacing: 14) {
+                CoverArt(title: entry.title, book: entry.isBook).frame(width: entry.isBook ? 38 : 48, height: 48)
+                VStack(alignment: .leading) {
+                    Text(entry.title).foregroundStyle(Theme.ivory).lineLimit(1)
+                    if let artist = entry.artist { Text(artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1) }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 6)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct AlbumsView: View {
+    @Environment(LibrarySession.self) private var session
+
+    var body: some View {
+        ShelfList(shelf: session.albums).navigationTitle("Albums")
+    }
+}
+
+struct StoriesView: View {
+    @Environment(LibrarySession.self) private var session
+
+    var body: some View {
+        ShelfList(
+            shelf: session.books,
+            header: AnyView(
+                NavigationLink(value: LibraryRoute.reader) {
+                    Label("Reader", systemImage: "text.book.closed").padding(20)
+                }
+            )
+        )
+        .navigationTitle("Stories")
+    }
+}
+
+struct RecentsView: View {
+    @Environment(LibrarySession.self) private var session
+
+    var body: some View {
+        List {
+            if session.recent.isEmpty {
+                Text("Albums and books you play show up here.").foregroundStyle(Theme.muted).listRowBackground(Theme.background)
+            }
+            ForEach(session.recent) { ShelfRow(entry: $0) }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .refreshable { await session.refreshListening() }
+        .navigationTitle("Recents")
+    }
+}
