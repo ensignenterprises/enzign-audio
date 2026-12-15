@@ -1729,6 +1729,62 @@ extension Components {
                 case seriesIndex
             }
         }
+        /// - Remark: Generated from `#/components/schemas/LibraryMusicPage`.
+        public struct LibraryMusicPage: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/LibraryMusicPage/items`.
+            public var items: [Components.Schemas.LibrarySong]
+            /// - Remark: Generated from `#/components/schemas/LibraryMusicPage/nextAfter`.
+            public var nextAfter: Swift.String?
+            /// Creates a new `LibraryMusicPage`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - nextAfter:
+            public init(
+                items: [Components.Schemas.LibrarySong],
+                nextAfter: Swift.String? = nil
+            ) {
+                self.items = items
+                self.nextAfter = nextAfter
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+                case nextAfter
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/LibrarySong`.
+        public struct LibrarySong: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/track`.
+            public var track: Components.Schemas.LibraryTrack
+            /// Opaque ID of the music root.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/rootId`.
+            public var rootId: Swift.String
+            /// Folder names below the music root, outermost first. Excludes the root path and filename.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/folders`.
+            public var folders: [Swift.String]
+            /// Creates a new `LibrarySong`.
+            ///
+            /// - Parameters:
+            ///   - track:
+            ///   - rootId: Opaque ID of the music root.
+            ///   - folders: Folder names below the music root, outermost first. Excludes the root path and filename.
+            public init(
+                track: Components.Schemas.LibraryTrack,
+                rootId: Swift.String,
+                folders: [Swift.String]
+            ) {
+                self.track = track
+                self.rootId = rootId
+                self.folders = folders
+            }
+            public enum CodingKeys: String, CodingKey {
+                case track
+                case rootId
+                case folders
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/LibraryTrack`.
         public struct LibraryTrack: Codable, Hashable, Sendable {
             /// Opaque track ID stable across scans at the same root and relative path.

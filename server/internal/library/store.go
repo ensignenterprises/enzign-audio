@@ -480,3 +480,10 @@ func (s store) duplicateFiles(ctx context.Context, p page) ([]apigen.DuplicateCa
  FROM candidates t JOIN library_roots r ON r.id = t.root_id
  WHERE t.copies > 1 ORDER BY t.size_bytes DESC, t.duration_ms, t.id LIMIT ? OFFSET ?`, p.limit+1, p.offset)
 }
+
+func (s store) music(ctx context.Context, p page, after string) ([]apigen.LibrarySong, error) {
+	return queryRows(ctx, s.db, readSong, `SELECT id, title, artist, disc_number, track_number,
+        duration_ms, codec, has_cover, chapters, json_extract(normalized_tags, '$.GainDB'), collection, album_id, book_id, root_id, relative_path
+        FROM library_tracks WHERE album_id IS NOT NULL AND invalid_media = 0
+        AND id > ? ORDER BY id LIMIT ?`, after, p.limit+1)
+}

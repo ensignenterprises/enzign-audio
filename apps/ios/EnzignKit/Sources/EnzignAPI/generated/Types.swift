@@ -97,6 +97,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
     /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
     func getLibraryCover(_ input: Operations.GetLibraryCover.Input) async throws -> Operations.GetLibraryCover.Output
+    /// List playable music tracks with their folder names in stable track ID order
+    ///
+    /// - Remark: HTTP `GET /library/music`.
+    /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
+    func listLibraryMusic(_ input: Operations.ListLibraryMusic.Input) async throws -> Operations.ListLibraryMusic.Output
     /// List albums in title order
     ///
     /// - Remark: HTTP `GET /library/albums`.
@@ -550,6 +555,19 @@ extension APIProtocol {
     ) async throws -> Operations.GetLibraryCover.Output {
         try await getLibraryCover(Operations.GetLibraryCover.Input(
             path: path,
+            headers: headers
+        ))
+    }
+    /// List playable music tracks with their folder names in stable track ID order
+    ///
+    /// - Remark: HTTP `GET /library/music`.
+    /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
+    public func listLibraryMusic(
+        query: Operations.ListLibraryMusic.Input.Query = .init(),
+        headers: Operations.ListLibraryMusic.Input.Headers = .init()
+    ) async throws -> Operations.ListLibraryMusic.Output {
+        try await listLibraryMusic(Operations.ListLibraryMusic.Input(
+            query: query,
             headers: headers
         ))
     }

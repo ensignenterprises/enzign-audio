@@ -485,7 +485,7 @@ filename. Chapter times are relative to the file. Albums, artists and books
 have paged lists. Album and book details include their ordered files and
 opaque IDs that persist across rescans. Search matches word prefixes in
 NFC-normalized titles, artist names and collection titles. Ordinary library
-requests keep filesystem paths and raw metadata private.
+requests keep absolute paths, filenames and raw metadata private.
 
 After a scan finishes, run `enzign-audio duplicates -data-dir DIR` against
 the running server to check for possible copies. The command calls
@@ -501,6 +501,20 @@ songs can match, and retagging or transcoding can hide a copy. Verify
 the audio before acting. The report never changes or deletes files.
 The command times out after 30 minutes. Discard partial output if it exits
 with an error. If the catalog changes during paging, run it again.
+
+`GET /api/v1/library/music` pages through playable music by indexed track ID.
+Pass `nextAfter` as `after` to continue even if earlier rows disappear.
+Members can browse folder names beneath each opaque root ID. This reads
+the index only. Admin controls for choosing server folders stay separate.
+On Android, More → Tracks and folders loads pages of 100 songs, showing
+the first page while it loads the rest. It filters titles, artists, albums
+and codecs and sorts by title, artist, album or duration. The folder picker
+includes all descendants. Shuffle uses the entire filtered selection once
+loading finishes. Album pages also offer Shuffle. Handoff supports up to
+500 tracks, including when shuffling a selection.
+
+Android follows the system light or dark theme by default. More → Warm
+theme saves the warm dark palette on this device across app restarts.
 
 The book list and detail API read credits from the first part's indexed
 tags. Author falls back to the collection artist. Narrator, Read By and

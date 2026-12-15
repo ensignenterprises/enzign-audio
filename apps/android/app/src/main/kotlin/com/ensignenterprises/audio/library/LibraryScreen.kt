@@ -159,6 +159,7 @@ private fun LibraryPage(
                 handoff = { if (player != null) QueueHandoff(connection.progress, player) },
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
+        Destination.TRACKS -> MusicBrowser(connection, player)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
         Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC -> Unit

@@ -182,3 +182,28 @@ func (h *HTTPHandlers) ListDuplicateCandidates(ctx context.Context, req apigen.L
 	}
 	return apigen.ListDuplicateCandidates200JSONResponse(report), nil
 }
+
+// ListLibraryMusic lists only indexed songs, never the files on the server.
+func (h *HTTPHandlers) ListLibraryMusic(ctx context.Context, req apigen.ListLibraryMusicRequestObject) (apigen.ListLibraryMusicResponseObject, error) {
+	p, err := newPage(req.Params.Limit, nil)
+	if err != nil {
+		return apigen.ListLibraryMusic400ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err)}, nil
+	}
+	var after string
+	if req.Params.After != nil {
+		after = *req.Params.After
+	}
+	songs, err := h.svc.store.music(ctx, p, after)
+	if err != nil {
+		return nil, err
+	}
+	var next *string
+	if len(songs) > p.limit {
+		songs = songs[:p.limit]
+		next = &songs[p.limit-1].Track.Id
+	}
+	for i, song := range songs {
+		songs[i].Track.MediaUrl = h.mediaURL(song.Track.Id)
+	}
+	return apigen.ListLibraryMusic200JSONResponse{Items: songs, NextAfter: next}, nil
+}
