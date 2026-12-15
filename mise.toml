@@ -8,6 +8,15 @@ java = "temurin-21.0.13+9.0.LTS"
 [settings]
 experimental = true
 
+# Scratch files go to ~/.cache/etmp, not /tmp: Go's -race builds, Gradle
+# and the Kotlin daemon write gigabytes there, which overflows a small or
+# quota-limited tmpfs. The path stays short because tests bind Unix sockets in
+# temp dirs (108-byte limit). Windows keeps its own temp dir.
+[env]
+TMPDIR = "{% if os() != 'windows' %}{{ exec(command='mkdir -p \"$HOME/.cache/etmp\" && echo \"$HOME/.cache/etmp\"') }}{% endif %}"
+GOTMPDIR = "{% if os() != 'windows' %}{{ env.HOME }}/.cache/etmp{% endif %}"
+JAVA_TOOL_OPTIONS = "{% if os() != 'windows' %}-Djava.io.tmpdir={{ env.HOME }}/.cache/etmp{% endif %}"
+
 # ---- Server -----------------------------------------------------------------
 
 [tasks."server:gen"]
@@ -41,6 +50,11 @@ dir = "server"
 # The probe tests run a fixture generator outside the server module.
 run = "go test -race -count=1 ./..."
 
+[tasks."server:test-pkg"]
+description = "Test some server packages without -race, e.g. mise run server:test-pkg ./internal/library/ -run TestScan"
+dir = "server"
+run = "go test -count=1"
+
 [tasks."server:check"]
 description = "Everything CI checks for the server"
 depends = ["server:gen-check", "server:lint", "server:test", "fixtures:lint"]
@@ -73,6 +87,18 @@ description = "Lint and unit-test the Android app, then build a release bundle"
 dir = "apps/android"
 depends = ["fixtures"]
 run = "./gradlew --no-daemon checkAndroidApi ktlintCheck detekt :app:testDebugUnitTest :app:bundleRelease :app:assembleDebugAndroidTest"
+
+[tasks."android:quick"]
+description = "Lint and unit-test the Android app without release or instrumented-test builds"
+dir = "apps/android"
+depends = ["fixtures"]
+run = "./gradlew --no-daemon checkAndroidApi ktlintCheck detekt :app:testDebugUnitTest"
+
+[tasks."android:unit"]
+description = "Android unit tests with a warm Gradle daemon; pass filters, e.g. --tests '*PairingTest'"
+dir = "apps/android"
+depends = ["fixtures"]
+run = "./gradlew :app:testDebugUnitTest"
 
 [tasks."android:gen"]
 description = "Generate the Android Kotlin API client"
@@ -142,6 +168,11 @@ run = "tests/deploy/smoke.sh"
 run = "apps/android/gradlew -p apps/desktop --no-daemon test"
 run_windows = "apps\\android\\gradlew.bat -p apps/desktop --no-daemon test"
 
+[tasks."desktop:unit"]
+description = "Desktop tests with a warm Gradle daemon; pass filters, e.g. --tests '*QueueTest'"
+run = "apps/android/gradlew -p apps/desktop test"
+run_windows = "apps\\android\\gradlew.bat -p apps/desktop test"
+
 [tasks."desktop:package"]
 run = "apps/android/gradlew -p apps/desktop --no-daemon test packageDesktop"
 run_windows = "apps\\android\\gradlew.bat -p apps/desktop --no-daemon test packageDesktop"
@@ -186,6 +217,10 @@ depends = ["server:fmt", "fixtures:fmt", "transport:fmt"]
 [tasks.size]
 description = "Report source files over 400 lines"
 run = "tools/size-report.sh"
+
+[tasks."check:quick"]
+description = "Fast tests for only what changed since origin/main; run mise run check once at the end"
+run = "tools/check-changed.sh"
 
 [tasks.check]
 description = "Run every check that applies locally"

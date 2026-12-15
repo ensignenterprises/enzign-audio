@@ -146,7 +146,7 @@ func TestCloseDeadlineWhileScanIsStalled(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Close returned %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(scanTestDeadline):
 		t.Fatal("Close blocked on the scanner")
 	}
 	if err := database.Close(); err != nil {
@@ -217,7 +217,7 @@ func awaitScanSignal(t *testing.T, ch <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(scanTestDeadline):
 		t.Fatal("scan did not reach expected point")
 	}
 }
