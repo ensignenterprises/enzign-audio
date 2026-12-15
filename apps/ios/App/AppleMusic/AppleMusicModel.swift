@@ -32,11 +32,11 @@ final class AppleMusicModel {
     private(set) var canPlay = true
     private(set) var problem: Problem?
     private(set) var loading = false
-    private(set) var playlists: [Playlist] = []
-    private(set) var albums: [Album] = []
+    private(set) var playlists: [MusicKit.Playlist] = []
+    private(set) var albums: [MusicKit.Album] = []
     /** The latest batch of each, which knows whether there's another. */
-    private(set) var playlistBatch: MusicItemCollection<Playlist>?
-    private(set) var albumBatch: MusicItemCollection<Album>?
+    private(set) var playlistBatch: MusicItemCollection<MusicKit.Playlist>?
+    private(set) var albumBatch: MusicItemCollection<MusicKit.Album>?
 
     /** Pauses the app's own player; set by AppModel so only one player is audible. */
     @ObservationIgnored var pauseOtherPlayback: () -> Void = {}
@@ -76,11 +76,11 @@ final class AppleMusicModel {
         defer { loading = false }
         do {
             canPlay = try await MusicSubscription.current.canPlayCatalogContent
-            var playlistRequest = MusicLibraryRequest<Playlist>()
+            var playlistRequest = MusicLibraryRequest<MusicKit.Playlist>()
             playlistRequest.limit = 50
             playlistBatch = try await playlistRequest.response().items
             playlists = Array(playlistBatch ?? [])
-            var albumRequest = MusicLibraryRequest<Album>()
+            var albumRequest = MusicLibraryRequest<MusicKit.Album>()
             albumRequest.limit = 50
             albumBatch = try await albumRequest.response().items
             albums = Array(albumBatch ?? [])
@@ -113,11 +113,11 @@ final class AppleMusicModel {
         }
     }
 
-    func play(_ playlist: Playlist) async {
+    func play(_ playlist: MusicKit.Playlist) async {
         await play(ApplicationMusicPlayer.Queue(for: [playlist]))
     }
 
-    func play(_ album: Album) async {
+    func play(_ album: MusicKit.Album) async {
         await play(ApplicationMusicPlayer.Queue(for: [album]))
     }
 
