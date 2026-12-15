@@ -111,7 +111,7 @@ Before the switch:
 - [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
 - [x] Uploads from Android: chunked and resumable, admin-only unless the server allows members
 - [ ] Uploads from iOS and desktop; Android uploads that continue after leaving the app
-- [ ] Docker install: optional writable library share for uploads
+- [x] Docker install: writable library share for uploads, checked by `nas-update.sh`
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
 - [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)
 - [x] Docker on the NAS (port 4533), and a runbook

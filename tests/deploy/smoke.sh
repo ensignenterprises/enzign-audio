@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts deploy/compose.yaml with the built image, synthetic audio and a
 # temporary data folder, then checks health, the published HTTPS port, a
-# home-only pairing through `docker compose exec` and a library scan.
+# home-only pairing through `docker compose exec`, a library scan and an
+# upload into the library folder.
 # Needs Docker with Compose, curl, jq, openssl and out/fixtures
 # (`mise run fixtures`). Runs as its own Compose project on loopback.
 set -euo pipefail
@@ -87,6 +88,21 @@ albums=$(admin http://admin/api/v1/library/albums | jq '.items | length')
 books=$(admin http://admin/api/v1/library/books | jq '.items | length')
 [ "$albums" -gt 0 ] && [ "$books" -gt 0 ] || { echo "scan indexed $albums albums, $books books" >&2; exit 1; }
 echo "ok: scan completed with $albums album(s) and $books book(s)"
+
+# Uploads write into the library mount, so it must be writable; member
+# uploads stay off unless .env turns them on.
+member=$(compose exec -T server printenv ENZIGN_AUDIO_MEMBER_UPLOADS </dev/null)
+[ "$member" = false ] || { echo "member uploads default to $member, want false" >&2; exit 1; }
+stories=$(admin http://admin/api/v1/uploads/policy | jq -r '.folders[] | select(.kind == "spoken") | .rootId')
+book='Chapter one. A synthetic story for the smoke test.'
+upload=$(admin -X POST -H 'Content-Type: application/json' \
+  -d "{\"rootId\":\"$stories\",\"fileName\":\"Smoke.txt\",\"folder\":\"Uploads\",\"size\":${#book}}" \
+  http://admin/api/v1/uploads | jq -r .id)
+admin -X PATCH -H 'Content-Type: application/octet-stream' -H 'Upload-Offset: 0' --data-binary "$book" \
+  "http://admin/api/v1/uploads/$upload" >/dev/null
+admin -X POST "http://admin/api/v1/uploads/$upload/complete" | jq -e '.completed and .path == "Uploads/Smoke.txt"' >/dev/null
+[ "$(cat "$work/library/Stories/Uploads/Smoke.txt")" = "$book" ] || { echo "uploaded book not in the library folder" >&2; exit 1; }
+echo "ok: an upload landed in the writable library folder; member uploads are off by default"
 
 # FFmpeg must work on the read-only root filesystem: ask for AAC in MP4,
 # which transcodes every music fixture that isn't already AAC, and probe what

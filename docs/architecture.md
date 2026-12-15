@@ -479,8 +479,8 @@ running one. Books are stored but not listed yet. Unfinished uploads live in
 memory: one untouched for 24 hours is deleted, a profile may have 16 open, all
 together may reserve at most 32 GiB, and
 parts left by a restart are removed the next time that folder takes an upload.
-Library folders mounted read-only, as in the Docker install, refuse uploads
-with 409.
+A library folder the server's user cannot write to, or one mounted
+read-only, refuses uploads with 409; everything else about it still works.
 
 ## Playback
 
@@ -782,8 +782,10 @@ service, `server`. It runs as `APP_UID:APP_GID` with a read-only root
 filesystem, a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`
 and `restart: always`, so the server starts with Docker even if the host
 stopped its containers while shutting down. It mounts `ENZIGN_DATA` at `/data` and
-`LIBRARY_SHARE` read-only at `/library`, and refuses to start if either
-folder is missing. The container listens on `APP_PORT` (default 4533),
+`LIBRARY_SHARE` writable at `/library`, so uploads can add files (the server
+never changes or deletes existing ones), and refuses to start if either
+folder is missing. `MEMBER_UPLOADS` (default `false`) becomes
+`ENZIGN_AUDIO_MEMBER_UPLOADS`. The container listens on `APP_PORT` (default 4533),
 published only on `LAN_IP`, and advertises `LAN_IP`. Pairing codes
 therefore point apps at `https://LAN_IP:APP_PORT`. `LIBRARY_ROOTS` becomes
 `ENZIGN_AUDIO_LIBRARY`, with paths under `/library`.
@@ -887,7 +889,10 @@ share's mount point can exist before its volume mounts) and the LAN address,
 then runs `docker compose up -d`. The script
 ends with a status report: recent boots, the container's state, restart
 policy and last start error, Docker's start messages, the port's users,
-paired devices, remote access and scan lines from the log, and other Compose
+whether each library root under `/library` is writable for uploads (it
+writes and removes a hidden file there as the container's user, and names
+the host folder and user to fix when that fails) and who may upload, paired
+devices, remote access and scan lines from the log, and other Compose
 projects, which it never changes. `sudo bash nas-update.sh --status` prints
 only the report. Running it again is safe.
 
