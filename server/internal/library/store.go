@@ -464,3 +464,19 @@ func (s store) coverSource(ctx context.Context, kind apigen.GetLibraryCoverParam
 	}
 	return source, err
 }
+
+func (s store) duplicateFiles(ctx context.Context, p page) ([]apigen.DuplicateCandidate, error) {
+	return queryRows(ctx, s.db, func(row scanner) (item apigen.DuplicateCandidate, err error) {
+		var root, relative string
+		err = row.Scan(&item.TrackId, &root, &relative, &item.SizeBytes, &item.DurationMs)
+		item.Path = filepath.Join(root, filepath.FromSlash(relative))
+		return item, err
+	}, `WITH candidates AS (
+ SELECT id, root_id, relative_path, size_bytes, duration_ms,
+ count(*) OVER (PARTITION BY size_bytes, duration_ms) AS copies
+ FROM library_tracks WHERE invalid_media = 0 AND size_bytes > 0
+ )
+ SELECT t.id, r.path, t.relative_path, t.size_bytes, t.duration_ms
+ FROM candidates t JOIN library_roots r ON r.id = t.root_id
+ WHERE t.copies > 1 ORDER BY t.size_bytes DESC, t.duration_ms, t.id LIMIT ? OFFSET ?`, p.limit+1, p.offset)
+}

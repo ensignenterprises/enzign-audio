@@ -120,7 +120,9 @@ Before the switch:
 - [ ] Album gain and sample-accurate changes for gapless Android playback
 - [ ] Loudness levelling on iOS and desktop
 - [x] Automatic incremental scans with a configurable server interval
-- [ ] Library admin: metadata and cover overrides, duplicate report
+- [x] Server admin duplicate candidate report by byte size and duration
+- [ ] Android, iOS and desktop duplicate review and byte-for-byte verification
+- [ ] Library admin: metadata and cover overrides
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
 - [x] Local Audio export archive for ebooks, narrations, custom voices and learn history
 - [ ] Restore archived books and voices when the reader and consent flows are available

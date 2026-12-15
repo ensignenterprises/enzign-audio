@@ -28,6 +28,7 @@ type adminCommand struct {
 var adminCommands = map[string]adminCommand{
 	"pair":           {"pair PROFILE [-home-only | -valid DURATION]", runPair},
 	"devices":        {"devices", runDevices},
+	"duplicates":     {"duplicates", runDuplicates},
 	"approve":        {"approve DEVICE-ID", runApprove},
 	"revoke":         {"revoke DEVICE-ID", runRevoke},
 	"profiles":       {"profiles", runProfiles},
@@ -48,7 +49,11 @@ func runAdmin(args []string, getenv func(string) string, out io.Writer) error {
 	fs.SetOutput(io.Discard)
 	dataDir := fs.String("data-dir", cmp.Or(getenv("ENZIGN_AUDIO_DATA_DIR"), config.Defaults().DataDir),
 		"the running server's data directory")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	timeout := 2 * time.Minute
+	if args[0] == "duplicates" {
+		timeout = 30 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	client, err := apiclient.NewClientWithResponses("http://admin/api/v1", apiclient.WithHTTPClient(&http.Client{
 		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

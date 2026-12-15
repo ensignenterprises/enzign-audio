@@ -484,8 +484,23 @@ own book. Tracks and parts sort by disc and track numbers, then by relative
 filename. Chapter times are relative to the file. Albums, artists and books
 have paged lists. Album and book details include their ordered files and
 opaque IDs that persist across rescans. Search matches word prefixes in
-NFC-normalized titles, artist names and collection titles. The API keeps
-filesystem paths and raw metadata private.
+NFC-normalized titles, artist names and collection titles. Ordinary library
+requests keep filesystem paths and raw metadata private.
+
+After a scan finishes, run `enzign-audio duplicates -data-dir DIR` against
+the running server to check for possible copies. The command calls
+`GET /api/v1/library/duplicates` through the private admin socket. Only
+administrators can read the report. It includes absolute server paths,
+so keep the output private. Each line is a JSON object. Empty output on
+success means no candidates.
+
+Adjacent rows with the same byte count and duration in milliseconds
+belong to a group, even across folders or different filenames. This
+compares catalog values without reading the original media. Different
+songs can match, and retagging or transcoding can hide a copy. Verify
+the audio before acting. The report never changes or deletes files.
+The command times out after 30 minutes. Discard partial output if it exits
+with an error. If the catalog changes during paging, run it again.
 
 The book list and detail API read credits from the first part's indexed
 tags. Author falls back to the collection artist. Narrator, Read By and

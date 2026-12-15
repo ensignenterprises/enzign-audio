@@ -198,3 +198,12 @@ func (s *Service) runScan(scan apigen.LibraryScan, options scanOptions) {
 	s.scheduleRetryLocked(scan)
 	s.scheduleNextLocked()
 }
+
+func (s *Service) duplicateReport(ctx context.Context, p page) (apigen.DuplicatePage, error) {
+	rows, err := s.store.duplicateFiles(ctx, p)
+	if err != nil {
+		return apigen.DuplicatePage{}, err
+	}
+	items, next := pageItems(p, rows)
+	return apigen.DuplicatePage{Items: items, NextOffset: next}, nil
+}

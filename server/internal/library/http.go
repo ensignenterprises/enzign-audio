@@ -166,3 +166,19 @@ func (h *HTTPHandlers) GetLibraryCover(ctx context.Context, req apigen.GetLibrar
 	}
 	return apigen.GetLibraryCover200ImagejpegResponse{Body: bytes.NewReader(data), ContentLength: int64(len(data))}, nil
 }
+
+// ListDuplicateCandidates includes file paths, so it requires the same access as root management.
+func (h *HTTPHandlers) ListDuplicateCandidates(ctx context.Context, req apigen.ListDuplicateCandidatesRequestObject) (apigen.ListDuplicateCandidatesResponseObject, error) {
+	if !adminRequest(ctx) {
+		return apigen.ListDuplicateCandidates403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, errAdminOnly)), nil
+	}
+	p, err := newPage(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return apigen.ListDuplicateCandidates400ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err)}, nil
+	}
+	report, err := h.svc.duplicateReport(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.ListDuplicateCandidates200JSONResponse(report), nil
+}

@@ -25,6 +25,8 @@ tags:
     description: Health, version and capability discovery.
   - name: library
     description: Scan and browse the local audio library.
+  - name: reports
+    description: Administrator reports on local library files.
   - name: media
     description: Play tracks and book parts from the local library.
   - name: devices
@@ -124,6 +126,28 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
+  /library/duplicates:
+    get:
+      operationId: listDuplicateCandidates
+      tags: [reports]
+      summary: Find possible duplicate library files
+      description: |
+        Admin only. Lists files with matching byte size and duration in
+        group order. A match is a hint for review, not proof of identical audio.
+        The admin receives server paths. No files are modified.
+      parameters:
+        - $ref: "#/components/parameters/LibraryLimit"
+        - $ref: "#/components/parameters/LibraryOffset"
+      responses:
+        "200":
+          description: One page of candidate files. A group may span pages.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DuplicatePage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/roots:
     get:
       operationId: listLibraryRoots
@@ -1617,6 +1641,22 @@ components:
         available:
           type: boolean
           description: Whether the server can currently read the folder.
+    DuplicateCandidate:
+      type: object
+      required: [trackId, path, sizeBytes, durationMs]
+      properties:
+        trackId: {type: string}
+        path: {type: string}
+        sizeBytes: {type: integer, format: int64, minimum: 0}
+        durationMs: {type: integer, format: int64, minimum: 0}
+    DuplicatePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DuplicateCandidate"}
+        nextOffset: {type: integer, minimum: 0}
     LibraryRootList:
       type: object
       required: [setupNeeded, roots]
