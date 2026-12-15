@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.library
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,6 +18,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.api.apis.PlaylistsApi
@@ -47,6 +51,7 @@ import com.ensignenterprises.audio.api.models.Progress
 import com.ensignenterprises.audio.api.models.ProgressKind
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.favorites.ServerFavorites
+import com.ensignenterprises.audio.playback.enqueueMusic
 import com.ensignenterprises.audio.playback.playAlbum
 import com.ensignenterprises.audio.playback.playBook
 import com.ensignenterprises.audio.playlists.AddToPlaylistDialog
@@ -100,7 +105,7 @@ internal fun CollectionDetail(
                 }
                 val resume = { if (entry.book) newerPosition(listening.history.position(entry), remote) else null }
                 val favorites = listening.favorites
-                TrackList(entry, tracks, resume, favorites, connection.playlists, player != null, invalid, play)
+                TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, play)
             }
         }
     }
@@ -114,11 +119,12 @@ private fun TrackList(
     resume: () -> BookPosition?,
     favorites: ServerFavorites,
     playlists: PlaylistsApi,
-    enabled: Boolean,
+    player: Player?,
     invalid: Boolean,
     play: (Int, Long) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val enabled = player != null
     var adding by remember { mutableStateOf<String?>(null) }
     adding?.let { AddToPlaylistDialog(playlists, it) { adding = null } }
     val kind = if (entry.book) FavoriteKind.book else FavoriteKind.album
@@ -152,9 +158,7 @@ private fun TrackList(
                 IconButton(onClick = { scope.launch { favorites.toggle(FavoriteKind.track, track.id) } }) {
                     FavoriteIcon(liked)
                 }
-                IconButton(onClick = { adding = track.id }) {
-                    Icon(Icons.Default.Add, stringResource(R.string.add_to_playlist))
-                }
+                AddTrackMenu(if (entry.book) null else player, track) { adding = track.id }
             }
             if (entry.book) {
                 track.chapters.forEach { chapter ->
@@ -205,5 +209,42 @@ private fun FavoriteIcon(favorite: Boolean) {
         Icon(Icons.Default.Favorite, "Remove favorite")
     } else {
         Icon(Icons.Default.FavoriteBorder, "Favorite")
+    }
+}
+
+@Composable
+private fun AddTrackMenu(
+    player: Player?,
+    track: LibraryTrack,
+    playlist: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val enqueue: (Boolean) -> Unit = { next ->
+        open = false
+        try {
+            player?.enqueueMusic(track, next)
+        } catch (_: IllegalArgumentException) {
+            android.widget.Toast
+                .makeText(context, R.string.invalid_media, android.widget.Toast.LENGTH_SHORT)
+                .show()
+        }
+    }
+    Box {
+        IconButton(onClick = {
+            val music = player?.currentMediaItem?.mediaMetadata?.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC
+            if (music) open = true else playlist()
+        }) {
+            Icon(Icons.Default.Add, "Add ${track.title}")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val suffix = if (player?.shuffleModeEnabled == true) " (turns off shuffle)" else ""
+            DropdownMenuItem(text = { Text("Play next$suffix") }, onClick = { enqueue(true) })
+            DropdownMenuItem(text = { Text("Add to queue$suffix") }, onClick = { enqueue(false) })
+            DropdownMenuItem(text = { Text(stringResource(R.string.add_to_playlist)) }, onClick = {
+                open = false
+                playlist()
+            })
+        }
     }
 }

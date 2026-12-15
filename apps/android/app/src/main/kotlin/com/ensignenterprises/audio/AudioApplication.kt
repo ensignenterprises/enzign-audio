@@ -10,6 +10,7 @@ import com.ensignenterprises.audio.pairing.KeystoreCredentialStore
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingRepository
 import com.ensignenterprises.audio.playback.AudibleOwner
+import com.ensignenterprises.audio.playback.SleepTimer
 import com.ensignenterprises.audio.spotify.SpotifyServices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 class AudioApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val audible = AudibleOwner()
+    internal val sleepTimer = SleepTimer()
     internal val spotify by lazy { SpotifyServices.create(this, scope, audible) }
     internal val appleMusic by lazy { AppleMusicServices.create(this, scope, audible) }
     internal val pairing by lazy { PairingRepository(KeystoreCredentialStore(this), scope, TailcatTunnels) }

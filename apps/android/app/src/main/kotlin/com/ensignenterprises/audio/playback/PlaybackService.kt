@@ -44,6 +44,7 @@ class PlaybackService : MediaSessionService() {
         audible = app.audible
         connection = pairing.connection
         player = createPlayer(connection)
+        app.sleepTimer.attach(player)
         // Exactly one component plays at a time: step aside when Spotify takes the speaker.
         scope.launch {
             audible.claims.filterNotNull().collect { claim ->
@@ -79,6 +80,7 @@ class PlaybackService : MediaSessionService() {
                         positions?.detach(previous)
                         connection = updated
                         player = createPlayer(updated)
+                        app.sleepTimer.attach(player)
                         session.setPlayer(player)
                         previous.release()
                     }
@@ -102,6 +104,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
+        (application as AudioApplication).sleepTimer.attach(null)
         positions?.detach(player)
         session.release()
         player.release()

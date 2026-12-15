@@ -6,10 +6,11 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import androidx.media3.common.Timeline
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryTrack
+import com.ensignenterprises.audio.api.models.PlaybackQueue
+import com.ensignenterprises.audio.api.models.QueueSnapshot
 import com.ensignenterprises.audio.connection.PairedOrigin
 
 internal fun Player.playAlbum(
@@ -43,14 +44,7 @@ internal fun Player.playTracks(
     shuffle: Boolean = false,
 ) {
     require(index in tracks.indices)
-    val items =
-        tracks.map { track ->
-            track.queueItem(server) {
-                setArtist(track.artist)
-                setAlbumTitle(track.collection)
-                setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-            }
-        }
+    val items = tracks.map { it.musicItem(server) }
     if (playbackParameters.speed != 1f && isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
         setPlaybackSpeed(1f)
     }
@@ -58,6 +52,28 @@ internal fun Player.playTracks(
     setMediaItems(items, index, C.TIME_UNSET)
     prepare()
     play()
+}
+
+private fun LibraryTrack.musicItem(server: PairedOrigin): MediaItem =
+    queueItem(server) {
+        setArtist(this@musicItem.artist)
+        setAlbumTitle(collection)
+        setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+    }
+
+internal fun Player.enqueueMusic(
+    track: LibraryTrack,
+    next: Boolean,
+) {
+    require(currentMediaItem?.mediaMetadata?.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC)
+    require(isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS))
+    val item = track.musicItem(PairedOrigin)
+    if (shuffleModeEnabled) shuffleModeEnabled = false
+    if (next) {
+        addMediaItem(currentMediaItemIndex + 1, item)
+    } else {
+        addMediaItem(item)
+    }
 }
 
 internal fun Player.playBook(
@@ -80,6 +96,7 @@ internal fun Player.playBook(
     if (shuffleModeEnabled && isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) {
         shuffleModeEnabled = false
     }
+    if (isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)) repeatMode = Player.REPEAT_MODE_OFF
     setMediaItems(items, index, positionMs.coerceAtLeast(0))
     prepare()
     play()
@@ -116,37 +133,61 @@ private fun LibraryTrack.chapterExtras(bookId: String): Bundle {
     }
 }
 
-internal data class PlaybackCue(
-    val mediaItemIndex: Int,
-    val title: String,
-    val positionMs: Long = 0,
-)
+internal const val CHAPTER_STARTS = "com.ensignenterprises.audio.chapterStarts"
+internal const val CHAPTER_TITLES = "com.ensignenterprises.audio.chapterTitles"
 
-internal fun Timeline.playbackCues(
-    book: Boolean,
-    shuffle: Boolean,
-): List<PlaybackCue> =
-    buildList {
-        val window = Timeline.Window()
-        var index = getFirstWindowIndex(shuffle)
-        while (index != C.INDEX_UNSET) {
-            val metadata = getWindow(index, window).mediaItem.mediaMetadata
-            val title = metadata.title?.toString().orEmpty()
-            val starts = if (book) metadata.extras?.getLongArray(CHAPTER_STARTS) else null
-            val titles = if (book) metadata.extras?.getStringArrayList(CHAPTER_TITLES) else null
-            if (starts == null || starts.firstOrNull() != 0L) add(PlaybackCue(index, title))
-            starts?.forEachIndexed { chapter, start ->
-                val chapterTitle = titles?.getOrNull(chapter)?.ifBlank { title } ?: title
-                add(PlaybackCue(index, chapterTitle, start))
-            }
-            index = getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffle)
+internal const val MAX_SAVED_TRACKS = 500
+
+internal fun Player.snapshotQueue(): QueueSnapshot {
+    require(mediaItemCount in 1..MAX_SAVED_TRACKS)
+    val order = currentTimeline.playbackCues(book = false, shuffle = shuffleModeEnabled)
+    val mode =
+        when (repeatMode) {
+            Player.REPEAT_MODE_ONE -> QueueSnapshot.RepeatMode.one
+            Player.REPEAT_MODE_ALL -> QueueSnapshot.RepeatMode.all
+            else -> QueueSnapshot.RepeatMode.off
         }
-    }
+    return QueueSnapshot(
+        trackIds = order.map { getMediaItemAt(it.mediaItemIndex).mediaId },
+        index = order.indexOfFirst { it.mediaItemIndex == currentMediaItemIndex },
+        positionMs = currentPosition.coerceAtLeast(0),
+        playbackRate = playbackParameters.speed,
+        repeatMode = mode,
+        bookId = currentMediaItem?.mediaMetadata?.extras?.getString(BOOK_ID),
+    )
+}
 
-internal fun List<PlaybackCue>.currentCueIndex(
-    mediaItemIndex: Int,
-    positionMs: Long,
-): Int = indexOfLast { it.mediaItemIndex == mediaItemIndex && it.positionMs <= positionMs }
+internal fun Player.resumeQueue(queue: PlaybackQueue) {
+    val q = queue.snapshot
+    require(q.index in queue.tracks.indices && q.trackIds == queue.tracks.map { it.id })
+    require(q.playbackRate in MIN_RATE..MAX_RATE && q.positionMs >= 0)
+    val book = q.bookId
+    val items =
+        queue.tracks.map { track ->
+            if (book == null) {
+                track.musicItem(PairedOrigin)
+            } else {
+                require(track.bookId == book)
+                track.queueItem(PairedOrigin) {
+                    setArtist(track.artist)
+                    setAlbumTitle(track.collection)
+                    setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER)
+                    setExtras(track.chapterExtras(book))
+                }
+            }
+        }
+    shuffleModeEnabled = false
+    repeatMode =
+        when (q.repeatMode) {
+            QueueSnapshot.RepeatMode.one -> Player.REPEAT_MODE_ONE
+            QueueSnapshot.RepeatMode.all -> Player.REPEAT_MODE_ALL
+            QueueSnapshot.RepeatMode.off -> Player.REPEAT_MODE_OFF
+        }
+    setPlaybackSpeed(q.playbackRate)
+    setMediaItems(items, q.index, q.positionMs)
+    prepare()
+    play()
+}
 
-private const val CHAPTER_STARTS = "com.ensignenterprises.audio.chapterStarts"
-private const val CHAPTER_TITLES = "com.ensignenterprises.audio.chapterTitles"
+private const val MIN_RATE = 0.25f
+private const val MAX_RATE = 4f

@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,6 +15,7 @@ import com.ensignenterprises.audio.api.models.LibraryBook
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryChapter
 import com.ensignenterprises.audio.api.models.LibraryTrack
+import com.ensignenterprises.audio.api.models.PlaybackQueue
 import com.ensignenterprises.audio.connection.PairedOrigin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -138,6 +140,41 @@ class PlaybackQueueTest {
             assertEquals(12_000L, prefs.getLong("position/book/work", 0))
         }
 
+    @Test
+    fun handoffKeepsShuffledOrderPositionAndRepeat() =
+        withPlayer { player ->
+            val tracks = listOf(track("one", "First"), track("two", "Second"), track("one", "First"))
+            player.playTracks(tracks, 1, server, shuffle = true)
+            player.repeatMode = Player.REPEAT_MODE_ONE
+            player.seekTo(1234)
+            val snapshot = player.snapshotQueue()
+            assertEquals("two", snapshot.trackIds[snapshot.index])
+            val ordered = snapshot.trackIds.map { id -> tracks.first { it.id == id } }
+            player.clearMediaItems()
+            player.repeatMode = Player.REPEAT_MODE_OFF
+            player.resumeQueue(PlaybackQueue(snapshot, ordered))
+            assertEquals(snapshot.trackIds, player.items.map { it.mediaId })
+            assertEquals(snapshot.index, player.currentMediaItemIndex)
+            assertEquals(1234L, player.currentPosition)
+            assertEquals(Player.REPEAT_MODE_ONE, player.repeatMode)
+            assertFalse(player.shuffleModeEnabled)
+        }
+
+    @Test
+    fun insertNextAndAppendPreserveTheCurrentTrack() =
+        withPlayer { player ->
+            player.playTracks(listOf(track("a", "A"), track("b", "B")), 0, server, shuffle = true)
+            player.seekTo(777)
+            player.enqueueMusic(track("c", "C"), next = true)
+            assertFalse(player.shuffleModeEnabled)
+            player.shuffleModeEnabled = true
+            player.enqueueMusic(track("d", "D"), next = false)
+            assertFalse(player.shuffleModeEnabled)
+            assertEquals(listOf("a", "c", "b", "d"), player.snapshotQueue().trackIds)
+            assertEquals("a", player.currentMediaItem?.mediaId)
+            assertEquals(777L, player.currentPosition)
+        }
+
     private fun withPlayer(test: (RecordingPlayer) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
@@ -175,6 +212,15 @@ class PlaybackQueueTest {
                 }
             super.setMediaItems(resolved, startIndex, startPositionMs)
         }
+
+        override fun addMediaItem(
+            index: Int,
+            mediaItem: MediaItem,
+        ) {
+            super.addMediaItem(index, mediaItem.buildUpon().setUri(mediaItem.requestMetadata.mediaUri).build())
+        }
+
+        override fun addMediaItem(mediaItem: MediaItem) = addMediaItem(mediaItemCount, mediaItem)
 
         override fun prepare() {
             prepared = true

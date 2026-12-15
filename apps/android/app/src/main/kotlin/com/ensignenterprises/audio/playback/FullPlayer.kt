@@ -190,14 +190,26 @@ private fun PlaybackTransport(
             PlaybackSpeedMenu(player, progress)
             PlaybackJumpButton(player, progress, forward = true)
         }
+        SleepMenu(true)
     } else {
-        IconToggleButton(
-            checked = progress.shuffle,
-            onCheckedChange = { player.shuffleModeEnabled = it },
-            enabled = progress.commands.contains(Player.COMMAND_SET_SHUFFLE_MODE),
-            colors = IconButtonDefaults.iconToggleButtonColors(checkedContentColor = MaterialTheme.colorScheme.primary),
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(ShuffleIcon, "Shuffle")
+            RepeatButton(player, progress)
+            IconToggleButton(
+                checked = progress.shuffle,
+                onCheckedChange = { player.shuffleModeEnabled = it },
+                enabled = progress.commands.contains(Player.COMMAND_SET_SHUFFLE_MODE),
+                colors =
+                    IconButtonDefaults.iconToggleButtonColors(
+                        checkedContentColor = MaterialTheme.colorScheme.primary,
+                    ),
+            ) {
+                Icon(ShuffleIcon, "Shuffle")
+            }
+            SleepMenu(false)
         }
     }
 }

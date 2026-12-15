@@ -76,3 +76,30 @@ func TestProgressAndRecents(t *testing.T) {
 		t.Fatalf("second profile recents = %+v", recents.Items)
 	}
 }
+
+func TestQueueHandoff(t *testing.T) {
+	h := newHousehold(t)
+	h.seedLibrary()
+	h.addMember("Test One")
+	h.addMember("Test Two")
+	one, _ := h.pair("Test One")
+	tablet, _ := h.pair("Test One")
+	two, _ := h.pair("Test Two")
+	const path = "/me/queue"
+	const body = `{"trackIds":["track-1","track-1"],"index":1,"positionMs":123,"playbackRate":1,"repeatMode":"all"}`
+	h.do("", http.MethodGet, path, "", http.StatusForbidden, nil)
+	h.do("", http.MethodPut, path, body, http.StatusForbidden, nil)
+	h.do(one, http.MethodPut, path, body, http.StatusNoContent, nil)
+	h.do(two, http.MethodGet, path, "", http.StatusNotFound, nil)
+	h.do(one, http.MethodPut, path, `{"trackIds":["missing"],"index":0,"positionMs":0,"playbackRate":1,"repeatMode":"off"}`, http.StatusNotFound, nil)
+	h.do(one, http.MethodPut, path, `{"trackIds":["track-1"],"index":1,"positionMs":0,"playbackRate":1,"repeatMode":"off"}`, http.StatusBadRequest, nil)
+	var q apigen.PlaybackQueue
+	h.do(tablet, http.MethodGet, path, "", http.StatusOK, &q)
+	if len(q.Tracks) != 2 || q.Tracks[0].MediaUrl == "" || q.Tracks[1].Id != "track-1" || q.Snapshot.Index != 1 || q.Snapshot.PositionMs != 123 {
+		t.Fatalf("queue = %+v", q)
+	}
+	if _, err := h.db.ExecContext(t.Context(), `DELETE FROM library_tracks WHERE id='track-1'`); err != nil {
+		t.Fatal(err)
+	}
+	h.do(tablet, http.MethodGet, path, "", http.StatusNotFound, nil)
+}

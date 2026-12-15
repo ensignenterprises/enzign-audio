@@ -111,6 +111,11 @@ and the reasons in [decisions/](decisions/).
     and shuffle the listed tracks themselves.
   - `internal/progress` keeps each profile's listening positions under
     `/api/v1/me/progress` and recently played items under `/api/v1/me/recents`.
+    Each profile also has one saved queue under `/api/v1/me/queue`. PUT
+    replaces it with up to 500 track IDs in playback order, the current
+    index and offset, repeat mode, speed and optional book ID. GET resolves
+    fresh media URLs and chapters. A missing track makes the saved queue
+    unavailable until it returns or the listener saves a new queue.
     A position belongs to a track or a book. A spoken position is a part of
     the book (`trackId`) and an offset within it. Each save carries the time
     the device recorded it; the newest wins, and times after the server's
@@ -464,7 +469,11 @@ and closes the HTTP/1.x connection after the response.
 
 On Android, selecting a track queues its album in order at that track.
 Selecting an audiobook part queues the book. The full player offers a queue,
-chapter seeks, spoken playback speed and skip controls. The app saves the
+chapter seeks, spoken playback speed and skip controls. Music can repeat one
+track or the whole queue. Use + on an album track to play it next or append
+it to a music queue. The queue menu moves or removes tracks. Reordering
+requires shuffle off. The service can pause after 5, 10, 15, 30, 45 or 60
+minutes or at the end of the current chapter or track. The app saves the
 last 40 selected collections, favorites and audiobook resume points in private
 preferences scoped to the pairing. These stay on the device.
 
@@ -484,7 +493,11 @@ Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same client and
 route as the library client, at home or through the tunnel. It owns the player and presents Android
 media controls during foreground playback, including when the screen
-locks. The queue stays in memory. `mise run android:device-tests` exercises
+locks. The live queue stays in memory. On Android, More → Save queue
+captures its current order, including shuffle. More → Resume saved queue
+starts that order with shuffle off on a device paired to the same profile.
+Saving leaves the source device playing. The sleep timer stays on its device.
+`mise run android:device-tests` exercises
 Media3 with synthetic audio on a dedicated emulator or test phone.
 Playback opens the indexed file through
 `os.Root`, checks the opened file's identity and timestamps against the

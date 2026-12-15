@@ -782,6 +782,84 @@ extension Components {
                 case book
             }
         }
+        /// - Remark: Generated from `#/components/schemas/QueueSnapshot`.
+        public struct QueueSnapshot: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/trackIds`.
+            public var trackIds: [Swift.String]
+            /// Zero-based index into trackIds.
+            ///
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/index`.
+            public var index: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/positionMs`.
+            public var positionMs: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/playbackRate`.
+            public var playbackRate: Swift.Float
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/repeatMode`.
+            @frozen public enum RepeatModePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case off = "off"
+                case all = "all"
+                case one = "one"
+            }
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/repeatMode`.
+            public var repeatMode: Components.Schemas.QueueSnapshot.RepeatModePayload
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/bookId`.
+            public var bookId: Swift.String?
+            /// Creates a new `QueueSnapshot`.
+            ///
+            /// - Parameters:
+            ///   - trackIds:
+            ///   - index: Zero-based index into trackIds.
+            ///   - positionMs:
+            ///   - playbackRate:
+            ///   - repeatMode:
+            ///   - bookId:
+            public init(
+                trackIds: [Swift.String],
+                index: Swift.Int,
+                positionMs: Swift.Int64,
+                playbackRate: Swift.Float,
+                repeatMode: Components.Schemas.QueueSnapshot.RepeatModePayload,
+                bookId: Swift.String? = nil
+            ) {
+                self.trackIds = trackIds
+                self.index = index
+                self.positionMs = positionMs
+                self.playbackRate = playbackRate
+                self.repeatMode = repeatMode
+                self.bookId = bookId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case trackIds
+                case index
+                case positionMs
+                case playbackRate
+                case repeatMode
+                case bookId
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlaybackQueue`.
+        public struct PlaybackQueue: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlaybackQueue/snapshot`.
+            public var snapshot: Components.Schemas.QueueSnapshot
+            /// - Remark: Generated from `#/components/schemas/PlaybackQueue/tracks`.
+            public var tracks: [Components.Schemas.LibraryTrack]
+            /// Creates a new `PlaybackQueue`.
+            ///
+            /// - Parameters:
+            ///   - snapshot:
+            ///   - tracks:
+            public init(
+                snapshot: Components.Schemas.QueueSnapshot,
+                tracks: [Components.Schemas.LibraryTrack]
+            ) {
+                self.snapshot = snapshot
+                self.tracks = tracks
+            }
+            public enum CodingKeys: String, CodingKey {
+                case snapshot
+                case tracks
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ProgressList`.
         public struct ProgressList: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ProgressList/items`.

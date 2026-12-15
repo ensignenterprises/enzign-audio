@@ -134,18 +134,39 @@ func (e ProgressKind) Valid() bool {
 	}
 }
 
+// Defines values for QueueSnapshotRepeatMode.
+const (
+	QueueSnapshotRepeatModeAll QueueSnapshotRepeatMode = "all"
+	QueueSnapshotRepeatModeOff QueueSnapshotRepeatMode = "off"
+	QueueSnapshotRepeatModeOne QueueSnapshotRepeatMode = "one"
+)
+
+// Valid indicates whether the value is a known member of the QueueSnapshotRepeatMode enum.
+func (e QueueSnapshotRepeatMode) Valid() bool {
+	switch e {
+	case QueueSnapshotRepeatModeAll:
+		return true
+	case QueueSnapshotRepeatModeOff:
+		return true
+	case QueueSnapshotRepeatModeOne:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListProgressParamsState.
 const (
-	All      ListProgressParamsState = "all"
-	Continue ListProgressParamsState = "continue"
+	ListProgressParamsStateAll      ListProgressParamsState = "all"
+	ListProgressParamsStateContinue ListProgressParamsState = "continue"
 )
 
 // Valid indicates whether the value is a known member of the ListProgressParamsState enum.
 func (e ListProgressParamsState) Valid() bool {
 	switch e {
-	case All:
+	case ListProgressParamsStateAll:
 		return true
-	case Continue:
+	case ListProgressParamsStateContinue:
 		return true
 	default:
 		return false
@@ -505,6 +526,12 @@ type PairingRequest struct {
 	ValidMinutes *int `json:"validMinutes,omitempty"`
 }
 
+// PlaybackQueue defines model for PlaybackQueue.
+type PlaybackQueue struct {
+	Snapshot QueueSnapshot  `json:"snapshot"`
+	Tracks   []LibraryTrack `json:"tracks"`
+}
+
 // PlayedUpdate defines model for PlayedUpdate.
 type PlayedUpdate struct {
 	// PlayedAt When the item was played. Defaults to now.
@@ -672,6 +699,21 @@ type ProgressUpdate struct {
 	// UpdatedAt When the device recorded this position. Defaults to now.
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
+
+// QueueSnapshot defines model for QueueSnapshot.
+type QueueSnapshot struct {
+	BookId *string `json:"bookId,omitempty"`
+
+	// Index Zero-based index into trackIds.
+	Index        int                     `json:"index"`
+	PlaybackRate float32                 `json:"playbackRate"`
+	PositionMs   int64                   `json:"positionMs"`
+	RepeatMode   QueueSnapshotRepeatMode `json:"repeatMode"`
+	TrackIds     []string                `json:"trackIds"`
+}
+
+// QueueSnapshotRepeatMode defines model for QueueSnapshot.RepeatMode.
+type QueueSnapshotRepeatMode string
 
 // Recent defines model for Recent.
 type Recent struct {
@@ -880,6 +922,9 @@ type ReorderPlaylistJSONRequestBody = PlaylistOrder
 // SaveProgressJSONRequestBody defines body for SaveProgress for application/json ContentType.
 type SaveProgressJSONRequestBody = ProgressUpdate
 
+// SavePlaybackQueueJSONRequestBody defines body for SavePlaybackQueue for application/json ContentType.
+type SavePlaybackQueueJSONRequestBody = QueueSnapshot
+
 // MarkPlayedJSONRequestBody defines body for MarkPlayed for application/json ContentType.
 type MarkPlayedJSONRequestBody = PlayedUpdate
 
@@ -990,6 +1035,12 @@ type ServerInterface interface {
 	// SaveProgress Save the position in a track or book
 	// (PUT /me/progress/{kind}/{itemId})
 	SaveProgress(w http.ResponseWriter, r *http.Request, kind ProgressKind, itemId string)
+	// GetPlaybackQueue Resume the last queue saved by this profile, with current media URLs
+	// (GET /me/queue)
+	GetPlaybackQueue(w http.ResponseWriter, r *http.Request)
+	// SavePlaybackQueue Replace this profile's saved queue for handoff to another device
+	// (PUT /me/queue)
+	SavePlaybackQueue(w http.ResponseWriter, r *http.Request)
 	// ListRecents List recently played items, newest first
 	// (GET /me/recents)
 	ListRecents(w http.ResponseWriter, r *http.Request, params ListRecentsParams)
@@ -1975,6 +2026,34 @@ func (siw *ServerInterfaceWrapper) SaveProgress(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetPlaybackQueue operation middleware
+func (siw *ServerInterfaceWrapper) GetPlaybackQueue(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlaybackQueue(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SavePlaybackQueue operation middleware
+func (siw *ServerInterfaceWrapper) SavePlaybackQueue(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SavePlaybackQueue(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRecents operation middleware
 func (siw *ServerInterfaceWrapper) ListRecents(w http.ResponseWriter, r *http.Request) {
 
@@ -2491,6 +2570,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/playlists/{playlistId}/items", wrapper.AddPlaylistItems)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/playlists/{playlistId}/items", wrapper.ReorderPlaylist)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/playlists/{playlistId}/items/{itemId}", wrapper.RemovePlaylistItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/queue", wrapper.GetPlaybackQueue)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/queue", wrapper.SavePlaybackQueue)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/progress", wrapper.ListProgress)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/progress/{kind}/{itemId}", wrapper.DeleteProgress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/progress/{kind}/{itemId}", wrapper.GetProgress)
@@ -5133,6 +5214,167 @@ func (response SaveProgress404ApplicationProblemPlusJSONResponse) VisitSaveProgr
 	return err
 }
 
+type GetPlaybackQueueRequestObject struct {
+}
+
+type GetPlaybackQueueResponseObject interface {
+	VisitGetPlaybackQueueResponse(w http.ResponseWriter) error
+}
+
+type GetPlaybackQueue200JSONResponse PlaybackQueue
+
+func (response GetPlaybackQueue200JSONResponse) VisitGetPlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackQueue401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackQueue401ApplicationProblemPlusJSONResponse) VisitGetPlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackQueue403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackQueue403ApplicationProblemPlusJSONResponse) VisitGetPlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackQueue404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetPlaybackQueue404ApplicationProblemPlusJSONResponse) VisitGetPlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SavePlaybackQueueRequestObject struct {
+	Body *SavePlaybackQueueJSONRequestBody
+}
+
+type SavePlaybackQueueResponseObject interface {
+	VisitSavePlaybackQueueResponse(w http.ResponseWriter) error
+}
+
+type SavePlaybackQueue204Response struct {
+}
+
+func (response SavePlaybackQueue204Response) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SavePlaybackQueue400ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SavePlaybackQueue400ApplicationProblemPlusJSONResponse) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SavePlaybackQueue401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SavePlaybackQueue401ApplicationProblemPlusJSONResponse) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SavePlaybackQueue403ApplicationProblemPlusJSONResponse Problem
+
+func (response SavePlaybackQueue403ApplicationProblemPlusJSONResponse) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SavePlaybackQueue404ApplicationProblemPlusJSONResponse Problem
+
+func (response SavePlaybackQueue404ApplicationProblemPlusJSONResponse) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRecentsRequestObject struct {
 	Params ListRecentsParams
 }
@@ -6573,6 +6815,12 @@ type StrictServerInterface interface {
 	// SaveProgress Save the position in a track or book
 	// (PUT /me/progress/{kind}/{itemId})
 	SaveProgress(ctx context.Context, request SaveProgressRequestObject) (SaveProgressResponseObject, error)
+	// GetPlaybackQueue Resume the last queue saved by this profile, with current media URLs
+	// (GET /me/queue)
+	GetPlaybackQueue(ctx context.Context, request GetPlaybackQueueRequestObject) (GetPlaybackQueueResponseObject, error)
+	// SavePlaybackQueue Replace this profile's saved queue for handoff to another device
+	// (PUT /me/queue)
+	SavePlaybackQueue(ctx context.Context, request SavePlaybackQueueRequestObject) (SavePlaybackQueueResponseObject, error)
 	// ListRecents List recently played items, newest first
 	// (GET /me/recents)
 	ListRecents(ctx context.Context, request ListRecentsRequestObject) (ListRecentsResponseObject, error)
@@ -7542,6 +7790,61 @@ func (sh *strictHandler) SaveProgress(w http.ResponseWriter, r *http.Request, ki
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveProgressResponseObject); ok {
 		if err := validResponse.VisitSaveProgressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlaybackQueue operation middleware
+func (sh *strictHandler) GetPlaybackQueue(w http.ResponseWriter, r *http.Request) {
+	var request GetPlaybackQueueRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPlaybackQueue(ctx, request.(GetPlaybackQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlaybackQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPlaybackQueueResponseObject); ok {
+		if err := validResponse.VisitGetPlaybackQueueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SavePlaybackQueue operation middleware
+func (sh *strictHandler) SavePlaybackQueue(w http.ResponseWriter, r *http.Request) {
+	var request SavePlaybackQueueRequestObject
+
+	var body SavePlaybackQueueJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SavePlaybackQueue(ctx, request.(SavePlaybackQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SavePlaybackQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SavePlaybackQueueResponseObject); ok {
+		if err := validResponse.VisitSavePlaybackQueueResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

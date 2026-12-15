@@ -156,6 +156,7 @@ private fun LibraryPage(
                     Destination.SPOTIFY.takeIf { streaming.spotify != null },
                     Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
                 ),
+                handoff = { if (player != null) QueueHandoff(connection.progress, player) },
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
