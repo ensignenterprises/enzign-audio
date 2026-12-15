@@ -65,5 +65,6 @@ class MusicScanTest {
         rule.onNodeWithText(measure).performScrollTo().performClick()
         rule.waitUntil(10000) { rule.onAllNodes(hasText(count)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText(count).performScrollTo()
+        rule.onNodeWithText("Scanning.", substring = true).assertDoesNotExist()
     }
 }

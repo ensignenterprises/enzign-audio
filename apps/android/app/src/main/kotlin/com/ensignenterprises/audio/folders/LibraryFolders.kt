@@ -15,6 +15,7 @@ import com.ensignenterprises.audio.api.models.LibraryRootRequest
 import com.ensignenterprises.audio.api.models.LibraryScan
 import com.ensignenterprises.audio.connection.DeviceConnection
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -53,6 +54,7 @@ internal class LibraryFolders(
 ) {
     var access by mutableStateOf<FolderAccess>(FolderAccess.Loading)
         private set
+    private var scanWatcher: Job? = null
     var latestScan by mutableStateOf<LibraryScan?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -116,7 +118,10 @@ internal class LibraryFolders(
             val result = folderRequest { api.getLibraryScan(scan.id) }
             if (latestScan?.id != started.id) return
             latestScan = result.getOrNull()
-            scan = latestScan ?: return
+            scan = latestScan ?: break
+        }
+        if (notice == FolderNotice.ScanStarted) {
+            notice = if (latestScan == null) FolderNotice.Failed else null
         }
         changes++
     }
@@ -137,7 +142,10 @@ internal class LibraryFolders(
             if (result.isSuccess) changes++
             refresh()
             busy = false
-            result.getOrNull()?.scan?.let { awaitScan(it) }
+            result.getOrNull()?.scan?.let { scan ->
+                scanWatcher?.cancel()
+                scanWatcher = scope.launch { awaitScan(scan) }
+            }
         }
     }
 }
