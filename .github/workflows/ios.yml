@@ -6,9 +6,6 @@ name: ios
 
 on:
   workflow_call:
-  # TEMPORARY while the app is built without a PR; removed before review.
-  push:
-    branches: [ios-testflight]
 
 permissions:
   contents: read
