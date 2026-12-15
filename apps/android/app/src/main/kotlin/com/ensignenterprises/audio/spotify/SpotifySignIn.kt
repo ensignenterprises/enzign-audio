@@ -78,6 +78,6 @@ internal val SignInProblem.message: Int
             SignInProblem.NETWORK -> R.string.spotify_network
             SignInProblem.REJECTED -> R.string.spotify_rejected
             SignInProblem.EXPIRED -> R.string.spotify_expired
-            SignInProblem.NO_BROWSER -> R.string.spotify_no_browser
+            SignInProblem.NO_BROWSER, SignInProblem.NEEDS_APP -> R.string.spotify_no_browser
             SignInProblem.STORAGE -> R.string.spotify_storage
         }

@@ -22,10 +22,18 @@ internal enum class Destination(
     PLAYLISTS("Playlists"),
     READER("Reader"),
     SPOTIFY("Spotify"),
+    APPLE_MUSIC("Apple Music"),
 }
 
 private val morePages =
-    setOf(Destination.ARTISTS, Destination.FAVORITES, Destination.FOLDERS, Destination.PLAYLISTS, Destination.SPOTIFY)
+    setOf(
+        Destination.ARTISTS,
+        Destination.FAVORITES,
+        Destination.FOLDERS,
+        Destination.PLAYLISTS,
+        Destination.SPOTIFY,
+        Destination.APPLE_MUSIC,
+    )
 
 internal class LibraryNavigation(
     current: MutableState<Destination>,

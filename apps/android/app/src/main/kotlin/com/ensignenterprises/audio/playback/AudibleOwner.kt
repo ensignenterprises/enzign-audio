@@ -13,6 +13,9 @@ internal enum class AudibleSource {
 
     /** The Spotify app, driven through App Remote. */
     SPOTIFY,
+
+    /** Apple's MusicKit player, inside this app. */
+    APPLE_MUSIC,
 }
 
 /** The latest claim on the speaker. [serial] grows with every claim, so a repeated claim still reaches listeners. */

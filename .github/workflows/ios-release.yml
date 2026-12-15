@@ -68,10 +68,22 @@ jobs:
         run: tools/ios-project.sh
 
       - name: Archive (Release)
+        env:
+          # Streaming services (ADR 0017), from ios-beta environment variables. The
+          # Spotify client ID is public; empty hides Spotify. Apple Music shows only
+          # when APPLE_MUSIC_ENABLED is true and the App ID has the MusicKit service.
+          SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+          APPLE_MUSIC_ENABLED: ${{ vars.APPLE_MUSIC_ENABLED == 'true' && 'YES' || 'NO' }}
         run: |
           set -o pipefail
+          if [ -z "$SPOTIFY_CLIENT_ID" ]; then
+            echo "::notice::SPOTIFY_CLIENT_ID is not set in the ios-beta environment, so this build hides Spotify."
+          elif ! [[ "$SPOTIFY_CLIENT_ID" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::error::SPOTIFY_CLIENT_ID must be the 32-character client ID from the Spotify dashboard"; exit 1
+          fi
           versions=(CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER")
           [ -z "${IOS_MARKETING_VERSION:-}" ] || versions+=(MARKETING_VERSION="$IOS_MARKETING_VERSION")
+          versions+=(SPOTIFY_CLIENT_ID="$SPOTIFY_CLIENT_ID" APPLE_MUSIC_ENABLED="$APPLE_MUSIC_ENABLED")
           # Archived unsigned; the export below signs with the cloud-managed distribution certificate.
           xcodebuild archive \
             -project apps/ios/EnzignArchive.xcodeproj -scheme EnzignArchive \

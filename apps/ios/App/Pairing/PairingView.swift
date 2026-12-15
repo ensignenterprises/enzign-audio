@@ -8,6 +8,7 @@ struct PairingView: View {
     let lost: LostConnection?
     @State private var scanning = false
     @State private var cameraDenied = false
+    @State private var streaming: StreamingPage?
 
     var body: some View {
         Panel(message: message, busy: app.pairing.busy) {
@@ -30,11 +31,22 @@ struct PairingView: View {
                 .labelStyle(.titleAndIcon)
                 .tint(Theme.surfaceVariant)
 
+                // Streaming accounts work without a server (ADR 0017).
+                if app.spotify != nil {
+                    Button("Your Spotify library") { streaming = .spotify }.foregroundStyle(Theme.gold)
+                }
+                if app.appleMusic != nil {
+                    Button("Your Apple Music library") { streaming = .appleMusic }.foregroundStyle(Theme.gold)
+                }
+
                 if case .storage = lost {
                     Button("Forget the unreadable pairing") { app.pairing.forgetUnreadable() }
                         .foregroundStyle(Theme.muted)
                 }
             }
+        }
+        .sheet(item: $streaming) { page in
+            StreamingSheet(page: page)
         }
         .sheet(isPresented: $scanning) {
             QRScannerSheet { code in
@@ -85,5 +97,33 @@ struct ApprovalView: View {
                     .foregroundStyle(Theme.muted)
             }
         }
+    }
+}
+
+/** A streaming service's page, opened before any server is paired. */
+enum StreamingPage: String, Identifiable {
+    case spotify
+    case appleMusic
+
+    var id: String { rawValue }
+}
+
+private struct StreamingSheet: View {
+    let page: StreamingPage
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch page {
+                case .spotify: SpotifyView()
+                case .appleMusic: AppleMusicView()
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }

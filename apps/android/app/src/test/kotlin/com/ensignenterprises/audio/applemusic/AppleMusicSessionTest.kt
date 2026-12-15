@@ -1,0 +1,121 @@
+package com.ensignenterprises.audio.applemusic
+
+import com.ensignenterprises.audio.streaming.SealedFile
+import com.ensignenterprises.audio.streaming.SignInProblem
+import com.ensignenterprises.audio.streaming.SoftwareKey
+import com.ensignenterprises.audio.streaming.StreamingAccount
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class AppleMusicSessionTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val key = SoftwareKey()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val musicKit = FakeMusicKit()
+    private val file by lazy { folder.root.resolve("apple-music") }
+    private val store by lazy { AppleMusicTokenStore(SealedFile(file, key)) }
+
+    private fun session(
+        sdk: AppleMusicSdk? = musicKit,
+        developerToken: String? = "header.claims.signature",
+    ) = AppleMusicSession(sdk, developerToken, store, scope, Dispatchers.Unconfined)
+
+    @Test
+    fun aBuildWithoutTheSdkOrKeyCannotSignIn() {
+        val builds = listOf(session(sdk = null), session(developerToken = null), session(developerToken = " "))
+        for (unconfigured in builds) {
+            assertEquals(StreamingAccount.Unavailable, unconfigured.account.value)
+            assertFalse(unconfigured.beginSignIn())
+            assertEquals(StreamingAccount.Unavailable, unconfigured.account.value)
+        }
+    }
+
+    @Test
+    fun signingInSealsTheTokenAndSignOutDeletesIt() =
+        runBlocking {
+            val session = session()
+            assertEquals(StreamingAccount.SignedOut, session.account.value)
+            assertTrue(session.beginSignIn())
+            session.complete(AppleMusicGrant.Token("music-user-token"))
+            assertEquals(StreamingAccount.SignedIn, session.account.value)
+            assertEquals("music-user-token", session.userToken())
+            assertFalse(file.readText(Charsets.ISO_8859_1).contains("music-user-token"))
+            assertEquals("music-user-token", session().userToken())
+
+            session.signOut()
+            assertEquals(StreamingAccount.SignedOut, session.account.value)
+            assertNull(session.userToken())
+            assertFalse(file.exists())
+            assertEquals(1, key.destroyed)
+        }
+
+    @Test
+    fun answersWithoutAnOpenSignInAreIgnored() {
+        val session = session()
+        session.complete(AppleMusicGrant.Token("forged"))
+        assertEquals(StreamingAccount.SignedOut, session.account.value)
+        assertNull(session.userToken())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun cancelledAndRefusedSignInsAreExplained() {
+        val session = session()
+        session.beginSignIn()
+        session.complete(AppleMusicGrant.Cancelled)
+        assertEquals(StreamingAccount.SignedOut, session.account.value)
+        session.beginSignIn()
+        session.complete(AppleMusicGrant.NoSubscription)
+        assertEquals(StreamingAccount.Failed(SignInProblem.DENIED), session.account.value)
+        session.beginSignIn()
+        session.complete(AppleMusicGrant.Failed)
+        assertEquals(StreamingAccount.Failed(SignInProblem.REJECTED), session.account.value)
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun signingInNeedsTheAppleMusicApp() {
+        musicKit.installed = false
+        val session = session()
+        assertFalse(session.beginSignIn())
+        assertEquals(StreamingAccount.Failed(SignInProblem.NEEDS_APP), session.account.value)
+    }
+
+    @Test
+    fun aRejectedTokenSignsOutButAnOlderRejectionDoesNot() {
+        val session = session()
+        session.beginSignIn()
+        session.complete(AppleMusicGrant.Token("current"))
+        session.tokenRejected("older")
+        assertEquals(StreamingAccount.SignedIn, session.account.value)
+        session.tokenRejected("current")
+        assertEquals(StreamingAccount.Failed(SignInProblem.EXPIRED), session.account.value)
+        assertNull(session.userToken())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun anUnreadableSignInIsWiped() {
+        file.writeBytes(ByteArray(64) { 7 })
+        key.get(create = true)
+        val session = session()
+        assertEquals(StreamingAccount.Failed(SignInProblem.STORAGE), session.account.value)
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun theGrantNeverPrintsTheToken() {
+        assertFalse(AppleMusicGrant.Token("secret-token").toString().contains("secret-token"))
+    }
+}

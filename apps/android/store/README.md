@@ -49,9 +49,9 @@ same ground.
   Tailscale operates the default relays. Server owners can configure their own
   relay. Check Play's definitions for the user-run server and for the data
   visible to a relay operator when completing the form.
-  A build with Spotify keys also sends the user's Spotify sign-in and
-  library requests to Spotify once they sign in (ADR 0017), so the form must
-  list Spotify as a connected service for those builds.
+  A build with Spotify or Apple Music keys also sends the user's sign-in and
+  library requests to that service once they sign in (ADR 0017), so the form
+  must list each service the build includes.
 - **Foreground service:** `mediaPlayback`, for audio that keeps playing with
   the screen off.
 - **App access:** most of the app needs a paired server, so reviewers of

@@ -122,9 +122,9 @@ After the switch:
 
 ## M6: Bridges
 - [x] Sign in to Spotify on Android without a server, browse playlists, liked songs and saved albums, and play them through the Spotify app (ADR 0017)
-- [ ] Spotify keys for release builds: the publisher's Spotify developer app, its client ID and redirect URI in the `android-beta` environment, and testers on its allowlist
-- [ ] Apple Music on Android: MusicKit for Android SDK and a release-signed developer token (ADR 0017)
-- [ ] Spotify and Apple Music sign-in on iOS (ADR 0017)
+- [x] Apple Music on Android, built around the publisher's MusicKit for Android SDK and a developer token signed in CI (ADR 0017)
+- [x] Spotify and Apple Music sign-in on iOS (ADR 0017)
+- [ ] Publisher keys for release builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers; the MusicKit App Service; the MusicKit key and SDK for Android
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files
-- [ ] Apple Music playback on iOS (MusicKit)
+- [x] Apple Music playback on iOS (MusicKit)
 - [ ] Send-to-Kindle; Project Gutenberg, LibriVox and podcasts

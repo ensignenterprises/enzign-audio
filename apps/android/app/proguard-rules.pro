@@ -14,6 +14,7 @@
 # Moshi adapters, so their field names must survive too.
 -keep class com.ensignenterprises.audio.spotify.web.** { *; }
 -keep class com.ensignenterprises.audio.spotify.SpotifyTokens { *; }
+-keep class com.ensignenterprises.audio.applemusic.*Json { *; }
 -keep class kotlin.Metadata { *; }
 -keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,Signature,InnerClasses,EnclosingMethod
 

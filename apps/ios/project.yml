@@ -52,6 +52,12 @@ targets:
         SUPPORTS_MACCATALYST: "NO"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: "NO"
+        # Streaming services (ADR 0017). The release workflow sets these from the
+        # ios-beta environment; empty or NO hides the service. The Spotify client ID
+        # is public (sign-in uses PKCE). Apple Music needs no key: Apple signs the
+        # MusicKit developer token once the App ID has the MusicKit App Service.
+        SPOTIFY_CLIENT_ID: ""
+        APPLE_MUSIC_ENABLED: "NO"
   EnzignArchiveTests:
     type: bundle.unit-test
     platform: iOS

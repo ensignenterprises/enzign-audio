@@ -48,13 +48,14 @@ import com.ensignenterprises.audio.playback.rememberPlaybackController
 import com.ensignenterprises.audio.playlists.PlaylistsScreen
 import com.ensignenterprises.audio.profile.rememberPairedProfile
 import com.ensignenterprises.audio.reader.ReaderLibrary
+import com.ensignenterprises.audio.streaming.StreamingPages
 
 @Composable
 internal fun LibraryScreen(
     connection: DeviceConnection,
     onForget: () -> Unit,
     forgetFailed: Boolean,
-    spotifyPage: (@Composable (Modifier) -> Unit)? = null,
+    streaming: StreamingPages = StreamingPages(),
 ) {
     val listening = rememberListening(connection)
     var attempt by remember { mutableIntStateOf(0) }
@@ -77,7 +78,7 @@ internal fun LibraryScreen(
         LibrarySetupScreen(connection.library, folders, setup::finish)
         return
     }
-    val fullscreen = fullScreenContent(page, spotifyPage)
+    val fullscreen = fullScreenContent(page, streaming)
     if (fullscreen != null) {
         fullscreen(Modifier.safeDrawingPadding())
         return
@@ -103,7 +104,7 @@ internal fun LibraryScreen(
                         listening,
                         folders,
                         player,
-                        spotifyPage != null,
+                        streaming,
                     ) {
                         confirm = true
                     }
@@ -116,11 +117,12 @@ internal fun LibraryScreen(
 
 private fun fullScreenContent(
     page: Destination,
-    spotifyPage: (@Composable (Modifier) -> Unit)?,
+    streaming: StreamingPages,
 ): (@Composable (Modifier) -> Unit)? =
     when (page) {
         Destination.READER -> ({ ReaderLibrary(it) })
-        Destination.SPOTIFY -> spotifyPage
+        Destination.SPOTIFY -> streaming.spotify
+        Destination.APPLE_MUSIC -> streaming.appleMusic
         else -> null
     }
 
@@ -134,7 +136,7 @@ private fun LibraryPage(
     listening: Listening,
     folders: LibraryFolders,
     player: Player?,
-    spotify: Boolean,
+    streaming: StreamingPages,
     forget: () -> Unit,
 ) {
     when (nav.page) {
@@ -145,11 +147,20 @@ private fun LibraryPage(
         Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
         Destination.MORE ->
-            MoreScreen(nav::navigate, forget, folders.isOwner, rememberPairedProfile(connection).value, spotify)
+            MoreScreen(
+                nav::navigate,
+                forget,
+                folders.isOwner,
+                rememberPairedProfile(connection).value,
+                listOfNotNull(
+                    Destination.SPOTIFY.takeIf { streaming.spotify != null },
+                    Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
+                ),
+            )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
-        Destination.READER, Destination.SPOTIFY -> Unit
+        Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC -> Unit
     }
 }
 

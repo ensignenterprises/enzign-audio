@@ -23,6 +23,8 @@ final class PlaybackModel {
     private(set) var durationMs: Int64 = 0
     private(set) var rate: Float = 1
     var showPlayer = false
+    /** Runs just before this player becomes audible, so another player (Apple Music) can pause. */
+    @ObservationIgnored var willPlay: () -> Void = {}
 
     private let player = AVPlayer()
     @ObservationIgnored private var loader: MediaLoader?
@@ -103,6 +105,7 @@ final class PlaybackModel {
     func resume() {
         guard queue != nil else { return }
         if player.currentItem == nil || failed { load(at: positionMs) }
+        willPlay()
         audio.activate(spoken: isBook)
         player.playImmediately(atRate: rate)
     }

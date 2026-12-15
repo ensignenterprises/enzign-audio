@@ -28,6 +28,17 @@ struct MoreView: View {
                 NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }
             }
             ConnectionStatusView(routes: session.connection.routes)
+            if app.spotify != nil || app.appleMusic != nil {
+                // Streaming accounts sign in on this device only (ADR 0017).
+                Section("Streaming") {
+                    if app.spotify != nil {
+                        NavigationLink(value: LibraryRoute.spotify) { Label("Spotify", systemImage: "music.note") }
+                    }
+                    if app.appleMusic != nil {
+                        NavigationLink(value: LibraryRoute.appleMusic) { Label("Apple Music", systemImage: "music.quarternote.3") }
+                    }
+                }
+            }
             Section {
                 Button(role: .destructive) { confirmForget = true } label: {
                     Label("Pair again", systemImage: "rectangle.portrait.and.arrow.right")

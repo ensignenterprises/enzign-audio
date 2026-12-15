@@ -32,10 +32,14 @@ fun setting(
     envName: String,
 ): String? = providers.gradleProperty(property).orNull?.takeIf { it.isNotBlank() } ?: env(envName)
 
+// The redirect defaults to the one URI the publisher registers for both apps; set
+// SPOTIFY_REDIRECT_URI only to use another, such as an https App Link.
 val spotifyClientId = setting("spotify.clientId", "SPOTIFY_CLIENT_ID")
-val spotifyRedirect = setting("spotify.redirectUri", "SPOTIFY_REDIRECT_URI")
-if ((spotifyClientId == null) != (spotifyRedirect == null)) {
-    throw GradleException("Set both SPOTIFY_CLIENT_ID and SPOTIFY_REDIRECT_URI, or neither to build without Spotify")
+val spotifyRedirect =
+    setting("spotify.redirectUri", "SPOTIFY_REDIRECT_URI")
+        ?: spotifyClientId?.let { "com.ensignenterprises.audio://spotify/callback" }
+if (spotifyClientId == null && spotifyRedirect != null) {
+    throw GradleException("SPOTIFY_REDIRECT_URI is set without SPOTIFY_CLIENT_ID: set the client ID too, or neither")
 }
 if (spotifyClientId != null && !spotifyClientId.matches(Regex("[0-9a-f]{32}"))) {
     throw GradleException("SPOTIFY_CLIENT_ID must be the 32-character client ID from the Spotify dashboard")
@@ -58,6 +62,22 @@ val spotifyRedirectUri =
         }
     }
 val spotifySources = if (spotifyRedirectUri != null) "src/spotify/kotlin" else "src/withoutSpotify/kotlin"
+
+// Apple Music (ADR 0017) needs Apple's MusicKit for Android SDK, which settings.gradle.kts
+// includes as :applemusic when given its folder, and a MusicKit developer token: a JWT the
+// release workflow signs with the publisher's MusicKit key. The key itself never reaches
+// the build. With neither, the app builds and shows Apple Music as coming soon.
+val musicKitSdk = rootProject.findProject(":applemusic") != null
+val appleMusicToken = setting("appleMusic.developerToken", "APPLE_MUSIC_DEVELOPER_TOKEN")
+if (musicKitSdk != (appleMusicToken != null)) {
+    throw GradleException(
+        "Set both APPLE_MUSICKIT_SDK_DIR and APPLE_MUSIC_DEVELOPER_TOKEN, or neither to build without Apple Music",
+    )
+}
+if (appleMusicToken != null && !appleMusicToken.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) {
+    throw GradleException("APPLE_MUSIC_DEVELOPER_TOKEN must be a signed MusicKit developer token (a JWT)")
+}
+val appleMusicSources = if (musicKitSdk) "src/appleMusic" else "src/withoutAppleMusic"
 
 // The App Remote SDK isn't published to Maven, so the build fetches Spotify's
 // release and checks it against a pinned SHA-256 before compiling against it.
@@ -104,6 +124,7 @@ android {
         versionName = env("ANDROID_VERSION_NAME") ?: "0.2.0"
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${spotifyClientId.orEmpty()}\"")
         buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"${spotifyRedirect.orEmpty()}\"")
+        buildConfigField("String", "APPLE_MUSIC_DEVELOPER_TOKEN", "\"${appleMusicToken.orEmpty()}\"")
         // An unconfigured build disables the redirect receiver, so it claims no links.
         manifestPlaceholders +=
             mapOf(
@@ -146,6 +167,8 @@ android {
         kotlin.directories.add("src/generated/kotlin")
         kotlin.directories.add(rootProject.file("../../shared/kotlin/src/main/kotlin").absolutePath)
         kotlin.directories.add(spotifySources)
+        kotlin.directories.add("$appleMusicSources/kotlin")
+        if (musicKitSdk) java.directories.add("$appleMusicSources/java")
     }
 
     sourceSets.named("androidTest") {
@@ -156,7 +179,13 @@ android {
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    source.setFrom("src/main/kotlin", spotifySources, "src/test/kotlin", "src/androidTest/kotlin")
+    source.setFrom(
+        "src/main/kotlin",
+        spotifySources,
+        "$appleMusicSources/kotlin",
+        "src/test/kotlin",
+        "src/androidTest/kotlin",
+    )
 }
 
 ktlint {
@@ -213,6 +242,7 @@ dependencies {
         implementation(files(spotifyAppRemote))
         implementation(libs.gson) // App Remote's default JSON mapper.
     }
+    if (musicKitSdk) implementation(project(":applemusic"))
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

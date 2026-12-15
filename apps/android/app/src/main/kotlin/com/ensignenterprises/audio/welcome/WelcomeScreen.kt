@@ -46,7 +46,7 @@ import com.ensignenterprises.audio.streaming.StreamingAccount
 
 private const val DISABLED_ROW_ALPHA = 0.5f
 
-private enum class WelcomePage { CHOICES, BOOKS, SPOTIFY }
+private enum class WelcomePage { CHOICES, BOOKS, SPOTIFY, APPLE_MUSIC }
 
 /**
  * What a phone with no paired server shows first. [onConnect] starts the QR pairing
@@ -61,13 +61,18 @@ internal fun WelcomeScreen(
     spotify: StreamingAccount = StreamingAccount.Unavailable,
     appleMusic: StreamingAccount = StreamingAccount.Unavailable,
     spotifyPage: @Composable (Modifier) -> Unit = {},
+    appleMusicPage: @Composable (Modifier) -> Unit = {},
     bookshelf: @Composable (Modifier) -> Unit = { ReaderLibrary(it) },
 ) {
     var page by rememberSaveable { mutableStateOf(WelcomePage.CHOICES) }
     if (page != WelcomePage.CHOICES) {
         BackHandler { page = WelcomePage.CHOICES }
         val inset = Modifier.safeDrawingPadding()
-        if (page == WelcomePage.BOOKS) bookshelf(inset) else spotifyPage(inset)
+        when (page) {
+            WelcomePage.BOOKS -> bookshelf(inset)
+            WelcomePage.SPOTIFY -> spotifyPage(inset)
+            else -> appleMusicPage(inset)
+        }
         return
     }
     val context = LocalContext.current
@@ -104,16 +109,38 @@ internal fun WelcomeScreen(
             }
             WelcomeLink(R.drawable.ic_nav_reader, R.string.welcome_read_books) { page = WelcomePage.BOOKS }
             WelcomeLink(R.drawable.ic_welcome_server, R.string.welcome_no_server) { openServerInstall(context) }
-            if (spotify == StreamingAccount.Unavailable) {
-                ComingSoonRow(R.string.welcome_spotify)
-            } else {
-                val signedIn = spotify == StreamingAccount.SignedIn
-                val label = if (signedIn) R.string.welcome_spotify_library else R.string.welcome_spotify_sign_in
-                WelcomeLink(R.drawable.ic_welcome_music, label) { page = WelcomePage.SPOTIFY }
-            }
-            // No Apple Music page exists yet; the row turns into a link once one does.
-            if (appleMusic == StreamingAccount.Unavailable) ComingSoonRow(R.string.welcome_apple_music)
+            StreamingRow(spotify, SPOTIFY_LABELS) { page = WelcomePage.SPOTIFY }
+            StreamingRow(appleMusic, APPLE_MUSIC_LABELS) { page = WelcomePage.APPLE_MUSIC }
         }
+    }
+}
+
+/** A streaming service's labels: coming soon, sign in, and the signed-in library. */
+private class StreamingLabels(
+    @param:StringRes val comingSoon: Int,
+    @param:StringRes val signIn: Int,
+    @param:StringRes val library: Int,
+)
+
+private val SPOTIFY_LABELS =
+    StreamingLabels(R.string.welcome_spotify, R.string.welcome_spotify_sign_in, R.string.welcome_spotify_library)
+private val APPLE_MUSIC_LABELS =
+    StreamingLabels(
+        R.string.welcome_apple_music,
+        R.string.welcome_apple_music_sign_in,
+        R.string.welcome_apple_music_library,
+    )
+
+@Composable
+private fun StreamingRow(
+    account: StreamingAccount,
+    labels: StreamingLabels,
+    open: () -> Unit,
+) {
+    when (account) {
+        StreamingAccount.Unavailable -> ComingSoonRow(labels.comingSoon)
+        StreamingAccount.SignedIn -> WelcomeLink(R.drawable.ic_welcome_music, labels.library, open)
+        else -> WelcomeLink(R.drawable.ic_welcome_music, labels.signIn, open)
     }
 }
 

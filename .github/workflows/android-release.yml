@@ -59,13 +59,51 @@ jobs:
           (umask 077; printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore")
           echo "ANDROID_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
 
+      - name: Prepare Apple Music
+        env:
+          MUSICKIT_SDK_TOKEN: ${{ secrets.MUSICKIT_SDK_TOKEN }}
+          MUSICKIT_SDK_REPO: ${{ vars.MUSICKIT_SDK_REPO }}
+          MUSICKIT_PRIVATE_KEY: ${{ secrets.MUSICKIT_PRIVATE_KEY }}
+          MUSICKIT_KEY_ID: ${{ secrets.MUSICKIT_KEY_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Apple Music (ADR 0017) needs Apple's MusicKit for Android SDK, which may not be
+          # republished, so it comes from the latest release of a private repo. The app gets a
+          # developer token signed here with the MusicKit key; the key never reaches the build.
+          if [ -z "$MUSICKIT_SDK_TOKEN$MUSICKIT_PRIVATE_KEY$MUSICKIT_KEY_ID" ]; then
+            echo "::notice::MusicKit secrets are not set in the android-beta environment, so Apple Music ships as coming soon."
+            exit 0
+          fi
+          for name in MUSICKIT_SDK_TOKEN MUSICKIT_PRIVATE_KEY MUSICKIT_KEY_ID APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set in the android-beta environment"; exit 1; }
+          done
+          repo="${MUSICKIT_SDK_REPO:-ensignenterprises/musickit-android-sdk}"
+          download="$RUNNER_TEMP/musickit-download"
+          sdk="$RUNNER_TEMP/musickit-sdk"
+          mkdir -p "$download" "$sdk"
+          GH_TOKEN="$MUSICKIT_SDK_TOKEN" gh release download --repo "$repo" --dir "$download" --pattern '*.aar' --pattern '*.zip'
+          for zip in "$download"/*.zip; do
+            [ -e "$zip" ] && unzip -q -j -o "$zip" '*.aar' -x '__MACOSX/*' -d "$download"
+          done
+          for prefix in MediaPlayback MusicKitAuth; do
+            aar=$(find "$download" -maxdepth 1 -name "$prefix-*.aar" | sort -V | tail -n 1)
+            [ -n "$aar" ] || { echo "::error::no $prefix-*.aar in the latest release of $repo"; exit 1; }
+            cp "$aar" "$sdk/"
+          done
+          sha256sum "$sdk"/*.aar
+          token=$(../../tools/musickit-token.sh)
+          echo "::add-mask::$token"
+          echo "APPLE_MUSICKIT_SDK_DIR=$sdk" >> "$GITHUB_ENV"
+          echo "APPLE_MUSIC_DEVELOPER_TOKEN=$token" >> "$GITHUB_ENV"
+
       - name: Build signed bundle
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          # Spotify sign-in (ADR 0017). Both are public values, kept as environment
-          # variables; with neither set, the build ships Spotify as "coming soon".
+          # Spotify sign-in (ADR 0017). Public values, kept as variables: the redirect
+          # defaults to com.ensignenterprises.audio://spotify/callback, and with no client
+          # ID the build ships Spotify as "coming soon".
           SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
           SPOTIFY_REDIRECT_URI: ${{ vars.SPOTIFY_REDIRECT_URI }}
         run: ./gradlew --no-daemon :app:bundleRelease
@@ -85,9 +123,9 @@ jobs:
           [ -n "$want" ] && [ "$want" = "$got" ] || { echo "::error::bundle signer does not match the upload key"; exit 1; }
           echo "Signed with upload key SHA-256 $got"
 
-      - name: Remove keystore
+      - name: Remove keystore and MusicKit SDK
         if: always()
-        run: rm -f "$RUNNER_TEMP/upload-keystore.jks"
+        run: rm -rf "$RUNNER_TEMP/upload-keystore.jks" "$RUNNER_TEMP/musickit-download" "$RUNNER_TEMP/musickit-sdk"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

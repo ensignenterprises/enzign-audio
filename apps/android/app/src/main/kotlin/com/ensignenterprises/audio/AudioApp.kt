@@ -31,6 +31,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ensignenterprises.audio.applemusic.AppleMusicScreen
+import com.ensignenterprises.audio.applemusic.AppleMusicServices
 import com.ensignenterprises.audio.library.LibraryScreen
 import com.ensignenterprises.audio.pairing.ApprovalScreen
 import com.ensignenterprises.audio.pairing.PairingActions
@@ -41,7 +43,7 @@ import com.ensignenterprises.audio.pairing.message
 import com.ensignenterprises.audio.spotify.SpotifyScreen
 import com.ensignenterprises.audio.spotify.SpotifyServices
 import com.ensignenterprises.audio.streaming.StreamingAccount
-import com.ensignenterprises.audio.streaming.StreamingService
+import com.ensignenterprises.audio.streaming.StreamingPages
 import com.ensignenterprises.audio.welcome.WelcomeScreen
 import com.ensignenterprises.audio.welcome.leavesConnectOnBack
 import com.ensignenterprises.audio.welcome.showsWelcome
@@ -65,15 +67,20 @@ private val warmColors =
 internal fun AudioApp(
     actions: PairingActions,
     spotify: SpotifyServices,
-    appleMusic: StreamingService,
+    appleMusic: AppleMusicServices,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val state by actions.state.collectAsStateWithLifecycle()
     val spotifyAccount by spotify.session.account.collectAsStateWithLifecycle()
-    val appleMusicAccount by appleMusic.account.collectAsStateWithLifecycle()
-    val spotifyPage: (@Composable (Modifier) -> Unit)? =
-        if (spotifyAccount == StreamingAccount.Unavailable) null else ({ SpotifyScreen(spotify, it) })
+    val appleMusicAccount by appleMusic.session.account.collectAsStateWithLifecycle()
+    val streaming =
+        StreamingPages(
+            spotify =
+                if (spotifyAccount == StreamingAccount.Unavailable) null else ({ SpotifyScreen(spotify, it) }),
+            appleMusic =
+                if (appleMusicAccount == StreamingAccount.Unavailable) null else ({ AppleMusicScreen(appleMusic, it) }),
+        )
     var networkPermissionRequested by rememberSaveable { mutableStateOf(false) }
     var networkAccess by remember {
         mutableStateOf(context.localNetworkAccess(activity, networkPermissionRequested))
@@ -107,14 +114,15 @@ internal fun AudioApp(
                             notice = (current as? PairingState.Unpaired)?.reason?.message?.let { stringResource(it) },
                             spotify = spotifyAccount,
                             appleMusic = appleMusicAccount,
-                            spotifyPage = spotifyPage ?: {},
+                            spotifyPage = streaming.spotify ?: {},
+                            appleMusicPage = streaming.appleMusic ?: {},
                         )
                     } else if (networkAccess != LocalNetworkAccess.GRANTED) {
                         LocalNetworkPanel(networkAccess == LocalNetworkAccess.SETTINGS) {
                             permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                         }
                     } else {
-                        ConnectedContent(current, actions, spotifyPage)
+                        ConnectedContent(current, actions, streaming)
                     }
             }
         }
@@ -125,7 +133,7 @@ internal fun AudioApp(
 private fun ConnectedContent(
     state: PairingState,
     actions: PairingActions,
-    spotifyPage: (@Composable (Modifier) -> Unit)?,
+    streaming: StreamingPages,
 ) {
     when (state) {
         PairingState.Restoring -> Unit
@@ -139,7 +147,7 @@ private fun ConnectedContent(
                     state.connection,
                     onForget = { actions.forget(state.connection) },
                     forgetFailed = progress.forgetFailed,
-                    spotifyPage = spotifyPage,
+                    streaming = streaming,
                 )
             }
     }

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.streaming.privateArtworkLoader
 import kotlinx.coroutines.launch
 
 /** The signed-in user's Spotify playlists, liked songs and saved albums, kept on their own page. */
@@ -45,7 +46,7 @@ internal fun SpotifyLibraryView(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val artworkLoader = remember(context) { spotifyArtworkLoader(context.applicationContext) }
+    val artworkLoader = remember(context) { privateArtworkLoader(context.applicationContext) }
     DisposableEffect(artworkLoader) { onDispose(artworkLoader::shutdown) }
     var selected by rememberSaveable { mutableStateOf(SpotifyShelf.PLAYLISTS) }
     var confirmSignOut by remember { mutableStateOf(false) }

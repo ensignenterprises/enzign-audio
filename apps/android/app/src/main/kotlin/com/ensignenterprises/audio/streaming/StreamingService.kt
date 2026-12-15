@@ -42,6 +42,9 @@ internal enum class SignInProblem {
 
     /** The saved sign-in couldn't be read, written or deleted on this phone. */
     STORAGE,
+
+    /** Signing in needs the provider's own app, which isn't installed. */
+    NEEDS_APP,
 }
 
 /**
