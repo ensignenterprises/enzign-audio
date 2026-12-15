@@ -94,6 +94,10 @@ final class SpotifyModel {
         shelves = [:]
         problem = reason
         account = .signedOut
+        // The page shows signed out, so no tokens may stay behind for the next launch to restore.
+        Task {
+            do { try await auth.signOut() } catch { problem = .storage }
+        }
     }
 
     private func fail(_ reason: SpotifyProblem) {

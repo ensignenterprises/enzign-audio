@@ -75,6 +75,9 @@ struct SpotifyURLSession: SpotifyHTTP {
         return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
+    /** One session for artwork, so rows don't each make their own. */
+    static let artwork = SpotifyURLSession()
+
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }

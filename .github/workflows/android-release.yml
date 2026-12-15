@@ -63,13 +63,15 @@ jobs:
         env:
           MUSICKIT_SDK_TOKEN: ${{ secrets.MUSICKIT_SDK_TOKEN }}
           MUSICKIT_SDK_REPO: ${{ vars.MUSICKIT_SDK_REPO }}
+          MUSICKIT_SDK_SHA256: ${{ vars.MUSICKIT_SDK_SHA256 }}
           MUSICKIT_PRIVATE_KEY: ${{ secrets.MUSICKIT_PRIVATE_KEY }}
           MUSICKIT_KEY_ID: ${{ secrets.MUSICKIT_KEY_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           # Apple Music (ADR 0017) needs Apple's MusicKit for Android SDK, which may not be
-          # republished, so it comes from the latest release of a private repo. The app gets a
-          # developer token signed here with the MusicKit key; the key never reaches the build.
+          # republished, so it comes from the latest release of a private repo, pinned by the
+          # SHA-256 of both AARs in MUSICKIT_SDK_SHA256. The app gets a developer token signed
+          # here with the MusicKit key; the key never reaches the build.
           if [ -z "$MUSICKIT_SDK_TOKEN$MUSICKIT_PRIVATE_KEY$MUSICKIT_KEY_ID" ]; then
             echo "::notice::MusicKit secrets are not set in the android-beta environment, so Apple Music ships as coming soon."
             exit 0
@@ -90,7 +92,12 @@ jobs:
             [ -n "$aar" ] || { echo "::error::no $prefix-*.aar in the latest release of $repo"; exit 1; }
             cp "$aar" "$sdk/"
           done
-          sha256sum "$sdk"/*.aar
+          got=$(sha256sum "$sdk"/*.aar | awk '{print $1}' | sort | tr '\n' ' ' | sed 's/ $//')
+          want=$(tr -s ' ,\n' '\n' <<< "$MUSICKIT_SDK_SHA256" | grep . | tr 'A-F' 'a-f' | sort | tr '\n' ' ' | sed 's/ $//')
+          if [ "$got" != "$want" ]; then
+            echo "::error::The MusicKit AARs don't match MUSICKIT_SDK_SHA256 in the android-beta environment. If you uploaded this SDK yourself, set it to: $got"
+            exit 1
+          fi
           token=$(../../tools/musickit-token.sh)
           echo "::add-mask::$token"
           echo "APPLE_MUSICKIT_SDK_DIR=$sdk" >> "$GITHUB_ENV"

@@ -128,12 +128,8 @@ private struct SpotifyRow: View {
     var body: some View {
         Button { SpotifyLinks.open(item) } label: {
             HStack(spacing: 14) {
-                AsyncImage(url: item.artwork) { image in
-                    image.resizable().aspectRatio(contentMode: .fit)
-                } placeholder: {
-                    Theme.surfaceVariant
-                }
-                .frame(width: 52, height: 52)
+                SpotifyArtwork(url: item.artwork)
+                    .frame(width: 52, height: 52)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).foregroundStyle(Theme.ivory).lineLimit(2)
@@ -187,6 +183,32 @@ enum SpotifyLinks {
             UIApplication.shared.open(url)
         } else {
             UIApplication.shared.open(item.webURL)
+        }
+    }
+}
+
+/**
+ * Spotify artwork, fetched with no cache and no redirects: playlist covers can identify a
+ * private library, so they never land in the app's disk cache.
+ */
+private struct SpotifyArtwork: View {
+    let url: URL?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                Theme.surfaceVariant
+            }
+        }
+        .task(id: url) {
+            image = nil
+            guard let url, let answer = try? await SpotifyURLSession.artwork.send(URLRequest(url: url)), answer.1 == 200 else {
+                return
+            }
+            image = UIImage(data: answer.0)
         }
     }
 }
