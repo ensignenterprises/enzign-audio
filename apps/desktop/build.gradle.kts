@@ -74,7 +74,7 @@ fun verified(url: String, hash: String, name: String = url.substringAfterLast('/
             val curl = ProcessBuilder(
                 "curl", "-q", "--fail", "--location", "--silent", "--show-error", "--proto", "=https",
                 "--connect-timeout", "15", "--speed-limit", "1", "--speed-time", "45", "--max-time", "300",
-                "--retry", "2", "--output", part.toString(), url,
+                "--retry", "3", "--retry-all-errors", "--output", part.toString(), url,
             ).inheritIO().start()
             check(curl.waitFor() == 0) { "Download failed for $name" }
             verify(part.toFile())

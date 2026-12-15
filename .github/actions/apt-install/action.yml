@@ -1,0 +1,22 @@
+name: apt-install
+description: >
+  Install Ubuntu packages on a hosted runner. A broken third-party source on
+  the runner image (such as packages.microsoft.com answering 403) makes
+  apt-get update exit non-zero even when the Ubuntu indexes updated, so treat
+  update errors as warnings and let the install itself decide.
+inputs:
+  packages:
+    description: Space-separated package names
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        retries=(-o Acquire::Retries=3)
+        sudo apt-get "${retries[@]}" update ||
+          echo "::warning::apt-get update reported errors; installing from the sources that did update"
+        # shellcheck disable=SC2086 # PACKAGES is a word list
+        sudo apt-get "${retries[@]}" install -y --no-install-recommends $PACKAGES
