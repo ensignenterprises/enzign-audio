@@ -12,14 +12,15 @@ import (
 
 // HTTPHandlers implements the library operations of the generated API.
 type HTTPHandlers struct {
+	covers   *coverService
 	svc      *Service
 	scanURL  string
 	mediaURL func(string) string
 }
 
 // NewHandlers builds the library handlers for the generated router's base path.
-func NewHandlers(svc *Service, basePath string, mediaURL func(string) string) *HTTPHandlers {
-	return &HTTPHandlers{svc: svc, scanURL: basePath + "/library/scans/", mediaURL: mediaURL}
+func NewHandlers(svc *Service, basePath string, mediaURL func(string) string, ffmpeg string) *HTTPHandlers {
+	return &HTTPHandlers{covers: &coverService{catalog: svc, ffmpeg: ffmpeg, slots: make(chan struct{}, 2)}, svc: svc, scanURL: basePath + "/library/scans/", mediaURL: mediaURL}
 }
 
 // StartLibraryScan starts or joins the current scan.

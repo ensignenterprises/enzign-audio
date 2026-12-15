@@ -102,7 +102,7 @@ internal fun CoverStrip(
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(entries, key = { it.key }) { item ->
             Column(Modifier.width(122.dp).clickable { open(item) }) {
-                Cover(item.title, Modifier.fillMaxWidth().aspectRatio(if (item.book) BOOK_RATIO else 1f), item.book)
+                Cover(item, Modifier.fillMaxWidth().aspectRatio(if (item.book) BOOK_RATIO else 1f))
                 Caption(item)
             }
         }
@@ -155,7 +155,7 @@ internal fun RecordBin(
                         }.clickable { open(item) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Cover(item.title, Modifier.fillMaxWidth().aspectRatio(1f))
+                    Cover(item, Modifier.fillMaxWidth().aspectRatio(1f))
                     Text(
                         item.title,
                         Modifier.padding(top = 12.dp),
@@ -199,7 +199,7 @@ internal fun LazyListScope.shelfRows(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Cover(item.title, Modifier.width(54.dp).aspectRatio(if (item.book) BOOK_RATIO else 1f), item.book)
+            Cover(item, Modifier.width(54.dp).aspectRatio(if (item.book) BOOK_RATIO else 1f))
             Column(Modifier.weight(1f)) { Caption(item) }
             if (item.count > 0) Text(item.count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

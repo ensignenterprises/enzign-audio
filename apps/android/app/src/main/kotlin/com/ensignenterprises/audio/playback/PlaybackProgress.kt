@@ -39,6 +39,15 @@ internal data class PlaybackProgress(
     val isBook: Boolean
         get() = item?.mediaMetadata?.mediaType == MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER
 
+    val artworkKey: String?
+        get() =
+            item?.let { media ->
+                val extras = media.mediaMetadata.extras
+                extras?.getString(BOOK_ID)?.let { "book/$it" }
+                    ?: extras?.getString(ALBUM_ID)?.let { "album/$it" }
+                    ?: "track/${media.mediaId}"
+            }
+
     val coverTitle: String
         get() = item?.mediaMetadata?.albumTitle?.toString() ?: title
 

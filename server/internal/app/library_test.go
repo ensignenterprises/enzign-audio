@@ -129,6 +129,9 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 			t.Fatalf("search %q album ID does not match: %+v", query, matches.Items[0])
 		}
 	}
+	t.Run("covers", func(t *testing.T) {
+		testLibraryCovers(t, application, album.Album.Id, book.Book.Id, album.Tracks[0].Id, spoken)
+	})
 	mp3 := filepath.Join(music, "Original", "one.mp3")
 	t.Run("original audio", func(t *testing.T) {
 		testDirectMedia(t, application, album.Tracks[0], mp3)

@@ -25,6 +25,7 @@ internal fun Player.playAlbum(
                 setArtist(track.artist ?: album.artist)
                 setAlbumTitle(album.title)
                 setAlbumArtist(album.artist)
+                setExtras(Bundle().apply { putString(ALBUM_ID, album.id) })
                 setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             }
         }
@@ -191,3 +192,5 @@ internal fun Player.resumeQueue(queue: PlaybackQueue) {
 
 private const val MIN_RATE = 0.25f
 private const val MAX_RATE = 4f
+
+internal const val ALBUM_ID = "com.ensignenterprises.audio.albumId"

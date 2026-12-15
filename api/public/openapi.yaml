@@ -213,6 +213,29 @@ paths:
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "403": {$ref: "#/components/responses/LibraryProblem"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
+  /library/covers/{kind}/{itemId}:
+    get:
+      operationId: getLibraryCover
+      tags: [library]
+      summary: Load local album, audiobook or track artwork
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: {type: string, enum: [album, book, track]}
+        - name: itemId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: A JPEG thumbnail up to 768 pixels on the longest edge, with metadata removed.
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/albums:
     get:
       operationId: listLibraryAlbums

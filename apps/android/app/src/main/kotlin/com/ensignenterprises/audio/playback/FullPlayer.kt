@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.Player
-import com.ensignenterprises.audio.library.Cover
 
 @Composable
 internal fun FullPlayer(
@@ -120,7 +119,7 @@ private fun ExpandedPlayback(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Cover(progress.coverTitle, Modifier.width(coverWidth).height(coverWidth / aspect), book = progress.isBook)
+            PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect))
             PlaybackTitle(progress, cues.getOrNull(activeCue))
             PlaybackSeekBar(player, progress)
             PlaybackTransport(player, progress, cues, activeCue)
