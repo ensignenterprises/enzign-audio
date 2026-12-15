@@ -193,6 +193,23 @@ and the reasons in [decisions/](decisions/).
     table's columns match what the embedded migrations create (built in an
     in-memory database), so a foreign file is never opened for writing or
     switched to WAL.
+    Before opening the import transaction, a real run writes a private
+    `local-audio.zip` in the run folder. It needs the whole Local Audio data
+    directory mounted read-only, including `voices/` and `books/` beside
+    `app.db`. Missing or redirected audio and mismatched voice hashes stop
+    the import. The ZIP is published only when complete and stays available
+    if the following transaction fails. Dry runs skip this archive.
+    The ZIP contains a versioned `manifest.json` with selected profile names
+    and source IDs, schema version and counts. Each exported table has a
+    JSON Lines file with base64 for binary fields. Shared data includes books
+    and revisions, pronunciations, narration metadata, timings and generated
+    chapter audio for ready tracks. Narrations using an excluded owner’s
+    custom voice are omitted. Recordings in the media library remain in place. Reading
+    positions, annotations and practice history follow the selected accounts.
+    Custom voice metadata, reference audio and samples include selected
+    owners and legacy voices without an owner. All remain disabled pending
+    consent. The ZIP excludes logins and sessions. The separate database
+    copy contains sensitive account data. Keep the whole run folder private.
     Bookmarks are staged and appear as `bookmarks.json` only after the
     transaction commits. The command prints each person's role after the
     import (an existing admin stays one), the rows they now have from it, and
@@ -963,12 +980,19 @@ also builds the arm64 image, when server, deploy or fixture files change.
      -map /media=/library -people 'Name One,Name Two' -dry-run
    ```
 
+   Check `-people` before retiring any files. Accounts you leave out lose
+   their place in the export, including personal notes, practice history,
+   owned voices and their generated narrations. Keep the original data
+   privately until everyone has verified what they need.
    Read the counts and `unmatched.csv` in
    the newest `ENZIGN_DATA/imports/local-audio-<time>-<random>/`. When they look right, run the
    same command without `-dry-run`. It writes everything or nothing, never
    touches Local Audio's files, and refuses to run a second time. The real
    run (not the dry run) also keeps `enzign-audio-before-import.db` in its
-   run folder: this server's database just before the import. To redo the
+   run folder. Keep that rollback snapshot and back up `local-audio.zip`
+   and `bookmarks.json` privately before retiring any Local Audio files.
+   The ZIP is unencrypted and may include personal voice recordings.
+   To redo the
    import, run it again with `-replace` and the same `-people`. It deletes
    the favorites, playlists, positions and recents the earlier import
    added, including any changes people made to them since, so use it only

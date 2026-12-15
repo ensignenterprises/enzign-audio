@@ -117,7 +117,8 @@ Before the switch:
 - [x] Automatic incremental scans with a configurable server interval
 - [ ] Library admin: metadata and cover overrides, duplicate report
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
-- [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)
+- [x] Local Audio export archive for ebooks, narrations, custom voices and learn history
+- [ ] Restore archived books and voices when the reader and consent flows are available
 - [x] Docker on the NAS (port 4533), and a runbook
 - [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
 
