@@ -171,17 +171,19 @@ func runDevices(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "ID\tNAME\tPROFILE ID\tPAIRED\tSTATUS\tFINGERPRINT")
+	_, _ = fmt.Fprintln(w, "ID\tNAME\tPROFILE ID\tPAIRED\tSTATUS\tAWAY\tFINGERPRINT")
 	for _, d := range resp.JSON200.Items {
-		fingerprint, status := "-", apiclient.Approved
+		// Only devices paired over tailcat have a key, and so a fingerprint,
+		// and can reach the server away from home (ADR 0015).
+		fingerprint, status, away := "-", apiclient.Approved, "no (home only)"
 		if d.Fingerprint != nil {
-			fingerprint = *d.Fingerprint
+			fingerprint, away = *d.Fingerprint, "yes"
 		}
 		if d.Status != nil {
 			status = *d.Status
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", printable(d.Id), printable(d.Name), printable(d.ProfileId),
-			d.PairedAt.Local().Format(time.DateTime), printable(string(status)), printable(fingerprint))
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", printable(d.Id), printable(d.Name), printable(d.ProfileId),
+			d.PairedAt.Local().Format(time.DateTime), printable(string(status)), away, printable(fingerprint))
 	}
 	return w.Flush()
 }

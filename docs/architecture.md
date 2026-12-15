@@ -338,6 +338,10 @@ MP4, FLAC, WAV, AIFF, CAF); anything else arrives as transcoded AAC, which
 is downloaded to a temporary file before it plays. Playback continues in the
 background with lock-screen and headphone controls, pauses for calls and
 when headphones are unplugged, and saves book positions every five seconds.
+More › Connection shows whether the pairing can connect away from home,
+which route requests use, and when each route last worked or failed, with a
+short reason such as a timeout or a tunnel that could not reach the server.
+It holds no addresses or credentials.
 
 CI runs the package checks on Linux and, on a standard hosted macOS runner,
 builds the bridge, an unsigned Release build for devices and the unit tests
@@ -435,7 +439,10 @@ a `Location` for status. Pass `?full=true` when starting a full scan. Status
 reports discovered candidates while the walk runs, catalog changes as each
 batch commits, and unavailable roots. It lists roots held back from pruning
 in `suspectRoots` with their opaque IDs and the previous and discovered
-counts. The server keeps the latest 16 scan statuses in memory. Scan
+counts. A scan that finds a root unavailable, as when the server starts
+before the storage holding it is mounted, is repeated after 30 seconds, then
+at doubling intervals up to 10 minutes, eight times at most; a scan that
+finds every root resets this. The server keeps the latest 16 scan statuses in memory. Scan
 requests require the local administrator or a device paired to an admin
 profile.
 
@@ -565,8 +572,9 @@ for 5 minutes to 24 hours (whole minutes). With `-remote=false` or
 **Approval.** A device that redeems a tailcat code is pending
 ([ADR 0015](decisions/0015-away-from-home-access.md)). Every request from a
 pending device, by key or LAN credential, gets 403 with the problem type
-`device-pending-approval`. `enzign-audio devices` shows each device's status
-and, for tailcat devices, a fingerprint of its key (`XXXX-XXXX-XXXX-XXXX`)
+`device-pending-approval`. `enzign-audio devices` shows each device's status,
+whether it can connect away from home (only tailcat devices can) and, for
+tailcat devices, a fingerprint of its key (`XXXX-XXXX-XXXX-XXXX`)
 that the redemption response also returns. An admin approves with
 `enzign-audio approve DEVICE-ID` or `POST /api/v1/devices/{id}/approval`;
 approving twice succeeds. Revoking a pending device dismisses it. A pending
@@ -726,7 +734,8 @@ anything but a paired device.
 `deploy/compose.yaml` is the Compose project `enzign-archive` with one
 service, `server`. It runs as `APP_UID:APP_GID` with a read-only root
 filesystem, a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`
-and `restart: unless-stopped`. It mounts `ENZIGN_DATA` at `/data` and
+and `restart: always`, so the server starts with Docker even if the host
+stopped its containers while shutting down. It mounts `ENZIGN_DATA` at `/data` and
 `LIBRARY_SHARE` read-only at `/library`, and refuses to start if either
 folder is missing. The container listens on `APP_PORT` (default 4533),
 published only on `LAN_IP`, and advertises `LAN_IP`. Pairing codes
@@ -815,10 +824,31 @@ also builds the arm64 image, when server, deploy or fixture files change.
    home-network access only). Each person scans their QR once, and their
    favorites, playlists, positions and recents are already there.
 
-To update, load a new image under the same tag and run
+Docker starts containers once, when it starts. If the data folder, the
+library or the LAN address is not ready at that moment, as on a NAS whose
+storage mounts late, the start fails and Docker does not try again.
+`deploy/nas-update.sh` covers this and updates an existing install. Put it
+in a folder with the new `compose.yaml` (and optionally
+`enzign-archive.tar.gz` from `docker save`) on the host and run
+`sudo bash nas-update.sh`. It finds the install from the `enzign-archive`
+Compose project, keeps the replaced `compose.yaml` beside the new one, loads
+the image and restarts the server. It also writes
+`/etc/enzign-archive/start-after-boot.sh` and runs it at boot through the
+systemd unit `enzign-archive-start.service`, or a root `@reboot` crontab
+line without systemd. That job waits up to 15 minutes for Docker, the
+folders and the LAN address, then runs `docker compose up -d`. The script
+ends with a status report: recent boots, the container's state, restart
+policy and last start error, Docker's start messages, the port's users,
+paired devices, remote access and scan lines from the log, and other Compose
+projects, which it never changes. `sudo bash nas-update.sh --status` prints
+only the report. Running it again is safe.
+
+To update by hand, load a new image under the same tag and run
 `docker compose up -d`. The server snapshots the database before
 migrating (see [Today](#today)). `docker compose stop` stops the server and
-keeps everything in place.
+keeps everything in place until Docker next starts, as after a reboot, when
+`restart: always` starts it again. `docker compose down` removes the
+container but leaves the data and library folders untouched.
 
 ## Planned shape (summary)
 

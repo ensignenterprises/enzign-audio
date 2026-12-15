@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+# Updates an Enzign Archive Docker Compose install on a NAS or home server,
+# makes sure it starts again after the machine reboots, and prints a status
+# report to share when asking for help.
+#
+# Put this script in a folder with the new compose.yaml (and, to update the
+# server too, enzign-archive.tar.gz from `docker save`), then run:
+#
+#   sudo bash nas-update.sh            update, then print the status report
+#   sudo bash nas-update.sh --status   only print the status report
+#
+# The install folder is found from the enzign-archive Compose project; pass
+# it as the last argument if that fails. Running it again is safe. It
+# changes only the enzign-archive project, its folder and one boot job.
+# Other containers, such as Local Audio, are listed but never stopped,
+# started, removed or changed.
+set -euo pipefail
+
+project=${ENZIGN_PROJECT:-enzign-archive}
+boot_dir=/etc/enzign-archive
+boot_script=$boot_dir/start-after-boot.sh
+unit=enzign-archive-start.service
+unit_path=/etc/systemd/system/$unit
+
+status_only=false
+if [ "${1:-}" = --status ]; then
+  status_only=true
+  shift
+fi
+src=$(cd "$(dirname "$0")" && pwd)
+
+say() { printf '\n==> %s\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+indent() { sed 's/^/      /'; }
+die() {
+  printf '\nSTOPPED: %s\n' "$*" >&2
+  exit 1
+}
+
+[ "$(id -u)" = 0 ] || die "run this with sudo."
+command -v docker >/dev/null || die "docker is not installed or not on PATH."
+docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing."
+
+container() {
+  docker ps -aq --filter "label=com.docker.compose.project=$project" \
+    --filter label=com.docker.compose.service=server | head -n1
+}
+
+dir=${1:-}
+if [ -z "$dir" ]; then
+  id=$(container)
+  [ -z "$id" ] || dir=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id")
+fi
+[ -n "$dir" ] || die "could not find the install folder. Pass it: sudo bash $0 /path/to/enzign-archive"
+[ -f "$dir/.env" ] && [ -f "$dir/compose.yaml" ] || die "$dir has no .env and compose.yaml."
+cd "$dir"
+
+# Reads one setting from .env without running the file as shell code.
+setting() {
+  local line
+  line=$(grep -E "^$1=" .env | tail -n1) || true
+  line=${line#*=}
+  line=${line%\"}
+  line=${line#\"}
+  printf '%s' "$line"
+}
+LAN_IP=$(setting LAN_IP)
+APP_PORT=$(setting APP_PORT)
+APP_PORT=${APP_PORT:-4533}
+ENZIGN_DATA=$(setting ENZIGN_DATA)
+LIBRARY_SHARE=$(setting LIBRARY_SHARE)
+
+has_systemd() { [ -d /run/systemd/system ] && command -v systemctl >/dev/null; }
+has_journal() { has_systemd && command -v journalctl >/dev/null; }
+
+report_container() {
+  local id
+  id=$(container)
+  if [ -z "$id" ]; then
+    note "container: not created"
+    return
+  fi
+  docker inspect -f '    state: {{.State.Status}}, health: {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}, restart policy: {{.HostConfig.RestartPolicy.Name}}
+    started: {{.State.StartedAt}}, stopped: {{.State.FinishedAt}}, exit code: {{.State.ExitCode}}, restarts: {{.RestartCount}}
+    last start error: {{if .State.Error}}{{.State.Error}}{{else}}none{{end}}
+    image: {{.Config.Image}} {{.Image}}' "$id"
+}
+
+say "Install folder: $dir"
+note "host: $(uname -m), booted $(uptime -s 2>/dev/null || echo unknown), Docker $(docker version -f '{{.Server.Version}}')"
+if has_journal; then
+  note "recent boots (a gap means the machine was off):"
+  journalctl --list-boots --no-pager 2>/dev/null | tail -n 5 | indent || true
+fi
+
+say "Server before this run"
+report_container
+if has_journal; then
+  note "Docker's messages about starting it since this boot:"
+  journalctl -b -u docker --no-pager -o cat 2>/dev/null |
+    grep -iE "$project|bind|assign requested address|mount|no such file|port is already" | tail -n 15 | indent || true
+fi
+
+if ! $status_only; then
+  say "Updating"
+  if [ -f "$src/enzign-archive.tar.gz" ]; then
+    docker load -i "$src/enzign-archive.tar.gz" | sed 's/^/    /'
+  else
+    note "no enzign-archive.tar.gz next to this script; keeping the current image"
+  fi
+  if [ "$src" != "$dir" ]; then
+    for f in compose.yaml compose.local-audio.yaml; do
+      [ -f "$src/$f" ] || continue
+      if cmp -s "$src/$f" "$dir/$f"; then
+        note "$f is already current"
+        continue
+      fi
+      [ ! -f "$dir/$f" ] || cp -p "$dir/$f" "$dir/$f.before-$(date +%Y%m%d-%H%M%S)"
+      install -m 0644 "$src/$f" "$dir/$f"
+      note "updated $f (the old one is kept beside it)"
+    done
+  fi
+
+  say "Starting after reboots"
+  # Docker starts containers once, when it starts. If the data folder, the
+  # library or the LAN address isn't there yet, that start fails and Docker
+  # never tries again. This job waits for them, then starts the server.
+  install -d -m 0755 "$boot_dir"
+  tmp=$(mktemp)
+  {
+    echo '#!/usr/bin/env bash'
+    echo '# Written by nas-update.sh. Starts Enzign Archive once Docker, its'
+    echo '# folders and its LAN address are ready, waiting up to 15 minutes.'
+    printf 'dir=%q\ndata=%q\nshare=%q\nip=%q\n' "$dir" "$ENZIGN_DATA" "$LIBRARY_SHARE" "$LAN_IP"
+    cat <<'EOF'
+missing=
+for _ in $(seq 180); do
+  missing=
+  docker info >/dev/null 2>&1 || missing="$missing docker"
+  [ -f "$dir/compose.yaml" ] || missing="$missing install-folder"
+  [ -z "$data" ] || [ -d "$data" ] || missing="$missing data-folder"
+  [ -z "$share" ] || [ -d "$share" ] || missing="$missing library-folder"
+  [ -z "$ip" ] || ip -o addr show 2>/dev/null | grep -qF " $ip/" || missing="$missing lan-address"
+  [ -z "$missing" ] && break
+  sleep 5
+done
+[ -z "$missing" ] || echo "still missing:$missing; starting anyway"
+cd "$dir" && docker compose up -d
+EOF
+  } >"$tmp"
+  install -m 0755 "$tmp" "$boot_script"
+  rm -f "$tmp"
+  note "wrote $boot_script"
+
+  if has_systemd; then
+    docker_unit=
+    if systemctl cat docker.service >/dev/null 2>&1; then docker_unit=docker.service; fi
+    cat >"$unit_path" <<EOF
+[Unit]
+Description=Start Enzign Archive once its folders and address are ready
+After=network-online.target $docker_unit
+Wants=network-online.target $docker_unit
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $boot_script
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    systemctl enable "$unit" >/dev/null 2>&1
+    note "boot job $unit is $(systemctl is-enabled "$unit")"
+    if [ -n "$docker_unit" ] && [ "$(systemctl is-enabled docker.service 2>/dev/null)" != enabled ]; then
+      systemctl enable docker.service >/dev/null 2>&1 && note "Docker now starts at boot"
+    fi
+  elif ! command -v crontab >/dev/null; then
+    note "no systemd and no crontab: run $boot_script after each boot yourself"
+  else
+    current=$(crontab -l 2>/dev/null || true)
+    if ! grep -qF "$boot_script" <<<"$current"; then
+      printf '%s\n@reboot /bin/bash %s\n' "$current" "$boot_script" | sed '/^$/d' | crontab -
+    fi
+    note "boot job: root crontab @reboot"
+  fi
+
+  say "Restarting the server with the new settings (up to 3 minutes)"
+  if ! docker compose up -d --wait --wait-timeout 180; then
+    docker compose logs --no-color --tail 40 server
+    die "the server did not become healthy. Send the output above."
+  fi
+fi
+
+say "Status"
+report_container
+if has_systemd; then
+  note "boot job: $(systemctl is-enabled "$unit" 2>/dev/null || echo missing), Docker at boot: $(systemctl is-enabled docker.service 2>/dev/null || echo unknown)"
+  journalctl -b -u "$unit" --no-pager -o cat 2>/dev/null | tail -n 3 | indent || true
+elif command -v crontab >/dev/null; then
+  note "boot job: $(crontab -l 2>/dev/null | grep -cF "$boot_script" || true) crontab line(s)"
+fi
+if docker compose exec -T server curl -fsS -o /dev/null --unix-socket /data/admin.sock \
+  http://admin/api/v1/system/health </dev/null >/dev/null 2>&1; then
+  note "health: ok"
+else
+  note "health: no answer"
+fi
+
+say "Port $APP_PORT"
+docker ps --format '{{.Names}} {{.Ports}}' | grep -E ":$APP_PORT->" | sed 's/^/    /' || note "no container publishes it"
+if command -v ss >/dev/null; then
+  ss -ltnH "sport = :$APP_PORT" 2>/dev/null | awk '{print "    listening on " $4}' || true
+fi
+
+say "Paired devices (AWAY 'no' works on home Wi-Fi only; pair it again without -home-only)"
+docker compose exec -T server enzign-audio devices </dev/null 2>&1 | sed 's/^/    /' || true
+
+say "Remote access and library, from the server's log"
+docker compose logs --no-color server 2>/dev/null |
+  grep -E 'server started|remote access|library folder unavailable|library scan finished' |
+  tail -n 12 | sed 's/^/    /' || true
+
+say "Other Compose containers (listed only, never changed)"
+docker ps -a --filter label=com.docker.compose.project \
+  --format '{{.Label "com.docker.compose.project"}}/{{.Names}}: {{.Status}}' |
+  grep -v "^$project/" | sed 's/^/    /' || note "none"
+if command -v crontab >/dev/null && crontab -l >/dev/null 2>&1; then
+  note "root crontab lines that run Docker:"
+  crontab -l | grep -v '^[[:space:]]*#' | grep -iE 'docker|compose' | indent || note "  none"
+fi
+
+say "Done. Copy everything from 'Install folder' down and send it back."

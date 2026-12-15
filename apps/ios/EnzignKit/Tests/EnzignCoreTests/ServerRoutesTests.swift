@@ -37,6 +37,43 @@ final class ServerRoutesTests: XCTestCase {
         XCTAssertEqual(connection.routes.selector.chosen, .away)
     }
 
+    func testStatusShowsWhyHomeFailedAndThatAwayWorks() async throws {
+        let networking = FakeNetworking()
+        networking.probe.respond = { _ in throw URLError(.timedOut) }
+        let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
+        let connection = DeviceConnection(record: record, networking: networking) {}
+        _ = try await connection.client.getHealth().ok
+        let status = connection.routes.status
+        XCTAssertTrue(status.hasHome && status.hasAway)
+        XCTAssertEqual(status.route, .away)
+        XCTAssertEqual(status.home.failure, "home did not answer: timed out")
+        XCTAssertNil(status.home.lastWorked)
+        XCTAssertNotNil(status.away.lastWorked)
+        XCTAssertNil(status.away.failure)
+    }
+
+    func testStatusShowsTunnelFailures() async throws {
+        let networking = FakeNetworking()
+        networking.home.respond = { _ in throw URLError(.cannotConnectToHost) }
+        networking.loopback.respond = { _ in (502, "{}") }
+        let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
+        let connection = DeviceConnection(record: record, networking: networking) {}
+        _ = try? await connection.client.getHealth()
+        let status = connection.routes.status
+        XCTAssertEqual(status.home.failure, "could not connect")
+        XCTAssertEqual(status.away.failure, "the tunnel could not reach the server")
+        XCTAssertNotNil(status.away.lastFailed)
+    }
+
+    func testStatusOfAHomeOnlyPairingHasNoAwayRoute() async throws {
+        let networking = FakeNetworking()
+        let connection = DeviceConnection(record: try PairingRecord(lan: homeLAN()), networking: networking) {}
+        _ = try await connection.client.getHealth().ok
+        let status = connection.routes.status
+        XCTAssertFalse(status.hasAway)
+        XCTAssertNotNil(status.home.lastWorked)
+    }
+
     func testRetriesIdempotentRequestAwayAfterHomeFails() async throws {
         let networking = FakeNetworking()
         networking.home.respond = { _ in throw NetworkDown() }

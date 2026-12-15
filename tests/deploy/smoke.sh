@@ -54,6 +54,10 @@ compose up -d --wait --wait-timeout 120
 admin http://admin/api/v1/system/health | jq -e '.status == "ok"' >/dev/null
 echo "ok: container is healthy and the admin socket answers"
 
+policy=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$(compose ps -q server)")
+[ "$policy" = always ] || { echo "restart policy is $policy, want always" >&2; exit 1; }
+echo "ok: the server restarts with Docker after a reboot"
+
 code=$(curl -sk -o /dev/null -w '%{http_code}' "https://$ip:$port/api/v1/system/health")
 [ "$code" = 401 ] || { echo "published HTTPS port answered $code, want 401" >&2; exit 1; }
 echo "ok: published HTTPS port requires a paired device"

@@ -233,7 +233,7 @@ func TestHomePairingHTTPSAndRestart(t *testing.T) {
 		t.Fatalf("admin's list after LAN pairing = %+v, error %v", list.Items, err)
 	}
 	if out, err := admin(dataDir, "devices"); err != nil || !strings.Contains(out, "STATUS") ||
-		!strings.Contains(out, "approved") {
+		!strings.Contains(out, "approved") || !strings.Contains(out, "no (home only)") {
 		t.Fatalf("devices = %q, %v", out, err)
 	}
 	if out, err := admin(dataDir, "approve", paired.DeviceId); err != nil || !strings.Contains(out, "Approved") {

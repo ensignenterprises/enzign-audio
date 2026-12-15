@@ -55,6 +55,11 @@ type Service struct {
 	scans  []apigen.LibraryScan
 	done   chan struct{}
 	rescan bool // roots changed during the running scan
+
+	// Retrying scans that found a root unavailable (see retry.go).
+	retry     *time.Timer
+	retries   int
+	retryBase time.Duration
 }
 
 // New applies the configured roots, keeps roots added from an app and starts a
@@ -71,7 +76,7 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 	ctx, cancel := context.WithCancel(ctx)
 	s := &Service{
 		store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel,
-		places: defaultPlaces,
+		places: defaultPlaces, retryBase: unavailableRetryBase,
 	}
 	if len(active) > 0 {
 		_, _ = s.startScan(scanOptions{})
@@ -83,6 +88,7 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 // on the filesystem retains its canceled context for any later database work.
 func (s *Service) Close(ctx context.Context) error {
 	s.cancel()
+	s.stopRetry()
 	s.mu.Lock()
 	done := s.done
 	s.mu.Unlock()
@@ -182,5 +188,7 @@ func (s *Service) runScan(scan apigen.LibraryScan, options scanOptions) {
 	if s.rescan {
 		s.rescan = false
 		_, _ = s.startScanLocked(scanOptions{})
+		return
 	}
+	s.scheduleRetryLocked(scan)
 }
