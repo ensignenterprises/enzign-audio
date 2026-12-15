@@ -843,6 +843,35 @@ paths:
               schema: {$ref: "#/components/schemas/PlaylistDetail"}
         "403": {$ref: "#/components/responses/MeProblem"}
         "404": {$ref: "#/components/responses/MeProblem"}
+  /me/queue:
+    get:
+      operationId: getPlaybackQueue
+      tags: [progress]
+      summary: Resume the last queue saved by this profile, with current media URLs
+      responses:
+        "200":
+          description: Tracks in saved playback order, including duplicates.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaybackQueue"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    put:
+      operationId: savePlaybackQueue
+      tags: [progress]
+      summary: Replace this profile's saved queue for handoff to another device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/QueueSnapshot"}
+      responses:
+        "204": {description: Queue saved.}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
   /me/progress:
     get:
       operationId: listProgress
@@ -1302,6 +1331,28 @@ components:
         updatedAt: {type: string, format: date-time}
         track: {$ref: "#/components/schemas/LibraryTrack"}
         book: {$ref: "#/components/schemas/LibraryBook"}
+    QueueSnapshot:
+      type: object
+      required: [trackIds, index, positionMs, playbackRate, repeatMode]
+      properties:
+        trackIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: {type: string, minLength: 1, maxLength: 128}
+        index: {type: integer, minimum: 0, maximum: 499, description: Zero-based index into trackIds.}
+        positionMs: {type: integer, format: int64, minimum: 0}
+        playbackRate: {type: number, format: float, minimum: 0.25, maximum: 4}
+        repeatMode: {type: string, enum: ["off", "all", "one"]}
+        bookId: {type: string, minLength: 1, maxLength: 128}
+    PlaybackQueue:
+      type: object
+      required: [snapshot, tracks]
+      properties:
+        snapshot: {$ref: "#/components/schemas/QueueSnapshot"}
+        tracks:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryTrack"}
     ProgressList:
       type: object
       required: [items]

@@ -308,6 +308,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /me/playlists/{playlistId}/items/{itemId}`.
     /// - Remark: Generated from `#/paths//me/playlists/{playlistId}/items/{itemId}/delete(removePlaylistItem)`.
     func removePlaylistItem(_ input: Operations.RemovePlaylistItem.Input) async throws -> Operations.RemovePlaylistItem.Output
+    /// Resume the last queue saved by this profile, with current media URLs
+    ///
+    /// - Remark: HTTP `GET /me/queue`.
+    /// - Remark: Generated from `#/paths//me/queue/get(getPlaybackQueue)`.
+    func getPlaybackQueue(_ input: Operations.GetPlaybackQueue.Input) async throws -> Operations.GetPlaybackQueue.Output
+    /// Replace this profile's saved queue for handoff to another device
+    ///
+    /// - Remark: HTTP `PUT /me/queue`.
+    /// - Remark: Generated from `#/paths//me/queue/put(savePlaybackQueue)`.
+    func savePlaybackQueue(_ input: Operations.SavePlaybackQueue.Input) async throws -> Operations.SavePlaybackQueue.Output
     /// List listening positions, most recently updated first
     ///
     /// - Remark: HTTP `GET /me/progress`.
@@ -911,6 +921,26 @@ extension APIProtocol {
         try await removePlaylistItem(Operations.RemovePlaylistItem.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// Resume the last queue saved by this profile, with current media URLs
+    ///
+    /// - Remark: HTTP `GET /me/queue`.
+    /// - Remark: Generated from `#/paths//me/queue/get(getPlaybackQueue)`.
+    public func getPlaybackQueue(headers: Operations.GetPlaybackQueue.Input.Headers = .init()) async throws -> Operations.GetPlaybackQueue.Output {
+        try await getPlaybackQueue(Operations.GetPlaybackQueue.Input(headers: headers))
+    }
+    /// Replace this profile's saved queue for handoff to another device
+    ///
+    /// - Remark: HTTP `PUT /me/queue`.
+    /// - Remark: Generated from `#/paths//me/queue/put(savePlaybackQueue)`.
+    public func savePlaybackQueue(
+        headers: Operations.SavePlaybackQueue.Input.Headers = .init(),
+        body: Operations.SavePlaybackQueue.Input.Body
+    ) async throws -> Operations.SavePlaybackQueue.Output {
+        try await savePlaybackQueue(Operations.SavePlaybackQueue.Input(
+            headers: headers,
+            body: body
         ))
     }
     /// List listening positions, most recently updated first

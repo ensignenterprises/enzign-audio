@@ -256,12 +256,14 @@ internal fun SavedShelf(
 }
 
 @Composable
+@Suppress("LongParameterList")
 internal fun MoreScreen(
     navigate: (Destination) -> Unit,
     forget: () -> Unit,
     owner: Boolean,
     me: Me?,
     streaming: List<Destination> = emptyList(),
+    handoff: @Composable () -> Unit = {},
 ) {
     val sections =
         buildMap {
@@ -274,6 +276,7 @@ internal fun MoreScreen(
         }
     LazyColumn {
         item { PairedProfileRow(me) }
+        item { handoff() }
         sections.forEach { (tab, image) ->
             item {
                 Row(

@@ -33,6 +33,7 @@ internal data class PlaybackProgress(
     val failed: Boolean,
     val commands: Player.Commands,
     val shuffle: Boolean,
+    val repeat: Int,
     val speed: Float,
 ) {
     val isBook: Boolean
@@ -108,6 +109,7 @@ private fun Player.progress(): PlaybackProgress =
         failed = playerError != null,
         commands = availableCommands,
         shuffle = shuffleModeEnabled,
+        repeat = repeatMode,
         speed = playbackParameters.speed,
     )
 

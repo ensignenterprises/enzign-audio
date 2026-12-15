@@ -2,6 +2,7 @@ package progress
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -76,5 +77,32 @@ func TestRecentsKeepTheNewest(t *testing.T) {
 	again, _, _ := svc.Recents(t.Context(), "p", 1)
 	if !again[0].PlayedAt.Equal(list[0].PlayedAt) {
 		t.Fatalf("older play moved the item: %+v", again[0])
+	}
+}
+
+func TestQueueValidation(t *testing.T) {
+	svc := openService(t)
+	q := apigen.QueueSnapshot{TrackIds: []string{"a", "b"}, PlaybackRate: 1, RepeatMode: apigen.QueueSnapshotRepeatModeOff}
+	for _, mutate := range []func(*apigen.QueueSnapshot){
+		func(v *apigen.QueueSnapshot) { v.Index = -1 },
+		func(v *apigen.QueueSnapshot) { v.PositionMs = -1 },
+		func(v *apigen.QueueSnapshot) { v.TrackIds = make([]string, 501) },
+		func(v *apigen.QueueSnapshot) { v.PlaybackRate = 5 },
+		func(v *apigen.QueueSnapshot) { v.RepeatMode = "invalid" },
+	} {
+		invalid := q
+		mutate(&invalid)
+		if err := svc.saveQueue(t.Context(), "p", invalid); !errors.Is(err, errInvalidQueue) {
+			t.Fatalf("invalid queue: %v", err)
+		}
+	}
+	book := "other"
+	q.BookId = &book
+	if err := svc.saveQueue(t.Context(), "p", q); !errors.Is(err, ErrNotInLibrary) {
+		t.Fatalf("wrong book: %v", err)
+	}
+	book = "book"
+	if err := svc.saveQueue(t.Context(), "p", q); err != nil {
+		t.Fatal(err)
 	}
 }

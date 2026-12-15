@@ -7,6 +7,7 @@ import com.ensignenterprises.audio.api.models.Progress
 import com.ensignenterprises.audio.api.models.ProgressKind
 import com.ensignenterprises.audio.api.models.ProgressList
 import com.ensignenterprises.audio.api.models.ProgressUpdate
+import com.ensignenterprises.audio.api.models.QueueSnapshot
 import com.ensignenterprises.audio.api.models.RecentList
 import com.squareup.moshi.JsonDataException
 import kotlinx.coroutines.runBlocking
@@ -51,6 +52,10 @@ class ProgressSyncTest {
     }
 
     private class FakeApi : ProgressApi {
+        override suspend fun getPlaybackQueue() = error("unused")
+
+        override suspend fun savePlaybackQueue(queueSnapshot: QueueSnapshot) = error("unused")
+
         val saved = mutableListOf<Pair<String, ProgressUpdate>>()
         var failure: Exception? = null
 

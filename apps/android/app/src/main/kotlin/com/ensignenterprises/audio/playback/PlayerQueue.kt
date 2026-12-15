@@ -34,6 +34,7 @@ internal fun PlayerQueue(
             val colors = MaterialTheme.colorScheme
             ListItem(
                 content = { Text(cue.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                trailingContent = { QueueActions(player, progress, cue) },
                 leadingContent = {
                     if (selected) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = colors.primary)
