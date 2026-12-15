@@ -108,13 +108,14 @@ struct FullPlayerView: View {
                     get: { scrubbing ?? Double(playback.positionMs) },
                     set: { scrubbing = $0 }
                 ),
-                in: 0...Double(max(playback.durationMs, 1))
-            ) { editing in
-                if !editing, let target = scrubbing {
-                    playback.seek(to: Int64(target))
-                    scrubbing = nil
+                in: 0...Double(max(playback.durationMs, 1)),
+                onEditingChanged: { editing in
+                    if !editing, let target = scrubbing {
+                        playback.seek(to: Int64(target))
+                        scrubbing = nil
+                    }
                 }
-            }
+            )
             .tint(Theme.gold)
             HStack {
                 Text(elapsedTime(Int64(scrubbing ?? Double(playback.positionMs))))

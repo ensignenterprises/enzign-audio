@@ -50,26 +50,22 @@ public final class RouteSelector: @unchecked Sendable {
             return .success(current)
         }
         if case let .success(route) = pick { return route }
-        let pending: Task<Route, Never> = lock.withLock {
-            if let current { return Task { current } }
-            if let choosing { return choosing }
-            let started = generation
+        // Concurrent first requests share one probe.
+        let (pending, started): (Task<Route, Never>, Int) = lock.withLock {
+            if let choosing { return (choosing, generation) }
             let task = Task { [probeHome] in await probeHome() ? Route.home : Route.away }
             choosing = task
-            Task { await self.finishChoosing(task, generation: started) }
-            return task
+            return (task, generation)
         }
-        return await pending.value
-    }
-
-    private func finishChoosing(_ task: Task<Route, Never>, generation started: Int) async {
-        let route = await task.value
-        lock.withLock {
-            if choosing == task { choosing = nil }
-            if generation == started, current == nil {
-                current = route
-                homeCheckedAt = now()
-            }
+        let route = await pending.value
+        // Record the choice before returning, so a failure the caller reports next applies to it.
+        return lock.withLock {
+            if choosing == pending { choosing = nil }
+            if let current { return current }
+            guard generation == started else { return route }
+            current = route
+            homeCheckedAt = now()
+            return route
         }
     }
 

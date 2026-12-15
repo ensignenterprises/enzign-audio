@@ -1,6 +1,6 @@
 # 0011. Build, sign and test iOS without a Mac
 
-Status: Accepted
+Status: Accepted. The signing environment and TestFlight triggers are superseded by [0018](0018-ios-beta-releases.md).
 Date: 2026-12-10
 
 ## Context

@@ -23,7 +23,8 @@ final class FoldersModel {
 
     func refresh() async {
         do {
-            access = FolderAccess(.success(try await client.listLibraryRoots().ok.body.json))
+            let list = try await client.listLibraryRoots().ok.body.json
+            access = FolderAccess(.success(list))
         } catch {
             access = FolderAccess(.failure(error))
         }

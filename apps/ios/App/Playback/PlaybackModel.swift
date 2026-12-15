@@ -24,7 +24,7 @@ final class PlaybackModel {
     private(set) var rate: Float = 1
     var showPlayer = false
 
-    @ObservationIgnored private let player = AVPlayer()
+    private let player = AVPlayer()
     @ObservationIgnored private var loader: MediaLoader?
     @ObservationIgnored private var connection: DeviceConnection?
     @ObservationIgnored private var positions: PositionLog?
@@ -32,8 +32,8 @@ final class PlaybackModel {
     @ObservationIgnored private var lastSaved = Date.distantPast
     @ObservationIgnored private var observers: [NSKeyValueObservation] = []
     @ObservationIgnored private var itemObserver: NSKeyValueObservation?
-    @ObservationIgnored private let controls = NowPlayingControls()
-    @ObservationIgnored private let audio = AudioSessionEvents()
+    private let controls = NowPlayingControls()
+    private let audio = AudioSessionEvents()
 
     init() {
         player.automaticallyWaitsToMinimizeStalling = true

@@ -51,7 +51,7 @@ final class ListeningTests: XCTestCase {
         let old = Date(timeIntervalSince1970: 100)
         let new = Date(timeIntervalSince1970: 200)
         let local = BookPosition(bookId: "b", partId: "p1", positionMs: 10, updatedAt: new)
-        let server = Progress(
+        let server = ServerProgress(
             kind: .book, id: "b", trackId: "p2", positionMs: 20, playbackRate: 1, hidden: false, updatedAt: old
         )
         XCTAssertEqual(newerPosition(local: local, server: server)?.partId, "p1")

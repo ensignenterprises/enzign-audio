@@ -9,7 +9,7 @@ struct CollectionDetailView: View {
     let entry: ShelfEntry
     @State private var album: LibraryAlbumDetail?
     @State private var book: LibraryBookDetail?
-    @State private var serverPosition: Progress?
+    @State private var serverPosition: ServerProgress?
     @State private var loading = true
     @State private var adding: String?
 

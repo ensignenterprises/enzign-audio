@@ -1,7 +1,8 @@
 import EnzignAPI
 import Foundation
 
-public typealias Progress = Components.Schemas.Progress
+/// Named apart from Foundation.Progress, which apps also see.
+public typealias ServerProgress = Components.Schemas.Progress
 
 /** A spoken position: a part of a book, the offset within it and when it was recorded. */
 public struct BookPosition: Codable, Equatable, Sendable {
@@ -21,7 +22,7 @@ public struct BookPosition: Codable, Equatable, Sendable {
         self.finished = finished
     }
 
-    public init(_ progress: Progress) {
+    public init(_ progress: ServerProgress) {
         self.init(
             bookId: progress.id,
             partId: progress.trackId,
@@ -48,7 +49,7 @@ public struct BookPosition: Codable, Equatable, Sendable {
  * Picks where to resume a book: the newer of this device's and the server's
  * position, or nowhere if the newer one finished the book.
  */
-public func newerPosition(local: BookPosition?, server: Progress?) -> BookPosition? {
+public func newerPosition(local: BookPosition?, server: ServerProgress?) -> BookPosition? {
     let remote = server.map(BookPosition.init)
     let newer: BookPosition? = switch (local, remote) {
     case let (local?, remote?): local.updatedAt > remote.updatedAt ? local : remote

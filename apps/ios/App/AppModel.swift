@@ -12,11 +12,10 @@ final class AppModel {
     private(set) var session: LibrarySession?
     private(set) var pairingError: String?
     private let monitor = NetworkMonitor()
-    private let networking = AppNetworking()
     private let defaults = DefaultsStore()
 
     init() {
-        let networking = networking
+        let networking = AppNetworking()
         pairing = PairingModel(store: KeychainCredentialStore(), redeemer: Redeemer(networking: networking)) { record, revoked in
             DeviceConnection(record: record, networking: networking, unauthorized: revoked)
         }

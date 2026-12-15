@@ -257,7 +257,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         do {
             let reader = try FileHandle(forReadingFrom: file.url)
             defer { try? reader.close() }
-            let length = Int64(try reader.seekToEnd())
+            let length = try Int64(reader.seekToEnd())
             if let info = request.contentInformationRequest {
                 info.contentType = file.contentType
                 info.contentLength = length
