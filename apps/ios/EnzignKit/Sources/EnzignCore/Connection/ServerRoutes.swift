@@ -53,6 +53,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var tunnel: Tunnel?
     private var closed = false
+    private let health = RouteHealthLog()
     public private(set) var selector: RouteSelector!
 
     public init(
@@ -83,11 +84,25 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
             return try await finish(sendVia(first, request, body, operationID), route: first)
         } catch {
             if Task.isCancelled || error is CancellationError { throw error }
+            health.failed(first, failureReason(error))
             selector.failed(first)
             let retry = await selector.select()
             guard retry != first, request.method == .get || request.method == .head else { throw error }
-            return try await finish(sendVia(retry, request, nil, operationID), route: retry)
+            do {
+                return try await finish(sendVia(retry, request, nil, operationID), route: retry)
+            } catch {
+                if !Task.isCancelled, !(error is CancellationError) { health.failed(retry, failureReason(error)) }
+                throw error
+            }
         }
+    }
+
+    /** Which routes this pairing has, which one is in use and how each has fared. */
+    public var status: ConnectionStatus {
+        ConnectionStatus(
+            hasHome: home != nil, hasAway: away != nil, route: selector.chosen,
+            home: health[.home], away: health[.away]
+        )
     }
 
     /** A media request for [path] on [route], such as a track's mediaUrl with a formats query. */
@@ -107,7 +122,11 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
 
     /** Reports a media response, so failures and revocations count as for API calls. */
     public func mediaFinished(route: Route, status: Int?) {
-        guard let status else { return selector.failed(route) }
+        guard let status else {
+            health.failed(route, "media request failed")
+            return selector.failed(route)
+        }
+        record(route, status: status)
         if route == .away, status == 502 { selector.failed(route) }
         if status == 401 { unauthorized() }
     }
@@ -144,9 +163,18 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
 
     private func finish(_ result: (HTTPResponse, HTTPBody?), route: Route) -> (HTTPResponse, HTTPBody?) {
         // The bridge answers 502 when the tunnel can't reach the server.
+        record(route, status: result.0.status.code)
         if route == .away, result.0.status.code == 502 { selector.failed(route) }
         if result.0.status.code == 401 { unauthorized() }
         return result
+    }
+
+    private func record(_ route: Route, status: Int) {
+        if route == .away, status == 502 {
+            health.failed(route, "the tunnel could not reach the server")
+        } else {
+            health.worked(route)
+        }
     }
 
     private func openTunnel() throws -> Tunnel {
@@ -167,8 +195,10 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
         do {
             // Any answer from the pinned server means home is reachable.
             _ = try await probe.send(request, body: nil, baseURL: home.apiBase, operationID: "getHealth")
+            health.worked(.home)
             return true
         } catch {
+            health.failed(.home, "home did not answer: " + failureReason(error))
             return false
         }
     }

@@ -56,6 +56,7 @@ Android (Linux runners only):
 - [x] Local UTF-8 bookshelf, animated preview, chapter reader and saved positions
 - [x] First-run library folder setup and Library folders settings for admins
 - [x] First-run welcome page: connect, read books on the phone, install link
+- [ ] Connection status screen like iOS More › Connection: route in use, last failure per route
 - [ ] Samsung proof on home Wi-Fi: QR pairing, browsing, play and seek, lock screen, relaunch and battery
 - [ ] Emulator tests in CI on Linux
 

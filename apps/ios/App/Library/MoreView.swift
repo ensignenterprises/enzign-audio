@@ -27,6 +27,7 @@ struct MoreView: View {
                 }
                 NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }
             }
+            ConnectionStatusView(routes: session.connection.routes)
             Section {
                 Button(role: .destructive) { confirmForget = true } label: {
                     Label("Pair again", systemImage: "rectangle.portrait.and.arrow.right")

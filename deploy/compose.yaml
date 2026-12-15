@@ -6,7 +6,11 @@ name: enzign-archive
 services:
   server:
     image: ${IMAGE:-enzign-archive:local}
-    restart: unless-stopped
+    # always, not unless-stopped: a NAS that stops its containers while
+    # shutting down would otherwise leave the server down after it boots.
+    # deploy/nas-update.sh also starts it once the folders and address it
+    # needs exist, since Docker does not retry a start that failed at boot.
+    restart: always
     user: "${APP_UID:?set APP_UID in .env}:${APP_GID:?set APP_GID in .env}"
     init: true
     read_only: true
