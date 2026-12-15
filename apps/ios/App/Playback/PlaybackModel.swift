@@ -30,6 +30,8 @@ final class PlaybackModel {
     @ObservationIgnored private var positions: PositionLog?
     @ObservationIgnored private var pendingStartMs: Int64 = 0
     @ObservationIgnored private var lastSaved = Date.distantPast
+    /** Set when a book plays to its end, so later saves don't mark it unfinished. */
+    @ObservationIgnored private var bookFinished = false
     @ObservationIgnored private var observers: [NSKeyValueObservation] = []
     @ObservationIgnored private var itemObserver: NSKeyValueObservation?
     private let controls = NowPlayingControls()
@@ -106,6 +108,7 @@ final class PlaybackModel {
     }
 
     func pause() {
+        audio.cancelResume()
         player.pause()
         savePosition(force: true)
     }
@@ -139,6 +142,7 @@ final class PlaybackModel {
     }
 
     func seek(to milliseconds: Int64) {
+        bookFinished = false
         let target = max(0, min(milliseconds, durationMs > 0 ? durationMs : milliseconds))
         positionMs = target
         player.seek(to: CMTime(value: target, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -189,6 +193,7 @@ final class PlaybackModel {
             return
         }
         failed = false
+        bookFinished = false
         positionMs = milliseconds
         durationMs = item.durationMs
         pendingStartMs = milliseconds
@@ -241,6 +246,7 @@ final class PlaybackModel {
             resume()
         } else {
             savePosition(force: true, finished: true)
+            bookFinished = true
             isPlaying = false
             player.pause()
         }
@@ -248,7 +254,7 @@ final class PlaybackModel {
 
     /** Saves the book position every few seconds while playing, and at once on changes. */
     private func savePosition(force: Bool, finished: Bool = false) {
-        guard let item = queue?.item, let book = item.bookId, let positions else { return }
+        guard let item = queue?.item, let book = item.bookId, let positions, finished || !bookFinished else { return }
         guard force || Date().timeIntervalSince(lastSaved) >= 5 else { return }
         lastSaved = Date()
         positions.save(BookPosition(

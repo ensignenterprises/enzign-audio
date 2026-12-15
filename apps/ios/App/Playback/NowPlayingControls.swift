@@ -93,18 +93,30 @@ final class NowPlayingControls {
 /** Pauses and resumes around calls and alarms, and pauses when headphones are unplugged. */
 @MainActor
 final class AudioSessionEvents {
+    /** Whether playback was going when an interruption began, so only that playback resumes. */
+    private var resumeAfterInterruption = false
+
+    func cancelResume() {
+        resumeAfterInterruption = false
+    }
+
     func start(_ playback: PlaybackModel) {
         let center = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) {
-            [weak playback] note in
+            [weak self, weak playback] note in
             let info = note.userInfo
             MainActor.assumeIsolated {
-                guard let raw = info?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                      AVAudioSession.InterruptionType(rawValue: raw) == .ended,
+                guard let self, let raw = info?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+                if AVAudioSession.InterruptionType(rawValue: raw) == .began {
+                    self.resumeAfterInterruption = playback?.isPlaying ?? false
+                    return
+                }
+                guard self.resumeAfterInterruption,
                       let options = info?[AVAudioSessionInterruptionOptionKey] as? UInt,
                       AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume)
                 else { return }
+                self.resumeAfterInterruption = false
                 playback?.resume()
             }
         }

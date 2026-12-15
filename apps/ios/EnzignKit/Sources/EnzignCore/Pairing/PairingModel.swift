@@ -121,14 +121,15 @@ public final class PairingModel {
     }
 
     private func adopt(_ record: PairingRecord) {
-        var made: DeviceConnection?
+        // Weak: the connection's routes hold this closure, so a strong reference would keep it alive.
+        let made = WeakConnection()
         let connection = connect(record) { [weak self] in
             Task { @MainActor in
-                guard let self, let made, self.current === made else { return }
-                self.lose(made, reason: .revoked)
+                guard let self, let revoked = made.value, self.current === revoked else { return }
+                self.lose(revoked, reason: .revoked)
             }
         }
-        made = connection
+        made.value = connection
         guard let pending = record.pending else {
             state = .connected(connection)
             return
@@ -145,12 +146,13 @@ public final class PairingModel {
     private func awaitApproval(_ connection: DeviceConnection, since: Date) async {
         var pause = approvalPoll
         while isWaiting(for: connection), !Task.isCancelled {
-            if now().timeIntervalSince(since) >= Self.pendingLifetime {
+            // Ask first: a device approved while the app was closed must not expire unasked.
+            let approved = (try? await connection.client.getHealth().ok) != nil
+            guard isWaiting(for: connection) else { return }
+            if !approved, now().timeIntervalSince(since) >= Self.pendingLifetime {
                 lose(connection, reason: .notApproved)
                 return
             }
-            let approved = (try? await connection.client.getHealth().ok) != nil
-            guard isWaiting(for: connection) else { return }
             if approved {
                 // The server holds the approval; a failed save only means asking again after a restart.
                 try? store.write(connection.record.approving())
@@ -193,4 +195,9 @@ public final class PairingModel {
         .cancelled, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
         .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot,
     ]
+}
+
+/** Lets the revocation callback refer to its own connection without keeping it alive. */
+private final class WeakConnection: @unchecked Sendable {
+    weak var value: DeviceConnection?
 }

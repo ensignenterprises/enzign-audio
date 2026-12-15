@@ -24,13 +24,20 @@ struct TailcatTunnels: Tunnels {
         guard let bridge = TransportStart(address, deviceKey, &error), error == nil else {
             throw URLError(.cannotConnectToHost, userInfo: [NSUnderlyingErrorKey: error as Any])
         }
-        guard let base = URL(string: bridge.baseURL()), base.scheme == "http", base.host == "127.0.0.1",
-              base.path.hasSuffix("/")
-        else {
+        guard let base = Self.bridgeURL(bridge.baseURL()) else {
             try? bridge.close()
             throw BridgeError(message: "unexpected bridge address")
         }
         return Bridge(bridge: bridge, baseURL: base)
+    }
+
+    /** The bridge's base URL if it is a loopback HTTP origin with a path ending in a slash. */
+    static func bridgeURL(_ text: String) -> URL? {
+        // URL.path drops a trailing slash, so check the raw text.
+        guard let url = URL(string: text), url.scheme == "http", url.host == "127.0.0.1",
+              url.query == nil, url.fragment == nil, text.hasSuffix("/")
+        else { return nil }
+        return url
     }
 
     private final class Bridge: Tunnel, @unchecked Sendable {

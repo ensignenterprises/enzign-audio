@@ -96,6 +96,51 @@ final class PairingModelTests: XCTestCase {
         XCTAssertEqual(store.record?.approved, true)
     }
 
+    func testRestoredDeviceApprovedLongAgoConnects() async throws {
+        let networking = FakeNetworking()
+        let store = MemoryStore()
+        store.record = try PairingRecord(
+            remote: RemoteConnection(address: "server", deviceKey: "key"),
+            pending: PendingApproval(fingerprint: "AB12", since: Date(timeIntervalSinceNow: -3 * 24 * 60 * 60))
+        )
+        let pairing = model(store: store, networking: networking)
+        pairing.restore()
+        for _ in 0..<200 where pairing.connection == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertNotNil(pairing.connection)
+        XCTAssertEqual(store.record?.approved, true)
+    }
+
+    func testExpiredPendingDeviceIsDropped() async throws {
+        let networking = FakeNetworking()
+        networking.loopback.respond = { _ in throw NetworkDown() }
+        let store = MemoryStore()
+        store.record = try PairingRecord(
+            remote: RemoteConnection(address: "server", deviceKey: "key"),
+            pending: PendingApproval(fingerprint: "AB12", since: Date(timeIntervalSinceNow: -3 * 24 * 60 * 60))
+        )
+        let pairing = model(store: store, networking: networking)
+        pairing.restore()
+        for _ in 0..<200 {
+            if case .unpaired = pairing.state { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        guard case .unpaired(.notApproved) = pairing.state else { return XCTFail("\(pairing.state)") }
+        XCTAssertNil(store.record)
+    }
+
+    func testForgottenConnectionIsReleased() throws {
+        let store = MemoryStore()
+        store.record = try PairingRecord(lan: homeLAN())
+        let pairing = model(store: store)
+        pairing.restore()
+        weak var released = pairing.connection
+        XCTAssertNotNil(released)
+        try pairing.forget()
+        XCTAssertNil(released)
+    }
+
     func testRevocationUnpairs() async throws {
         let networking = FakeNetworking()
         networking.home.respond = { _ in (401, "{}") }

@@ -32,6 +32,8 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         let retried: Bool
         var task: URLSessionDataTask?
         var skip: Int64 = 0
+        /** Bytes still owed to a bounded data request; nil when it wants everything to the end. */
+        var remaining: Int64?
         var delivered = false
         var transcode: TranscodeFile?
 
@@ -103,7 +105,8 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     }
 
     func resourceLoader(_: AVAssetResourceLoader, didCancel loadingRequest: AVAssetResourceLoadingRequest) {
-        for (key, load) in loads where load.request === loadingRequest {
+        // A transcode keeps downloading for the requests that follow; only plain range loads stop.
+        for (key, load) in loads where load.request === loadingRequest && load.transcode == nil {
             load.task?.cancel()
             loads[key] = nil
         }
@@ -142,6 +145,9 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         let task = session.dataTask(with: urlRequest)
         let load = Load(request: request, path: path, route: route, retried: retried)
         load.task = task
+        if let data = request.dataRequest, !data.requestsAllDataToEndOfResource {
+            load.remaining = Int64(data.requestedLength)
+        }
         loads[ObjectIdentifier(task)] = load
         task.resume()
     }
@@ -211,7 +217,17 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
             chunk = chunk.dropFirst(Int(dropped))
             load.skip -= dropped
         }
+        if let remaining = load.remaining, Int64(chunk.count) > remaining {
+            chunk = chunk.prefix(Int(remaining))
+        }
         if !chunk.isEmpty { load.request.dataRequest?.respond(with: chunk) }
+        load.remaining = load.remaining.map { $0 - Int64(chunk.count) }
+        // A server that ignored the range keeps sending; stop once the request has its bytes.
+        if load.remaining == 0 {
+            loads[ObjectIdentifier(dataTask)] = nil
+            dataTask.cancel()
+            load.request.finishLoading()
+        }
     }
 
     func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -221,14 +237,16 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
             file.complete = error == nil
             file.failed = error
             if error != nil { transcodes[load.path] = nil }
-            for request in [load.request] + file.waiting {
+            for request in [load.request] + file.waiting where !request.isCancelled && !request.isFinished {
                 if let error { request.finishLoading(with: error) } else { serve(request, from: file) }
             }
             file.waiting = []
             return
         }
         guard let error else { return load.request.finishLoading() }
-        if (error as? URLError)?.code == .cancelled { return }
+        // Loads AVFoundation cancelled were removed above, so this failure is real, including a
+        // refused TLS pin, which URLSession reports as cancelled.
+        guard !load.request.isCancelled else { return }
         routes.mediaFinished(route: load.route, status: nil)
         // Retry once on whichever route the selector now picks, unless bytes already went out.
         if !load.retried, !load.delivered {

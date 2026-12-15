@@ -40,3 +40,16 @@ final class AppTests: XCTestCase {
         XCTAssertNil(try store.read())
     }
 }
+
+final class TunnelTests: XCTestCase {
+    func testAcceptsBridgeBaseWithSecretPrefix() {
+        let url = TailcatTunnels.bridgeURL("http://127.0.0.1:53412/b3Jq8xK2mVt9pL0aQwErTyUiOp1234567890abcdEFG/")
+        XCTAssertNotNil(url)
+    }
+
+    func testRejectsOtherBridgeAddresses() {
+        XCTAssertNil(TailcatTunnels.bridgeURL("http://127.0.0.1:53412/secret"))
+        XCTAssertNil(TailcatTunnels.bridgeURL("https://127.0.0.1:53412/secret/"))
+        XCTAssertNil(TailcatTunnels.bridgeURL("http://example.com:53412/secret/"))
+    }
+}

@@ -50,7 +50,7 @@ jobs:
             echo "IOS_MARKETING_VERSION=$version" >> "$GITHUB_ENV"
           fi
 
-      - name: Write the API key
+      - name: Check the signing secrets
         env:
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -60,11 +60,6 @@ jobs:
           for name in ASC_PRIVATE_KEY ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do
             [ -n "${!name}" ] || { echo "::error::$name is not set in the ios-beta environment"; exit 1; }
           done
-          # RUNNER_TEMP is outside the checkout and is wiped after the job.
-          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          (umask 077; printf '%s\n' "$ASC_PRIVATE_KEY" > "$key")
-          grep -q 'BEGIN PRIVATE KEY' "$key" || { echo "::error::ASC_PRIVATE_KEY is not the .p8 file's text"; exit 1; }
-          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
 
       - name: Build the tailcat bridge for iOS
         run: tools/build-transport.sh out/ios/Transport.xcframework
@@ -91,11 +86,17 @@ jobs:
 
       - name: Sign and upload to TestFlight
         env:
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
+          # The key exists only for this step, after every build step has run.
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$ASC_PRIVATE_KEY" > "$key")
+          grep -q 'BEGIN PRIVATE KEY' "$key" || { echo "::error::ASC_PRIVATE_KEY is not the .p8 file's text"; exit 1; }
           options="$RUNNER_TEMP/ExportOptions.plist"
           cat > "$options" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -116,7 +117,7 @@ jobs:
             -exportOptionsPlist "$options" \
             -exportPath out/ios/export \
             -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyPath "$key" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             | tee out/ios/export.log | grep -E '(error|EXPORT|Upload|upload)' || true
