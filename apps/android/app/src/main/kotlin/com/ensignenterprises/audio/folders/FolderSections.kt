@@ -103,6 +103,7 @@ private fun FolderNoticeText(notice: FolderNotice) {
     val text =
         when (notice) {
             FolderNotice.ScanStarted -> stringResource(R.string.scan_started)
+            FolderNotice.FullUnavailable -> stringResource(R.string.full_scan_unavailable)
             FolderNotice.SavedScanNotStarted -> stringResource(R.string.folder_saved_scan_failed)
             FolderNotice.Failed -> stringResource(R.string.folder_change_failed)
             is FolderNotice.Server -> notice.detail

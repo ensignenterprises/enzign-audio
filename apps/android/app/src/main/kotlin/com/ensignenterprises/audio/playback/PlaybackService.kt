@@ -97,6 +97,7 @@ class PlaybackService : MediaSessionService() {
         positions = preferences?.let(::BookPositions)
         positions?.let(engine::addListener)
         engine.addListener(LibraryClaim(audible))
+        engine.addListener(TrackLevel(engine))
         if (paired != null) {
             engine.addListener(
                 NextTrackHint { id ->

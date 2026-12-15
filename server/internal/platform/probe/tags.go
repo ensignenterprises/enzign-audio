@@ -10,6 +10,7 @@ import (
 // Tags holds common metadata independent of the file format. Missing or
 // invalid numbers are zero, and missing text is empty.
 type Tags struct {
+	GainDB      *float64 `json:",omitempty"`
 	Title       string
 	Artist      string
 	Album       string

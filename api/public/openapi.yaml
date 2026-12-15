@@ -1568,6 +1568,10 @@ components:
         skipped:
           description: Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
           $ref: "#/components/schemas/LibraryCount"
+        full: {type: boolean, description: Whether this scan rechecks unchanged files and measures untagged music.}
+        levelledTracks:
+          description: Music tracks indexed with an available gain during this scan.
+          $ref: "#/components/schemas/LibraryCount"
         discovered:
           description: Audio file candidates found during the directory walk.
           $ref: "#/components/schemas/LibraryCount"
@@ -1716,6 +1720,12 @@ components:
           description: Title of the album or book. Set where tracks are listed outside it, as in favorites.
         albumId: {type: string, description: Set with collection for music.}
         bookId: {type: string, description: Set with collection for spoken audio.}
+        gainDb:
+          type: number
+          format: double
+          minimum: -24
+          maximum: 0
+          description: Music playback attenuation in dB for loudness levelling. Absent when unavailable.
     LibraryChapter:
       type: object
       required: [title, startMs, endMs]

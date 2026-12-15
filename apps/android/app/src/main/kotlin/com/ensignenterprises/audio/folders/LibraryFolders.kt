@@ -22,6 +22,8 @@ import kotlinx.coroutines.launch
 internal sealed interface FolderNotice {
     data object ScanStarted : FolderNotice
 
+    data object FullUnavailable : FolderNotice
+
     /** The folder was saved, but the scan to index it did not start. */
     data object SavedScanNotStarted : FolderNotice
 
@@ -50,6 +52,8 @@ internal class LibraryFolders(
     private val scope: CoroutineScope,
 ) {
     var access by mutableStateOf<FolderAccess>(FolderAccess.Loading)
+        private set
+    var latestScan by mutableStateOf<LibraryScan?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -96,12 +100,23 @@ internal class LibraryFolders(
 
     fun rescan() = change { Outcome(FolderNotice.ScanStarted, api.startLibraryScan()) }
 
+    fun measureMusic() =
+        change {
+            val scan = api.startLibraryScan(full = true)
+            val message = if (scan.full == true) FolderNotice.ScanStarted else FolderNotice.FullUnavailable
+            Outcome(message, scan)
+        }
+
     /** Reloads shelves once the scan has finished, so they show what it found. */
     private suspend fun awaitScan(started: LibraryScan) {
         var scan = started
+        latestScan = started
         while (scan.state == LibraryScan.State.running) {
             delay(SCAN_POLL_MS)
-            scan = folderRequest { api.getLibraryScan(scan.id) }.getOrNull() ?: return
+            val result = folderRequest { api.getLibraryScan(scan.id) }
+            if (latestScan?.id != started.id) return
+            latestScan = result.getOrNull()
+            scan = latestScan ?: return
         }
         changes++
     }

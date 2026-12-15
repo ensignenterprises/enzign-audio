@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 )
 
@@ -121,7 +122,7 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64,
 		return err
 	}
 	changes := make([]fileChange, 0, len(batch))
-	var added, updated, unchanged, skipped int
+	var added, updated, unchanged, skipped, levelled int
 	for _, result := range results {
 		file := result.file
 		old := prior[file.path]
@@ -146,6 +147,9 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64,
 				added++
 			}
 			changes = append(changes, fileChange{file: file})
+			if file.Tags.GainDB != nil {
+				levelled++
+			}
 		}
 	}
 	if !r.sameRoot() {
@@ -162,6 +166,10 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64,
 	scan.Updated += updated
 	scan.Unchanged += unchanged
 	scan.Skipped += skipped
+	if scan.LevelledTracks != nil {
+		count := *scan.LevelledTracks + levelled
+		scan.LevelledTracks = &count
+	}
 	s.publishScan(*scan)
 	return nil
 }
@@ -175,7 +183,7 @@ func (s *Service) probeBatch(ctx context.Context, r *rootScan, batch []candidate
 			break
 		}
 		workers.Go(func() error {
-			result, err := s.probePath(ctx, r.dir, entry, prior[entry.path], full)
+			result, err := s.probePath(ctx, r, entry, prior[entry.path], full)
 			results[i] = result
 			return err
 		})
@@ -185,7 +193,12 @@ func (s *Service) probeBatch(ctx context.Context, r *rootScan, batch []candidate
 
 const errAudioChanged serviceError = "audio input changed during scan"
 
-func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, old catalogFile, full bool) (probeOutcome, error) {
+type musicAnalyser interface {
+	MusicGain(context.Context, *os.File, probe.Result) *float64
+}
+
+func (s *Service) probePath(ctx context.Context, root *rootScan, entry candidate, old catalogFile, full bool) (probeOutcome, error) {
+	dir := root.dir
 	if err := ctx.Err(); err != nil {
 		return probeOutcome{}, err
 	}
@@ -213,8 +226,9 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 	if err != nil {
 		return probeOutcome{}, err
 	}
-	if !full && old.id != "" && !old.invalid && !old.reprobe && old.identity != "" &&
-		file.fileStamp == old.fileStamp && file.identity == old.identity {
+	same := old.id != "" && !old.invalid && !old.reprobe && old.identity != "" &&
+		file.fileStamp == old.fileStamp && file.identity == old.identity
+	if !full && same {
 		return probeOutcome{file: file, unchanged: true}, nil
 	}
 	file.Result, err = s.prober.ProbeFile(ctx, opened)
@@ -224,6 +238,23 @@ func (s *Service) probePath(ctx context.Context, dir *os.Root, entry candidate, 
 	}
 	if err != nil && !invalid {
 		return probeOutcome{}, err
+	}
+	if analyser, ok := s.prober.(musicAnalyser); ok && !invalid && root.Kind == config.Music {
+		if same && old.gainDB != nil {
+			file.Tags.GainDB = old.gainDB
+		} else {
+			// Keep at most one song decoding alongside playback and metadata probes.
+			select {
+			case s.analysis <- struct{}{}:
+				file.Tags.GainDB = analyser.MusicGain(ctx, opened, file.Result)
+				<-s.analysis
+			case <-ctx.Done():
+				return probeOutcome{}, ctx.Err()
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return probeOutcome{}, err
+		}
 	}
 	after, err := dir.Lstat(nativePath)
 	if err != nil || !sameFile(current, after) {

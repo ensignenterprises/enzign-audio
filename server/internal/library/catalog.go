@@ -33,6 +33,7 @@ type indexedFile struct {
 type catalogFile struct {
 	path, id, identity string
 	fileStamp
+	gainDB  *float64
 	invalid bool
 	reprobe bool // set when grouping rules change; the next scan re-reads the file
 }
