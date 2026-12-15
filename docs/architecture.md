@@ -467,6 +467,21 @@ headers without starting FFmpeg. GET and HEAD accept an omitted or zero
 `Content-Length`. A nonzero length or any `Transfer-Encoding` returns 400
 and closes the HTTP/1.x connection after the response.
 
+Android shelves, collection details and the player request local artwork
+from `GET /api/v1/library/covers/{kind}/{itemId}` by album, book or track ID.
+For a collection the server chooses the first track with embedded art in
+playback order, or the first track if none has art. It tries the embedded
+picture on that file, then looks beside it for cover, folder or front images
+in JPEG or PNG format. The catalog's `hasCover` still describes embedded art.
+The server verifies the audio file before serving either type of cover.
+After retagging an audio file, rescan to refresh its identity. The server
+processes one cover at a time, rejects images over 12 MiB or 12 million
+pixels, removes metadata
+and sends JPEGs up to 768 pixels on the longest edge. Android keeps a 16 MiB
+memory cache for the connected library and draws a tile when art is missing.
+It remembers up to 512 missing covers for a minute. Connection failures can
+retry on the next load.
+
 On Android, selecting a track queues its album in order at that track.
 Selecting an audiobook part queues the book. The full player offers a queue,
 chapter seeks, spoken playback speed and skip controls. Music can repeat one

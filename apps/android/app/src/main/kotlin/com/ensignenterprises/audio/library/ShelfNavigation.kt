@@ -111,9 +111,8 @@ internal fun HomeShelf(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     Cover(
-                        recent.title,
+                        recent,
                         Modifier.width(106.dp).aspectRatio(if (recent.book) BOOK_RATIO else 1f),
-                        recent.book,
                     )
                     Column {
                         Text(

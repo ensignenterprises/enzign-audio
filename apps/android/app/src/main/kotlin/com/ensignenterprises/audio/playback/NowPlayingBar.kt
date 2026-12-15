@@ -58,7 +58,7 @@ internal fun NowPlayingBar(player: Player) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Cover(progress.coverTitle, Modifier.size(44.dp), book = progress.isBook)
+                PlaybackCover(progress, Modifier.size(44.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (progress.isBook) progress.coverTitle else progress.title,
@@ -111,4 +111,12 @@ internal fun PlaybackError(modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+@Composable
+internal fun PlaybackCover(
+    progress: PlaybackProgress,
+    modifier: Modifier,
+) {
+    Cover(progress.coverTitle, modifier, book = progress.isBook, itemKey = progress.artworkKey)
 }

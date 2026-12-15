@@ -82,6 +82,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/folders`.
     /// - Remark: Generated from `#/paths//library/folders/get(browseServerFolders)`.
     func browseServerFolders(_ input: Operations.BrowseServerFolders.Input) async throws -> Operations.BrowseServerFolders.Output
+    /// Load local album, audiobook or track artwork
+    ///
+    /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
+    /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
+    func getLibraryCover(_ input: Operations.GetLibraryCover.Input) async throws -> Operations.GetLibraryCover.Output
     /// List albums in title order
     ///
     /// - Remark: HTTP `GET /library/albums`.
@@ -480,6 +485,19 @@ extension APIProtocol {
     ) async throws -> Operations.BrowseServerFolders.Output {
         try await browseServerFolders(Operations.BrowseServerFolders.Input(
             query: query,
+            headers: headers
+        ))
+    }
+    /// Load local album, audiobook or track artwork
+    ///
+    /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
+    /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
+    public func getLibraryCover(
+        path: Operations.GetLibraryCover.Input.Path,
+        headers: Operations.GetLibraryCover.Input.Headers = .init()
+    ) async throws -> Operations.GetLibraryCover.Output {
+        try await getLibraryCover(Operations.GetLibraryCover.Input(
+            path: path,
             headers: headers
         ))
     }

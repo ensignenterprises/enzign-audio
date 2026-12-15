@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.library
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,23 +15,39 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
 import kotlin.random.Random
 
-// Draw from the title alone. The API advertises embedded art but has no cover URL.
+@Composable
+internal fun Cover(
+    entry: ShelfEntry,
+    modifier: Modifier,
+) {
+    Cover(entry.title, modifier, entry.book, entry.key)
+}
+
+// Keep the title-based tile while loading and when artwork is unavailable.
 @Suppress("MagicNumber")
 @Composable
 internal fun Cover(
     title: String,
     modifier: Modifier = Modifier,
     book: Boolean = false,
+    itemKey: String? = null,
 ) {
+    val artwork = libraryImage(itemKey)
+    val shape = RoundedCornerShape(if (book) 4.dp else 10.dp)
+    if (artwork != null) {
+        Image(artwork, null, modifier.clip(shape), contentScale = ContentScale.Crop)
+        return
+    }
     val seed = title.hashCode()
     val colors = listOf(0xFFE66540, 0xFF194559, 0xFF34442F, 0xFF633749, 0xFF28405D, 0xFFAC5534)
     val pattern = (seed ushr 4) and 7
     val sky = Color(colors[pattern % colors.size])
-    Box(modifier.clip(RoundedCornerShape(if (book) 4.dp else 10.dp)).background(sky)) {
+    Box(modifier.clip(shape).background(sky)) {
         Canvas(Modifier.matchParentSize()) {
             val rng = Random(seed)
             val sun = Color(0xFFFFDF9D)

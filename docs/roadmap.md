@@ -109,7 +109,9 @@ Before the switch:
 - [ ] iOS and desktop: repeat, queue editing, sleep timer and saved queue handoff
 - [ ] Android: save queues longer than 500 items
 - [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
-- [ ] Real cover art, loudness levelling
+- [x] Embedded and sidecar cover art on the server and Android
+- [ ] Display local cover art on iOS and desktop
+- [ ] Loudness levelling
 - [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
 - [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)

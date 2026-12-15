@@ -4,6 +4,7 @@ import com.ensignenterprises.audio.api.infrastructure.CollectionFormats.*
 import retrofit2.http.*
 import retrofit2.Response
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import com.squareup.moshi.Json
 
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
@@ -86,6 +87,33 @@ interface LibraryApi {
      */
     @GET("library/books/{bookId}")
     suspend fun getLibraryBook(@Path("bookId") bookId: kotlin.String): LibraryBookDetail
+
+
+    /**
+    * enum for parameter kind
+    */
+    enum class KindGetLibraryCover(val value: kotlin.String) {
+        @Json(name = "album") album("album"),
+        @Json(name = "book") book("book"),
+        @Json(name = "track") track("track")
+    }
+
+    /**
+     * GET library/covers/{kind}/{itemId}
+     * Load local album, audiobook or track artwork
+     *
+     * Responses:
+     *  - 200: A JPEG thumbnail up to 768 pixels on the longest edge, with metadata removed.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 404: RFC 9457 problem details.
+     *  - 500: RFC 9457 problem details.
+     *
+     * @param kind
+     * @param itemId
+     * @return [ResponseBody]
+     */
+    @GET("library/covers/{kind}/{itemId}")
+    suspend fun getLibraryCover(@Path("kind") kind: kotlin.String, @Path("itemId") itemId: kotlin.String): ResponseBody
 
     /**
      * GET library/scans/{scanId}

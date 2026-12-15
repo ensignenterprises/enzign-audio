@@ -92,7 +92,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
-		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL),
+		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL, cfg.FFmpeg),
 		ListeningHandlers: progress.NewHandlers(progress.New(database, progressItems{catalog}), trackURL),
 		PlaylistHandlers:  playlists.NewHandlers(playlists.New(database, playlistTracks{catalog}), trackURL),
 		DeviceHandlers:    remote.NewHandlers(devices),

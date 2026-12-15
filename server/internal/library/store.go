@@ -440,3 +440,26 @@ func (s store) trackOrder(ctx context.Context) (albums, books map[string][]strin
 	}
 	return albums, books, err
 }
+
+// Prefer the first embedded cover in playback order. If there is none,
+// the first track identifies the folder for the collection's sidecar.
+func (s store) coverSource(ctx context.Context, kind apigen.GetLibraryCoverParamsKind, id string) (coverSource, error) {
+	var source coverSource
+	column := ""
+	switch kind {
+	case apigen.GetLibraryCoverParamsKindAlbum:
+		column = "album_id"
+	case apigen.GetLibraryCoverParamsKindBook:
+		column = "book_id"
+	case apigen.GetLibraryCoverParamsKindTrack:
+		column = "id"
+	default:
+		return source, errNotFound
+	}
+	query := `SELECT id, has_cover FROM library_tracks WHERE invalid_media = 0 AND ` + column + ` = ? ORDER BY has_cover DESC, ` + partOrder + ` LIMIT 1`
+	err := s.db.QueryRowContext(ctx, query, id).Scan(&source.id, &source.embedded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return source, errNotFound
+	}
+	return source, err
+}

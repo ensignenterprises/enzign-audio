@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ensignenterprises.audio.applemusic.AppleMusicScreen
 import com.ensignenterprises.audio.applemusic.AppleMusicServices
 import com.ensignenterprises.audio.library.LibraryScreen
+import com.ensignenterprises.audio.library.WithLibraryArtwork
 import com.ensignenterprises.audio.pairing.ApprovalScreen
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingPanel
@@ -143,12 +144,14 @@ private fun ConnectedContent(
         is PairingState.Connected ->
             key(state.connection) {
                 val progress by actions.progress.collectAsStateWithLifecycle()
-                LibraryScreen(
-                    state.connection,
-                    onForget = { actions.forget(state.connection) },
-                    forgetFailed = progress.forgetFailed,
-                    streaming = streaming,
-                )
+                WithLibraryArtwork(state.connection.library) {
+                    LibraryScreen(
+                        state.connection,
+                        onForget = { actions.forget(state.connection) },
+                        forgetFailed = progress.forgetFailed,
+                        streaming = streaming,
+                    )
+                }
             }
     }
 }

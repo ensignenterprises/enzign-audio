@@ -155,6 +155,27 @@ func (e QueueSnapshotRepeatMode) Valid() bool {
 	}
 }
 
+// Defines values for GetLibraryCoverParamsKind.
+const (
+	GetLibraryCoverParamsKindAlbum GetLibraryCoverParamsKind = "album"
+	GetLibraryCoverParamsKindBook  GetLibraryCoverParamsKind = "book"
+	GetLibraryCoverParamsKindTrack GetLibraryCoverParamsKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the GetLibraryCoverParamsKind enum.
+func (e GetLibraryCoverParamsKind) Valid() bool {
+	switch e {
+	case GetLibraryCoverParamsKindAlbum:
+		return true
+	case GetLibraryCoverParamsKindBook:
+		return true
+	case GetLibraryCoverParamsKindTrack:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListProgressParamsState.
 const (
 	ListProgressParamsStateAll      ListProgressParamsState = "all"
@@ -828,6 +849,9 @@ type ListLibraryBooksParams struct {
 	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetLibraryCoverParamsKind defines parameters for GetLibraryCover.
+type GetLibraryCoverParamsKind string
+
 // BrowseServerFoldersParams defines parameters for BrowseServerFolders.
 type BrowseServerFoldersParams struct {
 	// Path Absolute folder path on the server, as returned by this operation.
@@ -966,6 +990,9 @@ type ServerInterface interface {
 	// GetLibraryBook Get a book and its ordered parts
 	// (GET /library/books/{bookId})
 	GetLibraryBook(w http.ResponseWriter, r *http.Request, bookId string)
+	// GetLibraryCover Load local album, audiobook or track artwork
+	// (GET /library/covers/{kind}/{itemId})
+	GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string)
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(w http.ResponseWriter, r *http.Request, params BrowseServerFoldersParams)
@@ -1357,6 +1384,41 @@ func (siw *ServerInterfaceWrapper) GetLibraryBook(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLibraryBook(w, r, bookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLibraryCover operation middleware
+func (siw *ServerInterfaceWrapper) GetLibraryCover(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind GetLibraryCoverParamsKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLibraryCover(w, r, kind, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2541,6 +2603,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/roots", wrapper.AddLibraryRoot)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/library/roots/{rootId}", wrapper.RemoveLibraryRoot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/folders", wrapper.BrowseServerFolders)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/covers/{kind}/{itemId}", wrapper.GetLibraryCover)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums", wrapper.ListLibraryAlbums)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums/{albumId}", wrapper.GetLibraryAlbum)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/artists", wrapper.ListLibraryArtists)
@@ -3400,6 +3463,90 @@ func (response GetLibraryBook404ApplicationProblemPlusJSONResponse) VisitGetLibr
 type GetLibraryBook500ApplicationProblemPlusJSONResponse Problem
 
 func (response GetLibraryBook500ApplicationProblemPlusJSONResponse) VisitGetLibraryBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryCoverRequestObject struct {
+	Kind   GetLibraryCoverParamsKind `json:"kind"`
+	ItemId string                    `json:"itemId"`
+}
+
+type GetLibraryCoverResponseObject interface {
+	VisitGetLibraryCoverResponse(w http.ResponseWriter) error
+}
+
+type GetLibraryCover200ImagejpegResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetLibraryCover200ImagejpegResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/jpeg")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetLibraryCover401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibraryCover401ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryCover404ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibraryCover404ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryCover500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetLibraryCover500ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -6746,6 +6893,9 @@ type StrictServerInterface interface {
 	// GetLibraryBook Get a book and its ordered parts
 	// (GET /library/books/{bookId})
 	GetLibraryBook(ctx context.Context, request GetLibraryBookRequestObject) (GetLibraryBookResponseObject, error)
+	// GetLibraryCover Load local album, audiobook or track artwork
+	// (GET /library/covers/{kind}/{itemId})
+	GetLibraryCover(ctx context.Context, request GetLibraryCoverRequestObject) (GetLibraryCoverResponseObject, error)
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(ctx context.Context, request BrowseServerFoldersRequestObject) (BrowseServerFoldersResponseObject, error)
@@ -7156,6 +7306,33 @@ func (sh *strictHandler) GetLibraryBook(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLibraryBookResponseObject); ok {
 		if err := validResponse.VisitGetLibraryBookResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLibraryCover operation middleware
+func (sh *strictHandler) GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string) {
+	var request GetLibraryCoverRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetLibraryCover(ctx, request.(GetLibraryCoverRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLibraryCover")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLibraryCoverResponseObject); ok {
+		if err := validResponse.VisitGetLibraryCoverResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
