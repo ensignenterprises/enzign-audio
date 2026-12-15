@@ -13,7 +13,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/audioproc"
 )
 
-func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Source) error {
+func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Source, key cacheKey) error {
 	if !r.ProtoAtLeast(1, 1) {
 		return errNeedsHTTP11
 	}
@@ -27,12 +27,10 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 		w.WriteHeader(http.StatusOK)
 		return nil
 	}
-	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	default:
+	if !s.acquireLive(r.Context()) {
 		return errBusy
 	}
+	defer func() { <-s.slots }()
 
 	descriptor := audioproc.DescriptorPath()
 	if !source.File.Unchanged() {
@@ -50,7 +48,9 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 		defer close(watchDone)
 		watchTranscodeInput(ctx, source.File, cancel)
 	}()
-	output := &transcodeOutput{stream: newStreamWriter(w, s.writeTimeout), source: source.File, ctx: ctx, cancel: cancel}
+	copyOut := s.cache.capture(key)
+	defer copyOut.finish(false)
+	output := &transcodeOutput{copyOut: copyOut, stream: newStreamWriter(w, s.writeTimeout), source: source.File, ctx: ctx, cancel: cancel}
 	output.progress.Store(time.Now().UnixNano())
 	// Cancel FFmpeg if it stops producing output or the client stalls.
 	go watchTranscodeProgress(ctx, output, s.writeTimeout, cancel)
@@ -74,6 +74,7 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 		}
 		return errTranscode
 	}
+	copyOut.finish(true)
 	return nil
 }
 
@@ -107,6 +108,7 @@ func transcodeCommand(ctx context.Context, binary string, file *os.File, audioSt
 // transcodeOutput waits for FFmpeg to produce bytes before committing 200
 // and flushes each write. HTTP/1.1 uses chunking and HTTP/2 uses data frames.
 type transcodeOutput struct {
+	copyOut  *liveCopy
 	stream   streamWriter
 	source   VerifiedFile
 	ctx      context.Context
@@ -148,6 +150,7 @@ func (o *transcodeOutput) Write(p []byte) (int, error) {
 	}
 	n, err := o.stream.writeContext(o.ctx, p, true)
 	if err == nil {
+		o.copyOut.offer(p[:n])
 		o.progress.Store(time.Now().UnixNano())
 	}
 	if err != nil {

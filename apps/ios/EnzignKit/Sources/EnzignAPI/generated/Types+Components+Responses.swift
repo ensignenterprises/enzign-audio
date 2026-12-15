@@ -60,14 +60,14 @@ extension Components {
         public struct MediaNotModified: Sendable, Hashable {
             /// - Remark: Generated from `#/components/responses/MediaNotModified/headers`.
             public struct Headers: Sendable, Hashable {
-                /// Strong validator for the original file.
+                /// Strong validator for the original file or cached AAC representation.
                 ///
                 /// - Remark: Generated from `#/components/responses/MediaNotModified/headers/ETag`.
                 public var eTag: Components.Headers.MediaETag?
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - eTag: Strong validator for the original file.
+                ///   - eTag: Strong validator for the original file or cached AAC representation.
                 public init(eTag: Components.Headers.MediaETag? = nil) {
                     self.eTag = eTag
                 }

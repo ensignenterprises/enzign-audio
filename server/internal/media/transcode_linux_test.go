@@ -39,7 +39,7 @@ func TestTranscodeCancellationKillsProcessGroup(t *testing.T) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
 	result := make(chan error, 1)
 	go func() {
-		result <- service.transcode(httptest.NewRecorder(), req, source)
+		result <- service.transcode(httptest.NewRecorder(), req, source, cacheKey{})
 	}()
 
 	pids := waitForProcessIDs(t, ready)
@@ -48,7 +48,7 @@ func TestTranscodeCancellationKillsProcessGroup(t *testing.T) {
 		service.slots <- struct{}{}
 	}
 	w := httptest.NewRecorder()
-	err = service.transcode(w, req, source)
+	err = service.transcode(w, req, source, cacheKey{})
 	if !errors.Is(err, errBusy) {
 		t.Fatalf("transcode at capacity returned %v", err)
 	}
@@ -109,7 +109,7 @@ func TestTranscodeEditKillsProcessGroup(t *testing.T) {
 			done := make(chan any, 1)
 			go func() {
 				defer func() { done <- recover() }()
-				if err := service.transcode(w, r, source); err != nil {
+				if err := service.transcode(w, r, source, cacheKey{}); err != nil {
 					writeMediaError(w, r, err)
 				}
 			}()

@@ -537,6 +537,23 @@ demuxer, major brands `M4A `, `M4B `, `mp41`, `mp42`, `isom`, and `iso2`
 through `iso9` identify MP4. The `qt  ` brand identifies QuickTime (`mov`).
 An unrecognized or missing brand falls back to transcoding when the client
 supports it. When the original is unsupported,
+Android requests `mp4:aac` for ALAC and WMA and sends a best-effort
+`POST /library/prewarm/{trackId}` for the next such item in play order.
+The server allows one background encode within the two encoder slots.
+It skips busy requests and stops work on shutdown or after two hours.
+A live request can cancel preparation to reclaim an encoder slot. Live
+streams abandon their cache copy if the volume cannot keep up.
+Completed live and prepared AAC copies of these codecs support byte ranges
+and ETags. Players may still lack precise seeking in fragmented MP4.
+The server reopens and verifies the original for each hit.
+
+`-transcode-cache-mib` or `ENZIGN_AUDIO_TRANSCODE_CACHE_MIB` sets the
+temporary audio budget (default 512 MiB, maximum 65536, zero disables).
+It includes partial files. The server keeps up to 128 unnamed files on the
+data volume and evicts the least recently used idle copies first. They
+disappear on restart. When the filesystem cannot unlink open files or a
+copy cannot fit, live streaming still works.
+
 `mp4:aac` enables live AAC-LC in fragmented MP4. This output streams
 without a fixed length, validators or seeking. Configure FFmpeg with
 `ENZIGN_AUDIO_FFMPEG` or `-ffmpeg` (default `ffmpeg`). Two concurrent

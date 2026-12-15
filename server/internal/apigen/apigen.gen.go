@@ -996,6 +996,9 @@ type ServerInterface interface {
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(w http.ResponseWriter, r *http.Request, params BrowseServerFoldersParams)
+	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
+	// (POST /library/prewarm/{trackId})
+	PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string)
 	// ListLibraryRoots List library folders
 	// (GET /library/roots)
 	ListLibraryRoots(w http.ResponseWriter, r *http.Request)
@@ -1452,6 +1455,32 @@ func (siw *ServerInterfaceWrapper) BrowseServerFolders(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.BrowseServerFolders(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PrewarmTrack operation middleware
+func (siw *ServerInterfaceWrapper) PrewarmTrack(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "trackId" -------------
+	var trackId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "trackId", r.PathValue("trackId"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "trackId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PrewarmTrack(w, r, trackId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2610,6 +2639,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books", wrapper.ListLibraryBooks)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books/{bookId}", wrapper.GetLibraryBook)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/search", wrapper.SearchLibrary)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/prewarm/{trackId}", wrapper.PrewarmTrack)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.GetTrackMedia)
 	m.HandleFunc(http.MethodHead+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.HeadTrackMedia)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices", wrapper.ListDevices)
@@ -3645,6 +3675,47 @@ func (response BrowseServerFolders404ApplicationProblemPlusJSONResponse) VisitBr
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrewarmTrackRequestObject struct {
+	TrackId string `json:"trackId"`
+}
+
+type PrewarmTrackResponseObject interface {
+	VisitPrewarmTrackResponse(w http.ResponseWriter) error
+}
+
+type PrewarmTrack202Response struct {
+}
+
+func (response PrewarmTrack202Response) VisitPrewarmTrackResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type PrewarmTrack401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PrewarmTrack401ApplicationProblemPlusJSONResponse) VisitPrewarmTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6899,6 +6970,9 @@ type StrictServerInterface interface {
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(ctx context.Context, request BrowseServerFoldersRequestObject) (BrowseServerFoldersResponseObject, error)
+	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
+	// (POST /library/prewarm/{trackId})
+	PrewarmTrack(ctx context.Context, request PrewarmTrackRequestObject) (PrewarmTrackResponseObject, error)
 	// ListLibraryRoots List library folders
 	// (GET /library/roots)
 	ListLibraryRoots(ctx context.Context, request ListLibraryRootsRequestObject) (ListLibraryRootsResponseObject, error)
@@ -7359,6 +7433,32 @@ func (sh *strictHandler) BrowseServerFolders(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(BrowseServerFoldersResponseObject); ok {
 		if err := validResponse.VisitBrowseServerFoldersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PrewarmTrack operation middleware
+func (sh *strictHandler) PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string) {
+	var request PrewarmTrackRequestObject
+
+	request.TrackId = trackId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PrewarmTrack(ctx, request.(PrewarmTrackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrewarmTrack")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PrewarmTrackResponseObject); ok {
+		if err := validResponse.VisitPrewarmTrackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

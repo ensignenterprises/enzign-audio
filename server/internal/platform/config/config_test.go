@@ -210,3 +210,18 @@ func TestLANAdvertisedAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheBudget(t *testing.T) {
+	if Defaults().TranscodeCacheMiB != 512 {
+		t.Fatal("unexpected cache default")
+	}
+	for _, v := range []string{"invalid", "-1", "65537"} {
+		if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_TRANSCODE_CACHE_MIB": v})); err == nil {
+			t.Errorf("accepted %q", v)
+		}
+	}
+	c, err := Load([]string{"-transcode-cache-mib=0"}, env(map[string]string{"ENZIGN_AUDIO_TRANSCODE_CACHE_MIB": "1"}))
+	if err != nil || c.TranscodeCacheMiB != 0 {
+		t.Fatal("cannot disable cache")
+	}
+}

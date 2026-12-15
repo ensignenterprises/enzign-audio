@@ -34,7 +34,8 @@ type Config struct {
 	// LibraryRoots are the local folders indexed by the library scanner.
 	LibraryRoots []LibraryRoot
 	// LibraryWorkers is the maximum number of concurrent FFprobe invocations.
-	LibraryWorkers int
+	LibraryWorkers    int
+	TranscodeCacheMiB int
 	// OwnerName is the display name used when creating the first profile.
 	OwnerName string
 	// Remote allows tailcat pairing and away-from-home access (ADR 0006).
@@ -49,14 +50,15 @@ const DefaultLibraryWorkers = 2
 // Defaults returns the configuration used when nothing is set.
 func Defaults() Config {
 	return Config{
-		Listen:         "127.0.0.1:8090",
-		DataDir:        "data",
-		LogLevel:       slog.LevelInfo,
-		FFprobe:        "ffprobe",
-		FFmpeg:         "ffmpeg",
-		LibraryWorkers: DefaultLibraryWorkers,
-		OwnerName:      "Owner",
-		Remote:         true,
+		Listen:            "127.0.0.1:8090",
+		DataDir:           "data",
+		LogLevel:          slog.LevelInfo,
+		FFprobe:           "ffprobe",
+		FFmpeg:            "ffmpeg",
+		LibraryWorkers:    DefaultLibraryWorkers,
+		TranscodeCacheMiB: 512,
+		OwnerName:         "Owner",
+		Remote:            true,
 	}
 }
 
@@ -105,6 +107,13 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		c.LibraryWorkers = n
 	}
 
+	if v := getenv(envPrefix + "TRANSCODE_CACHE_MIB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, errors.New("config: transcode cache must be an integer in MiB")
+		}
+		c.TranscodeCacheMiB = n
+	}
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTPS listen address (IP:port)")
@@ -118,6 +127,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	relayFlag(fs, &relayHost, "derp-host", "custom DERP and STUN DNS name")
 	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")
+	fs.IntVar(&c.TranscodeCacheMiB, "transcode-cache-mib", c.TranscodeCacheMiB, "temporary AAC cache in MiB (0 disables, maximum 65536)")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
 	var roots []string
 	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {
@@ -212,6 +222,9 @@ func (c *Config) validate(advertise string) error {
 	}
 	if strings.TrimSpace(c.FFmpeg) == "" {
 		return errors.New("config: ffmpeg must not be empty")
+	}
+	if c.TranscodeCacheMiB < 0 || c.TranscodeCacheMiB > 65536 {
+		return errors.New("config: transcode cache must be between 0 and 65536 MiB")
 	}
 	if c.LibraryWorkers < 1 || c.LibraryWorkers > 8 {
 		return errors.New("config: library workers must be between 1 and 8")

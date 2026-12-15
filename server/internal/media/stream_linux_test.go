@@ -55,7 +55,7 @@ func TestStalledMediaClientIsDisconnected(t *testing.T) {
 				}()
 				var err error
 				if transcode {
-					err = service.transcode(w, r, source)
+					err = service.transcode(w, r, source, cacheKey{})
 				} else {
 					err = service.serveOriginal(w, r, "track", "audio/mpeg", source)
 				}

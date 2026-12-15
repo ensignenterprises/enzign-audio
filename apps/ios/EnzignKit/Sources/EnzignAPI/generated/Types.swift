@@ -119,13 +119,22 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/search`.
     /// - Remark: Generated from `#/paths//library/search/get(searchLibrary)`.
     func searchLibrary(_ input: Operations.SearchLibrary.Input) async throws -> Operations.SearchLibrary.Output
+    /// Request a cached AAC copy for the next ALAC or WMA track
+    ///
+    /// Best effort. The server may skip the request when disabled, already
+    /// cached, busy or unsupported. Play normally even if preparation fails.
+    ///
+    ///
+    /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
+    /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)`.
+    func prewarmTrack(_ input: Operations.PrewarmTrack.Input) async throws -> Operations.PrewarmTrack.Output
     /// Stream the selected audio representation
     ///
     /// The original supports one byte range. A multi-range request falls back
     /// to the full response. With If-Range, a range requires a single matching
     /// strong ETag. HTTP dates and repeated If-Range fields select the full
     /// response. If-Match and If-None-Match apply to the original and accept
-    /// ETag lists across multiple field lines. Transcoded output starts at
+    /// ETag lists across multiple field lines. Completed cached AAC copies support the same ranges and validators as originals. Live transcoded output starts at
     /// the beginning and streams without a fixed length, validators or
     /// byte-range support. Omit Content-Length or set it to zero. A nonzero
     /// Content-Length or any Transfer-Encoding returns 400 and closes an
@@ -581,13 +590,30 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Request a cached AAC copy for the next ALAC or WMA track
+    ///
+    /// Best effort. The server may skip the request when disabled, already
+    /// cached, busy or unsupported. Play normally even if preparation fails.
+    ///
+    ///
+    /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
+    /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)`.
+    public func prewarmTrack(
+        path: Operations.PrewarmTrack.Input.Path,
+        headers: Operations.PrewarmTrack.Input.Headers = .init()
+    ) async throws -> Operations.PrewarmTrack.Output {
+        try await prewarmTrack(Operations.PrewarmTrack.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// Stream the selected audio representation
     ///
     /// The original supports one byte range. A multi-range request falls back
     /// to the full response. With If-Range, a range requires a single matching
     /// strong ETag. HTTP dates and repeated If-Range fields select the full
     /// response. If-Match and If-None-Match apply to the original and accept
-    /// ETag lists across multiple field lines. Transcoded output starts at
+    /// ETag lists across multiple field lines. Completed cached AAC copies support the same ranges and validators as originals. Live transcoded output starts at
     /// the beginning and streams without a fixed length, validators or
     /// byte-range support. Omit Content-Length or set it to zero. A nonzero
     /// Content-Length or any Transfer-Encoding returns 400 and closes an
