@@ -246,7 +246,9 @@ and the reasons in [decisions/](decisions/).
   architecture rules, generated-code drift, tests) when server, API, or
   fixture sources change. It builds and smoke-tests the Docker image (see
   [Running in Docker](#running-in-docker)) when server, deploy or fixture
-  sources change. An always-run `gate` job is the required check.
+  sources change. Draft runs report a separate `draft gate` that can
+  be cancelled when the PR becomes ready. The required `gate` still checks
+  failed or cancelled jobs on full runs, even on the same commit.
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
   Android 10 and newer). A phone without a paired server opens a welcome
   page. Connect opens pairing, where the user can scan a QR code or paste an

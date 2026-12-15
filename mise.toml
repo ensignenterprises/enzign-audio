@@ -222,9 +222,13 @@ run = "tools/size-report.sh"
 description = "Fast tests for only what changed since origin/main; run mise run check once at the end"
 run = "tools/check-changed.sh"
 
+[tasks."ci:gate-test"]
+description = "Exercise the CI gate with synthetic job results"
+run = 'if command -v jq >/dev/null 2>&1; then bash tests/ci/gate.sh; else echo "Skipping gate tests without jq."; fi'
+
 [tasks.check]
 description = "Run every check that applies locally"
-depends = ["server:check", "transport:check", "size"]
+depends = ["server:check", "transport:check", "size", "ci:gate-test"]
 run = """
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64|MINGW*-x86_64|MSYS*-x86_64)
