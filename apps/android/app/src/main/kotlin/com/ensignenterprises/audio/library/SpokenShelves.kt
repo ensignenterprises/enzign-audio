@@ -22,31 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-internal enum class StoryGroup(
-    val label: String,
-    val nameOf: (ShelfEntry) -> String?,
-) {
-    AUTHORS("Authors", { it.artist }),
-    NARRATORS("Narrators", { it.narrator }),
-    SERIES("Series", { it.series }),
-}
-
-internal fun StoryGroup.shelves(entries: List<ShelfEntry>): Map<String, List<ShelfEntry>> {
-    val groups = sortedMapOf<String, MutableList<ShelfEntry>>(String.CASE_INSENSITIVE_ORDER)
-    for (entry in entries) {
-        val credit = nameOf(entry)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-        val name = if (this == SERIES && !entry.artist.isNullOrBlank()) "$credit · ${entry.artist}" else credit
-        groups.getOrPut(name) { mutableListOf() }.add(entry)
-    }
-    val order =
-        compareBy<ShelfEntry> { it.series.orEmpty().lowercase() }
-            .thenBy { it.seriesIndex ?: Double.POSITIVE_INFINITY }
-            .thenBy { it.title.lowercase() }
-            .thenBy { it.id }
-    groups.values.forEach { it.sortWith(order) }
-    return groups
-}
-
 @Composable
 internal fun SpokenShelves(
     page: ShelfPage,
@@ -70,10 +45,11 @@ internal fun SpokenShelves(
         if (selected != null) selected = null else mode = null
     }
     LaunchedEffect(page.loading, page.more, page.failed, page.entries.size) {
-        if (page.more && !page.loading && !page.failed) page.fetch()
+        if (page.canFetch) page.fetch()
     }
     val groups = remember(group, page.entries) { group.shelves(page.entries) }
     val name = selected
+    val complete = page.complete
     key(group, name) {
         LazyColumn {
             item { tabs() }
@@ -81,7 +57,7 @@ internal fun SpokenShelves(
                 items(groups.keys.toList(), key = { it }) { credit ->
                     LibraryRow(credit, null, groups.getValue(credit).size.toString(), { selected = credit })
                 }
-                if (groups.isEmpty() && !page.loading && !page.failed && !page.more) {
+                if (groups.isEmpty() && complete) {
                     item { Text("No matching tags in this library.", Modifier.padding(20.dp)) }
                 }
             } else {
@@ -89,7 +65,7 @@ internal fun SpokenShelves(
                     TextButton(onClick = { selected = null }) { Text("All " + group.label.lowercase()) }
                     Text(name, Modifier.padding(20.dp), style = MaterialTheme.typography.headlineSmall)
                 }
-                if (groups[name].isNullOrEmpty() && !page.more && !page.loading && !page.failed) {
+                if (groups[name].isNullOrEmpty() && complete) {
                     item { Text("No books in this group.", Modifier.padding(20.dp)) }
                 }
                 items(groups[name].orEmpty(), key = { it.id }) { entry ->
@@ -126,3 +102,6 @@ private fun BrowseChoices(
         }
     }
 }
+
+private val ShelfPage.complete get() = !loading && !failed && !more
+private val ShelfPage.canFetch get() = more && !loading && !failed

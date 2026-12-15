@@ -26,7 +26,17 @@ internal data class ShelfEntry(
 
 internal fun LibraryAlbum.entry() = ShelfEntry(id, title, artist, false, trackCount)
 
-internal fun LibraryBook.entry() = ShelfEntry(id, title, author ?: artist, true, partCount, narrator, series, seriesIndex)
+internal fun LibraryBook.entry() =
+    ShelfEntry(
+        id = id,
+        title = title,
+        artist = author ?: artist,
+        book = true,
+        count = partCount,
+        narrator = narrator,
+        series = series,
+        seriesIndex = seriesIndex,
+    )
 
 internal fun List<ShelfEntry>.promote(entry: ShelfEntry) = listOf(entry) + filterNot { it.key == entry.key }
 
