@@ -15,7 +15,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.app.ActivityCompat
@@ -45,24 +43,10 @@ import com.ensignenterprises.audio.spotify.SpotifyScreen
 import com.ensignenterprises.audio.spotify.SpotifyServices
 import com.ensignenterprises.audio.streaming.StreamingAccount
 import com.ensignenterprises.audio.streaming.StreamingPages
+import com.ensignenterprises.audio.theme.ArchiveTheme
 import com.ensignenterprises.audio.welcome.WelcomeScreen
 import com.ensignenterprises.audio.welcome.leavesConnectOnBack
 import com.ensignenterprises.audio.welcome.showsWelcome
-
-@Suppress("MagicNumber")
-private val warmColors =
-    darkColorScheme(
-        primary = Color(0xFFD9A35B),
-        onPrimary = Color(0xFF1A1208),
-        background = Color(0xFF12100D),
-        onBackground = Color(0xFFF1EBE1),
-        surface = Color(0xFF1C1915),
-        onSurface = Color(0xFFF1EBE1),
-        surfaceVariant = Color(0xFF2E2923),
-        onSurfaceVariant = Color(0xFFA59C8D),
-        outline = Color(0xFF6E6557),
-        error = Color(0xFFE58C7A),
-    )
 
 @Composable
 internal fun AudioApp(
@@ -104,7 +88,7 @@ internal fun AudioApp(
         if (leavesConnectOnBack(progress.busy)) connecting = false
     }
 
-    MaterialTheme(colorScheme = warmColors) {
+    ArchiveTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when (val current = state) {
                 PairingState.Restoring -> PairingPanel(busy = true)

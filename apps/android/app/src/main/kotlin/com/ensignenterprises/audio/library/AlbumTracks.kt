@@ -91,11 +91,11 @@ internal fun CollectionDetail(
             entry == null -> LibraryMessage(R.string.tracks_unavailable, { attempt++ })
             else -> {
                 val tracks = book?.parts ?: album?.tracks.orEmpty()
-                val play: (Int, Long) -> Unit = { i, ms ->
+                val play: (Int, Long, Boolean) -> Unit = { i, ms, shuffle ->
                     if (player != null) {
                         try {
                             book?.let { player.playBook(it, i, connection.server, ms) }
-                            album?.let { player.playAlbum(it, i, connection.server) }
+                            album?.let { player.playAlbum(it, i, connection.server, shuffle) }
                             scope.launch { listening.server.listened(entry) }
                             invalid = false
                         } catch (_: IllegalArgumentException) {
@@ -121,7 +121,7 @@ private fun TrackList(
     playlists: PlaylistsApi,
     player: Player?,
     invalid: Boolean,
-    play: (Int, Long) -> Unit,
+    play: (Int, Long, Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val enabled = player != null
@@ -136,13 +136,20 @@ private fun TrackList(
             DetailHeader(entry, favorite) { scope.launch { favorites.toggle(kind, entry.id) } }
             if (invalid) Text(stringResource(R.string.invalid_media), Modifier.padding(16.dp))
             if (tracks.isNotEmpty()) {
-                Button(onClick = {
-                    val position = resume()
-                    val at = tracks.indexOfFirst { it.id == position?.partId }
-                    play(at.coerceAtLeast(0), if (at < 0) 0 else position?.positionMs ?: 0)
-                }, enabled = enabled, modifier = Modifier.padding(horizontal = 20.dp)) {
-                    Icon(Icons.Default.PlayArrow, null)
-                    Text(if (index < 0) "Play" else "Resume")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        val position = resume()
+                        val at = tracks.indexOfFirst { it.id == position?.partId }
+                        play(at.coerceAtLeast(0), if (at < 0) 0 else position?.positionMs ?: 0, false)
+                    }, enabled = enabled, modifier = Modifier.padding(horizontal = 20.dp)) {
+                        Icon(Icons.Default.PlayArrow, null)
+                        Text(if (index < 0) "Play" else "Resume")
+                    }
+                    if (!entry.book) {
+                        Button(onClick = { play(tracks.indices.random(), 0L, true) }, enabled = enabled) {
+                            Text(stringResource(R.string.shuffle))
+                        }
+                    }
                 }
             }
         }
@@ -151,7 +158,7 @@ private fun TrackList(
                 track.title,
                 track.artist,
                 DateUtils.formatElapsedTime(track.durationMs / SECOND),
-                { play(i, 0L) },
+                { play(i, 0L, false) },
                 enabled,
             ) {
                 val liked = favorites.contains(FavoriteKind.track, track.id)
@@ -161,22 +168,31 @@ private fun TrackList(
                 AddTrackMenu(if (entry.book) null else player, track) { adding = track.id }
             }
             if (entry.book) {
-                track.chapters.forEach { chapter ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = enabled) {
-                                play(i, chapter.startMs)
-                            }.padding(start = 36.dp, end = 20.dp, top = 14.dp, bottom = 14.dp),
-                    ) {
-                        Text(chapter.title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            DateUtils.formatElapsedTime(chapter.startMs / SECOND),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
+                BookChapters(track, enabled) { play(i, it, false) }
             }
+        }
+    }
+}
+
+@Composable
+private fun BookChapters(
+    track: LibraryTrack,
+    enabled: Boolean,
+    play: (Long) -> Unit,
+) {
+    track.chapters.forEach { chapter ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = enabled) {
+                    play(chapter.startMs)
+                }.padding(start = 36.dp, end = 20.dp, top = 14.dp, bottom = 14.dp),
+        ) {
+            Text(chapter.title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                DateUtils.formatElapsedTime(chapter.startMs / SECOND),
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
     }
 }

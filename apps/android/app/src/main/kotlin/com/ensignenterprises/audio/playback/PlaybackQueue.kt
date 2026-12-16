@@ -17,6 +17,7 @@ internal fun Player.playAlbum(
     detail: LibraryAlbumDetail,
     index: Int,
     server: PairedOrigin,
+    shuffle: Boolean = false,
 ) {
     val album = detail.album
     val items =
@@ -32,6 +33,7 @@ internal fun Player.playAlbum(
     if (playbackParameters.speed != 1f && isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
         setPlaybackSpeed(1f)
     }
+    if (isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) shuffleModeEnabled = shuffle
     setMediaItems(items, index, C.TIME_UNSET)
     prepare()
     play()

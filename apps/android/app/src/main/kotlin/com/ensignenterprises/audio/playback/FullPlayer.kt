@@ -39,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.Player
 import com.ensignenterprises.audio.api.apis.ProgressApi
+import com.ensignenterprises.audio.theme.SystemBarContrast
 
 @Composable
 internal fun FullPlayer(
@@ -55,6 +56,7 @@ internal fun FullPlayer(
         onDismissRequest = back,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        SystemBarContrast()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 PlayerHeader(progress, queueOpen, back, onQueue = { queueOpen = true })

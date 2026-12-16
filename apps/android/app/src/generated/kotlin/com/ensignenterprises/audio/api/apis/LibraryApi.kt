@@ -12,6 +12,7 @@ import com.ensignenterprises.audio.api.models.LibraryAlbumPage
 import com.ensignenterprises.audio.api.models.LibraryArtistPage
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryBookPage
+import com.ensignenterprises.audio.api.models.LibraryMusicPage
 import com.ensignenterprises.audio.api.models.LibraryRoot
 import com.ensignenterprises.audio.api.models.LibraryRootList
 import com.ensignenterprises.audio.api.models.LibraryRootRequest
@@ -180,6 +181,23 @@ interface LibraryApi {
      */
     @GET("library/books")
     suspend fun listLibraryBooks(@Query("limit") limit: kotlin.Int? = 50, @Query("offset") offset: kotlin.Int? = 0): LibraryBookPage
+
+    /**
+     * GET library/music
+     * List playable music tracks with their folder names in stable track ID order
+     *
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: A page of music. Spoken parts are listed under books.
+     *  - 400: RFC 9457 problem details.
+     *  - 500: RFC 9457 problem details.
+     *
+     * @param limit  (optional, default to 50)
+     * @param after Resume after this track ID. (optional)
+     * @return [LibraryMusicPage]
+     */
+    @GET("library/music")
+    suspend fun listLibraryMusic(@Query("limit") limit: kotlin.Int? = 50, @Query("after") after: kotlin.String? = null): LibraryMusicPage
 
     /**
      * GET library/roots

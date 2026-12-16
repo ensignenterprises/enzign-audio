@@ -260,6 +260,23 @@ paths:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/music:
+    get:
+      operationId: listLibraryMusic
+      tags: [library]
+      summary: List playable music tracks with their folder names in stable track ID order
+      parameters:
+        - $ref: "#/components/parameters/LibraryLimit"
+        - {in: query, name: after, description: Resume after this track ID., schema: {type: string}}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: A page of music. Spoken parts are listed under books.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryMusicPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/albums:
     get:
       operationId: listLibraryAlbums
@@ -1735,6 +1752,24 @@ components:
         narrator: {type: string, description: Narrator named in the spoken audio tags.}
         series: {type: string}
         seriesIndex: {type: number, format: double, description: Numeric series position including fractional entries.}
+    LibraryMusicPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/LibrarySong"}
+        nextAfter: {type: string}
+    LibrarySong:
+      type: object
+      required: [track, rootId, folders]
+      properties:
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+        rootId: {type: string, description: Opaque ID of the music root.}
+        folders:
+          description: Folder names below the music root, outermost first. Excludes the root path and filename.
+          type: array
+          items: {type: string}
     LibraryTrack:
       type: object
       required: [id, title, durationMs, codec, hasCover, chapters, mediaUrl]

@@ -46,6 +46,7 @@ import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.api.models.Me
 import com.ensignenterprises.audio.profile.PairedProfileRow
 import com.ensignenterprises.audio.progress.ServerListening
+import com.ensignenterprises.audio.theme.AppearanceSetting
 
 @Composable
 internal fun LibraryTabs(
@@ -268,6 +269,7 @@ internal fun MoreScreen(
 ) {
     val sections =
         buildMap {
+            put(Destination.TRACKS, Icons.AutoMirrored.Filled.List)
             put(Destination.ARTISTS, Icons.Default.Person)
             put(Destination.SEARCH, Icons.Default.Search)
             put(Destination.FAVORITES, Icons.Default.FavoriteBorder)
@@ -278,6 +280,7 @@ internal fun MoreScreen(
     LazyColumn {
         item { PairedProfileRow(me) }
         item { handoff() }
+        item { AppearanceSetting() }
         sections.forEach { (tab, image) ->
             item {
                 Row(

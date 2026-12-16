@@ -113,12 +113,14 @@ Before the switch:
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
 - [ ] iOS and desktop: repeat, queue editing, sleep timer and saved queue handoff
 - [ ] Android: save queues longer than 500 items
-- [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
 - [x] Embedded and sidecar cover art on the server and Android
 - [ ] Display local cover art on iOS and desktop
 - [x] Server music loudness analysis and Android attenuation
 - [ ] Album gain and sample-accurate changes for gapless Android playback
 - [ ] Loudness levelling on iOS and desktop
+- [x] Android music browser: track list, filters, sorting, folder navigation and shuffle by library, album, playlist or folder
+- [x] Android system theme and optional warm palette
+- [ ] iOS and desktop: track and folder browser, filters, sorting, shuffle controls and theme choice
 - [x] Automatic incremental scans with a configurable server interval
 - [x] Server admin duplicate candidate report by byte size and duration
 - [ ] Android, iOS and desktop duplicate review and byte-for-byte verification
