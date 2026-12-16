@@ -60,6 +60,8 @@ type Service struct {
 	retry     *time.Timer
 	retries   int
 	retryBase time.Duration
+	interval  time.Duration
+	scheduled *time.Timer
 }
 
 // New applies the configured roots, keeps roots added from an app and starts a
@@ -89,6 +91,7 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 func (s *Service) Close(ctx context.Context) error {
 	s.cancel()
 	s.stopRetry()
+	s.SetScanInterval(0)
 	s.mu.Lock()
 	done := s.done
 	s.mu.Unlock()
@@ -127,6 +130,7 @@ func (s *Service) startScanLocked(options scanOptions) (apigen.LibraryScan, erro
 	if s.done != nil {
 		return s.scans[len(s.scans)-1], nil
 	}
+	s.stopScheduledLocked()
 	scan := apigen.LibraryScan{
 		Id: rand.Text(), State: apigen.Running, StartedAt: time.Now().UTC(),
 		Discovered: new(int), UnavailableRoots: new(int),
@@ -191,4 +195,5 @@ func (s *Service) runScan(scan apigen.LibraryScan, options scanOptions) {
 		return
 	}
 	s.scheduleRetryLocked(scan)
+	s.scheduleNextLocked()
 }

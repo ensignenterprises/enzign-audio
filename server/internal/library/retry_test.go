@@ -54,6 +54,13 @@ func TestUnavailableRootRetriesStop(t *testing.T) {
 	svc.mu.Lock()
 	svc.retryBase = time.Millisecond
 	svc.mu.Unlock()
+	svc.SetScanInterval(time.Hour)
+	svc.mu.Lock()
+	pending := svc.scheduled != nil
+	svc.mu.Unlock()
+	if pending {
+		t.Fatal("scheduled a second timer during an unavailable-root retry")
+	}
 	rescan(t, svc)
 
 	deadline := time.Now().Add(10 * time.Second)
@@ -62,6 +69,12 @@ func TestUnavailableRootRetriesStop(t *testing.T) {
 		done := svc.retries >= unavailableRetries && svc.retry == nil && svc.done == nil
 		svc.mu.Unlock()
 		if done {
+			svc.mu.Lock()
+			resumed := svc.scheduled != nil
+			svc.mu.Unlock()
+			if !resumed {
+				t.Fatal("periodic scans did not resume at retry limit")
+			}
 			break
 		}
 		if time.Now().After(deadline) {
