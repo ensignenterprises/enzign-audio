@@ -53,6 +53,14 @@ internal fun LibraryFoldersScreen(
                             Icon(Icons.Default.Refresh, null)
                             Text(stringResource(R.string.rescan_library), Modifier.padding(start = 8.dp))
                         }
+                        OutlinedButton(onClick = folders::measureMusic, enabled = !folders.busy) {
+                            Text(stringResource(R.string.measure_music))
+                        }
+                        Text(stringResource(R.string.measure_music_detail))
+                        folders.latestScan?.let { scan ->
+                            Text(stringResource(R.string.scan_info, scan.state.name, scan.discovered ?: 0))
+                            scan.levelledTracks?.let { Text(stringResource(R.string.measured_count, it)) }
+                        }
                     }
                 }
             }

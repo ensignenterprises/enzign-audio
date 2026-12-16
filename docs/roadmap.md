@@ -116,7 +116,9 @@ Before the switch:
 - [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
 - [x] Embedded and sidecar cover art on the server and Android
 - [ ] Display local cover art on iOS and desktop
-- [ ] Loudness levelling
+- [x] Server music loudness analysis and Android attenuation
+- [ ] Album gain and sample-accurate changes for gapless Android playback
+- [ ] Loudness levelling on iOS and desktop
 - [x] Automatic incremental scans with a configurable server interval
 - [ ] Library admin: metadata and cover overrides, duplicate report
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun

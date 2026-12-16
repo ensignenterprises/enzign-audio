@@ -25,7 +25,7 @@ internal fun Player.playAlbum(
                 setArtist(track.artist ?: album.artist)
                 setAlbumTitle(album.title)
                 setAlbumArtist(album.artist)
-                setExtras(Bundle().apply { putString(ALBUM_ID, album.id) })
+                setExtras(musicExtras(album.id, track.gainDb))
                 setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             }
         }
@@ -59,7 +59,7 @@ private fun LibraryTrack.musicItem(server: PairedOrigin): MediaItem =
     queueItem(server) {
         setArtist(this@musicItem.artist)
         setAlbumTitle(collection)
-        albumId?.let { id -> setExtras(Bundle().apply { putString(ALBUM_ID, id) }) }
+        setExtras(musicExtras(albumId, gainDb))
         setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
     }
 

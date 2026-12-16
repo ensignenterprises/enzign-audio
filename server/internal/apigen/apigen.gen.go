@@ -411,8 +411,14 @@ type LibraryScan struct {
 	// FailedRoots Roots whose indexes could not be fully refreshed.
 	FailedRoots LibraryCount `json:"failedRoots"`
 	FinishedAt  *time.Time   `json:"finishedAt,omitempty"`
-	Id          string       `json:"id"`
-	Removed     LibraryCount `json:"removed"`
+
+	// Full Whether this scan rechecks unchanged files and measures untagged music.
+	Full *bool  `json:"full,omitempty"`
+	Id   string `json:"id"`
+
+	// LevelledTracks Music tracks indexed with an available gain during this scan.
+	LevelledTracks *LibraryCount `json:"levelledTracks,omitempty"`
+	Removed        LibraryCount  `json:"removed"`
 
 	// Skipped Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
 	Skipped   LibraryCount `json:"skipped"`
@@ -486,7 +492,10 @@ type LibraryTrack struct {
 
 	// DurationMs Time in milliseconds.
 	DurationMs LibraryDuration `json:"durationMs"`
-	HasCover   bool            `json:"hasCover"`
+
+	// GainDb Music playback attenuation in dB for loudness levelling. Absent when unavailable.
+	GainDb   *float64 `json:"gainDb,omitempty"`
+	HasCover bool     `json:"hasCover"`
 
 	// Id Opaque track ID stable across scans at the same root and relative path.
 	Id string `json:"id"`

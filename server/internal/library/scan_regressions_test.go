@@ -50,7 +50,7 @@ func TestDiscoveredPathCannotEscapeRoot(t *testing.T) {
 		t.Errorf("probe opened replaced location: %s", file.Name())
 		return probe.Result{}, nil
 	})}
-	got, err := s.probePath(t.Context(), r.dir, found[0], catalogFile{}, false)
+	got, err := s.probePath(t.Context(), &r, found[0], catalogFile{}, false)
 	if !errors.Is(err, errAudioChanged) {
 		t.Fatalf("result = %+v, %v", got, err)
 	}

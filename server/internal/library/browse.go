@@ -71,7 +71,7 @@ func readBook(row scanner) (book apigen.LibraryBook, err error) {
 func readTrack(row scanner) (track apigen.LibraryTrack, err error) {
 	var data string
 	if err := row.Scan(&track.Id, &track.Title, &track.Artist, &track.DiscNumber, &track.TrackNumber,
-		&track.DurationMs, &track.Codec, &track.HasCover, &data); err != nil {
+		&track.DurationMs, &track.Codec, &track.HasCover, &data, &track.GainDb); err != nil {
 		return track, err
 	}
 	var chapters []probe.Chapter

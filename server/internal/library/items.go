@@ -33,7 +33,7 @@ func jsonIDs(ids []string) string {
 func readListedTrack(row scanner) (track apigen.LibraryTrack, err error) {
 	var data, collection string
 	if err := row.Scan(&track.Id, &track.Title, &track.Artist, &track.DiscNumber, &track.TrackNumber,
-		&track.DurationMs, &track.Codec, &track.HasCover, &data, &collection, &track.AlbumId, &track.BookId); err != nil {
+		&track.DurationMs, &track.Codec, &track.HasCover, &data, &track.GainDb, &collection, &track.AlbumId, &track.BookId); err != nil {
 		return track, err
 	}
 	var chapters []probe.Chapter

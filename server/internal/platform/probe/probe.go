@@ -28,6 +28,7 @@ func (e Error) Error() string { return string(e) }
 // Prober runs FFprobe with a deadline on each invocation. An empty Path uses
 // ffprobe on PATH, and a nonpositive Timeout uses 15 seconds.
 type Prober struct {
+	FFmpeg  string // Optional analyser for full music scans.
 	Path    string
 	Timeout time.Duration
 }

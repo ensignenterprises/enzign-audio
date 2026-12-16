@@ -195,6 +195,26 @@ class PlaybackQueueTest {
             assertEquals(777L, player.currentPosition)
         }
 
+    @Test
+    fun levelIsAppliedOnceAndClearsOnUnmeasuredSongs() =
+        withPlayer { player ->
+            player.volume = 0.8f
+            player.addListener(TrackLevel(player))
+            val loud = track("loud", "Loud").copy(gainDb = -6.0, albumId = "album")
+            val plain = track("plain", "Unmeasured")
+            player.playTracks(listOf(loud, loud.copy(id = "other"), plain), 0, server, shuffle = false)
+            assertEquals(0.401f, player.volume, 0.002f)
+            val metadata = requireNotNull(player.currentMediaItem).mediaMetadata
+            assertEquals("album", metadata.extras?.getString(ALBUM_ID))
+            player.seekTo(1, 0L)
+            assertEquals(0.401f, player.volume, 0.002f)
+            player.seekTo(2, 0L)
+            assertEquals(0.8f, player.volume, 0.001f)
+            player.volume = 0f
+            player.seekTo(0, 0L)
+            assertEquals(0f, player.volume, 0f)
+        }
+
     private fun withPlayer(test: (RecordingPlayer) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

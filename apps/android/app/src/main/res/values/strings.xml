@@ -140,4 +140,9 @@
     <string name="spotify_needs_app">Playing here needs the Spotify app, so this opened Spotify on the web.</string>
     <string name="spotify_needs_premium">Choosing what to play needs Spotify Premium, so this opened in Spotify.</string>
     <string name="spotify_not_connected">Couldn’t connect to the Spotify app, so this opened in Spotify.</string>
+    <string name="measure_music">Full scan and measure loudness</string>
+    <string name="measure_music_detail">Checks all files and measures songs missing loudness data. This can take a long time. Start a new queue afterward to hear the changes.</string>
+    <string name="full_scan_unavailable">Full scan unavailable. Wait for any current scan to finish and check the server version.</string>
+    <string name="scan_info">Scan %1$s · %2$d files found</string>
+    <string name="measured_count">%1$d songs with loudness data in this scan</string>
 </resources>

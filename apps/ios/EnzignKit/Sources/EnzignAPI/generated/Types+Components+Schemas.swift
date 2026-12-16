@@ -1228,6 +1228,14 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryScan/skipped`.
             public var skipped: Components.Schemas.LibraryCount
+            /// Whether this scan rechecks unchanged files and measures untagged music.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryScan/full`.
+            public var full: Swift.Bool?
+            /// Music tracks indexed with an available gain during this scan.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryScan/levelledTracks`.
+            public var levelledTracks: Components.Schemas.LibraryCount?
             /// Audio file candidates found during the directory walk.
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryScan/discovered`.
@@ -1256,6 +1264,8 @@ extension Components {
             ///   - removed:
             ///   - unchanged:
             ///   - skipped: Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
+            ///   - full: Whether this scan rechecks unchanged files and measures untagged music.
+            ///   - levelledTracks: Music tracks indexed with an available gain during this scan.
             ///   - discovered: Audio file candidates found during the directory walk.
             ///   - unavailableRoots: Roots unavailable for a normal refresh, including missing or replaced directories. This is a subset of failedRoots.
             ///   - failedRoots: Roots whose indexes could not be fully refreshed.
@@ -1270,6 +1280,8 @@ extension Components {
                 removed: Components.Schemas.LibraryCount,
                 unchanged: Components.Schemas.LibraryCount,
                 skipped: Components.Schemas.LibraryCount,
+                full: Swift.Bool? = nil,
+                levelledTracks: Components.Schemas.LibraryCount? = nil,
                 discovered: Components.Schemas.LibraryCount? = nil,
                 unavailableRoots: Components.Schemas.LibraryCount? = nil,
                 failedRoots: Components.Schemas.LibraryCount,
@@ -1284,6 +1296,8 @@ extension Components {
                 self.removed = removed
                 self.unchanged = unchanged
                 self.skipped = skipped
+                self.full = full
+                self.levelledTracks = levelledTracks
                 self.discovered = discovered
                 self.unavailableRoots = unavailableRoots
                 self.failedRoots = failedRoots
@@ -1299,6 +1313,8 @@ extension Components {
                 case removed
                 case unchanged
                 case skipped
+                case full
+                case levelledTracks
                 case discovered
                 case unavailableRoots
                 case failedRoots
@@ -1693,6 +1709,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryTrack/bookId`.
             public var bookId: Swift.String?
+            /// Music playback attenuation in dB for loudness levelling. Absent when unavailable.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryTrack/gainDb`.
+            public var gainDb: Swift.Double?
             /// Creates a new `LibraryTrack`.
             ///
             /// - Parameters:
@@ -1709,6 +1729,7 @@ extension Components {
             ///   - collection: Title of the album or book. Set where tracks are listed outside it, as in favorites.
             ///   - albumId: Set with collection for music.
             ///   - bookId: Set with collection for spoken audio.
+            ///   - gainDb: Music playback attenuation in dB for loudness levelling. Absent when unavailable.
             public init(
                 id: Swift.String,
                 mediaUrl: Swift.String,
@@ -1722,7 +1743,8 @@ extension Components {
                 chapters: [Components.Schemas.LibraryChapter],
                 collection: Swift.String? = nil,
                 albumId: Swift.String? = nil,
-                bookId: Swift.String? = nil
+                bookId: Swift.String? = nil,
+                gainDb: Swift.Double? = nil
             ) {
                 self.id = id
                 self.mediaUrl = mediaUrl
@@ -1737,6 +1759,7 @@ extension Components {
                 self.collection = collection
                 self.albumId = albumId
                 self.bookId = bookId
+                self.gainDb = gainDb
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1752,6 +1775,7 @@ extension Components {
                 case collection
                 case albumId
                 case bookId
+                case gainDb
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryChapter`.

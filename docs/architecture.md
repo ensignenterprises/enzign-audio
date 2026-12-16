@@ -497,8 +497,28 @@ including zero and fractional entries, with unnumbered books last.
 Books without a matching credit remain available under All.
 
 `POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
-a `Location` for status. Pass `?full=true` when starting a full scan. Status
-reports discovered candidates while the walk runs, catalog changes as each
+a `Location` for status. Pass `?full=true` when starting a full scan.
+The response's `full` flag
+indicates what is actually running when a request joins an earlier scan.
+`levelledTracks` counts music files refreshed with gain information.
+
+On Android, admins can select **Full scan and measure loudness** in
+Library folders. Scans read ReplayGain track tags for new and changed
+music. The server measures untagged songs one at a time using FFmpeg's
+EBU R128 filter on the verified open file. This reads the whole song,
+with a ten-minute deadline per file, so a large library can take a while.
+Failures leave the song playable without a gain. A full scan refreshes
+existing files too, reusing gain when the identity and timestamps match.
+Folder additions may wait for a running scan.
+
+The server stores attenuation in the existing normalized tags and
+returns it as optional `gainDb` in track details. Android applies it to
+new music queues, including handoff, in the playback service. Measured
+songs target −18 LUFS. Attenuation is limited to 24 dB, with no boost
+for quiet tracks. Spoken audio, unmeasured tracks and device volume are
+unchanged. Start a new queue to pick up updated values.
+
+Scan status reports discovered candidates while the walk runs, catalog changes as each
 batch commits, and unavailable roots. It lists roots held back from pruning
 in `suspectRoots` with their opaque IDs and the previous and discovered
 counts. A scan that finds a root unavailable, as when the server starts

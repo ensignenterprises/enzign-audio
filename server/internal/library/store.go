@@ -36,9 +36,9 @@ func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate)
 	}
 	paths := strings.Repeat("?,", len(batch)-1) + "?"
 	files, err := queryRows(ctx, s.db, func(row scanner) (f catalogFile, err error) {
-		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity, &f.reprobe)
+		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity, &f.reprobe, &f.gainDB)
 		return f, err
-	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity, needs_reprobe FROM library_tracks
+	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity, needs_reprobe, json_extract(normalized_tags, '$.GainDB') FROM library_tracks
 		WHERE root_id = ? AND relative_path IN (`+paths+`)`, args...)
 	if err != nil {
 		return nil, err
@@ -234,7 +234,7 @@ func (s store) book(ctx context.Context, id string) (apigen.LibraryBookDetail, e
 	return apigen.LibraryBookDetail{Book: book, Parts: parts}, err
 }
 
-const trackDetails = `SELECT id, title, artist, disc_number, track_number, duration_ms, codec, has_cover, chapters FROM library_tracks`
+const trackDetails = `SELECT id, title, artist, disc_number, track_number, duration_ms, codec, has_cover, chapters, json_extract(normalized_tags, '$.GainDB') FROM library_tracks`
 
 func (s store) search(ctx context.Context, query string, p page) ([]apigen.LibrarySearchHit, error) {
 	return queryRows(ctx, s.db, func(row scanner) (hit apigen.LibrarySearchHit, err error) {
@@ -398,7 +398,7 @@ func (s store) items(ctx context.Context, albumIDs, bookIDs, trackIDs []string) 
 		return items, err
 	}
 	tracks, err := queryRows(ctx, tx, readListedTrack, `SELECT id, title, artist, disc_number, track_number,
-		duration_ms, codec, has_cover, chapters, collection, album_id, book_id FROM library_tracks WHERE id`+ids, jsonIDs(trackIDs))
+		duration_ms, codec, has_cover, chapters, json_extract(normalized_tags, '$.GainDB'), collection, album_id, book_id FROM library_tracks WHERE id`+ids, jsonIDs(trackIDs))
 	for _, a := range albums {
 		items.Albums[a.Id] = a
 	}

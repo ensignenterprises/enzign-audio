@@ -84,7 +84,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	}
 
 	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
-	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe}, cfg.LibraryWorkers, log)
+	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe, FFmpeg: cfg.FFmpeg}, cfg.LibraryWorkers, log)
 	if err != nil {
 		return nil, err
 	}
