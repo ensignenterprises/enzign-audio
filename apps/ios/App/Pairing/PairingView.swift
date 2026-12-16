@@ -45,7 +45,8 @@ struct PairingView: View {
                 if case .storage = lost {
                     Button("Forget the unreadable pairing") {
                         do { try app.pairing.forgetUnreadable() }
-                        catch { storageError = AppModel.message(for: error) }
+                        catch let failure as PairingFailure { storageError = AppModel.message(for: failure) }
+                        catch { storageError = AppModel.message(for: .storage) }
                     }
                     .foregroundStyle(Theme.muted)
                 }

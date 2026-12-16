@@ -76,8 +76,10 @@ struct ProfilePicker: View {
                 do {
                     try app.pairing.remove(entry.id)
                     app.sync()
+                } catch let failure as PairingFailure {
+                    self.error = AppModel.message(for: failure)
                 } catch {
-                    self.error = AppModel.message(for: error)
+                    self.error = AppModel.message(for: .storage)
                 }
             }
         } message: { entry in
