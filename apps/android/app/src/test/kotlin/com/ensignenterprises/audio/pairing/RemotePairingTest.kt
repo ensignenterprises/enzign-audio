@@ -6,6 +6,7 @@ import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.PendingApproval
 import com.ensignenterprises.audio.connection.RemoteConnection
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -53,14 +54,15 @@ class RemotePairingTest {
                 assertEquals(PendingApproval(FINGERPRINT, clock), saved.pending)
 
                 // Pending answers 403 until the owner approves; then the phone connects.
+                withTimeout(5_000) { bridge.firstPoll.await() }
                 assertTrue(bridge.healthAnswers.isNotEmpty() && bridge.healthAnswers.all { it == 403 })
-                bridge.respond(HEALTH, MockResponse().setBody("""{"status":"ok"}"""))
+                bridge.respond(ME, approvedProfile())
                 withTimeout(10_000) { repository.state.first { it is PairingState.Connected } }
                 assertNull(requireNotNull(store.record).pending)
                 assertEquals(200, bridge.healthAnswers.last())
                 repeat(bridge.healthAnswers.size) {
                     val health = tunnels.server.takeRequest(5, TimeUnit.SECONDS)!!
-                    assertEquals(HEALTH, health.path)
+                    assertEquals(ME, health.path)
                     assertNull(health.getHeader("Authorization"))
                 }
                 assertEquals("tcMAIN" to "privkey:synthetic-1", tunnels.opened.last())
@@ -73,7 +75,7 @@ class RemotePairingTest {
                 assertEquals(albumsPath, albums.path)
                 assertNull(albums.getHeader("Authorization"))
 
-                repository.forget(connection)
+                repository.remove(requireNotNull(repository.saved.value.activeId))
                 assertTrue("tcMAIN" in tunnels.closed)
             }
         }
@@ -121,9 +123,10 @@ class RemotePairingTest {
                 val home = SyntheticHttpsServer().also { it.close() }
                 // Dismissed or expired: the server drops the key, so the bridge answers 502.
                 val bridge = FakeBridge(pendingRedemption(home)).also { tunnels.server.dispatcher = it }
-                bridge.respond(HEALTH, MockResponse().setResponseCode(502))
+                bridge.respond(ME, MockResponse().setResponseCode(502))
                 repository.pair("enzign-audio://pair?addr=tcPAIRING&code=SYNTHETIC", "Friend Phone")
                 assertTrue(repository.state.value is PairingState.AwaitingApproval)
+                withTimeout(5_000) { bridge.firstPoll.await() }
                 assertEquals(listOf(502), bridge.healthAnswers.distinct())
 
                 clock += 24 * 60 * 60 * 1000L
@@ -141,14 +144,16 @@ class RemotePairingTest {
                 val bridge = FakeBridge().also { tunnels.server.dispatcher = it }
                 val store = MemoryCredentials()
                 val pending = PendingApproval(FINGERPRINT, clock)
-                store.write(PairingRecord(remote = RemoteConnection("tcMAIN", "privkey:k"), pending = pending))
+                val legacy = PairingRecord(remote = RemoteConnection("tcMAIN", "privkey:k"), pending = pending)
+                store.write(LEGACY_PAIRING_ID, legacy)
 
                 // The poller starts as the restored state is published and finds it pending.
                 val repository = readyRepository(store, tunnels, this)
                 assertTrue(repository.state.value is PairingState.AwaitingApproval)
+                withTimeout(5_000) { bridge.firstPoll.await() }
                 assertEquals(listOf(403), bridge.healthAnswers.distinct())
 
-                bridge.respond(HEALTH, MockResponse().setBody("""{"status":"ok"}"""))
+                bridge.respond(ME, approvedProfile())
                 withTimeout(10_000) { repository.state.first { it is PairingState.Connected } }
                 assertNull(requireNotNull(store.record).pending)
             }
@@ -191,7 +196,13 @@ class RemotePairingTest {
 
     private companion object {
         const val FINGERPRINT = "ABCD-EFGH-IJKL-MNOP"
-        const val HEALTH = "/secret/api/v1/system/health"
+        const val ME = "/secret/api/v1/me"
+
+        fun approvedProfile() =
+            MockResponse().setBody(
+                """{"deviceId":"fixture-device","profile":{"id":"fixture-profile","displayName":"Test Friend",
+                "role":"member","createdAt":"2026-01-02T03:04:05Z"}}""",
+            )
     }
 }
 
@@ -206,10 +217,11 @@ private class FakeBridge(
         ConcurrentHashMap(
             mapOf(
                 "/secret/api/v1/devices/pairings/redeem" to redemption,
-                "/secret/api/v1/system/health" to MockResponse().setResponseCode(403),
+                "/secret/api/v1/me" to MockResponse().setResponseCode(403),
             ),
         )
     val healthAnswers = CopyOnWriteArrayList<Int>()
+    val firstPoll = CompletableDeferred<Unit>()
 
     fun respond(
         path: String,
@@ -220,7 +232,10 @@ private class FakeBridge(
 
     override fun dispatch(request: RecordedRequest): MockResponse {
         val response = answers[request.path] ?: MockResponse().setResponseCode(404)
-        if (request.path == "/secret/api/v1/system/health") healthAnswers += response.status.split(' ')[1].toInt()
+        if (request.path == "/secret/api/v1/me") {
+            healthAnswers += response.status.split(' ')[1].toInt()
+            firstPoll.complete(Unit)
+        }
         return response
     }
 }

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import com.ensignenterprises.audio.applemusic.AppleMusicServices
+import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.TailcatTunnels
 import com.ensignenterprises.audio.pairing.KeystoreCredentialStore
 import com.ensignenterprises.audio.pairing.PairingActions
@@ -15,6 +16,7 @@ import com.ensignenterprises.audio.spotify.SpotifyServices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 
 class AudioApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -22,7 +24,15 @@ class AudioApplication : Application() {
     internal val sleepTimer = SleepTimer()
     internal val spotify by lazy { SpotifyServices.create(this, scope, audible) }
     internal val appleMusic by lazy { AppleMusicServices.create(this, scope, audible) }
-    internal val pairing by lazy { PairingRepository(KeystoreCredentialStore(this), scope, TailcatTunnels) }
+    internal var stopLibraryPlayback: (DeviceConnection) -> Unit = {}
+    internal val pairing by lazy {
+        PairingRepository(KeystoreCredentialStore(this), scope, TailcatTunnels, stopPlayback = { connection ->
+            withContext(Dispatchers.Main.immediate) {
+                stopLibraryPlayback(connection)
+                appleMusic.playback?.stop()
+            }
+        })
+    }
     internal val pairingActions by lazy {
         val deviceName =
             Build.MODEL

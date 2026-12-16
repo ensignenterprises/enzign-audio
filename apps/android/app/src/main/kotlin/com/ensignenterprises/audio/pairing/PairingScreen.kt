@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,8 +35,12 @@ import com.journeyapps.barcodescanner.ScanOptions
 internal fun PairingScreen(
     actions: PairingActions,
     reason: LostConnection?,
+    onBack: (() -> Unit)? = null,
+    savedProfiles: @Composable () -> Unit = {},
 ) {
     val progress by actions.progress.collectAsStateWithLifecycle()
+    val saved by actions.saved.collectAsStateWithLifecycle()
+    val recoverStorage = reason == LostConnection.STORAGE && saved.records.isEmpty()
     val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
     var pasteEmpty by remember { mutableStateOf(false) }
     val scanner =
@@ -44,33 +50,43 @@ internal fun PairingScreen(
     val prompt = stringResource(R.string.scan_prompt)
     val error =
         progress.error ?: R.string.paste_empty.takeIf { pasteEmpty } ?: reason?.message
+    val paste =
+        PanelAction(stringResource(R.string.paste_invite)) {
+            val text =
+                clipboard
+                    ?.primaryClip
+                    ?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)
+                    ?.text
+                    ?.toString()
+            pasteEmpty = text.isNullOrBlank()
+            text?.takeIf { it.isNotBlank() }?.let(actions::pair)
+        }
+    val back = onBack?.let { PanelAction(stringResource(android.R.string.cancel), it) }
     PairingPanel(
         busy = progress.busy,
         message = error?.let { stringResource(it) },
-        actionLabel = stringResource(R.string.scan_qr),
-        // A friend away from home receives the invite as a link they can't scan.
-        secondary =
-            PanelAction(stringResource(R.string.paste_invite)) {
-                val text =
-                    clipboard
-                        ?.primaryClip
-                        ?.takeIf { it.itemCount > 0 }
-                        ?.getItemAt(0)
-                        ?.text
-                        ?.toString()
-                pasteEmpty = text.isNullOrBlank()
-                text?.takeIf { it.isNotBlank() }?.let(actions::pair)
-            },
-        action = {
-            pasteEmpty = false
-            scanner.launch(
-                ScanOptions()
-                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt(prompt)
-                    .setBeepEnabled(false)
-                    .setOrientationLocked(false),
-            )
+        heading = {
+            val title = if (saved.activeId == null) R.string.app_name else R.string.add_profile
+            PairingTitle(title)
+            savedProfiles()
         },
+        secondary = listOfNotNull(paste.takeUnless { recoverStorage }, back),
+        primary =
+            PanelAction(stringResource(if (recoverStorage) R.string.clear_saved_pairing else R.string.scan_qr)) {
+                if (recoverStorage) {
+                    actions.forgetUnreadable()
+                } else {
+                    pasteEmpty = false
+                    scanner.launch(
+                        ScanOptions()
+                            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            .setPrompt(prompt)
+                            .setBeepEnabled(false)
+                            .setOrientationLocked(false),
+                    )
+                }
+            },
     )
 }
 
@@ -88,30 +104,44 @@ internal val LostConnection.message: Int
 internal fun PairingPanel(
     busy: Boolean = false,
     message: String? = null,
-    actionLabel: String? = null,
-    action: () -> Unit = {},
-    secondary: PanelAction? = null,
+    primary: PanelAction? = null,
+    secondary: List<PanelAction> = emptyList(),
+    heading: @Composable () -> Unit = { PairingTitle(R.string.app_name) },
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+        heading()
         if (message != null && !busy) Text(message, textAlign = TextAlign.Center)
         if (busy) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-        } else if (actionLabel != null) {
-            OutlinedButton(onClick = action) {
-                Text(actionLabel, color = MaterialTheme.colorScheme.onSurface)
+        } else {
+            primary?.let {
+                OutlinedButton(onClick = it.onClick) {
+                    Text(it.label, color = MaterialTheme.colorScheme.onSurface)
+                }
             }
-            if (secondary != null) {
-                TextButton(onClick = secondary.onClick) {
-                    Text(secondary.label, color = MaterialTheme.colorScheme.onSurface)
+            secondary.forEach {
+                TextButton(onClick = it.onClick) {
+                    Text(it.label, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PairingTitle(
+    @StringRes title: Int,
+) {
+    Text(stringResource(title), style = MaterialTheme.typography.headlineMedium)
 }
 
 /** A second, quieter choice on a pairing panel. */

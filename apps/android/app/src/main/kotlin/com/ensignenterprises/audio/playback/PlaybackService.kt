@@ -36,6 +36,7 @@ class PlaybackService : MediaSessionService() {
     private var positions: BookPositions? = null
     private var uploader: ProgressUploader? = null
     private var connection: DeviceConnection? = null
+    private var playerForUnpaired = true
     private lateinit var audible: AudibleOwner
 
     override fun onCreate() {
@@ -46,6 +47,7 @@ class PlaybackService : MediaSessionService() {
         connection = pairing.connection
         player = createPlayer(connection)
         app.sleepTimer.attach(player)
+        app.stopLibraryPlayback = ::stopForSwitch
         // Exactly one component plays at a time: step aside when Spotify takes the speaker.
         scope.launch {
             audible.claims.filterNotNull().collect { claim ->
@@ -76,7 +78,7 @@ class PlaybackService : MediaSessionService() {
                 .map { (it as? PairingState.Connected)?.connection }
                 .distinctUntilChanged()
                 .collect { updated ->
-                    if (connection !== updated) {
+                    if (connection !== updated || (updated == null && !playerForUnpaired)) {
                         val previous = player
                         positions?.detach(previous)
                         connection = updated
@@ -89,7 +91,18 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun stopForSwitch(previous: DeviceConnection) {
+        if (connection !== previous) return
+        positions?.detach(player)
+        positions = null
+        uploader = null
+        connection = null
+        player.stop()
+        player.clearMediaItems()
+    }
+
     private fun createPlayer(paired: DeviceConnection?): ExoPlayer {
+        playerForUnpaired = paired == null
         val engine = playbackEngine(this, paired)
         val preferences = paired?.let { getSharedPreferences("shelf-" + it.libraryKey, 0) }
         val upload = paired?.let { ProgressUploader(it.progress, requireNotNull(preferences)) }
@@ -113,7 +126,10 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
-        (application as AudioApplication).sleepTimer.attach(null)
+        (application as AudioApplication).apply {
+            stopLibraryPlayback = {}
+            sleepTimer.attach(null)
+        }
         positions?.detach(player)
         session.release()
         player.release()

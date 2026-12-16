@@ -1,12 +1,16 @@
 package com.ensignenterprises.audio.pairing
 
+import com.ensignenterprises.audio.api.models.Profile
+import com.ensignenterprises.audio.api.models.ProfileRole
 import com.ensignenterprises.audio.connection.DeviceConnection
-import com.ensignenterprises.audio.connection.PairedOrigin
+import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.Tunnels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,204 +18,317 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.Request
+import retrofit2.HttpException
 import java.io.IOException
 
 internal sealed interface PairingState {
     data object Restoring : PairingState
 
-    data class Unpaired(
-        val reason: LostConnection? = null,
-    ) : PairingState
+    data class Unpaired(val reason: LostConnection? = null) : PairingState
 
-    /** Paired over tailcat; the server's admin has not approved this device yet (ADR 0015). */
-    data class AwaitingApproval(
-        val connection: DeviceConnection,
-        val fingerprint: String,
-    ) : PairingState
+    data class AwaitingApproval(val connection: DeviceConnection, val fingerprint: String) : PairingState
 
-    data class Connected(
-        val connection: DeviceConnection,
-    ) : PairingState
+    data class Connected(val connection: DeviceConnection) : PairingState
 }
 
 internal enum class LostConnection { REVOKED, STORAGE, NOT_APPROVED }
+
+internal class PairingLimitReached : IOException("This device already has eight saved profiles.")
 
 internal class PairingRepository(
     private val store: CredentialStore,
     private val scope: CoroutineScope,
     private val tunnels: Tunnels,
-    private val approvalPollMillis: Long = APPROVAL_POLL_MILLIS,
+    private val approvalPollMillis: Long = 5_000,
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val stopPlayback: suspend (DeviceConnection) -> Unit = {},
+    private val readProfile: suspend (DeviceConnection) -> Profile? = { it.profiles.getMe().profile },
 ) {
     private val mutex = Mutex()
+    private val redeemMutex = Mutex()
+    private var maintenance: Job? = null
     private val mutableState = MutableStateFlow<PairingState>(PairingState.Restoring)
     val state = mutableState.asStateFlow()
+    private val mutableSaved = MutableStateFlow(PairingIndex())
+    val saved = mutableSaved.asStateFlow()
 
-    /** The approved connection, if any. */
-    val connection: DeviceConnection?
-        get() = (state.value as? PairingState.Connected)?.connection
+    val connection get() = (state.value as? PairingState.Connected)?.connection
 
-    /** The saved connection, approved or not. */
     private val current: DeviceConnection?
-        get() =
-            when (val s = state.value) {
-                is PairingState.Connected -> s.connection
-                is PairingState.AwaitingApproval -> s.connection
-                else -> null
-            }
+        get() = when (val session = state.value) {
+            is PairingState.Connected -> session.connection
+            is PairingState.AwaitingApproval -> session.connection
+            else -> null
+        }
 
     init {
         scope.launch {
-            changeState {
-                val stored = storageResult { store.read()?.let { DeviceConnection(it, tunnels, ::revoked) } }
-                stored.fold(
-                    onSuccess = { it?.let(::stateFor) ?: PairingState.Unpaired() },
-                    onFailure = { PairingState.Unpaired(LostConnection.STORAGE) },
-                )
+            serialized {
+                attempt {
+                    val index = store.readIndex() ?: migrate()
+                    mutableSaved.value = index
+                    index.active?.let { open(it.id, store.read(it.id)) } ?: publish(PairingState.Unpaired())
+                }.onFailure { publish(PairingState.Unpaired(LostConnection.STORAGE)) }
             }
         }
     }
 
-    suspend fun pair(
-        text: String,
-        deviceName: String,
-    ) {
-        val qr = PairingCode.parse(text)
-        if (qr is RemotePairingCode) tunnels.checkAddress(qr.address)
-        changeState {
-            if (current != null) return@changeState state.value
-            val record =
-                when (qr) {
-                    is HomePairingCode -> redeemHome(qr, deviceName)
-                    is RemotePairingCode -> redeemRemote(qr, deviceName, tunnels, now())
+    suspend fun pair(text: String, deviceName: String) {
+        redeemMutex.withLock {
+            val qr = PairingCode.parse(text)
+            if (qr is RemotePairingCode) tunnels.checkAddress(qr.address)
+            serialized {
+                if (saved.value.records.size >= MAX_SAVED_PAIRINGS) throw PairingLimitReached()
+                if (state.value == PairingState.Unpaired(LostConnection.STORAGE) && store.readIndex() == null) {
+                    throw IOException("Pairing storage needs attention")
                 }
-            val paired = DeviceConnection(record, tunnels, ::revoked)
-            storageResult { store.write(record) }.onFailure {
-                paired.close()
-                throw IOException("Pairing storage failed", it)
             }
-            stateFor(paired)
+            val record = when (qr) {
+                is HomePairingCode -> redeemHome(qr, deviceName)
+                is RemotePairingCode -> withContext(io) { redeemRemote(qr, deviceName, tunnels, now()) }
+            }
+            withContext(NonCancellable) {
+                serialized {
+                    val entry = record.savedPairing()
+                    val next = PairingIndex(saved.value.records + entry, entry.id)
+                    val previous = saved.value
+                    writeNew(entry.id, record, next)
+                    try {
+                        closeCurrent()
+                    } catch (error: IOException) {
+                        storage {
+                            store.writeIndex(previous)
+                            store.clear(entry.id)
+                        }
+                        throw error
+                    }
+                    mutableSaved.value = next
+                    open(entry.id, record)
+                }
+            }
         }
     }
 
-    suspend fun forget(connection: DeviceConnection) {
-        disconnect(connection, null)
-    }
-
-    /** Clears a saved pairing that could not be read, so the user can pair again. */
-    suspend fun forgetUnreadable() {
-        changeState {
-            if (state.value != PairingState.Unpaired(LostConnection.STORAGE)) return@changeState state.value
-            store.clear()
-            PairingState.Unpaired()
+    /**
+     * Android supplies the screen-lock challenge. A cached member must still prove
+     * its current role before its connection is exposed to the app.
+     */
+    suspend fun switchTo(id: String, unlock: (suspend (SavedPairing) -> Boolean)? = null) {
+        serialized {
+            if (id == saved.value.activeId && current != null) return@serialized
+            val entry = saved.value.records.find { it.id == id } ?: return@serialized
+            val record = storage { store.read(id) }
+            if (record == null || expired(record)) {
+                removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
+                return@serialized
+            }
+            val unlocked = unlock != null && (entry.role == ProfileRole.admin || record.pending != null)
+            if (unlocked && !checkNotNull(unlock)(entry)) return@serialized
+            val previous = saved.value.activeId
+            val oldConnection = current
+            val previousState = state.value
+            var candidate: DeviceConnection? = null
+            try {
+                closeCurrent()
+                publish(PairingState.Restoring)
+                val target = connect(id, record)
+                candidate = target
+                val profile = if (unlock != null && !unlocked) readProfile(target) else null
+                val refreshed = if (profile == null) entry else entry.withProfile(profile)
+                if (unlock != null && !unlocked && profile?.role != ProfileRole.member) {
+                    if (profile != null) updateProfile(entry, profile)
+                    if (!unlock(refreshed)) return@serialized
+                }
+                val next = PairingIndex(saved.value.records.map { if (it.id == id) refreshed else it }, id)
+                storage { store.writeIndex(next) }
+                mutableSaved.value = next
+                publish(stateFor(target), refresh = profile == null)
+                candidate = null
+            } catch (error: HttpException) {
+                if (error.code() != 401) throw IOException("Could not verify the saved profile", error)
+                removeLocked(id, LostConnection.REVOKED)
+                if (previous == null) publish(PairingState.Unpaired(LostConnection.REVOKED))
+            } finally {
+                candidate?.let { attempt(it::close) }
+                if (state.value == PairingState.Restoring) {
+                    val restored = oldConnection?.record
+                    if (previous != null && restored != null) {
+                        open(previous, restored)
+                    } else {
+                        publish(previousState)
+                    }
+                }
+            }
         }
     }
 
-    /** The device changed networks, so the next request tries home first. */
+    suspend fun remove(id: String) = serialized { removeLocked(id, null) }
+
+    // The approval screen can only cancel the exact connection that opened it.
+    suspend fun cancelPending(connection: DeviceConnection) = serialized {
+        if ((state.value as? PairingState.AwaitingApproval)?.connection === connection) {
+            saved.value.activeId?.let { removeLocked(it, null) }
+        }
+    }
+
+    suspend fun forgetUnreadable() = serialized {
+        if (state.value != PairingState.Unpaired(LostConnection.STORAGE) || saved.value.records.isNotEmpty()) return@serialized
+        storage { store.clear(LEGACY_PAIRING_ID) }
+        save(PairingIndex())
+        publish(PairingState.Unpaired())
+    }
+
+    suspend fun refreshActiveProfile() {
+        connection?.let { refreshProfile(it) }
+    }
+
     fun networkChanged() {
         current?.networkChanged()
     }
 
-    private fun stateFor(connection: DeviceConnection): PairingState {
-        val pending = connection.record.pending ?: return PairingState.Connected(connection)
-        return PairingState.AwaitingApproval(connection, pending.fingerprint)
+    private fun migrate(): PairingIndex {
+        val legacy = store.read(LEGACY_PAIRING_ID) ?: return PairingIndex().also(store::writeIndex)
+        val info = legacy.savedPairing()
+        val index = PairingIndex(listOf(info), info.id)
+        writeNew(info.id, legacy, index)
+        attempt { store.clear(LEGACY_PAIRING_ID) }
+        return index
     }
 
-    /**
-     * Polls, backing off, until the server answers as for an approved device.
-     * A 401 revokes through the client. A dismissed or expired device gets no
-     * answer through the tunnel, so give up when the server's pending window ends.
-     */
-    private suspend fun awaitApproval(
-        connection: DeviceConnection,
-        pendingSince: Long,
-    ) {
-        val health = Request.Builder().url(PairedOrigin.mediaUrl(HEALTH_PATH)).build()
+    private fun writeNew(id: String, record: PairingRecord, index: PairingIndex) {
+        storage {
+            store.write(id, record)
+            try {
+                store.writeIndex(index)
+            } catch (error: Exception) {
+                attempt { store.clear(id) }
+                throw error
+            }
+        }
+    }
+
+    private suspend fun open(id: String, record: PairingRecord?) {
+        if (record == null || expired(record)) {
+            removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
+        } else {
+            publish(stateFor(connect(id, record)))
+        }
+    }
+
+    private fun expired(record: PairingRecord) =
+        record.pending?.let { now() - it.sinceMillis >= PENDING_TTL_MILLIS } == true
+
+    private fun stateFor(connection: DeviceConnection): PairingState =
+        connection.record.pending?.let { PairingState.AwaitingApproval(connection, it.fingerprint) }
+            ?: PairingState.Connected(connection)
+
+    private fun publish(next: PairingState, refresh: Boolean = true) {
+        maintenance?.cancel()
+        mutableState.value = next
+        maintenance = when (next) {
+            is PairingState.AwaitingApproval -> scope.launch(io) { awaitApproval(next.connection) }
+            is PairingState.Connected ->
+                if (refresh) scope.launch(io) { refreshProfile(next.connection) } else null
+            else -> null
+        }
+    }
+
+    private suspend fun awaitApproval(connection: DeviceConnection) {
         var pause = approvalPollMillis
-        while (state.value.isWaitingFor(connection)) {
-            if (now() - pendingSince >= PENDING_TTL_MILLIS) {
-                disconnect(connection, LostConnection.NOT_APPROVED)
+        while ((state.value as? PairingState.AwaitingApproval)?.connection === connection) {
+            if (expired(connection.record)) {
+                serialized {
+                    if (current === connection) {
+                        saved.value.activeId?.let { removeLocked(it, LostConnection.NOT_APPROVED) }
+                    }
+                }
                 return
             }
-            val approved =
-                try {
-                    connection.client
-                        .newCall(health)
-                        .execute()
-                        .use { it.isSuccessful }
-                } catch (_: IOException) {
-                    false
-                }
-            if (approved) {
-                approve(connection)
+            val profile = attempt { readProfile(connection) }.getOrNull()
+            if (profile != null) {
+                approve(connection, profile)
                 return
             }
             delay(pause)
-            pause = minOf(pause * 2, approvalPollMillis * MAX_BACKOFF_FACTOR)
+            pause = minOf(pause * 2, 60_000)
         }
     }
 
-    private suspend fun approve(connection: DeviceConnection) {
-        changeState {
-            if (!state.value.isWaitingFor(connection)) return@changeState state.value
-            // The server holds the approval; a failed save only means asking it again after a restart.
-            storageResult { store.write(connection.record.copy(pending = null)) }
-            PairingState.Connected(connection)
+    private suspend fun approve(connection: DeviceConnection, profile: Profile) = serialized {
+        if ((state.value as? PairingState.AwaitingApproval)?.connection !== connection) return@serialized
+        val entry = checkNotNull(saved.value.active)
+        val approved = connection.record.copy(pending = null)
+        attempt { store.write(entry.id, approved) }
+        updateProfile(entry, profile)
+        // Keep the open bridge. The record also reflects approval if we restore it
+        // as part of a later cancelled switch.
+        connection.markApproved()
+        publish(PairingState.Connected(connection), refresh = false)
+    }
+
+    private suspend fun refreshProfile(connection: DeviceConnection) {
+        val profile = attempt { readProfile(connection) }.getOrNull() ?: return
+        serialized {
+            if (current === connection) saved.value.active?.let { updateProfile(it, profile) }
         }
     }
 
-    private fun revoked(connection: DeviceConnection) {
-        scope.launch { disconnect(connection, LostConnection.REVOKED) }
-    }
-
-    private suspend fun disconnect(
-        connection: DeviceConnection,
-        reason: LostConnection?,
-    ) {
-        changeState {
-            if (current !== connection) return@changeState state.value
-            val cleared = storageResult(store::clear)
-            if (reason == null && cleared.isFailure) {
-                throw IOException("Pairing storage removal failed", cleared.exceptionOrNull())
-            }
-            storageResult(connection::close)
-            PairingState.Unpaired(if (cleared.isSuccess) reason else LostConnection.STORAGE)
+    private fun updateProfile(entry: SavedPairing, profile: Profile) {
+        val updated = entry.withProfile(profile)
+        val next = saved.value.copy(records = saved.value.records.map { if (it.id == entry.id) updated else it })
+        if (next != saved.value) {
+            attempt { store.writeIndex(next) }
+            mutableSaved.value = next
         }
     }
 
-    /**
-     * Publishes the new state, then starts polling for a newly pending device.
-     * The poller stops once the state moves on, so it must not start before
-     * the state that it waits on is visible.
-     */
-    private suspend fun changeState(change: suspend () -> PairingState) {
-        withContext(io) {
-            mutex.withLock {
-                val previous = state.value
-                val next = change()
-                mutableState.value = next
-                if (next is PairingState.AwaitingApproval && next != previous) {
-                    val since = checkNotNull(next.connection.record.pending).sinceMillis
-                    scope.launch(io) { awaitApproval(next.connection, since) }
-                }
-            }
+    private fun connect(id: String, record: PairingRecord): DeviceConnection =
+        DeviceConnection(record, tunnels) {
+            scope.launch { serialized { removeLocked(id, LostConnection.REVOKED) } }
         }
+
+    private suspend fun removeLocked(id: String, reason: LostConnection?) {
+        val old = saved.value
+        if (old.records.none { it.id == id }) return
+        val active = old.activeId == id
+        val next = PairingIndex(old.records.filterNot { it.id == id }, old.activeId.takeUnless { active })
+        val cleared = attempt { store.clear(id) }
+        if (reason == null && cleared.isFailure) throw IOException("Could not remove profile", cleared.exceptionOrNull())
+        val savedIndex = attempt { store.writeIndex(next) }
+        if (active) closeCurrent()
+        mutableSaved.value = next
+        if (active) {
+            val error = if (cleared.isFailure || savedIndex.isFailure) LostConnection.STORAGE else reason
+            publish(PairingState.Unpaired(error))
+        }
+        if (reason == null && savedIndex.isFailure) throw IOException("Could not update saved profiles", savedIndex.exceptionOrNull())
     }
 
-    private inline fun <T> storageResult(block: () -> T): Result<T> =
-        runCatching(block).onFailure { error ->
-            if (error is CancellationException || error !is Exception) throw error
-        }
+    private suspend fun closeCurrent() {
+        val connection = current ?: return
+        stopPlayback(connection)
+        maintenance?.cancel()
+        attempt(connection::close)
+    }
+
+    private fun save(index: PairingIndex) {
+        storage { store.writeIndex(index) }
+        mutableSaved.value = index
+    }
+
+    private suspend fun <T> serialized(block: suspend () -> T): T =
+        withContext(io) { mutex.withLock { block() } }
+
+    private inline fun <T> storage(block: () -> T): T =
+        attempt(block).getOrElse { throw IOException("Pairing storage failed", it) }
+
+    private inline fun <T> attempt(block: () -> T): Result<T> =
+        runCatching(block).onFailure { if (it is CancellationException || it !is Exception) throw it }
 
     private companion object {
-        const val HEALTH_PATH = "/api/v1/system/health"
-        const val APPROVAL_POLL_MILLIS = 5_000L
-        const val MAX_BACKOFF_FACTOR = 12 // polls at most once a minute
-        const val PENDING_TTL_MILLIS = 24 * 60 * 60 * 1000L // the server's PendingTTL
+        const val PENDING_TTL_MILLIS = 24 * 60 * 60 * 1000L
     }
 }
 
-private fun PairingState.isWaitingFor(connection: DeviceConnection): Boolean =
-    (this as? PairingState.AwaitingApproval)?.connection === connection
+private fun SavedPairing.withProfile(profile: Profile) = copy(displayName = profile.displayName, role = profile.role)

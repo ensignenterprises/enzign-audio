@@ -41,12 +41,15 @@ internal class SyntheticHttpsServer(
 
     fun enqueue(response: MockResponse) = server.enqueue(response)
 
-    fun enqueuePairingResponse(issuedAddress: String = address) {
+    fun enqueuePairingResponse(
+        issuedAddress: String = address,
+        issuedCredential: String = credential,
+    ) {
         enqueue(
             MockResponse().setHeader("Content-Type", "application/json").setBody(
                 """
                 {"deviceId":"fixture-device","profileId":"fixture-profile","serverAddress":"$address",
-                  "lan":{"address":"$issuedAddress","pin":"$pin","credential":"$credential"}}
+                  "lan":{"address":"$issuedAddress","pin":"$pin","credential":"$issuedCredential"}}
                 """.trimIndent(),
             ),
         )

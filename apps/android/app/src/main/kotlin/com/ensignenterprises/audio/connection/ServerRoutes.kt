@@ -28,7 +28,8 @@ internal class ServerRoutes(
     private val away = record.remote
     private val lock = Any()
     private var tunnel: Tunnel? = null
-    private var closed = false
+
+    @Volatile private var closed = false
 
     val selector = RouteSelector(hasHome = home != null, hasAway = away != null, probeHome = ::probeHome)
 
@@ -51,6 +52,7 @@ internal class ServerRoutes(
             .build()
 
     private fun route(chain: Interceptor.Chain): Response {
+        if (closed) throw IOException("Connection closed")
         val original = chain.request()
         if (!PairedOrigin.sameOrigin(original.url)) throw IOException("Request outside the paired server")
         val first = selector.select()
@@ -134,6 +136,8 @@ internal class ServerRoutes(
                 closed = true
                 tunnel.also { tunnel = null }
             }
+        client.dispatcher.cancelAll()
+        client.connectionPool.evictAll()
         open?.close()
     }
 

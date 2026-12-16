@@ -23,6 +23,7 @@ import com.ensignenterprises.audio.R
 internal fun ApprovalScreen(
     fingerprint: String,
     onCancel: () -> Unit,
+    profiles: @Composable () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
@@ -33,6 +34,7 @@ internal fun ApprovalScreen(
         Text(stringResource(R.string.awaiting_approval), textAlign = TextAlign.Center)
         Text(fingerprint, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
         CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
+        profiles()
         TextButton(onClick = onCancel) {
             Text(stringResource(R.string.cancel_pairing), color = MaterialTheme.colorScheme.onSurface)
         }
