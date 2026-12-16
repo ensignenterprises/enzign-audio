@@ -125,6 +125,9 @@ Before the switch:
 - [x] Server admin duplicate candidate report by byte size and duration
 - [ ] Android, iOS and desktop duplicate review and byte-for-byte verification
 - [ ] Library admin: metadata and cover overrides
+- [x] Uploads from Android: chunked and resumable, admin-only unless the server allows members
+- [ ] Uploads from iOS and desktop; Android uploads that continue after leaving the app
+- [x] Docker install: writable library share for uploads, checked by `nas-update.sh`
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
 - [x] Local Audio export archive for ebooks, narrations, custom voices and learn history
 - [ ] Restore archived books and voices when the reader and consent flows are available

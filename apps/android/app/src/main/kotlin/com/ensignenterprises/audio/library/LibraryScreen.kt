@@ -49,6 +49,9 @@ import com.ensignenterprises.audio.playlists.PlaylistsScreen
 import com.ensignenterprises.audio.profile.rememberPairedProfile
 import com.ensignenterprises.audio.reader.ReaderLibrary
 import com.ensignenterprises.audio.streaming.StreamingPages
+import com.ensignenterprises.audio.uploads.UploadScreen
+import com.ensignenterprises.audio.uploads.Uploads
+import com.ensignenterprises.audio.uploads.rememberUploads
 
 @Composable
 internal fun LibraryScreen(
@@ -68,11 +71,11 @@ internal fun LibraryScreen(
     val detail = nav.selected
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
     val folders = rememberLibraryFolders(connection)
-    val albums = rememberShelf(connection, false, folders.changes)
-    val books = rememberShelf(connection, true, folders.changes)
+    val uploads = rememberUploads(connection)
+    val albums = rememberShelf(connection, false, folders.changes + uploads.changes)
+    val books = rememberShelf(connection, true, folders.changes + uploads.changes)
     val setup = rememberFolderSetup(connection, folders)
-    // A failed admin check hides folder settings; try again when More opens.
-    LaunchedEffect(folders, page) { if (page == Destination.MORE) folders.refreshIfUnavailable() }
+    RefreshOnMore(page, folders, uploads)
     // A device demoted to member while setup is open falls back to the library.
     if (setup.open && folders.isOwner) {
         LibrarySetupScreen(connection.library, folders, setup::finish)
@@ -103,6 +106,7 @@ internal fun LibraryScreen(
                         connection,
                         listening,
                         folders,
+                        uploads,
                         player,
                         streaming,
                     ) {
@@ -135,6 +139,7 @@ private fun LibraryPage(
     connection: DeviceConnection,
     listening: Listening,
     folders: LibraryFolders,
+    uploads: Uploads,
     player: Player?,
     streaming: StreamingPages,
     forget: () -> Unit,
@@ -146,24 +151,54 @@ private fun LibraryPage(
         Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
-        Destination.MORE ->
-            MoreScreen(
-                nav::navigate,
-                forget,
-                folders.isOwner,
-                rememberPairedProfile(connection).value,
-                listOfNotNull(
-                    Destination.SPOTIFY.takeIf { streaming.spotify != null },
-                    Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
-                ),
-                handoff = { if (player != null) QueueHandoff(connection.progress, player) },
-            )
+        Destination.MORE -> MorePage(nav, connection, folders, uploads, player, streaming, forget)
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.TRACKS -> MusicBrowser(connection, player)
+        Destination.UPLOAD -> UploadScreen(uploads)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
         Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC -> Unit
     }
+}
+
+// A failed admin check hides folder settings; try again when More opens.
+@Composable
+private fun RefreshOnMore(
+    page: Destination,
+    folders: LibraryFolders,
+    uploads: Uploads,
+) {
+    LaunchedEffect(folders, page) {
+        if (page == Destination.MORE) {
+            folders.refreshIfUnavailable()
+            uploads.refresh()
+        }
+    }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun MorePage(
+    nav: LibraryNavigation,
+    connection: DeviceConnection,
+    folders: LibraryFolders,
+    uploads: Uploads,
+    player: Player?,
+    streaming: StreamingPages,
+    forget: () -> Unit,
+) {
+    MoreScreen(
+        nav::navigate,
+        forget,
+        folders.isOwner,
+        uploads.allowed,
+        rememberPairedProfile(connection).value,
+        listOfNotNull(
+            Destination.SPOTIFY.takeIf { streaming.spotify != null },
+            Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
+        ),
+        handoff = { if (player != null) QueueHandoff(connection.progress, player) },
+    )
 }
 
 @Composable

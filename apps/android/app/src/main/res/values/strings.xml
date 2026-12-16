@@ -145,4 +145,14 @@
     <string name="full_scan_unavailable">Full scan unavailable. Wait for any current scan to finish and check the server version.</string>
     <string name="scan_info">Scan %1$s · %2$d files found</string>
     <string name="measured_count">%1$d songs with loudness data in this scan</string>
+    <string name="uploads_explanation">Send music, audiobooks and books from this phone to a library folder on your server. Keep the app open until they finish.</string>
+    <string name="uploads_unavailable">Uploading needs an admin profile, or the server owner must allow member uploads.</string>
+    <string name="uploads_choose">Choose files</string>
+    <string name="uploads_music">Music</string>
+    <string name="uploads_spoken">Audiobooks and books</string>
+    <string name="uploads_done">Uploaded</string>
+    <string name="uploads_failed">Couldn’t upload this file.</string>
+    <string name="uploads_refused">This folder doesn’t take this file, or it is too large.</string>
+    <string name="uploads_book_stored">Saved on the server. Books appear in the library in a later version.</string>
+    <string name="uploads_clear">Clear finished</string>
 </resources>

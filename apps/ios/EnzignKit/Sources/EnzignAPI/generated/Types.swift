@@ -419,6 +419,59 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PUT /me/recents/{kind}/{itemId}`.
     /// - Remark: Generated from `#/paths//me/recents/{kind}/{itemId}/put(markPlayed)`.
     func markPlayed(_ input: Operations.MarkPlayed.Input) async throws -> Operations.MarkPlayed.Output
+    /// Say whether this device may upload, and where
+    ///
+    /// Any paired device may ask. allowed is true for admins, and for members
+    /// when the server runs with -member-uploads. Folders are listed only
+    /// when allowed is true.
+    ///
+    ///
+    /// - Remark: HTTP `GET /uploads/policy`.
+    /// - Remark: Generated from `#/paths//uploads/policy/get(getUploadPolicy)`.
+    func getUploadPolicy(_ input: Operations.GetUploadPolicy.Input) async throws -> Operations.GetUploadPolicy.Output
+    /// Start an upload
+    ///
+    /// Reserves an upload of size bytes into a library folder. Send the
+    /// bytes with appendUpload, then call completeUpload. An upload nobody
+    /// touches for 24 hours is discarded. Only the profile that started an
+    /// upload may continue it.
+    ///
+    ///
+    /// - Remark: HTTP `POST /uploads`.
+    /// - Remark: Generated from `#/paths//uploads/post(createUpload)`.
+    func createUpload(_ input: Operations.CreateUpload.Input) async throws -> Operations.CreateUpload.Output
+    /// Read an upload's offset, to resume it
+    ///
+    /// - Remark: HTTP `GET /uploads/{uploadId}`.
+    /// - Remark: Generated from `#/paths//uploads/{uploadId}/get(getUpload)`.
+    func getUpload(_ input: Operations.GetUpload.Input) async throws -> Operations.GetUpload.Output
+    /// Send the next chunk
+    ///
+    /// Appends the body at Upload-Offset, which must equal the upload's
+    /// current offset. A chunk is at most UploadPolicy.chunkBytes. After a
+    /// failed or interrupted request, read the offset with getUpload and
+    /// resend from there.
+    ///
+    ///
+    /// - Remark: HTTP `PATCH /uploads/{uploadId}`.
+    /// - Remark: Generated from `#/paths//uploads/{uploadId}/patch(appendUpload)`.
+    func appendUpload(_ input: Operations.AppendUpload.Input) async throws -> Operations.AppendUpload.Output
+    /// Cancel an upload and discard its bytes
+    ///
+    /// - Remark: HTTP `DELETE /uploads/{uploadId}`.
+    /// - Remark: Generated from `#/paths//uploads/{uploadId}/delete(cancelUpload)`.
+    func cancelUpload(_ input: Operations.CancelUpload.Input) async throws -> Operations.CancelUpload.Output
+    /// Check the file and add it to the library folder
+    ///
+    /// Requires every byte. The server checks the content matches the file
+    /// type (FFprobe for audio), moves the file into place without
+    /// overwriting anything (a taken name gets a number), and scans only
+    /// that file. A file that fails the check is discarded with 400.
+    ///
+    ///
+    /// - Remark: HTTP `POST /uploads/{uploadId}/complete`.
+    /// - Remark: Generated from `#/paths//uploads/{uploadId}/complete/post(completeUpload)`.
+    func completeUpload(_ input: Operations.CompleteUpload.Input) async throws -> Operations.CompleteUpload.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -1227,6 +1280,103 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Say whether this device may upload, and where
+    ///
+    /// Any paired device may ask. allowed is true for admins, and for members
+    /// when the server runs with -member-uploads. Folders are listed only
+    /// when allowed is true.
+    ///
+    ///
+    /// - Remark: HTTP `GET /uploads/policy`.
+    /// - Remark: Generated from `#/paths//uploads/policy/get(getUploadPolicy)`.
+    public func getUploadPolicy(headers: Operations.GetUploadPolicy.Input.Headers = .init()) async throws -> Operations.GetUploadPolicy.Output {
+        try await getUploadPolicy(Operations.GetUploadPolicy.Input(headers: headers))
+    }
+    /// Start an upload
+    ///
+    /// Reserves an upload of size bytes into a library folder. Send the
+    /// bytes with appendUpload, then call completeUpload. An upload nobody
+    /// touches for 24 hours is discarded. Only the profile that started an
+    /// upload may continue it.
+    ///
+    ///
+    /// - Remark: HTTP `POST /uploads`.
+    /// - Remark: Generated from `#/paths//uploads/post(createUpload)`.
+    public func createUpload(
+        headers: Operations.CreateUpload.Input.Headers = .init(),
+        body: Operations.CreateUpload.Input.Body
+    ) async throws -> Operations.CreateUpload.Output {
+        try await createUpload(Operations.CreateUpload.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Read an upload's offset, to resume it
+    ///
+    /// - Remark: HTTP `GET /uploads/{uploadId}`.
+    /// - Remark: Generated from `#/paths//uploads/{uploadId}/get(getUpload)`.
+    public func getUpload(
+        path: Operations.GetUpload.Input.Path,
+        headers: Operations.GetUpload.Input.Headers = .init()
+    ) async throws -> Operations.GetUpload.Output {
+        try await getUpload(Operations.GetUpload.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Send the next chunk
+    ///
+    /// Appends the body at Upload-Offset, which must equal the upload's
+    /// current offset. A chunk is at most UploadPolicy.chunkBytes. After a
+    /// failed or interrupted request, read the offset with getUpload and
+    /// resend from there.
+    ///
+    ///
+    /// - Remark: HTTP `PATCH /uploads/{uploadId}`.
+    /// - Remark: Generated from `#/paths//uploads/{uploadId}/patch(appendUpload)`.
+    public func appendUpload(
+        path: Operations.AppendUpload.Input.Path,
+        headers: Operations.AppendUpload.Input.Headers,
+        body: Operations.AppendUpload.Input.Body
+    ) async throws -> Operations.AppendUpload.Output {
+        try await appendUpload(Operations.AppendUpload.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Cancel an upload and discard its bytes
+    ///
+    /// - Remark: HTTP `DELETE /uploads/{uploadId}`.
+    /// - Remark: Generated from `#/paths//uploads/{uploadId}/delete(cancelUpload)`.
+    public func cancelUpload(
+        path: Operations.CancelUpload.Input.Path,
+        headers: Operations.CancelUpload.Input.Headers = .init()
+    ) async throws -> Operations.CancelUpload.Output {
+        try await cancelUpload(Operations.CancelUpload.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Check the file and add it to the library folder
+    ///
+    /// Requires every byte. The server checks the content matches the file
+    /// type (FFprobe for audio), moves the file into place without
+    /// overwriting anything (a taken name gets a number), and scans only
+    /// that file. A file that fails the check is discarded with 400.
+    ///
+    ///
+    /// - Remark: HTTP `POST /uploads/{uploadId}/complete`.
+    /// - Remark: Generated from `#/paths//uploads/{uploadId}/complete/post(completeUpload)`.
+    public func completeUpload(
+        path: Operations.CompleteUpload.Input.Path,
+        headers: Operations.CompleteUpload.Input.Headers = .init()
+    ) async throws -> Operations.CompleteUpload.Output {
+        try await completeUpload(Operations.CompleteUpload.Input(
+            path: path,
+            headers: headers
         ))
     }
 }

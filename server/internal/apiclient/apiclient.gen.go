@@ -290,6 +290,9 @@ type LibraryOffset = int
 // PlaylistId defines model for PlaylistId.
 type PlaylistId = string
 
+// UploadId defines model for UploadId.
+type UploadId = string
+
 // DeviceProblem RFC 9457 problem details.
 type DeviceProblem = Problem
 

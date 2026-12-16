@@ -557,6 +557,42 @@ finds every root resets this. The server keeps the latest 16 scan statuses in me
 requests require the local administrator or a device paired to an admin
 profile.
 
+### Uploads
+
+Apps add files to a library folder through `/api/v1/uploads`. Admins may
+upload; members may too when the server runs with `-member-uploads` or
+`ENZIGN_AUDIO_MEMBER_UPLOADS=true`. `GET /uploads/policy` tells the app
+whether it may, the largest file (8 GiB) and chunk (8 MiB), and each available
+library folder by ID and folder name, with the extensions it takes: the
+scanner's audio types, plus EPUB, PDF and plain text in spoken folders.
+
+An upload is created with a folder ID, a file name, an optional subfolder of
+up to eight names and the exact size. Names that are empty, start with a dot,
+contain slashes, control characters or `:*?"<>|`, or are reserved on Windows
+are refused. Each `PATCH` appends a chunk at `Upload-Offset`, which must match
+the bytes the server holds; after a dropped connection the app reads the
+offset back and resends from there. The chunk route has its own body limit, and
+instead of the 30-second request limit it ends a chunk only after 20 seconds
+without data, so slow chunks over the tunnel finish and a dropped connection
+frees the upload for the retry. Every other route keeps the 64 KiB and
+30-second limits. A chunk cut short is answered with 409 and its bytes kept. Bytes go to
+`.enzign-uploads/<id>.part` inside the library folder, which the scanner
+skips. Every file operation goes through an `os.Root` for that folder, so no
+name or symbolic link can lead outside it.
+
+Completing an upload checks the content: FFprobe must recognize audio, a PDF
+must start with `%PDF-`, an EPUB with its stored `mimetype` entry, and text
+must be UTF-8 without control characters other than tabs, line breaks and form
+feeds. A file that fails is deleted. One that passes is renamed into place
+without replacing anything; a taken name becomes `Name (2).ext`. Audio is
+then indexed by a scan of only that file, or by a full scan queued after a
+running one. Books are stored but not listed yet. Unfinished uploads live in
+memory: one untouched for 24 hours is deleted, a profile may have 16 open, all
+together may reserve at most 32 GiB, and
+parts left by a restart are removed the next time that folder takes an upload.
+A library folder the server's user cannot write to, or one mounted
+read-only, refuses uploads with 409; everything else about it still works.
+
 ## Playback
 
 Album tracks, book parts and search results include a server-relative
@@ -595,6 +631,16 @@ server has none, it offers first-run setup to pick music and audiobook folders
 with a browser of folders on the server, which can be skipped once per
 pairing. More › Library folders adds and removes folders and starts a scan.
 Member profiles see neither.
+
+More › Upload files appears when the server allows the profile to upload. It
+lists the library folders and opens the system file picker (audio for music
+folders; audio, EPUB, PDF and text for spoken ones). Music goes into
+`Uploads`; spoken audio picked together goes into `Uploads/<first file's
+name>`, so it becomes one book. Files upload one at a time in chunks of up to
+4 MiB through the same home-or-tunnel client as other requests, with a
+progress bar each. A dropped chunk is retried from the server's offset up to
+five times. Uploads stop if the app is closed or the screen is recreated; the
+server then discards the unfinished upload.
 
 Owners can share a dedicated folder with every paired profile by setting
 `-ebook-dir` or `ENZIGN_AUDIO_EBOOK_DIR` to an absolute directory path.
@@ -918,7 +964,7 @@ Tailcat uses Tailscale's public relays by default. It refuses to start if
 override the relay, or `TS_DEBUG_USE_DERP_HTTP` would disable relay TLS.
 The in-process relay tests run entirely on loopback. HTTP
 request bodies are capped at 64 KiB, and each listener allows 30 seconds to
-read a request.
+read a request, except upload chunks (see Uploads).
 
 ### Self-hosted relay
 
@@ -996,8 +1042,10 @@ service, `server`. It runs as `APP_UID:APP_GID` with a read-only root
 filesystem, a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`
 and `restart: always`, so the server starts with Docker even if the host
 stopped its containers while shutting down. It mounts `ENZIGN_DATA` at `/data` and
-`LIBRARY_SHARE` read-only at `/library`, and refuses to start if either
-folder is missing. The container listens on `APP_PORT` (default 4533),
+`LIBRARY_SHARE` writable at `/library`, so uploads can add files (the server
+never changes or deletes existing ones), and refuses to start if either
+folder is missing. `MEMBER_UPLOADS` (default `false`) becomes
+`ENZIGN_AUDIO_MEMBER_UPLOADS`. The container listens on `APP_PORT` (default 4533),
 published only on `LAN_IP`, and advertises `LAN_IP`. Pairing codes
 therefore point apps at `https://LAN_IP:APP_PORT`. `LIBRARY_ROOTS` becomes
 `ENZIGN_AUDIO_LIBRARY`, with paths under `/library`.
@@ -1108,7 +1156,10 @@ share's mount point can exist before its volume mounts) and the LAN address,
 then runs `docker compose up -d`. The script
 ends with a status report: recent boots, the container's state, restart
 policy and last start error, Docker's start messages, the port's users,
-paired devices, remote access and scan lines from the log, and other Compose
+whether each library root under `/library` is writable for uploads (it
+writes and removes a hidden file there as the container's user, and names
+the host folder and user to fix when that fails) and who may upload, paired
+devices, remote access and scan lines from the log, and other Compose
 projects, which it never changes. `sudo bash nas-update.sh --status` prints
 only the report. Running it again is safe.
 

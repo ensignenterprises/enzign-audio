@@ -81,6 +81,41 @@ while IFS= read -r root; do
   [ -n "$LIBRARY_SHARE" ] && roots+=("$LIBRARY_SHARE$root")
 done < <(printf '%b\n' "$(setting LIBRARY_ROOTS)" | grep -E '^(music|spoken)=/library(/|$)' || true)
 
+# Writes and removes a hidden file in each library folder as the server's
+# own user, inside the container, so the share's permissions and the mount
+# are both tested. Uploads from the apps need this; nothing else does.
+report_uploads() {
+  local id rw uid gid line path host
+  uid=$(setting APP_UID) gid=$(setting APP_GID)
+  if [ "$(setting MEMBER_UPLOADS)" = true ]; then
+    note "who may upload: admins and members (MEMBER_UPLOADS=true)"
+  else
+    note "who may upload: admins only (add MEMBER_UPLOADS=true to .env to let members upload)"
+  fi
+  id=$(container)
+  if [ -z "$id" ] || [ "$(docker inspect -f '{{.State.Running}}' "$id")" != true ]; then
+    note "library write check skipped: the server is not running"
+    return
+  fi
+  rw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/library"}}{{.RW}}{{end}}{{end}}' "$id")
+  if [ "$rw" != true ]; then
+    note "UPLOADS OFF: the library is mounted read-only by an older compose.yaml."
+    note "Put the new compose.yaml next to this script and run it again without --status."
+    return
+  fi
+  while IFS= read -r line; do
+    path=${line#*=}
+    host=$LIBRARY_SHARE${path#/library}
+    if docker compose exec -T server sh -c 'f="$1/.enzign-write-check.$$" && : >"$f" && rm -f "$f"' sh "$path" \
+      </dev/null >/dev/null 2>&1; then
+      note "$line: writable, uploads work"
+    else
+      note "$line: NOT WRITABLE by the server's user $uid:$gid, so uploads to it will fail."
+      note "  Give $uid:$gid write access to $host on the NAS, then run: sudo bash $0 --status"
+    fi
+  done < <(printf '%b\n' "$(setting LIBRARY_ROOTS)" | grep -E '^(music|spoken)=/library(/|$)' || true)
+}
+
 has_systemd() { [ -d /run/systemd/system ] && command -v systemctl >/dev/null; }
 has_journal() { has_systemd && command -v journalctl >/dev/null; }
 
@@ -222,6 +257,9 @@ if docker compose exec -T server curl -fsS -o /dev/null --unix-socket /data/admi
 else
   note "health: no answer"
 fi
+
+say "Uploads"
+report_uploads
 
 say "Port $APP_PORT"
 docker ps --format '{{.Names}} {{.Ports}}' | grep -E ":$APP_PORT->" | sed 's/^/    /' || note "no container publishes it"

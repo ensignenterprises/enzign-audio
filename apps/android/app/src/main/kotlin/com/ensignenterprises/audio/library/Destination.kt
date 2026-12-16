@@ -20,6 +20,7 @@ internal enum class Destination(
     TRACKS("Tracks and folders"),
     FAVORITES("Favorites"),
     FOLDERS("Library folders"),
+    UPLOAD("Upload files"),
     PLAYLISTS("Playlists"),
     READER("Reader"),
     SPOTIFY("Spotify"),
@@ -35,6 +36,7 @@ private val morePages =
         Destination.PLAYLISTS,
         Destination.SPOTIFY,
         Destination.APPLE_MUSIC,
+        Destination.UPLOAD,
     )
 
 internal class LibraryNavigation(

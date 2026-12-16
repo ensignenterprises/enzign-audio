@@ -10,6 +10,8 @@ public import Foundation
 extension Components {
     /// Types generated from the `#/components/parameters` section of the OpenAPI document.
     public enum Parameters {
+        /// - Remark: Generated from `#/components/parameters/UploadId`.
+        public typealias UploadId = Swift.String
         /// - Remark: Generated from `#/components/parameters/PlaylistId`.
         public typealias PlaylistId = Swift.String
         /// - Remark: Generated from `#/components/parameters/LibraryLimit`.
