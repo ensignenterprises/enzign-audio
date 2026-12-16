@@ -56,6 +56,10 @@ internal fun ProfilePicker(
         ModalBottomSheet(onDismissRequest = { if (!progress.busy) show = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 SavedProfileRows(actions, unlock, saved)
+                // A refused switch keeps the sheet open, so its reason must show here.
+                progress.error?.let {
+                    Text(stringResource(it), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+                }
                 if (saved.records.size >= MAX_SAVED_PAIRINGS) {
                     Text(stringResource(R.string.profile_limit), Modifier.padding(16.dp))
                 } else {
