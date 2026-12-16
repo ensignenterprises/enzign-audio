@@ -34,6 +34,10 @@ import com.squareup.moshi.JsonClass
  * @param durationMs Time in milliseconds.
  * @param hasCover
  * @param artist
+ * @param author Tagged author or collection artist.
+ * @param narrator Narrator named in the spoken audio tags.
+ * @param series
+ * @param seriesIndex Numeric series position including fractional entries.
  */
 
 
@@ -56,7 +60,22 @@ data class LibraryBook (
     val hasCover: kotlin.Boolean,
 
     @Json(name = "artist")
-    val artist: kotlin.String? = null
+    val artist: kotlin.String? = null,
+
+    /* Tagged author or collection artist. */
+    @Json(name = "author")
+    val author: kotlin.String? = null,
+
+    /* Narrator named in the spoken audio tags. */
+    @Json(name = "narrator")
+    val narrator: kotlin.String? = null,
+
+    @Json(name = "series")
+    val series: kotlin.String? = null,
+
+    /* Numeric series position including fractional entries. */
+    @Json(name = "seriesIndex")
+    val seriesIndex: kotlin.Double? = null
 
 ) {
 

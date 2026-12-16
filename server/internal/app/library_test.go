@@ -81,6 +81,9 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 	var full apigen.LibraryScan
 	headers = libraryRequest(t, application, http.MethodPost, APIBase+"/library/scans?full=true", http.StatusAccepted, &full, fixtures)
 	full = waitLibraryScan(t, application, headers.Get("Location"), fixtures)
+	if full.Full == nil || !*full.Full || full.LevelledTracks == nil || *full.LevelledTracks != 3 {
+		t.Fatalf("expected three measured songs: %+v", full)
+	}
 	if full.State != apigen.Completed || full.Updated != 4 || full.Unchanged != 0 || full.Discovered == nil || *full.Discovered != 5 {
 		t.Fatalf("full scan = %+v", full)
 	}
@@ -97,7 +100,7 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 	}
 	var album apigen.LibraryAlbumDetail
 	libraryRequest(t, application, http.MethodGet, APIBase+"/library/albums/"+albums.Items[0].Id, http.StatusOK, &album, fixtures)
-	if len(album.Tracks) != 2 || !album.Album.HasCover || album.Tracks[0].Id == "" || album.Tracks[0].Chapters == nil ||
+	if len(album.Tracks) != 2 || album.Tracks[0].GainDb == nil || !album.Album.HasCover || album.Tracks[0].Id == "" || album.Tracks[0].Chapters == nil ||
 		album.Tracks[0].Title != "Échos de 東京" || album.Tracks[0].TrackNumber == nil || *album.Tracks[0].TrackNumber != 3 {
 		t.Fatalf("album = %+v", album)
 	}
@@ -129,6 +132,9 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 			t.Fatalf("search %q album ID does not match: %+v", query, matches.Items[0])
 		}
 	}
+	t.Run("covers", func(t *testing.T) {
+		testLibraryCovers(t, application, album.Album.Id, book.Book.Id, album.Tracks[0].Id, spoken)
+	})
 	mp3 := filepath.Join(music, "Original", "one.mp3")
 	t.Run("original audio", func(t *testing.T) {
 		testDirectMedia(t, application, album.Tracks[0], mp3)

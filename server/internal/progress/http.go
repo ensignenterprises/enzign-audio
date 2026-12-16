@@ -31,14 +31,14 @@ func (h *ListeningHandlers) ListProgress(ctx context.Context, req apigen.ListPro
 		return apigen.ListProgress403ApplicationProblemPlusJSONResponse(problem(ErrNoProfile)), nil
 	}
 	limit, ok := bounded(req.Params.Limit, 20, 100)
-	state := apigen.Continue
+	state := apigen.ListProgressParamsStateContinue
 	if req.Params.State != nil {
 		state = *req.Params.State
 	}
-	if !ok || (state != apigen.Continue && state != apigen.All) {
+	if !ok || (state != apigen.ListProgressParamsStateContinue && state != apigen.ListProgressParamsStateAll) {
 		return apigen.ListProgress400ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: badRequest()}, nil
 	}
-	list, items, err := h.svc.List(ctx, profileID, state == apigen.Continue, limit)
+	list, items, err := h.svc.List(ctx, profileID, state == apigen.ListProgressParamsStateContinue, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -187,11 +187,15 @@ func bounded(value *int, fallback, maximum int) (int, bool) {
 }
 
 var slugs = map[Error]string{
+	errBookmark:     "invalid-bookmark",
+	errInvalidQueue: "invalid-queue", errNoQueue: "queue-not-found",
 	ErrNoProfile: "profile-required", ErrNotFound: "progress-not-found",
 	ErrNotInLibrary: "not-in-library", ErrInvalid: "invalid-progress",
 }
 
 var statuses = map[Error]int{
+	errBookmark:     http.StatusBadRequest,
+	errInvalidQueue: http.StatusBadRequest, errNoQueue: http.StatusNotFound,
 	ErrNoProfile: http.StatusForbidden, ErrNotFound: http.StatusNotFound,
 	ErrNotInLibrary: http.StatusNotFound, ErrInvalid: http.StatusBadRequest,
 }
@@ -213,4 +217,87 @@ func badRequest() apigen.MeProblemApplicationProblemPlusJSONResponse {
 	detail := "limit or state is out of range"
 	p.Detail = &detail
 	return apigen.MeProblemApplicationProblemPlusJSONResponse(p)
+}
+
+// SavePlaybackQueue explicitly hands off a queue to the caller's other devices.
+func (h *ListeningHandlers) SavePlaybackQueue(ctx context.Context, req apigen.SavePlaybackQueueRequestObject) (apigen.SavePlaybackQueueResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.SavePlaybackQueue403ApplicationProblemPlusJSONResponse(problem(ErrNoProfile)), nil
+	}
+	if req.Body == nil {
+		return apigen.SavePlaybackQueue400ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(errInvalidQueue)}, nil
+	}
+	err := h.svc.saveQueue(ctx, profile, *req.Body)
+	switch {
+	case errors.Is(err, errInvalidQueue):
+		return apigen.SavePlaybackQueue400ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(err)}, nil
+	case errors.Is(err, ErrNotInLibrary):
+		return apigen.SavePlaybackQueue404ApplicationProblemPlusJSONResponse(problem(err)), nil
+	case err != nil:
+		return nil, err
+	}
+	return apigen.SavePlaybackQueue204Response{}, nil
+}
+
+// GetPlaybackQueue rebuilds the caller's queue with current library metadata.
+func (h *ListeningHandlers) GetPlaybackQueue(ctx context.Context, _ apigen.GetPlaybackQueueRequestObject) (apigen.GetPlaybackQueueResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.GetPlaybackQueue403ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(ErrNoProfile)}, nil
+	}
+	out, err := h.svc.queue(ctx, profile)
+	if errors.Is(err, errNoQueue) || errors.Is(err, ErrNotInLibrary) {
+		return apigen.GetPlaybackQueue404ApplicationProblemPlusJSONResponse(problem(err)), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for i, t := range out.Tracks {
+		out.Tracks[i].MediaUrl = h.mediaURL(t.Id)
+	}
+	return apigen.GetPlaybackQueue200JSONResponse(out), nil
+}
+
+// SaveSpokenBookmark stores the label and note at a specific part and offset.
+func (h *ListeningHandlers) SaveSpokenBookmark(ctx context.Context, req apigen.SaveSpokenBookmarkRequestObject) (apigen.SaveSpokenBookmarkResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.SaveSpokenBookmark403ApplicationProblemPlusJSONResponse(problem(ErrNoProfile)), nil
+	}
+	err := h.svc.saveBookmark(ctx, profile, req.BookId, req.BookmarkId, req.Body)
+	switch {
+	case errors.Is(err, errBookmark):
+		return apigen.SaveSpokenBookmark400ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(err)}, nil
+	case errors.Is(err, ErrNotInLibrary):
+		return apigen.SaveSpokenBookmark404ApplicationProblemPlusJSONResponse(problem(err)), nil
+	case err != nil:
+		return nil, err
+	}
+	return apigen.SaveSpokenBookmark204Response{}, nil
+}
+
+// ListSpokenBookmarks includes notes for temporarily unavailable parts.
+func (h *ListeningHandlers) ListSpokenBookmarks(ctx context.Context, req apigen.ListSpokenBookmarksRequestObject) (apigen.ListSpokenBookmarksResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.ListSpokenBookmarks403ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(ErrNoProfile)}, nil
+	}
+	list, err := h.svc.store.bookmarks(ctx, profile, req.BookId)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.ListSpokenBookmarks200JSONResponse{Items: list}, nil
+}
+
+// DeleteSpokenBookmark only affects the paired profile.
+func (h *ListeningHandlers) DeleteSpokenBookmark(ctx context.Context, req apigen.DeleteSpokenBookmarkRequestObject) (apigen.DeleteSpokenBookmarkResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.DeleteSpokenBookmark403ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(ErrNoProfile)}, nil
+	}
+	if err := h.svc.store.deleteBookmark(ctx, profile, req.BookId, req.BookmarkId); err != nil {
+		return nil, err
+	}
+	return apigen.DeleteSpokenBookmark204Response{}, nil
 }

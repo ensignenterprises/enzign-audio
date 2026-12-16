@@ -33,10 +33,18 @@ internal data class PlaybackProgress(
     val failed: Boolean,
     val commands: Player.Commands,
     val shuffle: Boolean,
+    val repeat: Int,
     val speed: Float,
 ) {
     val isBook: Boolean
         get() = item?.mediaMetadata?.mediaType == MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER
+
+    val artworkKey: String?
+        get() =
+            item?.let { media ->
+                val extras = media.mediaMetadata.extras
+                artworkKey(media.mediaId, extras?.getString(ALBUM_ID), extras?.getString(BOOK_ID))
+            }
 
     val coverTitle: String
         get() = item?.mediaMetadata?.albumTitle?.toString() ?: title
@@ -108,9 +116,21 @@ private fun Player.progress(): PlaybackProgress =
         failed = playerError != null,
         commands = availableCommands,
         shuffle = shuffleModeEnabled,
+        repeat = repeatMode,
         speed = playbackParameters.speed,
     )
 
 internal fun playbackTime(positionMs: Long): String = DateUtils.formatElapsedTime(MILLISECONDS.toSeconds(positionMs))
 
 private const val PROGRESS_REFRESH_MS = 200L
+
+internal fun artworkKey(
+    track: String,
+    album: String?,
+    book: String?,
+): String =
+    when {
+        book != null -> "book/$book"
+        album != null -> "album/$album"
+        else -> "track/$track"
+    }

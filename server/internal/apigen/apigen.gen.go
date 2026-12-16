@@ -35,6 +35,27 @@ func (e DeviceStatus) Valid() bool {
 	}
 }
 
+// Defines values for EbookFormat.
+const (
+	Epub EbookFormat = "epub"
+	Pdf  EbookFormat = "pdf"
+	Txt  EbookFormat = "txt"
+)
+
+// Valid indicates whether the value is a known member of the EbookFormat enum.
+func (e EbookFormat) Valid() bool {
+	switch e {
+	case Epub:
+		return true
+	case Pdf:
+		return true
+	case Txt:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FavoriteKind.
 const (
 	FavoriteKindAlbum FavoriteKind = "album"
@@ -134,18 +155,60 @@ func (e ProgressKind) Valid() bool {
 	}
 }
 
+// Defines values for QueueSnapshotRepeatMode.
+const (
+	QueueSnapshotRepeatModeAll QueueSnapshotRepeatMode = "all"
+	QueueSnapshotRepeatModeOff QueueSnapshotRepeatMode = "off"
+	QueueSnapshotRepeatModeOne QueueSnapshotRepeatMode = "one"
+)
+
+// Valid indicates whether the value is a known member of the QueueSnapshotRepeatMode enum.
+func (e QueueSnapshotRepeatMode) Valid() bool {
+	switch e {
+	case QueueSnapshotRepeatModeAll:
+		return true
+	case QueueSnapshotRepeatModeOff:
+		return true
+	case QueueSnapshotRepeatModeOne:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetLibraryCoverParamsKind.
+const (
+	GetLibraryCoverParamsKindAlbum GetLibraryCoverParamsKind = "album"
+	GetLibraryCoverParamsKindBook  GetLibraryCoverParamsKind = "book"
+	GetLibraryCoverParamsKindTrack GetLibraryCoverParamsKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the GetLibraryCoverParamsKind enum.
+func (e GetLibraryCoverParamsKind) Valid() bool {
+	switch e {
+	case GetLibraryCoverParamsKindAlbum:
+		return true
+	case GetLibraryCoverParamsKindBook:
+		return true
+	case GetLibraryCoverParamsKindTrack:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListProgressParamsState.
 const (
-	All      ListProgressParamsState = "all"
-	Continue ListProgressParamsState = "continue"
+	ListProgressParamsStateAll      ListProgressParamsState = "all"
+	ListProgressParamsStateContinue ListProgressParamsState = "continue"
 )
 
 // Valid indicates whether the value is a known member of the ListProgressParamsState enum.
 func (e ListProgressParamsState) Valid() bool {
 	switch e {
-	case All:
+	case ListProgressParamsStateAll:
 		return true
-	case Continue:
+	case ListProgressParamsStateContinue:
 		return true
 	default:
 		return false
@@ -188,6 +251,39 @@ type DeviceName = string
 // pending device that is not approved within 24 hours is removed.
 // Servers always send it; older servers omit it, which means approved.
 type DeviceStatus string
+
+// DuplicateCandidate defines model for DuplicateCandidate.
+type DuplicateCandidate struct {
+	DurationMs int64  `json:"durationMs"`
+	Path       string `json:"path"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	TrackId    string `json:"trackId"`
+}
+
+// DuplicatePage defines model for DuplicatePage.
+type DuplicatePage struct {
+	Items      []DuplicateCandidate `json:"items"`
+	NextOffset *int                 `json:"nextOffset,omitempty"`
+}
+
+// Ebook defines model for Ebook.
+type Ebook struct {
+	Format EbookFormat `json:"format"`
+
+	// Id Refresh the shelf after moving or changing a file.
+	Id        string `json:"id"`
+	SizeBytes int64  `json:"sizeBytes"`
+	Title     string `json:"title"`
+}
+
+// EbookFormat defines model for Ebook.Format.
+type EbookFormat string
+
+// EbookPage defines model for EbookPage.
+type EbookPage struct {
+	Items      []Ebook `json:"items"`
+	NextOffset *int    `json:"nextOffset,omitempty"`
+}
 
 // Favorite defines model for Favorite.
 type Favorite struct {
@@ -270,12 +366,22 @@ type LibraryArtistPage struct {
 type LibraryBook struct {
 	Artist *string `json:"artist,omitempty"`
 
+	// Author Tagged author or collection artist.
+	Author *string `json:"author,omitempty"`
+
 	// DurationMs Time in milliseconds.
 	DurationMs LibraryDuration `json:"durationMs"`
 	HasCover   bool            `json:"hasCover"`
 	Id         string          `json:"id"`
-	PartCount  LibraryCount    `json:"partCount"`
-	Title      string          `json:"title"`
+
+	// Narrator Narrator named in the spoken audio tags.
+	Narrator  *string      `json:"narrator,omitempty"`
+	PartCount LibraryCount `json:"partCount"`
+	Series    *string      `json:"series,omitempty"`
+
+	// SeriesIndex Numeric series position including fractional entries.
+	SeriesIndex *float64 `json:"seriesIndex,omitempty"`
+	Title       string   `json:"title"`
 }
 
 // LibraryBookDetail defines model for LibraryBookDetail.
@@ -310,6 +416,12 @@ type LibraryDuration = int64
 
 // LibraryKind music groups tracks into albums; spoken groups parts into audiobooks and stories.
 type LibraryKind string
+
+// LibraryMusicPage defines model for LibraryMusicPage.
+type LibraryMusicPage struct {
+	Items     []LibrarySong `json:"items"`
+	NextAfter *string       `json:"nextAfter,omitempty"`
+}
 
 // LibraryNextOffset Offset of the next page. Omitted on the last page.
 type LibraryNextOffset = int
@@ -359,8 +471,14 @@ type LibraryScan struct {
 	// FailedRoots Roots whose indexes could not be fully refreshed.
 	FailedRoots LibraryCount `json:"failedRoots"`
 	FinishedAt  *time.Time   `json:"finishedAt,omitempty"`
-	Id          string       `json:"id"`
-	Removed     LibraryCount `json:"removed"`
+
+	// Full Whether this scan rechecks unchanged files and measures untagged music.
+	Full *bool  `json:"full,omitempty"`
+	Id   string `json:"id"`
+
+	// LevelledTracks Music tracks indexed with an available gain during this scan.
+	LevelledTracks *LibraryCount `json:"levelledTracks,omitempty"`
+	Removed        LibraryCount  `json:"removed"`
 
 	// Skipped Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
 	Skipped   LibraryCount `json:"skipped"`
@@ -408,6 +526,16 @@ type LibrarySearchPage struct {
 	NextOffset *LibraryNextOffset `json:"nextOffset,omitempty"`
 }
 
+// LibrarySong defines model for LibrarySong.
+type LibrarySong struct {
+	// Folders Folder names below the music root, outermost first. Excludes the root path and filename.
+	Folders []string `json:"folders"`
+
+	// RootId Opaque ID of the music root.
+	RootId string       `json:"rootId"`
+	Track  LibraryTrack `json:"track"`
+}
+
 // LibrarySuspectRoot defines model for LibrarySuspectRoot.
 type LibrarySuspectRoot struct {
 	Discovered          LibraryCount `json:"discovered"`
@@ -434,7 +562,10 @@ type LibraryTrack struct {
 
 	// DurationMs Time in milliseconds.
 	DurationMs LibraryDuration `json:"durationMs"`
-	HasCover   bool            `json:"hasCover"`
+
+	// GainDb Music playback attenuation in dB for loudness levelling. Absent when unavailable.
+	GainDb   *float64 `json:"gainDb,omitempty"`
+	HasCover bool     `json:"hasCover"`
 
 	// Id Opaque track ID stable across scans at the same root and relative path.
 	Id string `json:"id"`
@@ -503,6 +634,12 @@ type PairingRequest struct {
 	// ValidMinutes How long a tailcat code stays valid. Defaults to 5. Home-only
 	// codes always last five minutes and reject other values.
 	ValidMinutes *int `json:"validMinutes,omitempty"`
+}
+
+// PlaybackQueue defines model for PlaybackQueue.
+type PlaybackQueue struct {
+	Snapshot QueueSnapshot  `json:"snapshot"`
+	Tracks   []LibraryTrack `json:"tracks"`
 }
 
 // PlayedUpdate defines model for PlayedUpdate.
@@ -673,6 +810,21 @@ type ProgressUpdate struct {
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
 
+// QueueSnapshot defines model for QueueSnapshot.
+type QueueSnapshot struct {
+	BookId *string `json:"bookId,omitempty"`
+
+	// Index Zero-based index into trackIds.
+	Index        int                     `json:"index"`
+	PlaybackRate float32                 `json:"playbackRate"`
+	PositionMs   int64                   `json:"positionMs"`
+	RepeatMode   QueueSnapshotRepeatMode `json:"repeatMode"`
+	TrackIds     []string                `json:"trackIds"`
+}
+
+// QueueSnapshotRepeatMode defines model for QueueSnapshot.RepeatMode.
+type QueueSnapshotRepeatMode string
+
 // Recent defines model for Recent.
 type Recent struct {
 	Album    *LibraryAlbum `json:"album,omitempty"`
@@ -719,6 +871,25 @@ type ServerFolderList struct {
 
 	// Truncated True when the folder had more subfolders than the server returns.
 	Truncated bool `json:"truncated"`
+}
+
+// SpokenBookmark defines model for SpokenBookmark.
+type SpokenBookmark struct {
+	Id       string         `json:"id"`
+	Position SpokenPosition `json:"position"`
+}
+
+// SpokenBookmarkList defines model for SpokenBookmarkList.
+type SpokenBookmarkList struct {
+	Items []SpokenBookmark `json:"items"`
+}
+
+// SpokenPosition defines model for SpokenPosition.
+type SpokenPosition struct {
+	Label      string `json:"label"`
+	Note       string `json:"note"`
+	PositionMs int64  `json:"positionMs"`
+	TrackId    string `json:"trackId"`
 }
 
 // SystemInfo defines model for SystemInfo.
@@ -839,6 +1010,12 @@ type ProfileProblem = Problem
 // UploadProblem RFC 9457 problem details.
 type UploadProblem = Problem
 
+// ListEbooksParams defines parameters for ListEbooks.
+type ListEbooksParams struct {
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListLibraryAlbumsParams defines parameters for ListLibraryAlbums.
 type ListLibraryAlbumsParams struct {
 	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
@@ -857,10 +1034,27 @@ type ListLibraryBooksParams struct {
 	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetLibraryCoverParamsKind defines parameters for GetLibraryCover.
+type GetLibraryCoverParamsKind string
+
+// ListDuplicateCandidatesParams defines parameters for ListDuplicateCandidates.
+type ListDuplicateCandidatesParams struct {
+	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // BrowseServerFoldersParams defines parameters for BrowseServerFolders.
 type BrowseServerFoldersParams struct {
 	// Path Absolute folder path on the server, as returned by this operation.
 	Path *string `form:"path,omitempty" json:"path,omitempty"`
+}
+
+// ListLibraryMusicParams defines parameters for ListLibraryMusic.
+type ListLibraryMusicParams struct {
+	Limit *LibraryLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// After Resume after this track ID.
+	After *string `form:"after,omitempty" json:"after,omitempty"`
 }
 
 // StartLibraryScanParams defines parameters for StartLibraryScan.
@@ -941,6 +1135,9 @@ type RedeemPairingJSONRequestBody = RedeemPairingRequest
 // AddLibraryRootJSONRequestBody defines body for AddLibraryRoot for application/json ContentType.
 type AddLibraryRootJSONRequestBody = LibraryRootRequest
 
+// SaveSpokenBookmarkJSONRequestBody defines body for SaveSpokenBookmark for application/json ContentType.
+type SaveSpokenBookmarkJSONRequestBody = SpokenPosition
+
 // CreatePlaylistJSONRequestBody defines body for CreatePlaylist for application/json ContentType.
 type CreatePlaylistJSONRequestBody = PlaylistCreate
 
@@ -955,6 +1152,9 @@ type ReorderPlaylistJSONRequestBody = PlaylistOrder
 
 // SaveProgressJSONRequestBody defines body for SaveProgress for application/json ContentType.
 type SaveProgressJSONRequestBody = ProgressUpdate
+
+// SavePlaybackQueueJSONRequestBody defines body for SavePlaybackQueue for application/json ContentType.
+type SavePlaybackQueueJSONRequestBody = QueueSnapshot
 
 // MarkPlayedJSONRequestBody defines body for MarkPlayed for application/json ContentType.
 type MarkPlayedJSONRequestBody = PlayedUpdate
@@ -985,6 +1185,12 @@ type ServerInterface interface {
 	// ApproveDevice Approve a pending device
 	// (POST /devices/{deviceId}/approval)
 	ApproveDevice(w http.ResponseWriter, r *http.Request, deviceId string)
+	// ListEbooks Browse shared TXT, EPUB and PDF files by title
+	// (GET /ebooks)
+	ListEbooks(w http.ResponseWriter, r *http.Request, params ListEbooksParams)
+	// GetEbookContent Download a shared ebook by its opaque version ID
+	// (GET /ebooks/{ebookId}/content)
+	GetEbookContent(w http.ResponseWriter, r *http.Request, ebookId string)
 	// ListLibraryAlbums List albums in title order
 	// (GET /library/albums)
 	ListLibraryAlbums(w http.ResponseWriter, r *http.Request, params ListLibraryAlbumsParams)
@@ -1000,9 +1206,21 @@ type ServerInterface interface {
 	// GetLibraryBook Get a book and its ordered parts
 	// (GET /library/books/{bookId})
 	GetLibraryBook(w http.ResponseWriter, r *http.Request, bookId string)
+	// GetLibraryCover Load local album, audiobook or track artwork
+	// (GET /library/covers/{kind}/{itemId})
+	GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string)
+	// ListDuplicateCandidates Find possible duplicate library files
+	// (GET /library/duplicates)
+	ListDuplicateCandidates(w http.ResponseWriter, r *http.Request, params ListDuplicateCandidatesParams)
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(w http.ResponseWriter, r *http.Request, params BrowseServerFoldersParams)
+	// ListLibraryMusic List playable music tracks with their folder names in stable track ID order
+	// (GET /library/music)
+	ListLibraryMusic(w http.ResponseWriter, r *http.Request, params ListLibraryMusicParams)
+	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
+	// (POST /library/prewarm/{trackId})
+	PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string)
 	// ListLibraryRoots List library folders
 	// (GET /library/roots)
 	ListLibraryRoots(w http.ResponseWriter, r *http.Request)
@@ -1024,6 +1242,15 @@ type ServerInterface interface {
 	// GetMe The calling device and its profile
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListSpokenBookmarks List this profile's bookmarks for one audiobook or story
+	// (GET /me/bookmarks/{bookId})
+	ListSpokenBookmarks(w http.ResponseWriter, r *http.Request, bookId string)
+	// DeleteSpokenBookmark Forget a bookmark on this profile
+	// (DELETE /me/bookmarks/{bookId}/{bookmarkId})
+	DeleteSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string)
+	// SaveSpokenBookmark Create or replace a bookmark with a client-generated ID
+	// (PUT /me/bookmarks/{bookId}/{bookmarkId})
+	SaveSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string)
 	// ListFavorites List the profile's favorites, newest first
 	// (GET /me/favorites)
 	ListFavorites(w http.ResponseWriter, r *http.Request)
@@ -1069,6 +1296,12 @@ type ServerInterface interface {
 	// SaveProgress Save the position in a track or book
 	// (PUT /me/progress/{kind}/{itemId})
 	SaveProgress(w http.ResponseWriter, r *http.Request, kind ProgressKind, itemId string)
+	// GetPlaybackQueue Resume the last queue saved by this profile, with current media URLs
+	// (GET /me/queue)
+	GetPlaybackQueue(w http.ResponseWriter, r *http.Request)
+	// SavePlaybackQueue Replace this profile's saved queue for handoff to another device
+	// (PUT /me/queue)
+	SavePlaybackQueue(w http.ResponseWriter, r *http.Request)
 	// ListRecents List recently played items, newest first
 	// (GET /me/recents)
 	ListRecents(w http.ResponseWriter, r *http.Request, params ListRecentsParams)
@@ -1213,6 +1446,78 @@ func (siw *ServerInterfaceWrapper) ApproveDevice(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ApproveDevice(w, r, deviceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListEbooks operation middleware
+func (siw *ServerInterfaceWrapper) ListEbooks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListEbooksParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEbooks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEbookContent operation middleware
+func (siw *ServerInterfaceWrapper) GetEbookContent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ebookId" -------------
+	var ebookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ebookId", r.PathValue("ebookId"), &ebookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ebookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEbookContent(w, r, ebookId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1412,6 +1717,87 @@ func (siw *ServerInterfaceWrapper) GetLibraryBook(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetLibraryCover operation middleware
+func (siw *ServerInterfaceWrapper) GetLibraryCover(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind GetLibraryCoverParamsKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLibraryCover(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDuplicateCandidates operation middleware
+func (siw *ServerInterfaceWrapper) ListDuplicateCandidates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDuplicateCandidatesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDuplicateCandidates(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BrowseServerFolders operation middleware
 func (siw *ServerInterfaceWrapper) BrowseServerFolders(w http.ResponseWriter, r *http.Request) {
 
@@ -1436,6 +1822,78 @@ func (siw *ServerInterfaceWrapper) BrowseServerFolders(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.BrowseServerFolders(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListLibraryMusic operation middleware
+func (siw *ServerInterfaceWrapper) ListLibraryMusic(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLibraryMusicParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLibraryMusic(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PrewarmTrack operation middleware
+func (siw *ServerInterfaceWrapper) PrewarmTrack(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "trackId" -------------
+	var trackId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "trackId", r.PathValue("trackId"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "trackId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PrewarmTrack(w, r, trackId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1635,6 +2093,102 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSpokenBookmarks operation middleware
+func (siw *ServerInterfaceWrapper) ListSpokenBookmarks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSpokenBookmarks(w, r, bookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSpokenBookmark operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSpokenBookmark(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "bookmarkId" -------------
+	var bookmarkId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookmarkId", r.PathValue("bookmarkId"), &bookmarkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookmarkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSpokenBookmark(w, r, bookId, bookmarkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveSpokenBookmark operation middleware
+func (siw *ServerInterfaceWrapper) SaveSpokenBookmark(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "bookmarkId" -------------
+	var bookmarkId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookmarkId", r.PathValue("bookmarkId"), &bookmarkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookmarkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveSpokenBookmark(w, r, bookId, bookmarkId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2063,6 +2617,34 @@ func (siw *ServerInterfaceWrapper) SaveProgress(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SaveProgress(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlaybackQueue operation middleware
+func (siw *ServerInterfaceWrapper) GetPlaybackQueue(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlaybackQueue(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SavePlaybackQueue operation middleware
+func (siw *ServerInterfaceWrapper) SavePlaybackQueue(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SavePlaybackQueue(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2715,16 +3297,22 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/info", wrapper.GetSystemInfo)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/scans", wrapper.StartLibraryScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/scans/{scanId}", wrapper.GetLibraryScan)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/duplicates", wrapper.ListDuplicateCandidates)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/ebooks", wrapper.ListEbooks)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/ebooks/{ebookId}/content", wrapper.GetEbookContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/roots", wrapper.ListLibraryRoots)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/roots", wrapper.AddLibraryRoot)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/library/roots/{rootId}", wrapper.RemoveLibraryRoot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/folders", wrapper.BrowseServerFolders)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/covers/{kind}/{itemId}", wrapper.GetLibraryCover)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/music", wrapper.ListLibraryMusic)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums", wrapper.ListLibraryAlbums)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums/{albumId}", wrapper.GetLibraryAlbum)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/artists", wrapper.ListLibraryArtists)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books", wrapper.ListLibraryBooks)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books/{bookId}", wrapper.GetLibraryBook)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/search", wrapper.SearchLibrary)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/prewarm/{trackId}", wrapper.PrewarmTrack)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.GetTrackMedia)
 	m.HandleFunc(http.MethodHead+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.HeadTrackMedia)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices", wrapper.ListDevices)
@@ -2748,6 +3336,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/playlists/{playlistId}/items", wrapper.AddPlaylistItems)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/playlists/{playlistId}/items", wrapper.ReorderPlaylist)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/playlists/{playlistId}/items/{itemId}", wrapper.RemovePlaylistItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/bookmarks/{bookId}", wrapper.ListSpokenBookmarks)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/bookmarks/{bookId}/{bookmarkId}", wrapper.DeleteSpokenBookmark)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/bookmarks/{bookId}/{bookmarkId}", wrapper.SaveSpokenBookmark)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/queue", wrapper.GetPlaybackQueue)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/queue", wrapper.SavePlaybackQueue)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/progress", wrapper.ListProgress)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/progress/{kind}/{itemId}", wrapper.DeleteProgress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/progress/{kind}/{itemId}", wrapper.GetProgress)
@@ -3210,6 +3803,166 @@ func (response ApproveDevice404ApplicationProblemPlusJSONResponse) VisitApproveD
 	return err
 }
 
+type ListEbooksRequestObject struct {
+	Params ListEbooksParams
+}
+
+type ListEbooksResponseObject interface {
+	VisitListEbooksResponse(w http.ResponseWriter) error
+}
+
+type ListEbooks200JSONResponse EbookPage
+
+func (response ListEbooks200JSONResponse) VisitListEbooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEbooks400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListEbooks400ApplicationProblemPlusJSONResponse) VisitListEbooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEbooks401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListEbooks401ApplicationProblemPlusJSONResponse) VisitListEbooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEbooks503ApplicationProblemPlusJSONResponse Problem
+
+func (response ListEbooks503ApplicationProblemPlusJSONResponse) VisitListEbooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEbookContentRequestObject struct {
+	EbookId string `json:"ebookId"`
+}
+
+type GetEbookContentResponseObject interface {
+	VisitGetEbookContentResponse(w http.ResponseWriter) error
+}
+
+type GetEbookContent200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetEbookContent200ApplicationoctetStreamResponse) VisitGetEbookContentResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetEbookContent401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetEbookContent401ApplicationProblemPlusJSONResponse) VisitGetEbookContentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEbookContent404ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetEbookContent404ApplicationProblemPlusJSONResponse) VisitGetEbookContentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEbookContent503ApplicationProblemPlusJSONResponse Problem
+
+func (response GetEbookContent503ApplicationProblemPlusJSONResponse) VisitGetEbookContentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListLibraryAlbumsRequestObject struct {
 	Params ListLibraryAlbumsParams
 }
@@ -3595,6 +4348,181 @@ func (response GetLibraryBook500ApplicationProblemPlusJSONResponse) VisitGetLibr
 	return err
 }
 
+type GetLibraryCoverRequestObject struct {
+	Kind   GetLibraryCoverParamsKind `json:"kind"`
+	ItemId string                    `json:"itemId"`
+}
+
+type GetLibraryCoverResponseObject interface {
+	VisitGetLibraryCoverResponse(w http.ResponseWriter) error
+}
+
+type GetLibraryCover200ImagejpegResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetLibraryCover200ImagejpegResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/jpeg")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetLibraryCover401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibraryCover401ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryCover404ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibraryCover404ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryCover500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetLibraryCover500ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidatesRequestObject struct {
+	Params ListDuplicateCandidatesParams
+}
+
+type ListDuplicateCandidatesResponseObject interface {
+	VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error
+}
+
+type ListDuplicateCandidates200JSONResponse DuplicatePage
+
+func (response ListDuplicateCandidates200JSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidates400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListDuplicateCandidates400ApplicationProblemPlusJSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidates401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListDuplicateCandidates401ApplicationProblemPlusJSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidates403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListDuplicateCandidates403ApplicationProblemPlusJSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidates500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListDuplicateCandidates500ApplicationProblemPlusJSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type BrowseServerFoldersRequestObject struct {
 	Params BrowseServerFoldersParams
 }
@@ -3682,6 +4610,124 @@ func (response BrowseServerFolders404ApplicationProblemPlusJSONResponse) VisitBr
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryMusicRequestObject struct {
+	Params ListLibraryMusicParams
+}
+
+type ListLibraryMusicResponseObject interface {
+	VisitListLibraryMusicResponse(w http.ResponseWriter) error
+}
+
+type ListLibraryMusic200JSONResponse LibraryMusicPage
+
+func (response ListLibraryMusic200JSONResponse) VisitListLibraryMusicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryMusic400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryMusic400ApplicationProblemPlusJSONResponse) VisitListLibraryMusicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryMusic401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryMusic401ApplicationProblemPlusJSONResponse) VisitListLibraryMusicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryMusic500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListLibraryMusic500ApplicationProblemPlusJSONResponse) VisitListLibraryMusicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrewarmTrackRequestObject struct {
+	TrackId string `json:"trackId"`
+}
+
+type PrewarmTrackResponseObject interface {
+	VisitPrewarmTrackResponse(w http.ResponseWriter) error
+}
+
+type PrewarmTrack202Response struct {
+}
+
+func (response PrewarmTrack202Response) VisitPrewarmTrackResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type PrewarmTrack401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PrewarmTrack401ApplicationProblemPlusJSONResponse) VisitPrewarmTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4237,6 +5283,214 @@ func (response GetMe404ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w 
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.ProfileProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSpokenBookmarksRequestObject struct {
+	BookId string `json:"bookId"`
+}
+
+type ListSpokenBookmarksResponseObject interface {
+	VisitListSpokenBookmarksResponse(w http.ResponseWriter) error
+}
+
+type ListSpokenBookmarks200JSONResponse SpokenBookmarkList
+
+func (response ListSpokenBookmarks200JSONResponse) VisitListSpokenBookmarksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSpokenBookmarks401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListSpokenBookmarks401ApplicationProblemPlusJSONResponse) VisitListSpokenBookmarksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSpokenBookmarks403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSpokenBookmarks403ApplicationProblemPlusJSONResponse) VisitListSpokenBookmarksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSpokenBookmarkRequestObject struct {
+	BookId     string `json:"bookId"`
+	BookmarkId string `json:"bookmarkId"`
+}
+
+type DeleteSpokenBookmarkResponseObject interface {
+	VisitDeleteSpokenBookmarkResponse(w http.ResponseWriter) error
+}
+
+type DeleteSpokenBookmark204Response struct {
+}
+
+func (response DeleteSpokenBookmark204Response) VisitDeleteSpokenBookmarkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSpokenBookmark401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteSpokenBookmark401ApplicationProblemPlusJSONResponse) VisitDeleteSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSpokenBookmark403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteSpokenBookmark403ApplicationProblemPlusJSONResponse) VisitDeleteSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSpokenBookmarkRequestObject struct {
+	BookId     string `json:"bookId"`
+	BookmarkId string `json:"bookmarkId"`
+	Body       *SaveSpokenBookmarkJSONRequestBody
+}
+
+type SaveSpokenBookmarkResponseObject interface {
+	VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error
+}
+
+type SaveSpokenBookmark204Response struct {
+}
+
+func (response SaveSpokenBookmark204Response) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SaveSpokenBookmark400ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SaveSpokenBookmark400ApplicationProblemPlusJSONResponse) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSpokenBookmark401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SaveSpokenBookmark401ApplicationProblemPlusJSONResponse) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSpokenBookmark403ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveSpokenBookmark403ApplicationProblemPlusJSONResponse) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveSpokenBookmark404ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveSpokenBookmark404ApplicationProblemPlusJSONResponse) VisitSaveSpokenBookmarkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -5387,6 +6641,167 @@ func (response SaveProgress403ApplicationProblemPlusJSONResponse) VisitSaveProgr
 type SaveProgress404ApplicationProblemPlusJSONResponse Problem
 
 func (response SaveProgress404ApplicationProblemPlusJSONResponse) VisitSaveProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackQueueRequestObject struct {
+}
+
+type GetPlaybackQueueResponseObject interface {
+	VisitGetPlaybackQueueResponse(w http.ResponseWriter) error
+}
+
+type GetPlaybackQueue200JSONResponse PlaybackQueue
+
+func (response GetPlaybackQueue200JSONResponse) VisitGetPlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackQueue401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackQueue401ApplicationProblemPlusJSONResponse) VisitGetPlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackQueue403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackQueue403ApplicationProblemPlusJSONResponse) VisitGetPlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackQueue404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetPlaybackQueue404ApplicationProblemPlusJSONResponse) VisitGetPlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SavePlaybackQueueRequestObject struct {
+	Body *SavePlaybackQueueJSONRequestBody
+}
+
+type SavePlaybackQueueResponseObject interface {
+	VisitSavePlaybackQueueResponse(w http.ResponseWriter) error
+}
+
+type SavePlaybackQueue204Response struct {
+}
+
+func (response SavePlaybackQueue204Response) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SavePlaybackQueue400ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SavePlaybackQueue400ApplicationProblemPlusJSONResponse) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SavePlaybackQueue401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SavePlaybackQueue401ApplicationProblemPlusJSONResponse) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SavePlaybackQueue403ApplicationProblemPlusJSONResponse Problem
+
+func (response SavePlaybackQueue403ApplicationProblemPlusJSONResponse) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SavePlaybackQueue404ApplicationProblemPlusJSONResponse Problem
+
+func (response SavePlaybackQueue404ApplicationProblemPlusJSONResponse) VisitSavePlaybackQueueResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -7295,6 +8710,12 @@ type StrictServerInterface interface {
 	// ApproveDevice Approve a pending device
 	// (POST /devices/{deviceId}/approval)
 	ApproveDevice(ctx context.Context, request ApproveDeviceRequestObject) (ApproveDeviceResponseObject, error)
+	// ListEbooks Browse shared TXT, EPUB and PDF files by title
+	// (GET /ebooks)
+	ListEbooks(ctx context.Context, request ListEbooksRequestObject) (ListEbooksResponseObject, error)
+	// GetEbookContent Download a shared ebook by its opaque version ID
+	// (GET /ebooks/{ebookId}/content)
+	GetEbookContent(ctx context.Context, request GetEbookContentRequestObject) (GetEbookContentResponseObject, error)
 	// ListLibraryAlbums List albums in title order
 	// (GET /library/albums)
 	ListLibraryAlbums(ctx context.Context, request ListLibraryAlbumsRequestObject) (ListLibraryAlbumsResponseObject, error)
@@ -7310,9 +8731,21 @@ type StrictServerInterface interface {
 	// GetLibraryBook Get a book and its ordered parts
 	// (GET /library/books/{bookId})
 	GetLibraryBook(ctx context.Context, request GetLibraryBookRequestObject) (GetLibraryBookResponseObject, error)
+	// GetLibraryCover Load local album, audiobook or track artwork
+	// (GET /library/covers/{kind}/{itemId})
+	GetLibraryCover(ctx context.Context, request GetLibraryCoverRequestObject) (GetLibraryCoverResponseObject, error)
+	// ListDuplicateCandidates Find possible duplicate library files
+	// (GET /library/duplicates)
+	ListDuplicateCandidates(ctx context.Context, request ListDuplicateCandidatesRequestObject) (ListDuplicateCandidatesResponseObject, error)
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(ctx context.Context, request BrowseServerFoldersRequestObject) (BrowseServerFoldersResponseObject, error)
+	// ListLibraryMusic List playable music tracks with their folder names in stable track ID order
+	// (GET /library/music)
+	ListLibraryMusic(ctx context.Context, request ListLibraryMusicRequestObject) (ListLibraryMusicResponseObject, error)
+	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
+	// (POST /library/prewarm/{trackId})
+	PrewarmTrack(ctx context.Context, request PrewarmTrackRequestObject) (PrewarmTrackResponseObject, error)
 	// ListLibraryRoots List library folders
 	// (GET /library/roots)
 	ListLibraryRoots(ctx context.Context, request ListLibraryRootsRequestObject) (ListLibraryRootsResponseObject, error)
@@ -7334,6 +8767,15 @@ type StrictServerInterface interface {
 	// GetMe The calling device and its profile
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ListSpokenBookmarks List this profile's bookmarks for one audiobook or story
+	// (GET /me/bookmarks/{bookId})
+	ListSpokenBookmarks(ctx context.Context, request ListSpokenBookmarksRequestObject) (ListSpokenBookmarksResponseObject, error)
+	// DeleteSpokenBookmark Forget a bookmark on this profile
+	// (DELETE /me/bookmarks/{bookId}/{bookmarkId})
+	DeleteSpokenBookmark(ctx context.Context, request DeleteSpokenBookmarkRequestObject) (DeleteSpokenBookmarkResponseObject, error)
+	// SaveSpokenBookmark Create or replace a bookmark with a client-generated ID
+	// (PUT /me/bookmarks/{bookId}/{bookmarkId})
+	SaveSpokenBookmark(ctx context.Context, request SaveSpokenBookmarkRequestObject) (SaveSpokenBookmarkResponseObject, error)
 	// ListFavorites List the profile's favorites, newest first
 	// (GET /me/favorites)
 	ListFavorites(ctx context.Context, request ListFavoritesRequestObject) (ListFavoritesResponseObject, error)
@@ -7379,6 +8821,12 @@ type StrictServerInterface interface {
 	// SaveProgress Save the position in a track or book
 	// (PUT /me/progress/{kind}/{itemId})
 	SaveProgress(ctx context.Context, request SaveProgressRequestObject) (SaveProgressResponseObject, error)
+	// GetPlaybackQueue Resume the last queue saved by this profile, with current media URLs
+	// (GET /me/queue)
+	GetPlaybackQueue(ctx context.Context, request GetPlaybackQueueRequestObject) (GetPlaybackQueueResponseObject, error)
+	// SavePlaybackQueue Replace this profile's saved queue for handoff to another device
+	// (PUT /me/queue)
+	SavePlaybackQueue(ctx context.Context, request SavePlaybackQueueRequestObject) (SavePlaybackQueueResponseObject, error)
 	// ListRecents List recently played items, newest first
 	// (GET /me/recents)
 	ListRecents(ctx context.Context, request ListRecentsRequestObject) (ListRecentsResponseObject, error)
@@ -7609,6 +9057,58 @@ func (sh *strictHandler) ApproveDevice(w http.ResponseWriter, r *http.Request, d
 	}
 }
 
+// ListEbooks operation middleware
+func (sh *strictHandler) ListEbooks(w http.ResponseWriter, r *http.Request, params ListEbooksParams) {
+	var request ListEbooksRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListEbooks(ctx, request.(ListEbooksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEbooks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEbooksResponseObject); ok {
+		if err := validResponse.VisitListEbooksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEbookContent operation middleware
+func (sh *strictHandler) GetEbookContent(w http.ResponseWriter, r *http.Request, ebookId string) {
+	var request GetEbookContentRequestObject
+
+	request.EbookId = ebookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEbookContent(ctx, request.(GetEbookContentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEbookContent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEbookContentResponseObject); ok {
+		if err := validResponse.VisitGetEbookContentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListLibraryAlbums operation middleware
 func (sh *strictHandler) ListLibraryAlbums(w http.ResponseWriter, r *http.Request, params ListLibraryAlbumsParams) {
 	var request ListLibraryAlbumsRequestObject
@@ -7739,6 +9239,59 @@ func (sh *strictHandler) GetLibraryBook(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// GetLibraryCover operation middleware
+func (sh *strictHandler) GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string) {
+	var request GetLibraryCoverRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetLibraryCover(ctx, request.(GetLibraryCoverRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLibraryCover")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLibraryCoverResponseObject); ok {
+		if err := validResponse.VisitGetLibraryCoverResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDuplicateCandidates operation middleware
+func (sh *strictHandler) ListDuplicateCandidates(w http.ResponseWriter, r *http.Request, params ListDuplicateCandidatesParams) {
+	var request ListDuplicateCandidatesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDuplicateCandidates(ctx, request.(ListDuplicateCandidatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDuplicateCandidates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDuplicateCandidatesResponseObject); ok {
+		if err := validResponse.VisitListDuplicateCandidatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // BrowseServerFolders operation middleware
 func (sh *strictHandler) BrowseServerFolders(w http.ResponseWriter, r *http.Request, params BrowseServerFoldersParams) {
 	var request BrowseServerFoldersRequestObject
@@ -7758,6 +9311,58 @@ func (sh *strictHandler) BrowseServerFolders(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(BrowseServerFoldersResponseObject); ok {
 		if err := validResponse.VisitBrowseServerFoldersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListLibraryMusic operation middleware
+func (sh *strictHandler) ListLibraryMusic(w http.ResponseWriter, r *http.Request, params ListLibraryMusicParams) {
+	var request ListLibraryMusicRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListLibraryMusic(ctx, request.(ListLibraryMusicRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLibraryMusic")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListLibraryMusicResponseObject); ok {
+		if err := validResponse.VisitListLibraryMusicResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PrewarmTrack operation middleware
+func (sh *strictHandler) PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string) {
+	var request PrewarmTrackRequestObject
+
+	request.TrackId = trackId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PrewarmTrack(ctx, request.(PrewarmTrackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrewarmTrack")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PrewarmTrackResponseObject); ok {
+		if err := validResponse.VisitPrewarmTrackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7941,6 +9546,93 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSpokenBookmarks operation middleware
+func (sh *strictHandler) ListSpokenBookmarks(w http.ResponseWriter, r *http.Request, bookId string) {
+	var request ListSpokenBookmarksRequestObject
+
+	request.BookId = bookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSpokenBookmarks(ctx, request.(ListSpokenBookmarksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSpokenBookmarks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSpokenBookmarksResponseObject); ok {
+		if err := validResponse.VisitListSpokenBookmarksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSpokenBookmark operation middleware
+func (sh *strictHandler) DeleteSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string) {
+	var request DeleteSpokenBookmarkRequestObject
+
+	request.BookId = bookId
+	request.BookmarkId = bookmarkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSpokenBookmark(ctx, request.(DeleteSpokenBookmarkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSpokenBookmark")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSpokenBookmarkResponseObject); ok {
+		if err := validResponse.VisitDeleteSpokenBookmarkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveSpokenBookmark operation middleware
+func (sh *strictHandler) SaveSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string) {
+	var request SaveSpokenBookmarkRequestObject
+
+	request.BookId = bookId
+	request.BookmarkId = bookmarkId
+
+	var body SaveSpokenBookmarkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SaveSpokenBookmark(ctx, request.(SaveSpokenBookmarkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveSpokenBookmark")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveSpokenBookmarkResponseObject); ok {
+		if err := validResponse.VisitSaveSpokenBookmarkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -8366,6 +10058,61 @@ func (sh *strictHandler) SaveProgress(w http.ResponseWriter, r *http.Request, ki
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveProgressResponseObject); ok {
 		if err := validResponse.VisitSaveProgressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlaybackQueue operation middleware
+func (sh *strictHandler) GetPlaybackQueue(w http.ResponseWriter, r *http.Request) {
+	var request GetPlaybackQueueRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPlaybackQueue(ctx, request.(GetPlaybackQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlaybackQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPlaybackQueueResponseObject); ok {
+		if err := validResponse.VisitGetPlaybackQueueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SavePlaybackQueue operation middleware
+func (sh *strictHandler) SavePlaybackQueue(w http.ResponseWriter, r *http.Request) {
+	var request SavePlaybackQueueRequestObject
+
+	var body SavePlaybackQueueJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SavePlaybackQueue(ctx, request.(SavePlaybackQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SavePlaybackQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SavePlaybackQueueResponseObject); ok {
+		if err := validResponse.VisitSavePlaybackQueueResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -36,9 +36,9 @@ func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate)
 	}
 	paths := strings.Repeat("?,", len(batch)-1) + "?"
 	files, err := queryRows(ctx, s.db, func(row scanner) (f catalogFile, err error) {
-		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity, &f.reprobe)
+		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity, &f.reprobe, &f.gainDB)
 		return f, err
-	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity, needs_reprobe FROM library_tracks
+	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity, needs_reprobe, json_extract(normalized_tags, '$.GainDB') FROM library_tracks
 		WHERE root_id = ? AND relative_path IN (`+paths+`)`, args...)
 	if err != nil {
 		return nil, err
@@ -211,7 +211,8 @@ const partOrder = `coalesce(disc_number, 1), track_number IS NULL, track_number,
 const bookSummary = `SELECT b.id,
 	(SELECT collection FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1) AS title,
 	(SELECT collection_artist FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1),
-	count(t.id), sum(t.duration_ms), max(t.has_cover)
+	count(t.id), sum(t.duration_ms), max(t.has_cover),
+	(SELECT raw_tags FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1)
 FROM library_books b JOIN library_tracks t ON t.book_id = b.id`
 
 func (s store) books(ctx context.Context, p page) ([]apigen.LibraryBook, error) {
@@ -233,7 +234,7 @@ func (s store) book(ctx context.Context, id string) (apigen.LibraryBookDetail, e
 	return apigen.LibraryBookDetail{Book: book, Parts: parts}, err
 }
 
-const trackDetails = `SELECT id, title, artist, disc_number, track_number, duration_ms, codec, has_cover, chapters FROM library_tracks`
+const trackDetails = `SELECT id, title, artist, disc_number, track_number, duration_ms, codec, has_cover, chapters, json_extract(normalized_tags, '$.GainDB') FROM library_tracks`
 
 func (s store) search(ctx context.Context, query string, p page) ([]apigen.LibrarySearchHit, error) {
 	return queryRows(ctx, s.db, func(row scanner) (hit apigen.LibrarySearchHit, err error) {
@@ -397,7 +398,7 @@ func (s store) items(ctx context.Context, albumIDs, bookIDs, trackIDs []string) 
 		return items, err
 	}
 	tracks, err := queryRows(ctx, tx, readListedTrack, `SELECT id, title, artist, disc_number, track_number,
-		duration_ms, codec, has_cover, chapters, collection, album_id, book_id FROM library_tracks WHERE id`+ids, jsonIDs(trackIDs))
+		duration_ms, codec, has_cover, chapters, json_extract(normalized_tags, '$.GainDB'), collection, album_id, book_id FROM library_tracks WHERE id`+ids, jsonIDs(trackIDs))
 	for _, a := range albums {
 		items.Albums[a.Id] = a
 	}
@@ -439,4 +440,50 @@ func (s store) trackOrder(ctx context.Context) (albums, books map[string][]strin
 		}
 	}
 	return albums, books, err
+}
+
+// Prefer the first embedded cover in playback order. If there is none,
+// the first track identifies the folder for the collection's sidecar.
+func (s store) coverSource(ctx context.Context, kind apigen.GetLibraryCoverParamsKind, id string) (coverSource, error) {
+	var source coverSource
+	column := ""
+	switch kind {
+	case apigen.GetLibraryCoverParamsKindAlbum:
+		column = "album_id"
+	case apigen.GetLibraryCoverParamsKindBook:
+		column = "book_id"
+	case apigen.GetLibraryCoverParamsKindTrack:
+		column = "id"
+	default:
+		return source, errNotFound
+	}
+	query := `SELECT id, has_cover FROM library_tracks WHERE invalid_media = 0 AND ` + column + ` = ? ORDER BY has_cover DESC, ` + partOrder + ` LIMIT 1`
+	err := s.db.QueryRowContext(ctx, query, id).Scan(&source.id, &source.embedded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return source, errNotFound
+	}
+	return source, err
+}
+
+func (s store) duplicateFiles(ctx context.Context, p page) ([]apigen.DuplicateCandidate, error) {
+	return queryRows(ctx, s.db, func(row scanner) (item apigen.DuplicateCandidate, err error) {
+		var root, relative string
+		err = row.Scan(&item.TrackId, &root, &relative, &item.SizeBytes, &item.DurationMs)
+		item.Path = filepath.Join(root, filepath.FromSlash(relative))
+		return item, err
+	}, `WITH candidates AS (
+ SELECT id, root_id, relative_path, size_bytes, duration_ms,
+ count(*) OVER (PARTITION BY size_bytes, duration_ms) AS copies
+ FROM library_tracks WHERE invalid_media = 0 AND size_bytes > 0
+ )
+ SELECT t.id, r.path, t.relative_path, t.size_bytes, t.duration_ms
+ FROM candidates t JOIN library_roots r ON r.id = t.root_id
+ WHERE t.copies > 1 ORDER BY t.size_bytes DESC, t.duration_ms, t.id LIMIT ? OFFSET ?`, p.limit+1, p.offset)
+}
+
+func (s store) music(ctx context.Context, p page, after string) ([]apigen.LibrarySong, error) {
+	return queryRows(ctx, s.db, readSong, `SELECT id, title, artist, disc_number, track_number,
+        duration_ms, codec, has_cover, chapters, json_extract(normalized_tags, '$.GainDB'), collection, album_id, book_id, root_id, relative_path
+        FROM library_tracks WHERE album_id IS NOT NULL AND invalid_media = 0
+        AND id > ? ORDER BY id LIMIT ?`, after, p.limit+1)
 }

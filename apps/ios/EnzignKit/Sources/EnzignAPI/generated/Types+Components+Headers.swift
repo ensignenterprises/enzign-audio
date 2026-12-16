@@ -10,11 +10,11 @@ public import Foundation
 extension Components {
     /// Types generated from the `#/components/headers` section of the OpenAPI document.
     public enum Headers {
-        /// bytes for the original, none for a live transcode.
+        /// bytes for originals and cached AAC, none for a live transcode.
         ///
         /// - Remark: Generated from `#/components/headers/MediaAcceptRanges`.
         public typealias MediaAcceptRanges = Swift.String
-        /// Number of bytes in this response when serving the original.
+        /// Number of bytes in this response when serving the original or cached AAC.
         ///
         /// - Remark: Generated from `#/components/headers/MediaContentLength`.
         public typealias MediaContentLength = Swift.Int64
@@ -22,7 +22,7 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/headers/MediaContentRange`.
         public typealias MediaContentRange = Swift.String
-        /// Strong validator for the original file.
+        /// Strong validator for the original file or cached AAC representation.
         ///
         /// - Remark: Generated from `#/components/headers/MediaETag`.
         public typealias MediaETag = Swift.String

@@ -1,0 +1,156 @@
+package com.ensignenterprises.audio.applemusic
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.apple.android.music.playback.controller.MediaPlayerController
+import com.apple.android.music.playback.controller.MediaPlayerControllerFactory
+import com.apple.android.music.playback.model.MediaContainerType
+import com.apple.android.music.playback.queue.CatalogPlaybackQueueItemProvider
+import com.apple.android.sdk.authentication.AuthenticationFactory
+import com.apple.android.sdk.authentication.TokenError
+
+/** Apple Music through the publisher's copy of MusicKit for Android (ADR 0017). */
+internal fun musicKit(
+    context: Context,
+    developerToken: String,
+    userToken: () -> String?,
+): AppleMusicSdk? = MusicKit(context.applicationContext, MusicKitTokens(developerToken) { userToken() })
+
+// MusicKit documents none of the exceptions it throws, so its calls catch RuntimeException.
+
+/**
+ * MusicKit's sign-in and player. The player is made on first use, off the main thread
+ * (it takes seconds), and kept for the life of the process, as MusicKit shares state
+ * across the process. Every call into it runs on the main thread.
+ */
+@Suppress("TooGenericExceptionCaught")
+private class MusicKit(
+    private val context: Context,
+    private val tokens: MusicKitTokens,
+) : AppleMusicSdk {
+    private val main = Handler(Looper.getMainLooper())
+    private val authentication by lazy { AuthenticationFactory.createAuthenticationManager(context) }
+    private var controller: MediaPlayerController? = null
+    private var making = false
+    private val waiting = mutableListOf<(MediaPlayerController) -> Unit>()
+
+    /** MusicKit never loads its own native libraries. A device without its ABIs can't play. */
+    private val natives by lazy {
+        try {
+            System.loadLibrary("c++_shared")
+            System.loadLibrary("appleMusicSDK")
+            true
+        } catch (_: LinkageError) {
+            Log.w(TAG, "MusicKit's native libraries did not load")
+            false
+        }
+    }
+
+    override fun appInstalled(): Boolean =
+        try {
+            context.packageManager.getPackageInfo(APPLE_MUSIC_PACKAGE, 0)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+
+    override fun signInIntent(developerToken: String): Intent? =
+        try {
+            authentication.createIntentBuilder(developerToken).setHideStartScreen(false).build()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Apple's sign-in could not start: ${e.javaClass.simpleName}")
+            null
+        }
+
+    override fun grant(data: Intent?): AppleMusicGrant {
+        val result =
+            try {
+                data?.let(authentication::handleTokenResult)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Apple's sign-in answer could not be read: ${e.javaClass.simpleName}")
+                return AppleMusicGrant.Failed
+            }
+        val token = result?.musicUserToken
+        return when {
+            result == null -> AppleMusicGrant.Cancelled
+            !result.isError && !token.isNullOrEmpty() -> AppleMusicGrant.Token(token)
+            result.error == TokenError.USER_CANCELLED -> AppleMusicGrant.Cancelled
+            result.error == TokenError.NO_SUBSCRIPTION || result.error == TokenError.SUBSCRIPTION_EXPIRED ->
+                AppleMusicGrant.NoSubscription
+            else -> AppleMusicGrant.Failed
+        }
+    }
+
+    override fun play(
+        kind: AppleMusicKind,
+        catalogId: String,
+    ): Boolean {
+        if (!natives) return false
+        val container =
+            when (kind) {
+                AppleMusicKind.ALBUM -> MediaContainerType.ALBUM
+                AppleMusicKind.PLAYLIST -> MediaContainerType.PLAYLIST
+            }
+        val queue = CatalogPlaybackQueueItemProvider.Builder().containers(container, catalogId).build()
+        withController { it.prepare(queue, true) }
+        return true
+    }
+
+    override fun pause() {
+        controller?.pause()
+    }
+
+    override fun resume() {
+        controller?.play()
+    }
+
+    /**
+     * MusicKit keeps its own copy of the tokens and reads them again only when told. Older SDK
+     * versions have no way to tell it, so the call is looked up rather than compiled in.
+     */
+    override fun tokensChanged() {
+        val made = controller ?: return
+        try {
+            val configuration = made.javaClass.getMethod("getPlaybackStoreConfiguration").invoke(made) ?: return
+            configuration.javaClass
+                .methods
+                .firstOrNull { it.name == "notifyTokenChanged" && it.parameterTypes.size == 2 }
+                ?.invoke(configuration, context, tokens)
+        } catch (e: ReflectiveOperationException) {
+            Log.w(TAG, "MusicKit was not told of the new tokens: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun withController(work: (MediaPlayerController) -> Unit) {
+        controller?.let(work) ?: run {
+            waiting += work
+            if (making) return
+            making = true
+            Thread({
+                val made =
+                    try {
+                        MediaPlayerControllerFactory.createLocalController(context, main, tokens)
+                    } catch (e: RuntimeException) {
+                        Log.w(TAG, "MusicKit's player could not be made: ${e.javaClass.simpleName}")
+                        null
+                    }
+                main.post {
+                    making = false
+                    controller = made
+                    val ready = waiting.toList()
+                    waiting.clear()
+                    if (made != null) ready.forEach { it(made) }
+                }
+            }, "MusicKit").start()
+        }
+    }
+
+    private companion object {
+        const val TAG = "AppleMusic"
+        const val APPLE_MUSIC_PACKAGE = "com.apple.android.music"
+    }
+}

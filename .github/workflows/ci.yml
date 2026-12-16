@@ -1,16 +1,22 @@
 # CI (ADR 0002): compute changed areas once, run only affected jobs, and
-# report one always-run `gate` check, which is the only required check.
+# require one `gate` check for ready PRs. Draft results have a separate name.
+# Draft PRs run only the fast jobs (server, transport, Android lint and unit
+# tests, the Linux half of iOS, dependency review). Marking a PR ready for
+# review, pushing to main and manual runs add the heavy ones: the Android
+# release build, desktop packaging, the iOS app on macOS and the image build.
 name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded PR runs; let every push to main finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -22,13 +28,31 @@ jobs:
       contents: read
       pull-requests: read # paths-filter lists PR files through the API
     outputs:
+      # false on draft PRs: skip the heavy jobs until the PR is ready.
+      full: ${{ steps.mode.outputs.full }}
       server: ${{ steps.filter.outputs.server }}
       android: ${{ steps.filter.outputs.android }}
       desktop: ${{ steps.filter.outputs.desktop }}
       deploy: ${{ steps.filter.outputs.deploy }}
       ios: ${{ steps.filter.outputs.ios }}
     steps:
+      # Read the live draft state: a re-run reuses the original event payload,
+      # so re-running a draft-era run after the PR is ready must still run in full.
+      - id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          draft=false
+          if [ -n "$PR" ]; then draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft); fi
+          case "$draft" in
+            true) echo full=false ;;
+            false) echo full=true ;;
+            *) echo "::error::unexpected draft state '$draft'"; exit 1 ;;
+          esac >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test gate decisions
+        run: bash tests/ci/gate.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
@@ -143,11 +167,12 @@ jobs:
         uses: ./.github/actions/apt-install
         with:
           packages: ffmpeg
-      - run: mise run android:check
+      # Draft PRs skip the release bundle and the instrumented-test APK.
+      - run: mise run ${{ needs.changes.outputs.full == 'true' && 'android:check' || 'android:quick' }}
 
   desktop:
     needs: changes
-    if: needs.changes.outputs.desktop == 'true' || github.event_name != 'pull_request'
+    if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.desktop == 'true' || github.event_name != 'pull_request')
     uses: ./.github/workflows/desktop.yml
 
   # macOS minutes go only to changes that need them, even on main (ADR 0011).
@@ -155,10 +180,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     uses: ./.github/workflows/ios.yml
+    with:
+      macos: ${{ needs.changes.outputs.full == 'true' }}
 
   deploy:
     needs: changes
-    if: needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request'
+    if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -193,7 +220,10 @@ jobs:
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later
 
   gate:
-    if: always()
+    # A draft and its ready run can share a SHA. A skipped draft check
+    # must never satisfy the required gate while the full run is pending.
+    name: ${{ github.event.pull_request.draft && 'draft gate' || 'gate' }}
+    if: ${{ always() && (github.event.pull_request.draft != true || !cancelled()) }}
     needs: [changes, server, android, desktop, ios, deploy, dependency-review]
     runs-on: ubuntu-24.04
     steps:
@@ -205,6 +235,7 @@ jobs:
           ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
           DEPLOY_CHANGED: ${{ needs.changes.outputs.deploy }}
           IOS_CHANGED: ${{ needs.changes.outputs.ios }}
+          FULL: ${{ needs.changes.outputs.full }}
           EVENT: ${{ github.event_name }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
@@ -218,6 +249,10 @@ jobs:
           case "$ANDROID_CHANGED" in true|false) ;; *) fail "android filter output missing ('$ANDROID_CHANGED')" ;; esac
           case "$DEPLOY_CHANGED" in true|false) ;; *) fail "deploy filter output missing ('$DEPLOY_CHANGED')" ;; esac
           case "$IOS_CHANGED" in true|false) ;; *) fail "ios filter output missing ('$IOS_CHANGED')" ;; esac
+          case "$FULL" in true|false) ;; *) fail "draft mode output missing ('$FULL')" ;; esac
+          if [ "$EVENT" != pull_request ] && [ "$FULL" != true ]; then fail "only draft PRs may skip heavy jobs"; fi
+          # Draft PRs skip the heavy jobs. Marking the PR ready reruns this check in full.
+          if [ "$FULL" = false ]; then DESKTOP_CHANGED=false DEPLOY_CHANGED=false; fi
 
           # A job must succeed when it was expected to run, and be skipped only when it wasn't.
           expect() { # job, expected (true/false)

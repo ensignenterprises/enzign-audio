@@ -17,6 +17,8 @@ usable.
 - [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
 - [x] Library folders chosen from the apps: owner-only folder browser, app-added roots alongside start-up roots
 - [x] Media: Range/ETag streaming endpoint; transcode only when needed
+- [x] Bounded server AAC cache and Android next-track preparation for ALAC and WMA
+- [ ] iOS and desktop next-track preparation where a codec needs conversion
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
 
@@ -30,7 +32,9 @@ usable.
 - [x] Favorites per profile on the server (tracks, albums, books); Android moves device-only favorites up once
 - [x] Playlists per profile: create, rename, delete, add, remove, reorder; Android plays and shuffles them
 - [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
-- [ ] Spoken bookmarks per profile, as (track, offset) like progress
+- [x] Spoken bookmarks per profile with part, offset, label and note on Android and the server
+- [ ] Spoken bookmarks on iOS and desktop
+- [ ] Android: load missing parts when jumping to a bookmark from a partial queue
 
 ## M3: First apps
 
@@ -104,29 +108,46 @@ feature parity table, cuts, data mapping and PR order are in
 Before the switch:
 - [x] Member profiles: API, admin commands and pairing per person
 - [x] Favorites, playlists, progress and recents stored per profile on the server
-- [ ] Spoken media: bookmarks, series order, author pages
-- [ ] Player: repeat, queue editing, sleep timer, queue resume on another device
-- [ ] Browse by tracks and folders, and shuffle by library, album, playlist or folder
-- [ ] Real cover art, loudness levelling
-- [ ] Library admin: scan interval, metadata and cover overrides, duplicate report
+- [x] Android Stories groups books by author, narrator and series in numeric order
+- [ ] Browse these spoken groups in iOS and desktop
+- [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
+- [ ] iOS and desktop: repeat, queue editing, sleep timer and saved queue handoff
+- [ ] Android: save queues longer than 500 items
+- [x] Embedded and sidecar cover art on the server and Android
+- [ ] Display local cover art on iOS and desktop
+- [x] Server music loudness analysis and Android attenuation
+- [ ] Album gain and sample-accurate changes for gapless Android playback
+- [ ] Loudness levelling on iOS and desktop
+- [x] Android music browser: track list, filters, sorting, folder navigation and shuffle by library, album, playlist or folder
+- [x] Android system theme and optional warm palette
+- [ ] iOS and desktop: track and folder browser, filters, sorting, shuffle controls and theme choice
+- [x] Automatic incremental scans with a configurable server interval
+- [x] Server admin duplicate candidate report by byte size and duration
+- [ ] Android, iOS and desktop duplicate review and byte-for-byte verification
+- [ ] Library admin: metadata and cover overrides
 - [x] Uploads from Android: chunked and resumable, admin-only unless the server allows members
 - [ ] Uploads from iOS and desktop; Android uploads that continue after leaving the app
 - [x] Docker install: writable library share for uploads, checked by `nas-update.sh`
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
-- [ ] Local Audio export archive: ebooks, custom voices and learn history (bookmarks are exported until the server stores them)
+- [x] Local Audio export archive for ebooks, narrations, custom voices and learn history
+- [ ] Restore archived books and voices when the reader and consent flows are available
 - [x] Docker on the NAS (port 4533), and a runbook
 - [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
 
 After the switch:
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
-- [ ] Server-backed ebooks, EPUB reading, narration and pronunciation overrides
+- [x] Shared server folder for TXT, EPUB and PDF files with paged listing and downloads
+- [ ] Native Android, iOS and desktop readers for shared files, with per-profile progress, highlights and notes
+- [ ] Ebook uploads and import from the Local Audio archive
+- [ ] Narration, read-along and pronunciation overrides
 - [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards
 
 ## M6: Bridges
-- [ ] The owner registers a Spotify developer app and a MusicKit key ([ADR 0017](decisions/0017-streaming-sign-in-in-apps.md))
-- [ ] Android: Spotify sign-in (PKCE), library and playlists, playback through App Remote (target 0.3)
-- [ ] Android: Apple Music sign-in and playback through MusicKit for Android; developer token signed in the release workflow (target 0.3)
+- [x] Sign in to Spotify on Android without a server, browse playlists, liked songs and saved albums, and play them through the Spotify app (ADR 0017)
+- [x] Apple Music on Android, built around the publisher's MusicKit for Android SDK and a developer token signed in CI (ADR 0017)
+- [x] Spotify and Apple Music sign-in on iOS (ADR 0017)
+- [ ] Publisher keys for release builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers; the MusicKit App Service; the MusicKit key and SDK for Android
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files
-- [ ] Apple Music playback on iOS (MusicKit)
+- [x] Apple Music playback on iOS (MusicKit)
 - [ ] Send-to-Kindle; Project Gutenberg, LibriVox and podcasts

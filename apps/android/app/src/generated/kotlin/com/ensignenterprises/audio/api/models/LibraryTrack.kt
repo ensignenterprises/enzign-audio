@@ -42,6 +42,7 @@ import com.squareup.moshi.JsonClass
  * @param collection Title of the album or book. Set where tracks are listed outside it, as in favorites.
  * @param albumId Set with collection for music.
  * @param bookId Set with collection for spoken audio.
+ * @param gainDb Music playback attenuation in dB for loudness levelling. Absent when unavailable.
  */
 
 
@@ -90,7 +91,11 @@ data class LibraryTrack (
 
     /* Set with collection for spoken audio. */
     @Json(name = "bookId")
-    val bookId: kotlin.String? = null
+    val bookId: kotlin.String? = null,
+
+    /* Music playback attenuation in dB for loudness levelling. Absent when unavailable. */
+    @Json(name = "gainDb")
+    val gainDb: kotlin.Double? = null
 
 ) {
 

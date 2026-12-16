@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
@@ -192,11 +193,17 @@ type importMarker struct {
 // importedRows are the rows an import inserted for one profile. A row the
 // profile already had is not listed, even if the import updated it.
 type importedRows struct {
-	ProfileID string   `json:"profile_id"`
-	Favorites []rowKey `json:"favorites,omitempty"`
-	Playlists []string `json:"playlists,omitempty"`
-	Progress  []rowKey `json:"progress,omitempty"`
-	Recents   []rowKey `json:"recents,omitempty"`
+	ProfileID string        `json:"profile_id"`
+	Bookmarks []bookmarkKey `json:"bookmarks,omitempty"`
+	Favorites []rowKey      `json:"favorites,omitempty"`
+	Playlists []string      `json:"playlists,omitempty"`
+	Progress  []rowKey      `json:"progress,omitempty"`
+	Recents   []rowKey      `json:"recents,omitempty"`
+}
+
+type bookmarkKey struct {
+	Book string `json:"book"`
+	ID   string `json:"id"`
 }
 
 type rowKey struct {
@@ -238,6 +245,8 @@ func (s sink) clear(ctx context.Context, imported []importedRows) error {
 			stmt string
 			keys any
 		}{
+			{`DELETE FROM spoken_bookmarks WHERE imported=1 AND profile_id = ? AND (book_id, id) IN
+				(SELECT value ->> 'book', value ->> 'id' FROM json_each(?))`, r.Bookmarks},
 			{`DELETE FROM favorites WHERE profile_id = ?` + keyed, r.Favorites},
 			{`DELETE FROM playlists WHERE profile_id = ? AND id IN (SELECT value FROM json_each(?))`, r.Playlists},
 			{`DELETE FROM progress WHERE profile_id = ?` + keyed, r.Progress},
@@ -348,4 +357,52 @@ func Imported(ctx context.Context, database *db.DB) (bool, error) {
 	var found bool
 	err := database.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM server_meta WHERE key = ?)`, markerKey).Scan(&found)
 	return found, err
+}
+
+func (s sink) bookmark(ctx context.Context, profile string, b Bookmark) (bookmarkKey, error) {
+	key := bookmarkKey{Book: b.Target.ID, ID: rand.Text()}
+	_, err := s.tx.ExecContext(ctx, `INSERT INTO spoken_bookmarks
+		(profile_id, book_id, id, track_id, position_ms, label, note, updated_at_ms, imported)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`, profile, key.Book, key.ID, b.Target.TrackID,
+		max(0, b.Target.OffsetMS), bookmarkText(b.Label, 160), bookmarkText(b.Note, 4096), b.CreatedAtMS)
+	return key, err
+}
+
+// Only these fields can reach the archive. In particular, never copy credentials,
+// jobs, absolute media paths, or arbitrary columns added by a source database.
+func archiveQueries(version int64) map[string]string {
+	const selected = " IN (SELECT value FROM json_each(?1))"
+	const included = ` WHERE NOT EXISTS (SELECT 1 FROM voice v WHERE v.id=n.voice_id AND v.kind='custom'
+		AND coalesce(v.owner_user_id,'')!='' AND v.owner_user_id NOT` + selected + ")"
+	const narration = "CASE WHEN narration_id IN (SELECT n.id FROM narration n" + included + ") THEN narration_id END AS narration_id"
+	progress := "SELECT user_id,book_id,revision_id,chapter,word," + narration + ",playback_rate,updated_at_ms"
+	if version >= 22 {
+		progress += ",silent"
+	}
+	queries := map[string]string{
+		"book":               "SELECT id,title,author,source_format,source_sha256,status,current_revision_id,CASE WHEN created_by" + selected + " THEN created_by END AS created_by,created_at_ms,updated_at_ms FROM book",
+		"book_revision":      "SELECT id,book_id,seq,content,sha256,word_count,created_at_ms FROM book_revision",
+		"book_pronunciation": "SELECT id,word,word_key,ipa,exact,created_at_ms,updated_at_ms FROM book_pronunciation",
+		"book_progress":      progress + " FROM book_progress WHERE user_id" + selected,
+		"learn_attempt":      "SELECT user_id,id,result_json,practiced_at FROM learn_attempt WHERE user_id" + selected,
+		"learn_settings":     "SELECT user_id,settings_json FROM learn_settings WHERE user_id" + selected,
+		"voice": `SELECT id,name,engine,engine_key,engine_rev,lang,owner_user_id,consent_note,ref_transcript,package_sha256,hidden,created_at_ms,
+			coalesce(package_path,'')!='' AS has_reference,coalesce(sample_path,'')!='' AS has_sample FROM voice WHERE kind='custom' AND (owner_user_id IS NULL OR owner_user_id=''
+			OR owner_user_id` + selected + ")",
+		"narration": "SELECT id,book_id,revision_id,kind,voice_id,edition_id,label,status,created_at_ms,updated_at_ms FROM narration n" + included,
+		"narration_track": `SELECT n.book_id,t.narration_id,t.seq,t.chapter,t.asset_id,t.duration_ms,t.sync,t.qa,t.status,t.pron_hash,
+			n.kind='tts' AND t.status='ready' AS has_audio FROM narration_track t JOIN narration n ON n.id=t.narration_id` + included,
+	}
+	if version >= 22 {
+		queries["book_annotation"] = `SELECT id,user_id,revision_id,chapter,kind,start_word,start_offset,end_word,end_offset,
+			excerpt,note,created_at_ms FROM book_annotation WHERE user_id` + selected
+	}
+	return queries
+}
+
+func (s *Source) exportRows(ctx context.Context, query, selected string) (*sql.Rows, error) {
+	if strings.Contains(query, "?") {
+		return s.db.QueryContext(ctx, query, selected)
+	}
+	return s.db.QueryContext(ctx, query)
 }

@@ -32,6 +32,12 @@ func PlaybackRequest(next apigen.StrictHandlerFunc, operation string) apigen.Str
 	}
 }
 
+// PrewarmTrack accepts a best-effort hint from a paired player.
+func (h *StreamingHandlers) PrewarmTrack(_ context.Context, req apigen.PrewarmTrackRequestObject) (apigen.PrewarmTrackResponseObject, error) {
+	h.service.prewarm(req.TrackId)
+	return apigen.PrewarmTrack202Response{}, nil
+}
+
 // GetTrackMedia streams the selected representation.
 func (h *StreamingHandlers) GetTrackMedia(ctx context.Context, req apigen.GetTrackMediaRequestObject) (apigen.GetTrackMediaResponseObject, error) {
 	return h.response(ctx, req.TrackId, req.Params.Formats)
@@ -91,7 +97,15 @@ func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	if transcode {
-		if err := h.service.transcode(w, r, source); err != nil {
+		key := keyFor(id, source)
+		if cached, ok := h.service.cache.lookup(key, source); ok {
+			defer func() { _ = cached.File.Close() }()
+			if err := h.service.serveOriginal(w, r, id, contentType, cached); err != nil {
+				writeMediaError(w, r, err)
+			}
+			return
+		}
+		if err := h.service.transcode(w, r, source, key); err != nil {
 			writeMediaError(w, r, err)
 		}
 		return

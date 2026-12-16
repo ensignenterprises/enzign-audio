@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) string {
@@ -229,5 +230,57 @@ func TestMemberUploadsSetting(t *testing.T) {
 	}
 	if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_MEMBER_UPLOADS": "maybe"})); err == nil {
 		t.Error("accepted an invalid member uploads value")
+	}
+}
+
+func TestScanInterval(t *testing.T) {
+	if Defaults().ScanInterval != 6*time.Hour {
+		t.Fatal("unexpected default")
+	}
+	for _, tc := range []struct {
+		value string
+		args  []string
+		want  time.Duration
+	}{
+		{"30m", nil, 30 * time.Minute}, {"1h", []string{"-scan-interval", "0"}, 0}, {"0", []string{"-scan-interval", "1m"}, time.Minute},
+	} {
+		c, err := Load(tc.args, env(map[string]string{"ENZIGN_AUDIO_SCAN_INTERVAL": tc.value}))
+		if err != nil || c.ScanInterval != tc.want {
+			t.Fatalf("interval: %v, %v", c.ScanInterval, err)
+		}
+	}
+	for _, bad := range []string{"no", "-1h", "59s"} {
+		if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_SCAN_INTERVAL": bad})); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
+
+func TestCacheBudget(t *testing.T) {
+	if Defaults().TranscodeCacheMiB != 512 {
+		t.Fatal("unexpected cache default")
+	}
+	for _, v := range []string{"invalid", "-1", "65537"} {
+		if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_TRANSCODE_CACHE_MIB": v})); err == nil {
+			t.Errorf("accepted %q", v)
+		}
+	}
+	c, err := Load([]string{"-transcode-cache-mib=0"}, env(map[string]string{"ENZIGN_AUDIO_TRANSCODE_CACHE_MIB": "1"}))
+	if err != nil || c.TranscodeCacheMiB != 0 {
+		t.Fatal("cannot disable cache")
+	}
+}
+
+func TestEbookFolderIsExplicit(t *testing.T) {
+	if Defaults().EbookDir != "" {
+		t.Fatal("enabled by default")
+	}
+	if _, err := Load([]string{"-ebook-dir=."}, env(nil)); err == nil {
+		t.Fatal("accepted relative folder")
+	}
+	dir := t.TempDir()
+	cfg, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_EBOOK_DIR": dir}))
+	if err != nil || cfg.EbookDir != dir {
+		t.Fatal("missing ebook folder")
 	}
 }

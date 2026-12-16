@@ -210,6 +210,72 @@ extension Components {
                 case scanId
             }
         }
+        /// - Remark: Generated from `#/components/schemas/Ebook`.
+        public struct Ebook: Codable, Hashable, Sendable {
+            /// Refresh the shelf after moving or changing a file.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Ebook/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Ebook/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Ebook/format`.
+            @frozen public enum FormatPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case txt = "txt"
+                case epub = "epub"
+                case pdf = "pdf"
+            }
+            /// - Remark: Generated from `#/components/schemas/Ebook/format`.
+            public var format: Components.Schemas.Ebook.FormatPayload
+            /// - Remark: Generated from `#/components/schemas/Ebook/sizeBytes`.
+            public var sizeBytes: Swift.Int64
+            /// Creates a new `Ebook`.
+            ///
+            /// - Parameters:
+            ///   - id: Refresh the shelf after moving or changing a file.
+            ///   - title:
+            ///   - format:
+            ///   - sizeBytes:
+            public init(
+                id: Swift.String,
+                title: Swift.String,
+                format: Components.Schemas.Ebook.FormatPayload,
+                sizeBytes: Swift.Int64
+            ) {
+                self.id = id
+                self.title = title
+                self.format = format
+                self.sizeBytes = sizeBytes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case title
+                case format
+                case sizeBytes
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EbookPage`.
+        public struct EbookPage: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EbookPage/items`.
+            public var items: [Components.Schemas.Ebook]
+            /// - Remark: Generated from `#/components/schemas/EbookPage/nextOffset`.
+            public var nextOffset: Swift.Int?
+            /// Creates a new `EbookPage`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - nextOffset:
+            public init(
+                items: [Components.Schemas.Ebook],
+                nextOffset: Swift.Int? = nil
+            ) {
+                self.items = items
+                self.nextOffset = nextOffset
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+                case nextOffset
+            }
+        }
         /// Name shown to admins, 1 to 64 characters after trimming, without control characters.
         ///
         /// - Remark: Generated from `#/components/schemas/DeviceName`.
@@ -982,6 +1048,157 @@ extension Components {
                 case book
             }
         }
+        /// - Remark: Generated from `#/components/schemas/SpokenPosition`.
+        public struct SpokenPosition: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SpokenPosition/trackId`.
+            public var trackId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SpokenPosition/positionMs`.
+            public var positionMs: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/SpokenPosition/label`.
+            public var label: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SpokenPosition/note`.
+            public var note: Swift.String
+            /// Creates a new `SpokenPosition`.
+            ///
+            /// - Parameters:
+            ///   - trackId:
+            ///   - positionMs:
+            ///   - label:
+            ///   - note:
+            public init(
+                trackId: Swift.String,
+                positionMs: Swift.Int64,
+                label: Swift.String,
+                note: Swift.String
+            ) {
+                self.trackId = trackId
+                self.positionMs = positionMs
+                self.label = label
+                self.note = note
+            }
+            public enum CodingKeys: String, CodingKey {
+                case trackId
+                case positionMs
+                case label
+                case note
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SpokenBookmark`.
+        public struct SpokenBookmark: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SpokenBookmark/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SpokenBookmark/position`.
+            public var position: Components.Schemas.SpokenPosition
+            /// Creates a new `SpokenBookmark`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - position:
+            public init(
+                id: Swift.String,
+                position: Components.Schemas.SpokenPosition
+            ) {
+                self.id = id
+                self.position = position
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case position
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SpokenBookmarkList`.
+        public struct SpokenBookmarkList: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SpokenBookmarkList/items`.
+            public var items: [Components.Schemas.SpokenBookmark]
+            /// Creates a new `SpokenBookmarkList`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            public init(items: [Components.Schemas.SpokenBookmark]) {
+                self.items = items
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/QueueSnapshot`.
+        public struct QueueSnapshot: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/trackIds`.
+            public var trackIds: [Swift.String]
+            /// Zero-based index into trackIds.
+            ///
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/index`.
+            public var index: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/positionMs`.
+            public var positionMs: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/playbackRate`.
+            public var playbackRate: Swift.Float
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/repeatMode`.
+            @frozen public enum RepeatModePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case off = "off"
+                case all = "all"
+                case one = "one"
+            }
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/repeatMode`.
+            public var repeatMode: Components.Schemas.QueueSnapshot.RepeatModePayload
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/bookId`.
+            public var bookId: Swift.String?
+            /// Creates a new `QueueSnapshot`.
+            ///
+            /// - Parameters:
+            ///   - trackIds:
+            ///   - index: Zero-based index into trackIds.
+            ///   - positionMs:
+            ///   - playbackRate:
+            ///   - repeatMode:
+            ///   - bookId:
+            public init(
+                trackIds: [Swift.String],
+                index: Swift.Int,
+                positionMs: Swift.Int64,
+                playbackRate: Swift.Float,
+                repeatMode: Components.Schemas.QueueSnapshot.RepeatModePayload,
+                bookId: Swift.String? = nil
+            ) {
+                self.trackIds = trackIds
+                self.index = index
+                self.positionMs = positionMs
+                self.playbackRate = playbackRate
+                self.repeatMode = repeatMode
+                self.bookId = bookId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case trackIds
+                case index
+                case positionMs
+                case playbackRate
+                case repeatMode
+                case bookId
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlaybackQueue`.
+        public struct PlaybackQueue: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlaybackQueue/snapshot`.
+            public var snapshot: Components.Schemas.QueueSnapshot
+            /// - Remark: Generated from `#/components/schemas/PlaybackQueue/tracks`.
+            public var tracks: [Components.Schemas.LibraryTrack]
+            /// Creates a new `PlaybackQueue`.
+            ///
+            /// - Parameters:
+            ///   - snapshot:
+            ///   - tracks:
+            public init(
+                snapshot: Components.Schemas.QueueSnapshot,
+                tracks: [Components.Schemas.LibraryTrack]
+            ) {
+                self.snapshot = snapshot
+                self.tracks = tracks
+            }
+            public enum CodingKeys: String, CodingKey {
+                case snapshot
+                case tracks
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ProgressList`.
         public struct ProgressList: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ProgressList/items`.
@@ -1277,6 +1494,14 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryScan/skipped`.
             public var skipped: Components.Schemas.LibraryCount
+            /// Whether this scan rechecks unchanged files and measures untagged music.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryScan/full`.
+            public var full: Swift.Bool?
+            /// Music tracks indexed with an available gain during this scan.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryScan/levelledTracks`.
+            public var levelledTracks: Components.Schemas.LibraryCount?
             /// Audio file candidates found during the directory walk.
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryScan/discovered`.
@@ -1305,6 +1530,8 @@ extension Components {
             ///   - removed:
             ///   - unchanged:
             ///   - skipped: Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
+            ///   - full: Whether this scan rechecks unchanged files and measures untagged music.
+            ///   - levelledTracks: Music tracks indexed with an available gain during this scan.
             ///   - discovered: Audio file candidates found during the directory walk.
             ///   - unavailableRoots: Roots unavailable for a normal refresh, including missing or replaced directories. This is a subset of failedRoots.
             ///   - failedRoots: Roots whose indexes could not be fully refreshed.
@@ -1319,6 +1546,8 @@ extension Components {
                 removed: Components.Schemas.LibraryCount,
                 unchanged: Components.Schemas.LibraryCount,
                 skipped: Components.Schemas.LibraryCount,
+                full: Swift.Bool? = nil,
+                levelledTracks: Components.Schemas.LibraryCount? = nil,
                 discovered: Components.Schemas.LibraryCount? = nil,
                 unavailableRoots: Components.Schemas.LibraryCount? = nil,
                 failedRoots: Components.Schemas.LibraryCount,
@@ -1333,6 +1562,8 @@ extension Components {
                 self.removed = removed
                 self.unchanged = unchanged
                 self.skipped = skipped
+                self.full = full
+                self.levelledTracks = levelledTracks
                 self.discovered = discovered
                 self.unavailableRoots = unavailableRoots
                 self.failedRoots = failedRoots
@@ -1348,6 +1579,8 @@ extension Components {
                 case removed
                 case unchanged
                 case skipped
+                case full
+                case levelledTracks
                 case discovered
                 case unavailableRoots
                 case failedRoots
@@ -1441,6 +1674,64 @@ extension Components {
                 case kind
                 case managed
                 case available
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DuplicateCandidate`.
+        public struct DuplicateCandidate: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DuplicateCandidate/trackId`.
+            public var trackId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DuplicateCandidate/path`.
+            public var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DuplicateCandidate/sizeBytes`.
+            public var sizeBytes: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DuplicateCandidate/durationMs`.
+            public var durationMs: Swift.Int64
+            /// Creates a new `DuplicateCandidate`.
+            ///
+            /// - Parameters:
+            ///   - trackId:
+            ///   - path:
+            ///   - sizeBytes:
+            ///   - durationMs:
+            public init(
+                trackId: Swift.String,
+                path: Swift.String,
+                sizeBytes: Swift.Int64,
+                durationMs: Swift.Int64
+            ) {
+                self.trackId = trackId
+                self.path = path
+                self.sizeBytes = sizeBytes
+                self.durationMs = durationMs
+            }
+            public enum CodingKeys: String, CodingKey {
+                case trackId
+                case path
+                case sizeBytes
+                case durationMs
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DuplicatePage`.
+        public struct DuplicatePage: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DuplicatePage/items`.
+            public var items: [Components.Schemas.DuplicateCandidate]
+            /// - Remark: Generated from `#/components/schemas/DuplicatePage/nextOffset`.
+            public var nextOffset: Swift.Int?
+            /// Creates a new `DuplicatePage`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - nextOffset:
+            public init(
+                items: [Components.Schemas.DuplicateCandidate],
+                nextOffset: Swift.Int? = nil
+            ) {
+                self.items = items
+                self.nextOffset = nextOffset
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+                case nextOffset
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryRootList`.
@@ -1641,6 +1932,20 @@ extension Components {
             public var durationMs: Components.Schemas.LibraryDuration
             /// - Remark: Generated from `#/components/schemas/LibraryBook/hasCover`.
             public var hasCover: Swift.Bool
+            /// Tagged author or collection artist.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/author`.
+            public var author: Swift.String?
+            /// Narrator named in the spoken audio tags.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/narrator`.
+            public var narrator: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/series`.
+            public var series: Swift.String?
+            /// Numeric series position including fractional entries.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/seriesIndex`.
+            public var seriesIndex: Swift.Double?
             /// Creates a new `LibraryBook`.
             ///
             /// - Parameters:
@@ -1650,13 +1955,21 @@ extension Components {
             ///   - partCount:
             ///   - durationMs:
             ///   - hasCover:
+            ///   - author: Tagged author or collection artist.
+            ///   - narrator: Narrator named in the spoken audio tags.
+            ///   - series:
+            ///   - seriesIndex: Numeric series position including fractional entries.
             public init(
                 id: Swift.String,
                 title: Swift.String,
                 artist: Swift.String? = nil,
                 partCount: Components.Schemas.LibraryCount,
                 durationMs: Components.Schemas.LibraryDuration,
-                hasCover: Swift.Bool
+                hasCover: Swift.Bool,
+                author: Swift.String? = nil,
+                narrator: Swift.String? = nil,
+                series: Swift.String? = nil,
+                seriesIndex: Swift.Double? = nil
             ) {
                 self.id = id
                 self.title = title
@@ -1664,6 +1977,10 @@ extension Components {
                 self.partCount = partCount
                 self.durationMs = durationMs
                 self.hasCover = hasCover
+                self.author = author
+                self.narrator = narrator
+                self.series = series
+                self.seriesIndex = seriesIndex
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1672,6 +1989,66 @@ extension Components {
                 case partCount
                 case durationMs
                 case hasCover
+                case author
+                case narrator
+                case series
+                case seriesIndex
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/LibraryMusicPage`.
+        public struct LibraryMusicPage: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/LibraryMusicPage/items`.
+            public var items: [Components.Schemas.LibrarySong]
+            /// - Remark: Generated from `#/components/schemas/LibraryMusicPage/nextAfter`.
+            public var nextAfter: Swift.String?
+            /// Creates a new `LibraryMusicPage`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - nextAfter:
+            public init(
+                items: [Components.Schemas.LibrarySong],
+                nextAfter: Swift.String? = nil
+            ) {
+                self.items = items
+                self.nextAfter = nextAfter
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+                case nextAfter
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/LibrarySong`.
+        public struct LibrarySong: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/track`.
+            public var track: Components.Schemas.LibraryTrack
+            /// Opaque ID of the music root.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/rootId`.
+            public var rootId: Swift.String
+            /// Folder names below the music root, outermost first. Excludes the root path and filename.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/folders`.
+            public var folders: [Swift.String]
+            /// Creates a new `LibrarySong`.
+            ///
+            /// - Parameters:
+            ///   - track:
+            ///   - rootId: Opaque ID of the music root.
+            ///   - folders: Folder names below the music root, outermost first. Excludes the root path and filename.
+            public init(
+                track: Components.Schemas.LibraryTrack,
+                rootId: Swift.String,
+                folders: [Swift.String]
+            ) {
+                self.track = track
+                self.rootId = rootId
+                self.folders = folders
+            }
+            public enum CodingKeys: String, CodingKey {
+                case track
+                case rootId
+                case folders
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryTrack`.
@@ -1712,6 +2089,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryTrack/bookId`.
             public var bookId: Swift.String?
+            /// Music playback attenuation in dB for loudness levelling. Absent when unavailable.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryTrack/gainDb`.
+            public var gainDb: Swift.Double?
             /// Creates a new `LibraryTrack`.
             ///
             /// - Parameters:
@@ -1728,6 +2109,7 @@ extension Components {
             ///   - collection: Title of the album or book. Set where tracks are listed outside it, as in favorites.
             ///   - albumId: Set with collection for music.
             ///   - bookId: Set with collection for spoken audio.
+            ///   - gainDb: Music playback attenuation in dB for loudness levelling. Absent when unavailable.
             public init(
                 id: Swift.String,
                 mediaUrl: Swift.String,
@@ -1741,7 +2123,8 @@ extension Components {
                 chapters: [Components.Schemas.LibraryChapter],
                 collection: Swift.String? = nil,
                 albumId: Swift.String? = nil,
-                bookId: Swift.String? = nil
+                bookId: Swift.String? = nil,
+                gainDb: Swift.Double? = nil
             ) {
                 self.id = id
                 self.mediaUrl = mediaUrl
@@ -1756,6 +2139,7 @@ extension Components {
                 self.collection = collection
                 self.albumId = albumId
                 self.bookId = bookId
+                self.gainDb = gainDb
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1771,6 +2155,7 @@ extension Components {
                 case collection
                 case albumId
                 case bookId
+                case gainDb
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryChapter`.

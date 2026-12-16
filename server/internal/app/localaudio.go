@@ -122,6 +122,9 @@ func WriteLocalAudioImport(ctx context.Context, database *db.DB, plan localaudio
 	if imported, err := localaudio.Imported(ctx, database); err != nil || (imported && !opts.Replace) {
 		return cmp.Or(err, ErrLocalAudioImported)
 	}
+	if err := localaudio.ExportArchive(ctx, opts.WorkDir, filepath.Dir(opts.From), plan.People); err != nil {
+		return fmt.Errorf("preserve Local Audio data before import: %w", err)
+	}
 	snapshot := filepath.Join(opts.WorkDir, "enzign-audio-before-import.db")
 	if err := database.Snapshot(ctx, snapshot); err != nil {
 		return fmt.Errorf("snapshot this server's database: %w", err)
@@ -135,6 +138,9 @@ func WriteLocalAudioImport(ctx context.Context, database *db.DB, plan localaudio
 		BookmarksPath:    filepath.Join(opts.WorkDir, "bookmarks.json"),
 	})
 	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(out, "Keep the private export archive at %s. Archived voices are inactive.\n", filepath.Join(opts.WorkDir, "local-audio.zip")); err != nil {
 		return err
 	}
 	return writeImported(out, written, snapshot)
@@ -172,7 +178,7 @@ func writeImported(out io.Writer, written []localaudio.Written, snapshot string)
 			fmt.Fprintf(b, "    %d items left out: past this server's limits, or older than what the profile already had\n", w.Dropped)
 		}
 	}
-	fmt.Fprintf(b, "\nBookmarks are kept in bookmarks.json until this server stores them.\n"+
+	fmt.Fprintf(b, "\nSpoken bookmarks were imported. All matched bookmarks are also in bookmarks.json.\n"+
 		"This server's database before the import: %s\n", snapshot)
 	b.WriteString("\nStart the server, then pair each person's phone (add -home-only for home-network access only):\n")
 	for _, w := range written {

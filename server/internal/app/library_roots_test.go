@@ -41,6 +41,12 @@ func TestLibraryFolderEndpointsNeedAdmin(t *testing.T) {
 	member := &caller.Caller{Kind: caller.Device, ProfileID: "member"}
 	device := &caller.Caller{Kind: caller.Device, ProfileID: "owner", Admin: true}
 	local := &caller.Caller{Kind: caller.LocalAdmin}
+	if rec := send(local, http.MethodGet, "/library/duplicates", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"items":[]`) {
+		t.Fatalf("empty report: %d %s", rec.Code, rec.Body)
+	}
+	if rec := send(device, http.MethodGet, "/library/duplicates?limit=101", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid limit: %d", rec.Code)
+	}
 
 	var list apigen.LibraryRootList
 	rec := send(device, http.MethodGet, "/library/roots", "")
@@ -56,6 +62,7 @@ func TestLibraryFolderEndpointsNeedAdmin(t *testing.T) {
 	for _, who := range []*caller.Caller{nil, member} {
 		for _, op := range [][3]string{
 			{http.MethodGet, "/library/roots", ""},
+			{http.MethodGet, "/library/duplicates", ""},
 			{http.MethodPost, "/library/roots", addBody},
 			{http.MethodDelete, rootPath, ""},
 			{http.MethodGet, "/library/folders", ""},

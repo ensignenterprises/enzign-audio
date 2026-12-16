@@ -12,7 +12,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val transparent = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = transparent, navigationBarStyle = transparent)
-        val actions = (application as AudioApplication).pairingActions
-        setContent { AudioApp(actions) }
+        val app = application as AudioApplication
+        setContent { AudioApp(app.pairingActions, app.spotify, app.appleMusic) }
     }
 }

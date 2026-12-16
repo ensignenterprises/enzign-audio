@@ -30,10 +30,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.library.Cover
 
 @Composable
-internal fun NowPlayingBar(player: Player) {
+internal fun NowPlayingBar(
+    player: Player,
+    api: ProgressApi,
+) {
     val progress by rememberPlaybackProgress(player)
     var expanded by rememberSaveable(player) { mutableStateOf(false) }
     if (progress.item == null) return
@@ -58,7 +62,7 @@ internal fun NowPlayingBar(player: Player) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Cover(progress.coverTitle, Modifier.size(44.dp), book = progress.isBook)
+                PlaybackCover(progress, Modifier.size(44.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (progress.isBook) progress.coverTitle else progress.title,
@@ -87,7 +91,7 @@ internal fun NowPlayingBar(player: Player) {
     }
 
     if (expanded) {
-        FullPlayer(player, progress, cues, activeCue, onDismiss = { expanded = false })
+        FullPlayer(player, progress, cues, api, onDismiss = { expanded = false })
     }
 }
 
@@ -111,4 +115,12 @@ internal fun PlaybackError(modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+@Composable
+internal fun PlaybackCover(
+    progress: PlaybackProgress,
+    modifier: Modifier,
+) {
+    Cover(progress.coverTitle, modifier, book = progress.isBook, itemKey = progress.artworkKey)
 }

@@ -48,6 +48,7 @@ import com.ensignenterprises.audio.playback.rememberPlaybackController
 import com.ensignenterprises.audio.playlists.PlaylistsScreen
 import com.ensignenterprises.audio.profile.rememberPairedProfile
 import com.ensignenterprises.audio.reader.ReaderLibrary
+import com.ensignenterprises.audio.streaming.StreamingPages
 import com.ensignenterprises.audio.uploads.UploadScreen
 import com.ensignenterprises.audio.uploads.Uploads
 import com.ensignenterprises.audio.uploads.rememberUploads
@@ -57,6 +58,7 @@ internal fun LibraryScreen(
     connection: DeviceConnection,
     onForget: () -> Unit,
     forgetFailed: Boolean,
+    streaming: StreamingPages = StreamingPages(),
 ) {
     val listening = rememberListening(connection)
     var attempt by remember { mutableIntStateOf(0) }
@@ -85,21 +87,16 @@ internal fun LibraryScreen(
         LibrarySetupScreen(connection.library, folders, setup::finish)
         return
     }
-    if (page == Destination.READER) {
-        ReaderLibrary(Modifier.safeDrawingPadding())
+    val fullscreen = fullScreenContent(page, streaming)
+    if (fullscreen != null) {
+        fullscreen(Modifier.safeDrawingPadding())
         return
     }
-    Scaffold(topBar = {
-        LibraryHeader(
-            if (detail == null) page.label else nav.title,
-            if (nav.showBack) nav::back else null,
-            if (page == Destination.SEARCH) null else ({ nav.search() }),
-        )
-    }, bottomBar = {
+    Scaffold(topBar = { LibraryHeader(nav) }, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             if (playback.failed) LibraryMessage(R.string.playback_unavailable, { attempt++ })
             if (forgetFailed) Text(stringResource(R.string.pairing_removal_failed), Modifier.padding(16.dp))
-            if (player != null) NowPlayingBar(player)
+            if (player != null) NowPlayingBar(player, connection.progress)
             LibraryTabs(page, nav::navigate)
         }
     }) { padding ->
@@ -108,13 +105,36 @@ internal fun LibraryScreen(
                 CollectionDetail(detail, connection, player, listening)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, listening, folders, uploads, player) { confirm = true }
+                    LibraryPage(
+                        nav,
+                        albums,
+                        books,
+                        connection,
+                        listening,
+                        folders,
+                        uploads,
+                        player,
+                        streaming,
+                    ) {
+                        confirm = true
+                    }
                 }
             }
         }
     }
     if (confirm) ForgetDialog(onForget) { confirm = false }
 }
+
+private fun fullScreenContent(
+    page: Destination,
+    streaming: StreamingPages,
+): (@Composable (Modifier) -> Unit)? =
+    when (page) {
+        Destination.READER -> ({ ReaderLibrary(it) })
+        Destination.SPOTIFY -> streaming.spotify
+        Destination.APPLE_MUSIC -> streaming.appleMusic
+        else -> null
+    }
 
 @Composable
 @Suppress("LongParameterList")
@@ -127,45 +147,56 @@ private fun LibraryPage(
     folders: LibraryFolders,
     uploads: Uploads,
     player: Player?,
+    streaming: StreamingPages,
     forget: () -> Unit,
 ) {
     when (nav.page) {
         Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
-        Destination.STORIES -> StoryShelf(books, nav::open) { nav.navigate(Destination.READER) }
+        Destination.STORIES -> SpokenShelves(books, nav::open) { nav.navigate(Destination.READER) }
         Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
         Destination.MORE ->
-            MoreScreen(nav::navigate, forget, folders.isOwner, uploads.allowed, rememberPairedProfile(connection).value)
+            MoreScreen(
+                nav::navigate,
+                forget,
+                folders.isOwner,
+                uploads.allowed,
+                rememberPairedProfile(connection).value,
+                listOfNotNull(
+                    Destination.SPOTIFY.takeIf { streaming.spotify != null },
+                    Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
+                ),
+                handoff = { if (player != null) QueueHandoff(connection.progress, player) },
+            )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
+        Destination.TRACKS -> MusicBrowser(connection, player)
         Destination.UPLOAD -> UploadScreen(uploads)
         Destination.ARTISTS -> Artists(connection, nav::search)
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
-        Destination.READER -> Unit
+        Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC -> Unit
     }
 }
 
 @Composable
-private fun LibraryHeader(
-    title: String,
-    back: (() -> Unit)?,
-    search: (() -> Unit)?,
-) {
+private fun LibraryHeader(nav: LibraryNavigation) {
     Row(
         Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        if (nav.showBack) IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         Text(
-            title,
+            if (nav.selected == null) nav.page.label else nav.title,
             Modifier.weight(1f).padding(6.dp),
             fontFamily = FontFamily.Serif,
-            fontSize = if (back == null) 36.sp else 26.sp,
+            fontSize = if (nav.showBack) 26.sp else 36.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (search != null) IconButton(onClick = search) { Icon(Icons.Default.Search, "Search") }
+        if (nav.page != Destination.SEARCH) {
+            IconButton(onClick = { nav.search() }) { Icon(Icons.Default.Search, "Search") }
+        }
     }
 }
 

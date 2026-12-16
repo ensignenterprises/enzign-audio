@@ -12,6 +12,7 @@ import (
 	"net/netip"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/ebooks"
 	"github.com/ensignenterprises/enzign-audio/server/internal/favorites"
 	"github.com/ensignenterprises/enzign-audio/server/internal/library"
 	"github.com/ensignenterprises/enzign-audio/server/internal/media"
@@ -35,6 +36,7 @@ const APIBase = "/api/v1"
 // Add one embedded field per feature.
 type api struct {
 	*system.Handlers
+	*ebooks.ShelfHandlers
 	*library.HTTPHandlers
 	*media.StreamingHandlers
 	*remote.DeviceHandlers
@@ -54,6 +56,7 @@ type App struct {
 	// LAN authenticates devices and serves the pairing exchange. Serve it with TLSConfig.
 	LAN       http.Handler
 	TLSConfig *tls.Config
+	media     *media.Service
 	library   *library.Service
 	remote    *remote.Service
 }
@@ -61,7 +64,7 @@ type App struct {
 // Close stops remote access and background work, waiting up to the caller's
 // deadline.
 func (a *App) Close(ctx context.Context) error {
-	return errors.Join(a.remote.Close(ctx), a.library.Close(ctx))
+	return errors.Join(a.media.Close(ctx), a.remote.Close(ctx), a.library.Close(ctx))
 }
 
 // New builds the server's HTTP handler and starts background feature jobs.
@@ -85,18 +88,23 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	}
 
 	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
-	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe}, cfg.LibraryWorkers, log)
+	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe, FFmpeg: cfg.FFmpeg}, cfg.LibraryWorkers, log)
 	if err != nil {
 		return nil, err
 	}
 
+	catalog.SetScanInterval(cfg.ScanInterval)
+
 	prober := probe.Prober{Path: cfg.FFprobe}
 	uploader := uploads.New(uploadLibrary{catalog}, prober, uploads.Options{MemberUploads: cfg.MemberUploads, Log: log})
 	trackURL := func(id string) string { return media.TrackURL(APIBase, id) }
+	streaming := media.New(libraryTracks{catalog}, cfg.FFmpeg)
+	streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)
 	strict := apigen.NewStrictHandlerWithOptions(api{
+		ShelfHandlers:     ebooks.NewHandlers(ebooks.New(cfg.EbookDir)),
 		Handlers:          system.NewHandlers(sys),
-		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
-		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL),
+		StreamingHandlers: media.NewHandlers(streaming),
+		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL, cfg.FFmpeg),
 		ListeningHandlers: progress.NewHandlers(progress.New(database, progressItems{catalog}), trackURL),
 		PlaylistHandlers:  playlists.NewHandlers(playlists.New(database, playlistTracks{catalog}), trackURL),
 		DeviceHandlers:    remote.NewHandlers(devices),
@@ -116,7 +124,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	})
 	handler := httpx.LogRequests(log, limitBodies(httpx.ProblemOnUnmatched(mux)))
 	if err := devices.Serve(ctx, handler); err != nil {
-		return nil, errors.Join(err, catalog.Close(ctx))
+		return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))
 	}
-	return &App{Handler: handler, LAN: devices.LANHandler(handler), TLSConfig: tlsConfig, library: catalog, remote: devices}, nil
+	return &App{Handler: handler, LAN: devices.LANHandler(handler), TLSConfig: tlsConfig, library: catalog, remote: devices, media: streaming}, nil
 }

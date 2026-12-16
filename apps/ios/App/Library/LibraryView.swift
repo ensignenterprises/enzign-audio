@@ -13,6 +13,8 @@ enum LibraryRoute: Hashable {
     case playlist(String, String)
     case folders
     case reader
+    case spotify
+    case appleMusic
 }
 
 /** The paired library: five tabs, with the now-playing bar above them. */
@@ -67,6 +69,8 @@ extension View {
                 case let .playlist(id, name): PlaylistDetailView(id: id, name: name)
                 case .folders: LibraryFoldersView()
                 case .reader: ReaderShelfView()
+                case .spotify: SpotifyView()
+                case .appleMusic: AppleMusicView()
                 }
             }
             .toolbar {

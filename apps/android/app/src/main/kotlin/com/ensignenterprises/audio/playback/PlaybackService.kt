@@ -12,6 +12,7 @@ import androidx.media3.session.MediaSessionService
 import com.ensignenterprises.audio.AudioApplication
 import com.ensignenterprises.audio.MainActivity
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.pairing.PairingState
 import com.ensignenterprises.audio.progress.ProgressUploader
 import com.google.common.util.concurrent.Futures
@@ -22,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -34,12 +36,22 @@ class PlaybackService : MediaSessionService() {
     private var positions: BookPositions? = null
     private var uploader: ProgressUploader? = null
     private var connection: DeviceConnection? = null
+    private lateinit var audible: AudibleOwner
 
     override fun onCreate() {
         super.onCreate()
-        val pairing = (application as AudioApplication).pairing
+        val app = application as AudioApplication
+        val pairing = app.pairing
+        audible = app.audible
         connection = pairing.connection
         player = createPlayer(connection)
+        app.sleepTimer.attach(player)
+        // Exactly one component plays at a time: step aside when Spotify takes the speaker.
+        scope.launch {
+            audible.claims.filterNotNull().collect { claim ->
+                if (claim.source != AudibleSource.LIBRARY) player.pause()
+            }
+        }
         scope.launch {
             while (true) {
                 delay(POSITION_INTERVAL)
@@ -69,6 +81,7 @@ class PlaybackService : MediaSessionService() {
                         positions?.detach(previous)
                         connection = updated
                         player = createPlayer(updated)
+                        app.sleepTimer.attach(player)
                         session.setPlayer(player)
                         previous.release()
                     }
@@ -83,6 +96,15 @@ class PlaybackService : MediaSessionService() {
         uploader = upload
         positions = preferences?.let(::BookPositions)
         positions?.let(engine::addListener)
+        engine.addListener(LibraryClaim(audible))
+        engine.addListener(TrackLevel(engine))
+        if (paired != null) {
+            engine.addListener(
+                NextTrackHint { id ->
+                    scope.launch { loadLibrary { paired.library.prewarmTrack(id) } }
+                },
+            )
+        }
         return engine
     }
 
@@ -91,6 +113,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
+        (application as AudioApplication).sleepTimer.attach(null)
         positions?.detach(player)
         session.release()
         player.release()
@@ -146,3 +169,30 @@ class PlaybackService : MediaSessionService() {
 }
 
 private const val POSITION_INTERVAL = 5000L
+
+internal class NextTrackHint(
+    private val request: (String) -> Unit,
+) : Player.Listener {
+    private var last: String? = null
+
+    override fun onEvents(
+        player: Player,
+        events: Player.Events,
+    ) {
+        if (player.isPlaying) update(player)
+    }
+
+    internal fun update(player: Player) {
+        val index = player.nextMediaItemIndex
+        val next = if (index in 0 until player.mediaItemCount) player.getMediaItemAt(index) else null
+        val id =
+            next
+                ?.takeIf {
+                    it.requestMetadata.mediaUri?.getQueryParameter("formats") == AAC_FORMAT
+                }?.mediaId
+        if (id != last) {
+            last = id
+            if (id != null) request(id)
+        }
+    }
+}

@@ -39,6 +39,8 @@ import com.squareup.moshi.JsonClass
  * @param skipped Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
  * @param failedRoots Roots whose indexes could not be fully refreshed.
  * @param finishedAt
+ * @param full Whether this scan rechecks unchanged files and measures untagged music.
+ * @param levelledTracks Music tracks indexed with an available gain during this scan.
  * @param discovered Audio file candidates found during the directory walk.
  * @param unavailableRoots Roots unavailable for a normal refresh, including missing or replaced directories. This is a subset of failedRoots.
  * @param suspectRoots Successfully scanned roots held back from pruning because too few audio candidates were discovered.
@@ -80,6 +82,14 @@ data class LibraryScan (
 
     @Json(name = "finishedAt")
     val finishedAt: java.time.OffsetDateTime? = null,
+
+    /* Whether this scan rechecks unchanged files and measures untagged music. */
+    @Json(name = "full")
+    val full: kotlin.Boolean? = null,
+
+    /* Music tracks indexed with an available gain during this scan. */
+    @Json(name = "levelledTracks")
+    val levelledTracks: kotlin.Int? = null,
 
     /* Audio file candidates found during the directory walk. */
     @Json(name = "discovered")

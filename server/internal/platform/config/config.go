@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config is the server's runtime configuration.
@@ -25,6 +26,8 @@ type Config struct {
 	LANAdvertise netip.Addr
 	// DataDir holds the database and other server state.
 	DataDir string
+	// EbookDir is an optional flat folder shared with paired readers.
+	EbookDir string
 	// LogLevel is the minimum level logged.
 	LogLevel slog.Level
 	// FFprobe is the executable name or path used to inspect audio files.
@@ -35,6 +38,9 @@ type Config struct {
 	LibraryRoots []LibraryRoot
 	// LibraryWorkers is the maximum number of concurrent FFprobe invocations.
 	LibraryWorkers int
+	// ScanInterval is the idle time between automatic library scans. Zero disables them.
+	ScanInterval      time.Duration
+	TranscodeCacheMiB int
 	// OwnerName is the display name used when creating the first profile.
 	OwnerName string
 	// Remote allows tailcat pairing and away-from-home access (ADR 0006).
@@ -51,14 +57,16 @@ const DefaultLibraryWorkers = 2
 // Defaults returns the configuration used when nothing is set.
 func Defaults() Config {
 	return Config{
-		Listen:         "127.0.0.1:8090",
-		DataDir:        "data",
-		LogLevel:       slog.LevelInfo,
-		FFprobe:        "ffprobe",
-		FFmpeg:         "ffmpeg",
-		LibraryWorkers: DefaultLibraryWorkers,
-		OwnerName:      "Owner",
-		Remote:         true,
+		Listen:            "127.0.0.1:8090",
+		DataDir:           "data",
+		LogLevel:          slog.LevelInfo,
+		FFprobe:           "ffprobe",
+		FFmpeg:            "ffmpeg",
+		LibraryWorkers:    DefaultLibraryWorkers,
+		ScanInterval:      6 * time.Hour,
+		OwnerName:         "Owner",
+		Remote:            true,
+		TranscodeCacheMiB: 512,
 	}
 }
 
@@ -114,10 +122,26 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		c.LibraryWorkers = n
 	}
 
+	if v := getenv(envPrefix + "SCAN_INTERVAL"); v != "" {
+		interval, err := time.ParseDuration(v)
+		if err != nil {
+			return Config{}, errors.New("config: scan interval must be a duration such as 6h")
+		}
+		c.ScanInterval = interval
+	}
+	if v := getenv(envPrefix + "TRANSCODE_CACHE_MIB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, errors.New("config: transcode cache must be an integer in MiB")
+		}
+		c.TranscodeCacheMiB = n
+	}
+	c.EbookDir = getenv(envPrefix + "EBOOK_DIR")
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTPS listen address (IP:port)")
 	fs.StringVar(&advertise, "lan-advertise", advertise, "IP to advertise for LAN pairing (required for wildcard binds)")
+	fs.StringVar(&c.EbookDir, "ebook-dir", c.EbookDir, "shared folder of TXT, EPUB and PDF files (disabled by default)")
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
@@ -128,7 +152,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	relayFlag(fs, &relayHost, "derp-host", "custom DERP and STUN DNS name")
 	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")
+	fs.IntVar(&c.TranscodeCacheMiB, "transcode-cache-mib", c.TranscodeCacheMiB, "temporary AAC cache in MiB (0 disables, maximum 65536)")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
+	fs.DurationVar(&c.ScanInterval, "scan-interval", c.ScanInterval, "time between library scans (at least 1m, 0 to disable)")
 	var roots []string
 	fs.Func("library", "library root as music=PATH or spoken=PATH (repeatable)", func(value string) error {
 		roots = append(roots, value)
@@ -214,6 +240,9 @@ func (c *Config) validate(advertise string) error {
 	if err := c.setLANAdvertise(bind.Unmap(), advertise); err != nil {
 		return err
 	}
+	if c.EbookDir != "" && !filepath.IsAbs(c.EbookDir) {
+		return errors.New("config: ebook folder must be absolute")
+	}
 	if strings.TrimSpace(c.DataDir) == "" {
 		return errors.New("config: data dir must not be empty")
 	}
@@ -222,6 +251,12 @@ func (c *Config) validate(advertise string) error {
 	}
 	if strings.TrimSpace(c.FFmpeg) == "" {
 		return errors.New("config: ffmpeg must not be empty")
+	}
+	if c.ScanInterval != 0 && c.ScanInterval < time.Minute {
+		return errors.New("config: scan interval must be zero or at least one minute")
+	}
+	if c.TranscodeCacheMiB < 0 || c.TranscodeCacheMiB > 65536 {
+		return errors.New("config: transcode cache must be between 0 and 65536 MiB")
 	}
 	if c.LibraryWorkers < 1 || c.LibraryWorkers > 8 {
 		return errors.New("config: library workers must be between 1 and 8")

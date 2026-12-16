@@ -47,6 +47,7 @@ import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.api.models.Me
 import com.ensignenterprises.audio.profile.PairedProfileRow
 import com.ensignenterprises.audio.progress.ServerListening
+import com.ensignenterprises.audio.theme.AppearanceSetting
 
 @Composable
 internal fun LibraryTabs(
@@ -112,9 +113,8 @@ internal fun HomeShelf(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     Cover(
-                        recent.title,
+                        recent,
                         Modifier.width(106.dp).aspectRatio(if (recent.book) BOOK_RATIO else 1f),
-                        recent.book,
                     )
                     Column {
                         Text(
@@ -231,9 +231,11 @@ internal fun StoryShelf(
     page: ShelfPage,
     open: (ShelfEntry) -> Unit,
     read: () -> Unit,
+    tabs: @Composable () -> Unit,
 ) {
     LazyColumn {
         item { ReaderLink(read) }
+        item { tabs() }
         if (page.entries.isNotEmpty()) {
             item {
                 CoverStrip(page.entries, open)
@@ -257,15 +259,19 @@ internal fun SavedShelf(
 }
 
 @Composable
+@Suppress("LongParameterList")
 internal fun MoreScreen(
     navigate: (Destination) -> Unit,
     forget: () -> Unit,
     owner: Boolean,
     canUpload: Boolean,
     me: Me?,
+    streaming: List<Destination> = emptyList(),
+    handoff: @Composable () -> Unit = {},
 ) {
     val sections =
         buildMap {
+            put(Destination.TRACKS, Icons.AutoMirrored.Filled.List)
             put(Destination.ARTISTS, Icons.Default.Person)
             put(Destination.SEARCH, Icons.Default.Search)
             put(Destination.FAVORITES, Icons.Default.FavoriteBorder)
@@ -276,6 +282,8 @@ internal fun MoreScreen(
         }
     LazyColumn {
         item { PairedProfileRow(me) }
+        item { handoff() }
+        item { AppearanceSetting() }
         sections.forEach { (tab, image) ->
             item {
                 Row(
@@ -288,6 +296,18 @@ internal fun MoreScreen(
             }
         }
         item { ReaderLink { navigate(Destination.READER) } }
+        // Each streaming service gets a generic music icon, never its own logo or colours.
+        streaming.forEach { page ->
+            item {
+                Row(
+                    Modifier.fillMaxWidth().clickable { navigate(page) }.padding(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_welcome_music), null)
+                    Text(page.label)
+                }
+            }
+        }
         item {
             TextButton(onClick = forget, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.AutoMirrored.Filled.ExitToApp, null)

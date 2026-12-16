@@ -127,6 +127,20 @@ type DeviceName = string
 // Servers always send it; older servers omit it, which means approved.
 type DeviceStatus string
 
+// DuplicateCandidate defines model for DuplicateCandidate.
+type DuplicateCandidate struct {
+	DurationMs int64  `json:"durationMs"`
+	Path       string `json:"path"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	TrackId    string `json:"trackId"`
+}
+
+// DuplicatePage defines model for DuplicatePage.
+type DuplicatePage struct {
+	Items      []DuplicateCandidate `json:"items"`
+	NextOffset *int                 `json:"nextOffset,omitempty"`
+}
+
 // FavoriteKind defines model for FavoriteKind.
 type FavoriteKind string
 
@@ -267,6 +281,12 @@ type RedeemPairingRequest struct {
 	PairingId *string `json:"pairingId,omitempty"`
 }
 
+// LibraryLimit defines model for LibraryLimit.
+type LibraryLimit = int
+
+// LibraryOffset defines model for LibraryOffset.
+type LibraryOffset = int
+
 // PlaylistId defines model for PlaylistId.
 type PlaylistId = string
 
@@ -279,8 +299,17 @@ type DeviceProblem = Problem
 // LANUnauthorized RFC 9457 problem details.
 type LANUnauthorized = Problem
 
+// LibraryProblem RFC 9457 problem details.
+type LibraryProblem = Problem
+
 // ProfileProblem RFC 9457 problem details.
 type ProfileProblem = Problem
+
+// ListDuplicateCandidatesParams defines parameters for ListDuplicateCandidates.
+type ListDuplicateCandidatesParams struct {
+	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+}
 
 // CreatePairingJSONRequestBody defines body for CreatePairing for application/json ContentType.
 type CreatePairingJSONRequestBody = PairingRequest
@@ -443,6 +472,15 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
 	ApproveDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListDuplicateCandidates Find possible duplicate library files
+	//
+	// Admin only. Lists files with matching byte size and duration in
+	// group order. A match is a hint for review, not proof of identical audio.
+	// The admin receives server paths. No files are modified.
+	//
+	// Corresponds with GET /library/duplicates (the `ListDuplicateCandidates` operationId).
+	ListDuplicateCandidates(ctx context.Context, params *ListDuplicateCandidatesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMe The calling device and its profile
 	//
@@ -645,6 +683,25 @@ func (c *Client) RevokeDevice(ctx context.Context, deviceId string, reqEditors .
 // Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
 func (c *Client) ApproveDevice(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewApproveDeviceRequest(c.Server, deviceId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListDuplicateCandidates Find possible duplicate library files
+//
+// Admin only. Lists files with matching byte size and duration in
+// group order. A match is a hint for review, not proof of identical audio.
+// The admin receives server paths. No files are modified.
+//
+// Corresponds with GET /library/duplicates (the `ListDuplicateCandidates` operationId).
+func (c *Client) ListDuplicateCandidates(ctx context.Context, params *ListDuplicateCandidatesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDuplicateCandidatesRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -964,6 +1021,72 @@ func NewApproveDeviceRequest(server string, deviceId string) (*http.Request, err
 	return req, nil
 }
 
+// NewListDuplicateCandidatesRequest constructs an http.Request for the ListDuplicateCandidates method
+func NewListDuplicateCandidatesRequest(server string, params *ListDuplicateCandidatesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/library/duplicates"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetMeRequest constructs an http.Request for the GetMe method
 func NewGetMeRequest(server string) (*http.Request, error) {
 	var err error
@@ -1264,6 +1387,17 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /devices/{deviceId}/approval (the `ApproveDevice` operationId).
 	ApproveDeviceWithResponse(ctx context.Context, deviceId string, reqEditors ...RequestEditorFn) (*ApproveDeviceResponse, error)
+
+	// ListDuplicateCandidatesWithResponse Find possible duplicate library files
+	//
+	// Admin only. Lists files with matching byte size and duration in
+	// group order. A match is a hint for review, not proof of identical audio.
+	// The admin receives server paths. No files are modified.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /library/duplicates (the `ListDuplicateCandidates` operationId).
+	ListDuplicateCandidatesWithResponse(ctx context.Context, params *ListDuplicateCandidatesParams, reqEditors ...RequestEditorFn) (*ListDuplicateCandidatesResponse, error)
 
 	// GetMeWithResponse The calling device and its profile
 	//
@@ -1682,6 +1816,82 @@ func (r ApproveDeviceResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ApproveDeviceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListDuplicateCandidatesResponse401Headers the declared response headers of an HTTP 401 response for ListDuplicateCandidates
+type ListDuplicateCandidatesResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type ListDuplicateCandidatesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DuplicatePage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *LibraryProblem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *LibraryProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *LibraryProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ListDuplicateCandidatesResponse401Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListDuplicateCandidatesResponse) GetJSON200() *DuplicatePage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListDuplicateCandidatesResponse) GetApplicationproblemJSON400() *LibraryProblem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListDuplicateCandidatesResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListDuplicateCandidatesResponse) GetApplicationproblemJSON403() *LibraryProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListDuplicateCandidatesResponse) GetApplicationproblemJSON500() *LibraryProblem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ListDuplicateCandidatesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDuplicateCandidatesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDuplicateCandidatesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListDuplicateCandidatesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -2164,6 +2374,23 @@ func (c *ClientWithResponses) ApproveDeviceWithResponse(ctx context.Context, dev
 	return ParseApproveDeviceResponse(rsp)
 }
 
+// ListDuplicateCandidatesWithResponse Find possible duplicate library files
+//
+// Admin only. Lists files with matching byte size and duration in
+// group order. A match is a hint for review, not proof of identical audio.
+// The admin receives server paths. No files are modified.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /library/duplicates (the `ListDuplicateCandidates` operationId).
+func (c *ClientWithResponses) ListDuplicateCandidatesWithResponse(ctx context.Context, params *ListDuplicateCandidatesParams, reqEditors ...RequestEditorFn) (*ListDuplicateCandidatesResponse, error) {
+	rsp, err := c.ListDuplicateCandidates(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDuplicateCandidatesResponse(rsp)
+}
+
 // GetMeWithResponse The calling device and its profile
 //
 // Apps show which profile they are paired as. The admin socket acts for
@@ -2573,6 +2800,73 @@ func ParseApproveDeviceResponse(rsp *http.Response) (*ApproveDeviceResponse, err
 	switch {
 	case rsp.StatusCode == 401:
 		var headers ApproveDeviceResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListDuplicateCandidatesResponse parses an HTTP response from a ListDuplicateCandidatesWithResponse call
+func ParseListDuplicateCandidatesResponse(rsp *http.Response) (*ListDuplicateCandidatesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDuplicateCandidatesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DuplicatePage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest LibraryProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest LibraryProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest LibraryProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ListDuplicateCandidatesResponse401Headers
 		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

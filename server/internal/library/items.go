@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
@@ -30,10 +31,15 @@ func jsonIDs(ids []string) string {
 	return string(data)
 }
 
-func readListedTrack(row scanner) (track apigen.LibraryTrack, err error) {
+func readListedTrack(row scanner) (apigen.LibraryTrack, error) {
+	return readTrackColumns(row)
+}
+
+func readTrackColumns(row scanner, extra ...any) (track apigen.LibraryTrack, err error) {
 	var data, collection string
-	if err := row.Scan(&track.Id, &track.Title, &track.Artist, &track.DiscNumber, &track.TrackNumber,
-		&track.DurationMs, &track.Codec, &track.HasCover, &data, &collection, &track.AlbumId, &track.BookId); err != nil {
+	columns := []any{&track.Id, &track.Title, &track.Artist, &track.DiscNumber, &track.TrackNumber,
+		&track.DurationMs, &track.Codec, &track.HasCover, &data, &track.GainDb, &collection, &track.AlbumId, &track.BookId}
+	if err := row.Scan(append(columns, extra...)...); err != nil {
 		return track, err
 	}
 	var chapters []probe.Chapter
@@ -43,4 +49,16 @@ func readListedTrack(row scanner) (track apigen.LibraryTrack, err error) {
 	track.Chapters = publicChapters(chapters)
 	track.Collection = &collection
 	return track, nil
+}
+
+func readSong(row scanner) (song apigen.LibrarySong, err error) {
+	var relative string
+	song.Track, err = readTrackColumns(row, &song.RootId, &relative)
+	song.Folders = musicFolders(relative)
+	return song, err
+}
+
+func musicFolders(relative string) []string {
+	parts := strings.Split(relative, "/")
+	return parts[:len(parts)-1]
 }

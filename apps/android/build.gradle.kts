@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.detekt) apply false
     alias(libs.plugins.ktlint) apply false
@@ -26,7 +27,7 @@ val renderAndroidApi = tasks.register<JavaExec>("renderAndroidApi") {
         "--package-name", "com.ensignenterprises.audio.api",
         "--additional-properties", "useCoroutines=true,useResponseAsReturnType=false,hideGenerationTimestamp=true",
         "--global-property",
-        "apis=Devices:Favorites:Library:Playlists:Profiles:Progress:Uploads,models,supportingFiles=ApiClient.kt:Serializer.kt:CollectionFormats.kt:" +
+        "apis=Devices:Ebooks:Favorites:Library:Playlists:Profiles:Progress:Reports:Uploads,models,supportingFiles=ApiClient.kt:Serializer.kt:CollectionFormats.kt:" +
             "OffsetDateTimeAdapter.kt:LocalDateTimeAdapter.kt:LocalDateAdapter.kt:UUIDAdapter.kt:" +
             "ByteArrayAdapter.kt:URIAdapter.kt:BigDecimalAdapter.kt:BigIntegerAdapter.kt," +
             "apiDocs=false,modelDocs=false,apiTests=false,modelTests=false",
@@ -34,7 +35,14 @@ val renderAndroidApi = tasks.register<JavaExec>("renderAndroidApi") {
     doFirst { delete(generatorOutput) }
     doLast {
         generatedSources.get().asFile.walkTopDown().filter { it.extension == "kt" }.forEach { file ->
-            val source = file.readLines().joinToString("\n") { it.trimEnd() }
+            val source = file.readLines().joinToString("\n") { line ->
+                // Retrofit buffers binary bodies unless the endpoint opts in to streaming.
+                if (line.trimStart().startsWith("suspend fun getEbookContent(")) {
+                    "    @Streaming\n" + line.trimEnd()
+                } else {
+                    line.trimEnd()
+                }
+            }
             file.writeText(source.trimEnd() + "\n")
         }
     }

@@ -39,6 +39,31 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/scans/{scanId}`.
     /// - Remark: Generated from `#/paths//library/scans/{scanId}/get(getLibraryScan)`.
     func getLibraryScan(_ input: Operations.GetLibraryScan.Input) async throws -> Operations.GetLibraryScan.Output
+    /// Find possible duplicate library files
+    ///
+    /// Admin only. Lists files with matching byte size and duration in
+    /// group order. A match is a hint for review, not proof of identical audio.
+    /// The admin receives server paths. No files are modified.
+    ///
+    ///
+    /// - Remark: HTTP `GET /library/duplicates`.
+    /// - Remark: Generated from `#/paths//library/duplicates/get(listDuplicateCandidates)`.
+    func listDuplicateCandidates(_ input: Operations.ListDuplicateCandidates.Input) async throws -> Operations.ListDuplicateCandidates.Output
+    /// Browse shared TXT, EPUB and PDF files by title
+    ///
+    /// Lists regular files directly inside the configured ebook folder.
+    /// The title comes from the filename without its extension. A disabled
+    /// shelf returns an empty page. Refresh the list if the folder changes.
+    ///
+    ///
+    /// - Remark: HTTP `GET /ebooks`.
+    /// - Remark: Generated from `#/paths//ebooks/get(listEbooks)`.
+    func listEbooks(_ input: Operations.ListEbooks.Input) async throws -> Operations.ListEbooks.Output
+    /// Download a shared ebook by its opaque version ID
+    ///
+    /// - Remark: HTTP `GET /ebooks/{ebookId}/content`.
+    /// - Remark: Generated from `#/paths//ebooks/{ebookId}/content/get(getEbookContent)`.
+    func getEbookContent(_ input: Operations.GetEbookContent.Input) async throws -> Operations.GetEbookContent.Output
     /// List library folders
     ///
     /// Requires an admin. Lists folders from the server's start-up settings
@@ -82,6 +107,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/folders`.
     /// - Remark: Generated from `#/paths//library/folders/get(browseServerFolders)`.
     func browseServerFolders(_ input: Operations.BrowseServerFolders.Input) async throws -> Operations.BrowseServerFolders.Output
+    /// Load local album, audiobook or track artwork
+    ///
+    /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
+    /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
+    func getLibraryCover(_ input: Operations.GetLibraryCover.Input) async throws -> Operations.GetLibraryCover.Output
+    /// List playable music tracks with their folder names in stable track ID order
+    ///
+    /// - Remark: HTTP `GET /library/music`.
+    /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
+    func listLibraryMusic(_ input: Operations.ListLibraryMusic.Input) async throws -> Operations.ListLibraryMusic.Output
     /// List albums in title order
     ///
     /// - Remark: HTTP `GET /library/albums`.
@@ -114,13 +149,22 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/search`.
     /// - Remark: Generated from `#/paths//library/search/get(searchLibrary)`.
     func searchLibrary(_ input: Operations.SearchLibrary.Input) async throws -> Operations.SearchLibrary.Output
+    /// Request a cached AAC copy for the next ALAC or WMA track
+    ///
+    /// Best effort. The server may skip the request when disabled, already
+    /// cached, busy or unsupported. Play normally even if preparation fails.
+    ///
+    ///
+    /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
+    /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)`.
+    func prewarmTrack(_ input: Operations.PrewarmTrack.Input) async throws -> Operations.PrewarmTrack.Output
     /// Stream the selected audio representation
     ///
     /// The original supports one byte range. A multi-range request falls back
     /// to the full response. With If-Range, a range requires a single matching
     /// strong ETag. HTTP dates and repeated If-Range fields select the full
     /// response. If-Match and If-None-Match apply to the original and accept
-    /// ETag lists across multiple field lines. Transcoded output starts at
+    /// ETag lists across multiple field lines. Completed cached AAC copies support the same ranges and validators as originals. Live transcoded output starts at
     /// the beginning and streams without a fixed length, validators or
     /// byte-range support. Omit Content-Length or set it to zero. A nonzero
     /// Content-Length or any Transfer-Encoding returns 400 and closes an
@@ -308,6 +352,31 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /me/playlists/{playlistId}/items/{itemId}`.
     /// - Remark: Generated from `#/paths//me/playlists/{playlistId}/items/{itemId}/delete(removePlaylistItem)`.
     func removePlaylistItem(_ input: Operations.RemovePlaylistItem.Input) async throws -> Operations.RemovePlaylistItem.Output
+    /// List this profile's bookmarks for one audiobook or story
+    ///
+    /// - Remark: HTTP `GET /me/bookmarks/{bookId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/get(listSpokenBookmarks)`.
+    func listSpokenBookmarks(_ input: Operations.ListSpokenBookmarks.Input) async throws -> Operations.ListSpokenBookmarks.Output
+    /// Create or replace a bookmark with a client-generated ID
+    ///
+    /// - Remark: HTTP `PUT /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)`.
+    func saveSpokenBookmark(_ input: Operations.SaveSpokenBookmark.Input) async throws -> Operations.SaveSpokenBookmark.Output
+    /// Forget a bookmark on this profile
+    ///
+    /// - Remark: HTTP `DELETE /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)`.
+    func deleteSpokenBookmark(_ input: Operations.DeleteSpokenBookmark.Input) async throws -> Operations.DeleteSpokenBookmark.Output
+    /// Resume the last queue saved by this profile, with current media URLs
+    ///
+    /// - Remark: HTTP `GET /me/queue`.
+    /// - Remark: Generated from `#/paths//me/queue/get(getPlaybackQueue)`.
+    func getPlaybackQueue(_ input: Operations.GetPlaybackQueue.Input) async throws -> Operations.GetPlaybackQueue.Output
+    /// Replace this profile's saved queue for handoff to another device
+    ///
+    /// - Remark: HTTP `PUT /me/queue`.
+    /// - Remark: Generated from `#/paths//me/queue/put(savePlaybackQueue)`.
+    func savePlaybackQueue(_ input: Operations.SavePlaybackQueue.Input) async throws -> Operations.SavePlaybackQueue.Output
     /// List listening positions, most recently updated first
     ///
     /// - Remark: HTTP `GET /me/progress`.
@@ -457,6 +526,55 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Find possible duplicate library files
+    ///
+    /// Admin only. Lists files with matching byte size and duration in
+    /// group order. A match is a hint for review, not proof of identical audio.
+    /// The admin receives server paths. No files are modified.
+    ///
+    ///
+    /// - Remark: HTTP `GET /library/duplicates`.
+    /// - Remark: Generated from `#/paths//library/duplicates/get(listDuplicateCandidates)`.
+    public func listDuplicateCandidates(
+        query: Operations.ListDuplicateCandidates.Input.Query = .init(),
+        headers: Operations.ListDuplicateCandidates.Input.Headers = .init()
+    ) async throws -> Operations.ListDuplicateCandidates.Output {
+        try await listDuplicateCandidates(Operations.ListDuplicateCandidates.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Browse shared TXT, EPUB and PDF files by title
+    ///
+    /// Lists regular files directly inside the configured ebook folder.
+    /// The title comes from the filename without its extension. A disabled
+    /// shelf returns an empty page. Refresh the list if the folder changes.
+    ///
+    ///
+    /// - Remark: HTTP `GET /ebooks`.
+    /// - Remark: Generated from `#/paths//ebooks/get(listEbooks)`.
+    public func listEbooks(
+        query: Operations.ListEbooks.Input.Query = .init(),
+        headers: Operations.ListEbooks.Input.Headers = .init()
+    ) async throws -> Operations.ListEbooks.Output {
+        try await listEbooks(Operations.ListEbooks.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Download a shared ebook by its opaque version ID
+    ///
+    /// - Remark: HTTP `GET /ebooks/{ebookId}/content`.
+    /// - Remark: Generated from `#/paths//ebooks/{ebookId}/content/get(getEbookContent)`.
+    public func getEbookContent(
+        path: Operations.GetEbookContent.Input.Path,
+        headers: Operations.GetEbookContent.Input.Headers = .init()
+    ) async throws -> Operations.GetEbookContent.Output {
+        try await getEbookContent(Operations.GetEbookContent.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List library folders
     ///
     /// Requires an admin. Lists folders from the server's start-up settings
@@ -522,6 +640,32 @@ extension APIProtocol {
         headers: Operations.BrowseServerFolders.Input.Headers = .init()
     ) async throws -> Operations.BrowseServerFolders.Output {
         try await browseServerFolders(Operations.BrowseServerFolders.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Load local album, audiobook or track artwork
+    ///
+    /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
+    /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
+    public func getLibraryCover(
+        path: Operations.GetLibraryCover.Input.Path,
+        headers: Operations.GetLibraryCover.Input.Headers = .init()
+    ) async throws -> Operations.GetLibraryCover.Output {
+        try await getLibraryCover(Operations.GetLibraryCover.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// List playable music tracks with their folder names in stable track ID order
+    ///
+    /// - Remark: HTTP `GET /library/music`.
+    /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
+    public func listLibraryMusic(
+        query: Operations.ListLibraryMusic.Input.Query = .init(),
+        headers: Operations.ListLibraryMusic.Input.Headers = .init()
+    ) async throws -> Operations.ListLibraryMusic.Output {
+        try await listLibraryMusic(Operations.ListLibraryMusic.Input(
             query: query,
             headers: headers
         ))
@@ -606,13 +750,30 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Request a cached AAC copy for the next ALAC or WMA track
+    ///
+    /// Best effort. The server may skip the request when disabled, already
+    /// cached, busy or unsupported. Play normally even if preparation fails.
+    ///
+    ///
+    /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
+    /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)`.
+    public func prewarmTrack(
+        path: Operations.PrewarmTrack.Input.Path,
+        headers: Operations.PrewarmTrack.Input.Headers = .init()
+    ) async throws -> Operations.PrewarmTrack.Output {
+        try await prewarmTrack(Operations.PrewarmTrack.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// Stream the selected audio representation
     ///
     /// The original supports one byte range. A multi-range request falls back
     /// to the full response. With If-Range, a range requires a single matching
     /// strong ETag. HTTP dates and repeated If-Range fields select the full
     /// response. If-Match and If-None-Match apply to the original and accept
-    /// ETag lists across multiple field lines. Transcoded output starts at
+    /// ETag lists across multiple field lines. Completed cached AAC copies support the same ranges and validators as originals. Live transcoded output starts at
     /// the beginning and streams without a fixed length, validators or
     /// byte-range support. Omit Content-Length or set it to zero. A nonzero
     /// Content-Length or any Transfer-Encoding returns 400 and closes an
@@ -964,6 +1125,67 @@ extension APIProtocol {
         try await removePlaylistItem(Operations.RemovePlaylistItem.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// List this profile's bookmarks for one audiobook or story
+    ///
+    /// - Remark: HTTP `GET /me/bookmarks/{bookId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/get(listSpokenBookmarks)`.
+    public func listSpokenBookmarks(
+        path: Operations.ListSpokenBookmarks.Input.Path,
+        headers: Operations.ListSpokenBookmarks.Input.Headers = .init()
+    ) async throws -> Operations.ListSpokenBookmarks.Output {
+        try await listSpokenBookmarks(Operations.ListSpokenBookmarks.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Create or replace a bookmark with a client-generated ID
+    ///
+    /// - Remark: HTTP `PUT /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)`.
+    public func saveSpokenBookmark(
+        path: Operations.SaveSpokenBookmark.Input.Path,
+        headers: Operations.SaveSpokenBookmark.Input.Headers = .init(),
+        body: Operations.SaveSpokenBookmark.Input.Body
+    ) async throws -> Operations.SaveSpokenBookmark.Output {
+        try await saveSpokenBookmark(Operations.SaveSpokenBookmark.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Forget a bookmark on this profile
+    ///
+    /// - Remark: HTTP `DELETE /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)`.
+    public func deleteSpokenBookmark(
+        path: Operations.DeleteSpokenBookmark.Input.Path,
+        headers: Operations.DeleteSpokenBookmark.Input.Headers = .init()
+    ) async throws -> Operations.DeleteSpokenBookmark.Output {
+        try await deleteSpokenBookmark(Operations.DeleteSpokenBookmark.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Resume the last queue saved by this profile, with current media URLs
+    ///
+    /// - Remark: HTTP `GET /me/queue`.
+    /// - Remark: Generated from `#/paths//me/queue/get(getPlaybackQueue)`.
+    public func getPlaybackQueue(headers: Operations.GetPlaybackQueue.Input.Headers = .init()) async throws -> Operations.GetPlaybackQueue.Output {
+        try await getPlaybackQueue(Operations.GetPlaybackQueue.Input(headers: headers))
+    }
+    /// Replace this profile's saved queue for handoff to another device
+    ///
+    /// - Remark: HTTP `PUT /me/queue`.
+    /// - Remark: Generated from `#/paths//me/queue/put(savePlaybackQueue)`.
+    public func savePlaybackQueue(
+        headers: Operations.SavePlaybackQueue.Input.Headers = .init(),
+        body: Operations.SavePlaybackQueue.Input.Body
+    ) async throws -> Operations.SavePlaybackQueue.Output {
+        try await savePlaybackQueue(Operations.SavePlaybackQueue.Input(
+            headers: headers,
+            body: body
         ))
     }
     /// List listening positions, most recently updated first

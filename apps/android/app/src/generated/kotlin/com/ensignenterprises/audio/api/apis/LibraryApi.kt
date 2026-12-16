@@ -4,6 +4,7 @@ import com.ensignenterprises.audio.api.infrastructure.CollectionFormats.*
 import retrofit2.http.*
 import retrofit2.Response
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import com.squareup.moshi.Json
 
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
@@ -11,6 +12,7 @@ import com.ensignenterprises.audio.api.models.LibraryAlbumPage
 import com.ensignenterprises.audio.api.models.LibraryArtistPage
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryBookPage
+import com.ensignenterprises.audio.api.models.LibraryMusicPage
 import com.ensignenterprises.audio.api.models.LibraryRoot
 import com.ensignenterprises.audio.api.models.LibraryRootList
 import com.ensignenterprises.audio.api.models.LibraryRootRequest
@@ -87,6 +89,33 @@ interface LibraryApi {
     @GET("library/books/{bookId}")
     suspend fun getLibraryBook(@Path("bookId") bookId: kotlin.String): LibraryBookDetail
 
+
+    /**
+    * enum for parameter kind
+    */
+    enum class KindGetLibraryCover(val value: kotlin.String) {
+        @Json(name = "album") album("album"),
+        @Json(name = "book") book("book"),
+        @Json(name = "track") track("track")
+    }
+
+    /**
+     * GET library/covers/{kind}/{itemId}
+     * Load local album, audiobook or track artwork
+     *
+     * Responses:
+     *  - 200: A JPEG thumbnail up to 768 pixels on the longest edge, with metadata removed.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 404: RFC 9457 problem details.
+     *  - 500: RFC 9457 problem details.
+     *
+     * @param kind
+     * @param itemId
+     * @return [ResponseBody]
+     */
+    @GET("library/covers/{kind}/{itemId}")
+    suspend fun getLibraryCover(@Path("kind") kind: kotlin.String, @Path("itemId") itemId: kotlin.String): ResponseBody
+
     /**
      * GET library/scans/{scanId}
      * Get a recent library scan&#39;s status
@@ -154,6 +183,23 @@ interface LibraryApi {
     suspend fun listLibraryBooks(@Query("limit") limit: kotlin.Int? = 50, @Query("offset") offset: kotlin.Int? = 0): LibraryBookPage
 
     /**
+     * GET library/music
+     * List playable music tracks with their folder names in stable track ID order
+     *
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: A page of music. Spoken parts are listed under books.
+     *  - 400: RFC 9457 problem details.
+     *  - 500: RFC 9457 problem details.
+     *
+     * @param limit  (optional, default to 50)
+     * @param after Resume after this track ID. (optional)
+     * @return [LibraryMusicPage]
+     */
+    @GET("library/music")
+    suspend fun listLibraryMusic(@Query("limit") limit: kotlin.Int? = 50, @Query("after") after: kotlin.String? = null): LibraryMusicPage
+
+    /**
      * GET library/roots
      * List library folders
      * Requires an admin. Lists folders from the server&#39;s start-up settings (managed, read-only here) followed by folders added from an app. setupNeeded is true when no folder is configured.
@@ -166,6 +212,20 @@ interface LibraryApi {
      */
     @GET("library/roots")
     suspend fun listLibraryRoots(): LibraryRootList
+
+    /**
+     * POST library/prewarm/{trackId}
+     * Request a cached AAC copy for the next ALAC or WMA track
+     * Best effort. The server may skip the request when disabled, already cached, busy or unsupported. Play normally even if preparation fails.
+     * Responses:
+     *  - 202: Request received. No completion guarantee.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *
+     * @param trackId
+     * @return [Unit]
+     */
+    @POST("library/prewarm/{trackId}")
+    suspend fun prewarmTrack(@Path("trackId") trackId: kotlin.String)
 
     /**
      * DELETE library/roots/{rootId}

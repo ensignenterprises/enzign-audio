@@ -38,25 +38,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.Player
-import com.ensignenterprises.audio.library.Cover
+import com.ensignenterprises.audio.api.apis.ProgressApi
+import com.ensignenterprises.audio.theme.SystemBarContrast
 
 @Composable
 internal fun FullPlayer(
     player: Player,
     progress: PlaybackProgress,
     cues: List<PlaybackCue>,
-    activeCue: Int,
+    api: ProgressApi? = null,
     onDismiss: () -> Unit,
 ) {
+    val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val back = { if (queueOpen) queueOpen = false else onDismiss() }
     Dialog(
         onDismissRequest = back,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        SystemBarContrast()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 PlayerHeader(progress, queueOpen, back, onQueue = { queueOpen = true })
+                if (api != null && progress.isBook) BookmarkButton(api, player, progress)
                 if (queueOpen) {
                     PlayerQueue(player, progress, cues, activeCue)
                 } else {
@@ -120,7 +124,7 @@ private fun ExpandedPlayback(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Cover(progress.coverTitle, Modifier.width(coverWidth).height(coverWidth / aspect), book = progress.isBook)
+            PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect))
             PlaybackTitle(progress, cues.getOrNull(activeCue))
             PlaybackSeekBar(player, progress)
             PlaybackTransport(player, progress, cues, activeCue)
@@ -190,14 +194,26 @@ private fun PlaybackTransport(
             PlaybackSpeedMenu(player, progress)
             PlaybackJumpButton(player, progress, forward = true)
         }
+        SleepMenu(true)
     } else {
-        IconToggleButton(
-            checked = progress.shuffle,
-            onCheckedChange = { player.shuffleModeEnabled = it },
-            enabled = progress.commands.contains(Player.COMMAND_SET_SHUFFLE_MODE),
-            colors = IconButtonDefaults.iconToggleButtonColors(checkedContentColor = MaterialTheme.colorScheme.primary),
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(ShuffleIcon, "Shuffle")
+            RepeatButton(player, progress)
+            IconToggleButton(
+                checked = progress.shuffle,
+                onCheckedChange = { player.shuffleModeEnabled = it },
+                enabled = progress.commands.contains(Player.COMMAND_SET_SHUFFLE_MODE),
+                colors =
+                    IconButtonDefaults.iconToggleButtonColors(
+                        checkedContentColor = MaterialTheme.colorScheme.primary,
+                    ),
+            ) {
+                Icon(ShuffleIcon, "Shuffle")
+            }
+            SleepMenu(false)
         }
     }
 }

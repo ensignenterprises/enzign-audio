@@ -14,6 +14,7 @@ components:
   httpx:     { in: internal/platform/httpx }
   platform:  { in: internal/platform/** }
   # features
+  ebooks:    { in: internal/ebooks }
   system:    { in: internal/system }
   library:   { in: internal/library }
   media:     { in: internal/media }
@@ -36,7 +37,9 @@ deps:
     mayDependOn: [app, apigen, apiclient]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, system, library, media, profiles, remote, favorites, playlists, progress, localaudio, uploads]
+    mayDependOn: [apigen, ebooks, system, library, media, profiles, remote, favorites, playlists, progress, localaudio, uploads]
+  ebooks:
+    mayDependOn: [apigen]
   system:
     mayDependOn: [apigen]
   library:

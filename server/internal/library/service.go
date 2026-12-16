@@ -38,12 +38,13 @@ const (
 
 // Service owns the local catalog and the single background scan.
 type Service struct {
-	store   store
-	prober  Prober
-	workers int
-	log     *slog.Logger
-	ctx     context.Context
-	cancel  context.CancelFunc
+	store    store
+	prober   Prober
+	workers  int
+	analysis chan struct{}
+	log      *slog.Logger
+	ctx      context.Context
+	cancel   context.CancelFunc
 	// places lists the folder browser's starting places.
 	places func() []place
 
@@ -62,6 +63,8 @@ type Service struct {
 	retry     *time.Timer
 	retries   int
 	retryBase time.Duration
+	interval  time.Duration
+	scheduled *time.Timer
 }
 
 // New applies the configured roots, keeps roots added from an app and starts a
@@ -78,7 +81,7 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 	ctx, cancel := context.WithCancel(ctx)
 	s := &Service{
 		store: storage, prober: prober, workers: workers, roots: active, log: log, ctx: ctx, cancel: cancel,
-		places: defaultPlaces, retryBase: unavailableRetryBase,
+		analysis: make(chan struct{}, 1), places: defaultPlaces, retryBase: unavailableRetryBase,
 	}
 	if len(active) > 0 {
 		_, _ = s.startScan(scanOptions{})
@@ -91,6 +94,7 @@ func New(ctx context.Context, database *db.DB, roots []config.LibraryRoot, probe
 func (s *Service) Close(ctx context.Context) error {
 	s.cancel()
 	s.stopRetry()
+	s.SetScanInterval(0)
 	s.mu.Lock()
 	done := s.done
 	s.mu.Unlock()
@@ -135,9 +139,10 @@ func (s *Service) startScanLocked(options scanOptions) (apigen.LibraryScan, erro
 		}
 		return s.scans[len(s.scans)-1], nil
 	}
+	s.stopScheduledLocked()
 	scan := apigen.LibraryScan{
 		Id: rand.Text(), State: apigen.Running, StartedAt: time.Now().UTC(),
-		Discovered: new(int), UnavailableRoots: new(int),
+		Discovered: new(int), UnavailableRoots: new(int), Full: &options.full, LevelledTracks: new(int),
 	}
 	if len(s.scans) == recentScanLimit {
 		s.scans = s.scans[1:]
@@ -204,4 +209,14 @@ func (s *Service) runScan(scan apigen.LibraryScan, options scanOptions) {
 	if options.files == nil {
 		s.scheduleRetryLocked(scan)
 	}
+	s.scheduleNextLocked()
+}
+
+func (s *Service) duplicateReport(ctx context.Context, p page) (apigen.DuplicatePage, error) {
+	rows, err := s.store.duplicateFiles(ctx, p)
+	if err != nil {
+		return apigen.DuplicatePage{}, err
+	}
+	items, next := pageItems(p, rows)
+	return apigen.DuplicatePage{Items: items, NextOffset: next}, nil
 }

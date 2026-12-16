@@ -25,6 +25,10 @@ tags:
     description: Health, version and capability discovery.
   - name: library
     description: Scan and browse the local audio library.
+  - name: reports
+    description: Administrator reports on local library files.
+  - name: ebooks
+    description: Read books from the shared ebook folder.
   - name: media
     description: Play tracks and book parts from the local library.
   - name: devices
@@ -126,6 +130,65 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryScan"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
+  /library/duplicates:
+    get:
+      operationId: listDuplicateCandidates
+      tags: [reports]
+      summary: Find possible duplicate library files
+      description: |
+        Admin only. Lists files with matching byte size and duration in
+        group order. A match is a hint for review, not proof of identical audio.
+        The admin receives server paths. No files are modified.
+      parameters:
+        - $ref: "#/components/parameters/LibraryLimit"
+        - $ref: "#/components/parameters/LibraryOffset"
+      responses:
+        "200":
+          description: One page of candidate files. A group may span pages.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DuplicatePage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /ebooks:
+    get:
+      operationId: listEbooks
+      tags: [ebooks]
+      summary: Browse shared TXT, EPUB and PDF files by title
+      description: |
+        Lists regular files directly inside the configured ebook folder.
+        The title comes from the filename without its extension. A disabled
+        shelf returns an empty page. Refresh the list if the folder changes.
+      parameters:
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, default: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        "200":
+          description: One page of books.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EbookPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
+  /ebooks/{ebookId}/content:
+    get:
+      operationId: getEbookContent
+      tags: [ebooks]
+      summary: Download a shared ebook by its opaque version ID
+      parameters:
+        - {in: path, name: ebookId, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Original file bytes for the native reader.
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
   /library/roots:
     get:
       operationId: listLibraryRoots
@@ -215,6 +278,46 @@ paths:
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "403": {$ref: "#/components/responses/LibraryProblem"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
+  /library/covers/{kind}/{itemId}:
+    get:
+      operationId: getLibraryCover
+      tags: [library]
+      summary: Load local album, audiobook or track artwork
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: {type: string, enum: [album, book, track]}
+        - name: itemId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: A JPEG thumbnail up to 768 pixels on the longest edge, with metadata removed.
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/music:
+    get:
+      operationId: listLibraryMusic
+      tags: [library]
+      summary: List playable music tracks with their folder names in stable track ID order
+      parameters:
+        - $ref: "#/components/parameters/LibraryLimit"
+        - {in: query, name: after, description: Resume after this track ID., schema: {type: string}}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: A page of music. Spoken parts are listed under books.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryMusicPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/albums:
     get:
       operationId: listLibraryAlbums
@@ -326,6 +429,19 @@ paths:
               schema: {$ref: "#/components/schemas/LibrarySearchPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/prewarm/{trackId}:
+    post:
+      operationId: prewarmTrack
+      tags: [library]
+      summary: Request a cached AAC copy for the next ALAC or WMA track
+      description: |
+        Best effort. The server may skip the request when disabled, already
+        cached, busy or unsupported. Play normally even if preparation fails.
+      parameters:
+        - {in: path, name: trackId, required: true, schema: {type: string}}
+      responses:
+        "202": {description: Request received. No completion guarantee.}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
   /media/tracks/{trackId}:
     parameters:
       - name: trackId
@@ -358,7 +474,7 @@ paths:
         to the full response. With If-Range, a range requires a single matching
         strong ETag. HTTP dates and repeated If-Range fields select the full
         response. If-Match and If-None-Match apply to the original and accept
-        ETag lists across multiple field lines. Transcoded output starts at
+        ETag lists across multiple field lines. Completed cached AAC copies support the same ranges and validators as originals. Live transcoded output starts at
         the beginning and streams without a fixed length, validators or
         byte-range support. Omit Content-Length or set it to zero. A nonzero
         Content-Length or any Transfer-Encoding returns 400 and closes an
@@ -370,7 +486,7 @@ paths:
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
-          description: Full original file or a live transcode.
+          description: Full original, cached AAC or live transcode.
           headers:
             Accept-Ranges: {$ref: "#/components/headers/MediaAcceptRanges"}
             Content-Length: {$ref: "#/components/headers/MediaContentLength"}
@@ -384,7 +500,7 @@ paths:
             application/octet-stream:
               schema: {type: string, format: binary}
         "206":
-          description: The requested byte range of the original file.
+          description: The requested byte range of the original or cached AAC copy.
           headers:
             Accept-Ranges: {$ref: "#/components/headers/MediaAcceptRanges"}
             Content-Length: {$ref: "#/components/headers/MediaContentLength"}
@@ -845,6 +961,77 @@ paths:
               schema: {$ref: "#/components/schemas/PlaylistDetail"}
         "403": {$ref: "#/components/responses/MeProblem"}
         "404": {$ref: "#/components/responses/MeProblem"}
+  /me/bookmarks/{bookId}:
+    parameters:
+      - {in: path, name: bookId, required: true, schema: {type: string}}
+    get:
+      operationId: listSpokenBookmarks
+      tags: [progress]
+      summary: List this profile's bookmarks for one audiobook or story
+      responses:
+        "200":
+          description: Saved bookmarks, newest first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SpokenBookmarkList"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/bookmarks/{bookId}/{bookmarkId}:
+    parameters:
+      - {in: path, name: bookId, required: true, schema: {type: string}}
+      - {in: path, name: bookmarkId, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+    put:
+      operationId: saveSpokenBookmark
+      tags: [progress]
+      summary: Create or replace a bookmark with a client-generated ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SpokenPosition"}
+      responses:
+        "204": {description: Bookmark saved.}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    delete:
+      operationId: deleteSpokenBookmark
+      tags: [progress]
+      summary: Forget a bookmark on this profile
+      responses:
+        "204": {description: Bookmark absent.}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/queue:
+    get:
+      operationId: getPlaybackQueue
+      tags: [progress]
+      summary: Resume the last queue saved by this profile, with current media URLs
+      responses:
+        "200":
+          description: Tracks in saved playback order, including duplicates.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlaybackQueue"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    put:
+      operationId: savePlaybackQueue
+      tags: [progress]
+      summary: Replace this profile's saved queue for handoff to another device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/QueueSnapshot"}
+      responses:
+        "204": {description: Queue saved.}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
   /me/progress:
     get:
       operationId: listProgress
@@ -1095,16 +1282,16 @@ paths:
 components:
   headers:
     MediaAcceptRanges:
-      description: bytes for the original, none for a live transcode.
+      description: bytes for originals and cached AAC, none for a live transcode.
       schema: {type: string}
     MediaContentLength:
-      description: Number of bytes in this response when serving the original.
+      description: Number of bytes in this response when serving the original or cached AAC.
       schema: {type: integer, format: int64}
     MediaContentRange:
       description: The included byte range, or bytes */size when the requested range lies outside the file.
       schema: {type: string}
     MediaETag:
-      description: Strong validator for the original file.
+      description: Strong validator for the original file or cached AAC representation.
       schema: {type: string}
     MediaLastModified:
       description: Modification time of the original file as an HTTP date.
@@ -1247,6 +1434,20 @@ components:
         scanId:
           type: string
           description: Set on completion when a scan started. Admins can follow it with getLibraryScan.
+    Ebook:
+      type: object
+      required: [id, title, format, sizeBytes]
+      properties:
+        id: {type: string, description: Refresh the shelf after moving or changing a file.}
+        title: {type: string}
+        format: {type: string, enum: [txt, epub, pdf]}
+        sizeBytes: {type: integer, format: int64}
+    EbookPage:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Ebook"}}
+        nextOffset: {type: integer, minimum: 0}
     DeviceName:
       type: string
       minLength: 1
@@ -1515,6 +1716,49 @@ components:
         updatedAt: {type: string, format: date-time}
         track: {$ref: "#/components/schemas/LibraryTrack"}
         book: {$ref: "#/components/schemas/LibraryBook"}
+    SpokenPosition:
+      type: object
+      required: [trackId, positionMs, label, note]
+      properties:
+        trackId: {type: string, minLength: 1, maxLength: 128}
+        positionMs: {type: integer, format: int64, minimum: 0}
+        label: {type: string, maxLength: 160}
+        note: {type: string, maxLength: 4096}
+    SpokenBookmark:
+      type: object
+      required: [id, position]
+      properties:
+        id: {type: string}
+        position: {$ref: "#/components/schemas/SpokenPosition"}
+    SpokenBookmarkList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/SpokenBookmark"}
+    QueueSnapshot:
+      type: object
+      required: [trackIds, index, positionMs, playbackRate, repeatMode]
+      properties:
+        trackIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: {type: string, minLength: 1, maxLength: 128}
+        index: {type: integer, minimum: 0, maximum: 499, description: Zero-based index into trackIds.}
+        positionMs: {type: integer, format: int64, minimum: 0}
+        playbackRate: {type: number, format: float, minimum: 0.25, maximum: 4}
+        repeatMode: {type: string, enum: ["off", "all", "one"]}
+        bookId: {type: string, minLength: 1, maxLength: 128}
+    PlaybackQueue:
+      type: object
+      required: [snapshot, tracks]
+      properties:
+        snapshot: {$ref: "#/components/schemas/QueueSnapshot"}
+        tracks:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryTrack"}
     ProgressList:
       type: object
       required: [items]
@@ -1631,6 +1875,10 @@ components:
         skipped:
           description: Audio candidates skipped because FFprobe confirmed invalid or unrecognized media.
           $ref: "#/components/schemas/LibraryCount"
+        full: {type: boolean, description: Whether this scan rechecks unchanged files and measures untagged music.}
+        levelledTracks:
+          description: Music tracks indexed with an available gain during this scan.
+          $ref: "#/components/schemas/LibraryCount"
         discovered:
           description: Audio file candidates found during the directory walk.
           $ref: "#/components/schemas/LibraryCount"
@@ -1676,6 +1924,22 @@ components:
         available:
           type: boolean
           description: Whether the server can currently read the folder.
+    DuplicateCandidate:
+      type: object
+      required: [trackId, path, sizeBytes, durationMs]
+      properties:
+        trackId: {type: string}
+        path: {type: string}
+        sizeBytes: {type: integer, format: int64, minimum: 0}
+        durationMs: {type: integer, format: int64, minimum: 0}
+    DuplicatePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DuplicateCandidate"}
+        nextOffset: {type: integer, minimum: 0}
     LibraryRootList:
       type: object
       required: [setupNeeded, roots]
@@ -1750,6 +2014,28 @@ components:
         partCount: {$ref: "#/components/schemas/LibraryCount"}
         durationMs: {$ref: "#/components/schemas/LibraryDuration"}
         hasCover: {type: boolean}
+        author: {type: string, description: Tagged author or collection artist.}
+        narrator: {type: string, description: Narrator named in the spoken audio tags.}
+        series: {type: string}
+        seriesIndex: {type: number, format: double, description: Numeric series position including fractional entries.}
+    LibraryMusicPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/LibrarySong"}
+        nextAfter: {type: string}
+    LibrarySong:
+      type: object
+      required: [track, rootId, folders]
+      properties:
+        track: {$ref: "#/components/schemas/LibraryTrack"}
+        rootId: {type: string, description: Opaque ID of the music root.}
+        folders:
+          description: Folder names below the music root, outermost first. Excludes the root path and filename.
+          type: array
+          items: {type: string}
     LibraryTrack:
       type: object
       required: [id, title, durationMs, codec, hasCover, chapters, mediaUrl]
@@ -1775,6 +2061,12 @@ components:
           description: Title of the album or book. Set where tracks are listed outside it, as in favorites.
         albumId: {type: string, description: Set with collection for music.}
         bookId: {type: string, description: Set with collection for spoken audio.}
+        gainDb:
+          type: number
+          format: double
+          minimum: -24
+          maximum: 0
+          description: Music playback attenuation in dB for loudness levelling. Absent when unavailable.
     LibraryChapter:
       type: object
       required: [title, startMs, endMs]

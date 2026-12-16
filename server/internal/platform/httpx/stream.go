@@ -1,4 +1,4 @@
-package media
+package httpx
 
 import (
 	"context"
@@ -7,18 +7,23 @@ import (
 	"time"
 )
 
-// streamWriter sets a fresh deadline as the response makes progress.
-type streamWriter struct {
+// StreamWriter sets a fresh deadline as the response makes progress.
+type StreamWriter struct {
 	writer     http.ResponseWriter
 	controller *http.ResponseController
 	timeout    time.Duration
 }
 
-func newStreamWriter(w http.ResponseWriter, timeout time.Duration) streamWriter {
-	return streamWriter{writer: w, controller: http.NewResponseController(w), timeout: timeout}
+// NewStreamWriter wraps a response with per-write deadlines.
+func NewStreamWriter(w http.ResponseWriter, timeout time.Duration) StreamWriter {
+	return StreamWriter{writer: w, controller: http.NewResponseController(w), timeout: timeout}
 }
 
-func (w streamWriter) writeContext(ctx context.Context, p []byte, flush bool) (int, error) {
+// Header returns the underlying response headers.
+func (w StreamWriter) Header() http.Header { return w.writer.Header() }
+
+// WriteContext interrupts stalled output on revocation or disconnect.
+func (w StreamWriter) WriteContext(ctx context.Context, p []byte, flush bool) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}

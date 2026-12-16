@@ -111,6 +111,18 @@ and the reasons in [decisions/](decisions/).
     and shuffle the listed tracks themselves.
   - `internal/progress` keeps each profile's listening positions under
     `/api/v1/me/progress` and recently played items under `/api/v1/me/recents`.
+    Android's expanded spoken player opens Bookmarks for the current book.
+    Add here captures the part and offset before the listener types a label
+    (up to 160 characters) and note (up to 4096). The profile can edit,
+    delete and revisit these positions from any paired Android device.
+    `GET /api/v1/me/bookmarks/{bookId}` lists the newest edits first.
+    PUT and DELETE append a client-generated bookmark ID to that path.
+    A missing part leaves its notes intact. Deleting the profile removes them.
+    Each profile also has one saved queue under `/api/v1/me/queue`. PUT
+    replaces it with up to 500 track IDs in playback order, the current
+    index and offset, repeat mode, speed and optional book ID. GET resolves
+    fresh media URLs and chapters. A missing track makes the saved queue
+    unavailable until it returns or the listener saves a new queue.
     A position belongs to a track or a book. A spoken position is a part of
     the book (`trackId`) and an offset within it. Each save carries the time
     the device recorded it; the newest wins, and times after the server's
@@ -175,8 +187,12 @@ and the reasons in [decisions/](decisions/).
     newest position wins); and recents, newest first, adding new ones only
     while the profile has fewer than `progress.MaxRecents`, so it never
     pushes out history the profile already had. Positions in a whole album, which this server
-    doesn't keep, go to `unmatched.csv`. Bookmarks, which it can't store yet,
-    go to `bookmarks.json` (mode 0600) in the run folder as the first part of
+    doesn't keep, go to `unmatched.csv`. Spoken bookmarks enter the same
+    transaction with their labels, notes and part offsets. Text exceeding
+    the app limits is shortened only in the app copy. Editing an imported
+    bookmark keeps the edited copy on replacement alongside the reimported
+    original. A copy of all
+    matched bookmarks, including music, goes to `bookmarks.json` (mode 0600) in the run folder as the first part of
     the export archive. Last, it records the import under
     `server_meta` key `local_audio_import`, with the rows it inserted (rows
     a profile already had are not listed). `-replace` first deletes exactly
@@ -188,6 +204,23 @@ and the reasons in [decisions/](decisions/).
     table's columns match what the embedded migrations create (built in an
     in-memory database), so a foreign file is never opened for writing or
     switched to WAL.
+    Before opening the import transaction, a real run writes a private
+    `local-audio.zip` in the run folder. It needs the whole Local Audio data
+    directory mounted read-only, including `voices/` and `books/` beside
+    `app.db`. Missing or redirected audio and mismatched voice hashes stop
+    the import. The ZIP is published only when complete and stays available
+    if the following transaction fails. Dry runs skip this archive.
+    The ZIP contains a versioned `manifest.json` with selected profile names
+    and source IDs, schema version and counts. Each exported table has a
+    JSON Lines file with base64 for binary fields. Shared data includes books
+    and revisions, pronunciations, narration metadata, timings and generated
+    chapter audio for ready tracks. Narrations using an excluded owner’s
+    custom voice are omitted. Recordings in the media library remain in place. Reading
+    positions, annotations and practice history follow the selected accounts.
+    Custom voice metadata, reference audio and samples include selected
+    owners and legacy voices without an owner. All remain disabled pending
+    consent. The ZIP excludes logins and sessions. The separate database
+    copy contains sensitive account data. Keep the whole run folder private.
     Bookmarks are staged and appear as `bookmarks.json` only after the
     transaction commits. The command prints each person's role after the
     import (an existing admin stays one), the rows they now have from it, and
@@ -241,13 +274,19 @@ and the reasons in [decisions/](decisions/).
   architecture rules, generated-code drift, tests) when server, API, or
   fixture sources change. It builds and smoke-tests the Docker image (see
   [Running in Docker](#running-in-docker)) when server, deploy or fixture
-  sources change. An always-run `gate` job is the required check.
+  sources change. Draft runs report a separate `draft gate` that can
+  be cancelled when the PR becomes ready. The required `gate` still checks
+  failed or cancelled jobs on full runs, even on the same commit.
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
   Android 10 and newer). A phone without a paired server opens a welcome
   page. Connect opens pairing, where the user can scan a QR code or paste an
   invite link. Read books opens the local bookshelf, which needs no server.
-  No server yet? opens the NAS install steps. The Spotify and Apple Music
-  rows are disabled. The app uses the generated Kotlin client to redeem the invite and browse
+  No server yet? opens the NAS install steps.
+  Sign in to Spotify and Sign in to Apple Music open those services' pages
+  (see [Streaming services](#streaming-services)), which More also lists once
+  a server is paired. A build without a service's keys shows it as a disabled
+  "coming soon" row. The app uses the
+  generated Kotlin client to redeem the invite and browse
   albums, artists, tracks and spoken books. Search opens the matching album or book.
   Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
   OpenAPI contract. `mise run android:check` checks generation drift,
@@ -259,7 +298,8 @@ and the reasons in [decisions/](decisions/).
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
   are all set, build unsigned when none are, and fail when only some are.
   R8 shrinks and obfuscates release builds; `app/proguard-rules.pro` keeps
-  the generated API models that Moshi reads by reflection. The More screen
+  the generated API models and the Spotify and Apple Music JSON models that
+  Moshi reads by reflection. The More screen
   links to the public privacy policy, and draft Play listing art lives in
   `apps/android/store/`.
   `ANDROID_VERSION_CODE` and `ANDROID_VERSION_NAME` override the default
@@ -342,6 +382,9 @@ More › Connection shows whether the pairing can connect away from home,
 which route requests use, and when each route last worked or failed, with a
 short reason such as a timeout or a tunnel that could not reach the server.
 It holds no addresses or credentials.
+More, and a button on the pairing screen before any server is paired, open
+the Spotify and Apple Music pages when the build includes them (see
+[Streaming services](#streaming-services)).
 
 CI runs the package checks on Linux and, on a standard hosted macOS runner,
 builds the bridge, an unsigned Release build for devices and the unit tests
@@ -397,6 +440,16 @@ scans reuse metadata when file identity, size, modification time and change
 time are unchanged. A full scan probes every audio candidate. The startup
 scan refreshes catalog rows from older versions so they can be played.
 
+By default the server starts another incremental scan six hours after the
+last scan finishes. Set `ENZIGN_AUDIO_SCAN_INTERVAL` or `-scan-interval`
+to a duration such as `30m` or `12h` (minimum one minute). Set it to `0`
+to disable periodic scans. Startup scans, folder changes, manual scans
+and retries for unavailable folders still work. Those retries take priority
+over the periodic interval and can delay the next scan by up to ten minutes.
+Periodic scheduling resumes once the folders return or retries run out.
+Scheduled scans keep the
+same large-removal safeguards as startup scans.
+
 The scanner reads directory entries in batches, uses indexed lookups for
 the prior catalog rows in each batch, and commits at most 128 candidates
 at a time. Set concurrent probes with `ENZIGN_AUDIO_LIBRARY_WORKERS` or
@@ -431,12 +484,70 @@ own book. Tracks and parts sort by disc and track numbers, then by relative
 filename. Chapter times are relative to the file. Albums, artists and books
 have paged lists. Album and book details include their ordered files and
 opaque IDs that persist across rescans. Search matches word prefixes in
-NFC-normalized titles, artist names and collection titles. The API keeps
-filesystem paths and raw metadata private.
+NFC-normalized titles, artist names and collection titles. Ordinary library
+requests keep absolute paths, filenames and raw metadata private.
+
+After a scan finishes, run `enzign-audio duplicates -data-dir DIR` against
+the running server to check for possible copies. The command calls
+`GET /api/v1/library/duplicates` through the private admin socket. Only
+administrators can read the report. It includes absolute server paths,
+so keep the output private. Each line is a JSON object. Empty output on
+success means no candidates.
+
+Adjacent rows with the same byte count and duration in milliseconds
+belong to a group, even across folders or different filenames. This
+compares catalog values without reading the original media. Different
+songs can match, and retagging or transcoding can hide a copy. Verify
+the audio before acting. The report never changes or deletes files.
+The command times out after 30 minutes. Discard partial output if it exits
+with an error. If the catalog changes during paging, run it again.
+
+`GET /api/v1/library/music` pages through playable music by indexed track ID.
+Pass `nextAfter` as `after` to continue even if earlier rows disappear.
+Members can browse folder names beneath each opaque root ID. This reads
+the index only. Admin controls for choosing server folders stay separate.
+On Android, More → Tracks and folders loads pages of 100 songs, showing
+the first page while it loads the rest. It filters titles, artists, albums
+and codecs and sorts by title, artist, album or duration. The folder picker
+includes all descendants. Shuffle uses the entire filtered selection once
+loading finishes. Album pages also offer Shuffle. Handoff supports up to
+500 tracks, including when shuffling a selection.
+
+Android follows the system light or dark theme by default. More → Warm
+theme saves the warm dark palette on this device across app restarts.
+
+The book list and detail API read credits from the first part's indexed
+tags. Author falls back to the collection artist. Narrator, Read By and
+Performer supply the narrator. Series names and positions accept series,
+series-part, series-index and MP4 movement tags. Series are grouped by
+name and author. Android's Stories tab loads the remaining pages for the
+Authors, Narrators and Series lists. Series positions sort numerically,
+including zero and fractional entries, with unnumbered books last.
+Books without a matching credit remain available under All.
 
 `POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
-a `Location` for status. Pass `?full=true` when starting a full scan. Status
-reports discovered candidates while the walk runs, catalog changes as each
+a `Location` for status. Pass `?full=true` when starting a full scan.
+The response's `full` flag
+indicates what is actually running when a request joins an earlier scan.
+`levelledTracks` counts music files refreshed with gain information.
+
+On Android, admins can select **Full scan and measure loudness** in
+Library folders. Scans read ReplayGain track tags for new and changed
+music. The server measures untagged songs one at a time using FFmpeg's
+EBU R128 filter on the verified open file. This reads the whole song,
+with a ten-minute deadline per file, so a large library can take a while.
+Failures leave the song playable without a gain. A full scan refreshes
+existing files too, reusing gain when the identity and timestamps match.
+Folder additions may wait for a running scan.
+
+The server stores attenuation in the existing normalized tags and
+returns it as optional `gainDb` in track details. Android applies it to
+new music queues, including handoff, in the playback service. Measured
+songs target −18 LUFS. Attenuation is limited to 24 dB, with no boost
+for quiet tracks. Spoken audio, unmeasured tracks and device volume are
+unchanged. Start a new queue to pick up updated values.
+
+Scan status reports discovered candidates while the walk runs, catalog changes as each
 batch commits, and unavailable roots. It lists roots held back from pruning
 in `suspectRoots` with their opaque IDs and the previous and discovered
 counts. A scan that finds a root unavailable, as when the server starts
@@ -490,9 +601,28 @@ headers without starting FFmpeg. GET and HEAD accept an omitted or zero
 `Content-Length`. A nonzero length or any `Transfer-Encoding` returns 400
 and closes the HTTP/1.x connection after the response.
 
+Android shelves, collection details and the player request local artwork
+from `GET /api/v1/library/covers/{kind}/{itemId}` by album, book or track ID.
+For a collection the server chooses the first track with embedded art in
+playback order, or the first track if none has art. It tries the embedded
+picture on that file, then looks beside it for cover, folder or front images
+in JPEG or PNG format. The catalog's `hasCover` still describes embedded art.
+The server verifies the audio file before serving either type of cover.
+After retagging an audio file, rescan to refresh its identity. The server
+processes one cover at a time, rejects images over 12 MiB or 12 million
+pixels, removes metadata
+and sends JPEGs up to 768 pixels on the longest edge. Android keeps a 16 MiB
+memory cache for the connected library and draws a tile when art is missing.
+It remembers up to 512 missing covers for a minute. Connection failures can
+retry on the next load.
+
 On Android, selecting a track queues its album in order at that track.
 Selecting an audiobook part queues the book. The full player offers a queue,
-chapter seeks, spoken playback speed and skip controls. The app saves the
+chapter seeks, spoken playback speed and skip controls. Music can repeat one
+track or the whole queue. Use + on an album track to play it next or append
+it to a music queue. The queue menu moves or removes tracks. Reordering
+requires shuffle off. The service can pause after 5, 10, 15, 30, 45 or 60
+minutes or at the end of the current chapter or track. The app saves the
 last 40 selected collections, favorites and audiobook resume points in private
 preferences scoped to the pairing. These stay on the device.
 
@@ -512,6 +642,23 @@ progress bar each. A dropped chunk is retried from the server's offset up to
 five times. Uploads stop if the app is closed or the screen is recreated; the
 server then discards the unfinished upload.
 
+Owners can share a dedicated folder with every paired profile by setting
+`-ebook-dir` or `ENZIGN_AUDIO_EBOOK_DIR` to an absolute directory path.
+Sharing is disabled by default. Use a folder containing only books the
+whole household can read. The server exposes original files, including
+any embedded metadata, and derives display titles from filenames.
+
+`GET /api/v1/ebooks` lists nonempty TXT, EPUB and PDF files directly in
+that folder. It skips dotfiles, symbolic links and subfolders. Each request
+reads the folder again. Pages sort by title and contain at most 100 items.
+The ID depends on the filename, size and modification time. Refresh the
+list after changing files. `GET /api/v1/ebooks/{ebookId}/content` opens the
+selected file under the folder handle and streams its bytes as an attachment.
+The server does not parse or execute book content. As with audio, it aborts
+stalled writes after 30 seconds and interrupts transfers on revocation.
+A short read aborts the response. The generated Android client streams
+the download so a large book need not fit in memory.
+
 Stories also opens a local text reader. Android's local document picker copies
 UTF-8 plain text into a private SQLite database excluded from backups. The app
 accepts up to 100 books of at most 1 MiB each. The shelf, chapter positions
@@ -522,7 +669,11 @@ Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same client and
 route as the library client, at home or through the tunnel. It owns the player and presents Android
 media controls during foreground playback, including when the screen
-locks. The queue stays in memory. `mise run android:device-tests` exercises
+locks. The live queue stays in memory. On Android, More → Save queue
+captures its current order, including shuffle. More → Resume saved queue
+starts that order with shuffle off on a device paired to the same profile.
+Saving leaves the source device playing. The sleep timer stays on its device.
+`mise run android:device-tests` exercises
 Media3 with synthetic audio on a dedicated emulator or test phone.
 Playback opens the indexed file through
 `os.Root`, checks the opened file's identity and timestamps against the
@@ -545,6 +696,23 @@ demuxer, major brands `M4A `, `M4B `, `mp41`, `mp42`, `isom`, and `iso2`
 through `iso9` identify MP4. The `qt  ` brand identifies QuickTime (`mov`).
 An unrecognized or missing brand falls back to transcoding when the client
 supports it. When the original is unsupported,
+Android requests `mp4:aac` for ALAC and WMA and sends a best-effort
+`POST /library/prewarm/{trackId}` for the next such item in play order.
+The server allows one background encode within the two encoder slots.
+It skips busy requests and stops work on shutdown or after two hours.
+A live request can cancel preparation to reclaim an encoder slot. Live
+streams abandon their cache copy if the volume cannot keep up.
+Completed live and prepared AAC copies of these codecs support byte ranges
+and ETags. Players may still lack precise seeking in fragmented MP4.
+The server reopens and verifies the original for each hit.
+
+`-transcode-cache-mib` or `ENZIGN_AUDIO_TRANSCODE_CACHE_MIB` sets the
+temporary audio budget (default 512 MiB, maximum 65536, zero disables).
+It includes partial files. The server keeps up to 128 unnamed files on the
+data volume and evicts the least recently used idle copies first. They
+disappear on restart. When the filesystem cannot unlink open files or a
+copy cannot fit, live streaming still works.
+
 `mp4:aac` enables live AAC-LC in fragmented MP4. This output streams
 without a fixed length, validators or seeking. Configure FFmpeg with
 `ENZIGN_AUDIO_FFMPEG` or `-ffmpeg` (default `ffmpeg`). Two concurrent
@@ -573,6 +741,98 @@ On Windows and systems without that descriptor path, FFmpeg needs the seekable
 `fd` protocol to read its inherited standard input. FFmpeg accepts only the
 local input protocol in use and only standalone audio containers. Its
 diagnostic output is discarded.
+
+## Streaming services
+
+[ADR 0017](decisions/0017-streaming-sign-in-in-apps.md) lets the apps sign in
+to Spotify and Apple Music on the device, with or without a paired server. The
+device talks to the service directly; nothing about the account reaches the
+user's server or us. A build without a service's keys hides it (iOS) or shows
+it as "coming soon" (Android), and still builds.
+
+### Spotify
+
+- **Keys.** Only the publisher's public client ID: `SPOTIFY_CLIENT_ID` in the
+  environment or the Gradle property `spotify.clientId` on Android, and the
+  `SPOTIFY_CLIENT_ID` build setting on iOS (Info.plist
+  `EnzignSpotifyClientID`). There is no client secret. Both apps use the
+  redirect URI `com.ensignenterprises.audio://spotify/callback`; Android can
+  override it with `SPOTIFY_REDIRECT_URI` (`spotify.redirectUri`), for example
+  for an https App Link. Android fails the build on a malformed ID or redirect,
+  and without an ID omits App Remote and disables the redirect receiver. The
+  release workflows read `SPOTIFY_CLIENT_ID` from a GitHub Actions variable;
+  `ios-release` fails on a malformed one.
+- **Sign-in.** OAuth 2.0 Authorization Code with PKCE (S256), in a Custom Tab
+  on Android and an `ASWebAuthenticationSession` on iOS, asking only for
+  `playlist-read-private`, `playlist-read-collaborative` and
+  `user-library-read`. A redirect is accepted only for the open sign-in: it
+  must match the redirect URI and carry that sign-in's random `state`.
+  Returning to the app without a redirect cancels the sign-in. iOS registers
+  no URL type for the callback scheme, so only the sign-in session receives it.
+- **Tokens.** On Android the access and refresh tokens are sealed with
+  AES-256-GCM under a key held in the Android Keystore, in one file in the
+  app's no-backup storage, with the file name bound in. On iOS they are one
+  Keychain item, readable after first unlock and only on this device. The apps
+  refresh the access token a minute before it expires, or when Spotify answers
+  401, and save rotated refresh tokens. A refused refresh, an unreadable store
+  or Sign out deletes them (on Android also the Keystore key). Android's
+  sign-out can clear credentials while a network refresh is still pending.
+- **Library.** The Spotify page lists the user's playlists, liked songs and
+  saved albums from the Web API, 50 at a time, with Spotify's own titles,
+  artwork and explicit labels, and ends with an Open Spotify (or Get Spotify
+  free) link. Artwork comes only from Spotify's CDN hosts. Android keeps
+  library data and artwork out of any persistent cache. Spotify content stays
+  on its own page and is never mixed into the server's shelves.
+- **Playback on Android.** Tapping an item asks the installed Spotify app to
+  play it through the App Remote SDK, which the build downloads from Spotify's
+  GitHub release and checks against a pinned SHA-256. App Remote connects on
+  the first tap, and the Spotify app asks the user once to allow it. Accounts
+  that can't play on demand (Spotify Free), phones without the Spotify app,
+  and failed connections get a message instead, and the item opens in
+  Spotify. The page shows what Spotify is playing, with play and pause only.
+- **Playback on iOS.** Tapping an item opens it in the Spotify app, or on
+  open.spotify.com when the app isn't installed.
+
+### Apple Music
+
+- **iOS** uses MusicKit. Apple signs the developer token for the bundle ID
+  itself once the MusicKit App Service is enabled on the App ID, so no key is
+  in the app, the repo or CI. The page shows only when the build setting
+  `APPLE_MUSIC_ENABLED` is `YES` (Info.plist `EnzignAppleMusicEnabled`;
+  `ios-release` sets it from the `APPLE_MUSIC_ENABLED` variable). It asks for
+  Media & Apple Music access, lists the user's library playlists and albums,
+  and plays them with `ApplicationMusicPlayer`, explaining a missing
+  subscription, denied access or an App ID without MusicKit.
+- **Android** uses Apple's MusicKit for Android SDK, which Apple ships only
+  behind an Apple Developer sign-in and which may not be republished. Given
+  `APPLE_MUSICKIT_SDK_DIR` (or the Gradle property `appleMusic.sdkDir`), a
+  folder holding its `MediaPlayback-*.aar` and `MusicKitAuth-*.aar`,
+  `settings.gradle.kts` includes the `apps/android/applemusic` module, which
+  carries the AARs, AppCompat and Gson, and the manifest and theme fixes for
+  Apple's sign-in screen. The app then compiles `src/appleMusic`, the only code
+  that calls the SDK; otherwise `src/withoutAppleMusic` reports it
+  unavailable. The build also needs `APPLE_MUSIC_DEVELOPER_TOKEN`
+  (`appleMusic.developerToken`), a MusicKit developer token, and fails when
+  only one of the two is set. `android-release` downloads the AARs from the
+  latest release of a private repository and signs a 180-day token with
+  `tools/musickit-token.sh` from the MusicKit key in the `android-beta`
+  environment, so the key never reaches the build or the app. A release must
+  be rebuilt before its token expires.
+- **Android sign-in** goes through the Apple Music app, which returns a Music
+  User Token. It is sealed like Spotify's tokens and deleted on sign-out or
+  when Apple answers 403. The page lists library playlists and albums from the
+  Apple Music API, 100 at a time, following only Apple's own `next` paths, and
+  plays an item's catalogue album or playlist with MusicKit's in-app player.
+  Items with no catalogue ID play only in the Apple Music app.
+
+### One player at a time
+
+On Android, `playback/AudibleOwner.kt` records which component last claimed
+the speaker. The Media3 player claims it when asked to play, Spotify when it
+starts playing and MusicKit before it starts; each pauses when another claims
+it. While a streaming page is closed, Android's audio focus does the same job.
+On iOS, the app's own player pauses Apple Music before it starts, and Apple
+Music pauses it, including when Apple Music starts from the lock screen.
 
 ## Pairing and remote access
 
@@ -854,12 +1114,19 @@ also builds the arm64 image, when server, deploy or fixture files change.
      -map /media=/library -people 'Name One,Name Two' -dry-run
    ```
 
+   Check `-people` before retiring any files. Accounts you leave out lose
+   their place in the export, including personal notes, practice history,
+   owned voices and their generated narrations. Keep the original data
+   privately until everyone has verified what they need.
    Read the counts and `unmatched.csv` in
    the newest `ENZIGN_DATA/imports/local-audio-<time>-<random>/`. When they look right, run the
    same command without `-dry-run`. It writes everything or nothing, never
    touches Local Audio's files, and refuses to run a second time. The real
    run (not the dry run) also keeps `enzign-audio-before-import.db` in its
-   run folder: this server's database just before the import. To redo the
+   run folder. Keep that rollback snapshot and back up `local-audio.zip`
+   and `bookmarks.json` privately before retiring any Local Audio files.
+   The ZIP is unencrypted and may include personal voice recordings.
+   To redo the
    import, run it again with `-replace` and the same `-people`. It deletes
    the favorites, playlists, positions and recents the earlier import
    added, including any changes people made to them since, so use it only

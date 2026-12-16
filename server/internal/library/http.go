@@ -1,6 +1,7 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -12,14 +13,15 @@ import (
 
 // HTTPHandlers implements the library operations of the generated API.
 type HTTPHandlers struct {
+	covers   *coverService
 	svc      *Service
 	scanURL  string
 	mediaURL func(string) string
 }
 
 // NewHandlers builds the library handlers for the generated router's base path.
-func NewHandlers(svc *Service, basePath string, mediaURL func(string) string) *HTTPHandlers {
-	return &HTTPHandlers{svc: svc, scanURL: basePath + "/library/scans/", mediaURL: mediaURL}
+func NewHandlers(svc *Service, basePath string, mediaURL func(string) string, ffmpeg string) *HTTPHandlers {
+	return &HTTPHandlers{covers: &coverService{catalog: svc, ffmpeg: ffmpeg, slots: make(chan struct{}, 1)}, svc: svc, scanURL: basePath + "/library/scans/", mediaURL: mediaURL}
 }
 
 // StartLibraryScan starts or joins the current scan.
@@ -151,4 +153,57 @@ func problem(status int, err error) apigen.LibraryProblemApplicationProblemPlusJ
 	detail := err.Error()
 	p.Detail = &detail
 	return apigen.LibraryProblemApplicationProblemPlusJSONResponse(p)
+}
+
+// GetLibraryCover serves a re-encoded thumbnail without the original image's metadata.
+func (h *HTTPHandlers) GetLibraryCover(ctx context.Context, req apigen.GetLibraryCoverRequestObject) (apigen.GetLibraryCoverResponseObject, error) {
+	data, err := h.covers.thumbnail(ctx, req.Kind, req.ItemId)
+	if errors.Is(err, errNotFound) {
+		return apigen.GetLibraryCover404ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, errNotFound)}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetLibraryCover200ImagejpegResponse{Body: bytes.NewReader(data), ContentLength: int64(len(data))}, nil
+}
+
+// ListDuplicateCandidates includes file paths, so it requires the same access as root management.
+func (h *HTTPHandlers) ListDuplicateCandidates(ctx context.Context, req apigen.ListDuplicateCandidatesRequestObject) (apigen.ListDuplicateCandidatesResponseObject, error) {
+	if !adminRequest(ctx) {
+		return apigen.ListDuplicateCandidates403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, errAdminOnly)), nil
+	}
+	p, err := newPage(req.Params.Limit, req.Params.Offset)
+	if err != nil {
+		return apigen.ListDuplicateCandidates400ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err)}, nil
+	}
+	report, err := h.svc.duplicateReport(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.ListDuplicateCandidates200JSONResponse(report), nil
+}
+
+// ListLibraryMusic lists only indexed songs, never the files on the server.
+func (h *HTTPHandlers) ListLibraryMusic(ctx context.Context, req apigen.ListLibraryMusicRequestObject) (apigen.ListLibraryMusicResponseObject, error) {
+	p, err := newPage(req.Params.Limit, nil)
+	if err != nil {
+		return apigen.ListLibraryMusic400ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err)}, nil
+	}
+	var after string
+	if req.Params.After != nil {
+		after = *req.Params.After
+	}
+	songs, err := h.svc.store.music(ctx, p, after)
+	if err != nil {
+		return nil, err
+	}
+	var next *string
+	if len(songs) > p.limit {
+		songs = songs[:p.limit]
+		next = &songs[p.limit-1].Track.Id
+	}
+	for i, song := range songs {
+		songs[i].Track.MediaUrl = h.mediaURL(song.Track.Id)
+	}
+	return apigen.ListLibraryMusic200JSONResponse{Items: songs, NextAfter: next}, nil
 }

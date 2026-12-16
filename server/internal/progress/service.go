@@ -5,6 +5,7 @@ package progress
 import (
 	"context"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
@@ -205,4 +206,26 @@ func (s *Service) Recents(ctx context.Context, profileID string, limit int) ([]R
 	}
 	items, err := s.catalog.Items(ctx, ids[Album], ids[Book], ids[Track])
 	return list, items, err
+}
+
+const errBookmark Error = "Invalid bookmark position, label or note"
+
+func (s *Service) saveBookmark(ctx context.Context, profile, book, id string, p *apigen.SpokenPosition) error {
+	if p == nil || id == "" || utf8.RuneCountInString(id) > 128 || p.TrackId == "" ||
+		utf8.RuneCountInString(p.TrackId) > 128 || p.PositionMs < 0 ||
+		utf8.RuneCountInString(p.Label) > 160 || utf8.RuneCountInString(p.Note) > 4096 {
+		return errBookmark
+	}
+	items, err := s.catalog.Items(ctx, nil, []string{book}, []string{p.TrackId})
+	if err != nil {
+		return err
+	}
+	t := items.Tracks[p.TrackId]
+	if _, ok := items.Books[book]; !ok || t.BookId == nil || *t.BookId != book {
+		return ErrNotInLibrary
+	}
+	if t.DurationMs > 0 && p.PositionMs > t.DurationMs {
+		return errBookmark
+	}
+	return s.store.putBookmark(ctx, profile, book, id, *p, s.now())
 }
