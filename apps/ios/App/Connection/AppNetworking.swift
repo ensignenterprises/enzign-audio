@@ -1,5 +1,6 @@
 import EnzignCore
 import Foundation
+import HTTPTypes
 import Network
 import OpenAPIRuntime
 import OpenAPIURLSession
@@ -18,8 +19,28 @@ struct AppNetworking: Networking {
 
     // Buffered, so every request is a plain data task and the session delegate checks the pin.
     private func transport(_ session: URLSession) -> any ClientTransport {
-        URLSessionTransport(configuration: .init(session: session, httpBodyProcessingMode: .buffered, requestOverrides: nil))
+        SessionTransport(session: session)
     }
+}
+
+private struct SessionTransport: ClosingTransport {
+    let session: URLSession
+    let transport: URLSessionTransport
+
+    init(session: URLSession) {
+        self.session = session
+        transport = URLSessionTransport(configuration: .init(
+            session: session, httpBodyProcessingMode: .buffered, requestOverrides: nil
+        ))
+    }
+
+    func send(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        try await transport.send(request, body: body, baseURL: baseURL, operationID: operationID)
+    }
+
+    func close() { session.invalidateAndCancel() }
 }
 
 /** Reports when the device joins or leaves a network, so routes recheck home. */

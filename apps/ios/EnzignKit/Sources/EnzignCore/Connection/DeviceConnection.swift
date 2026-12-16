@@ -19,9 +19,13 @@ public final class DeviceConnection: Sendable {
     public let record: PairingRecord
     public let routes: ServerRoutes
     public let client: Client
+    public let storageKey: String
 
-    public init(record: PairingRecord, networking: Networking, unauthorized: @escaping @Sendable () -> Void) {
+    public init(
+        record: PairingRecord, pairingID: UUID, networking: Networking, unauthorized: @escaping @Sendable () -> Void
+    ) {
         self.record = record
+        storageKey = pairingID.uuidString
         let home = record.lan.flatMap { try? PinnedServer(address: $0.address, pin: $0.pin) }
         routes = ServerRoutes(
             record: record,
@@ -36,9 +40,6 @@ public final class DeviceConnection: Sendable {
         )
         client = makeClient(routes)
     }
-
-    /** Names this pairing's device-local data. */
-    public var storageKey: String { record.storageKey }
 
     /** The device changed networks, so the next request tries home first. */
     public func networkChanged() { routes.selector.networkChanged() }

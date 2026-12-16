@@ -56,8 +56,8 @@ public struct PairingRecord: Equatable, Sendable, CustomStringConvertible {
         try! PairingRecord(lan: lan, remote: remote, pending: nil)
     }
 
-    /** A stable, non-secret name for this pairing's device-local data. */
-    public var storageKey: String {
+    /** The key used by releases that saved a single pairing. */
+    var legacyStorageKey: String {
         let secret = lan?.credential ?? remote?.deviceKey ?? ""
         // FNV-1a keeps this free of crypto; the key only has to be stable and distinct.
         var hash: UInt64 = 0xCBF2_9CE4_8422_2325
@@ -108,11 +108,4 @@ extension PairingRecord: Codable {
         decoder.dateDecodingStrategy = .millisecondsSince1970
         return try decoder.decode(PairingRecord.self, from: data)
     }
-}
-
-/** Saves the pairing in the platform's secure storage. */
-public protocol CredentialStore: Sendable {
-    func read() throws -> PairingRecord?
-    func write(_ record: PairingRecord) throws
-    func clear() throws
 }

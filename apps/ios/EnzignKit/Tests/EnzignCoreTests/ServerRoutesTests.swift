@@ -5,7 +5,7 @@ import XCTest
 final class ServerRoutesTests: XCTestCase {
     func testHomeOnlySendsCredentialToPinnedServer() async throws {
         let networking = FakeNetworking()
-        let connection = DeviceConnection(record: try PairingRecord(lan: homeLAN()), networking: networking) {}
+        let connection = DeviceConnection(record: try PairingRecord(lan: homeLAN()), pairingID: UUID(), networking: networking) {}
         _ = try await connection.client.getHealth().ok
         let sent = try XCTUnwrap(networking.home.sent.first)
         XCTAssertEqual(sent.baseURL.absoluteString, "https://192.168.1.20:8443/api/v1")
@@ -17,7 +17,7 @@ final class ServerRoutesTests: XCTestCase {
     func testAwayUsesTunnelWithoutCredential() async throws {
         let networking = FakeNetworking()
         let record = try PairingRecord(remote: RemoteConnection(address: "server", deviceKey: "key"))
-        let connection = DeviceConnection(record: record, networking: networking) {}
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
         _ = try await connection.client.getHealth().ok
         let sent = try XCTUnwrap(networking.loopback.sent.first)
         XCTAssertEqual(sent.baseURL.absoluteString, "http://127.0.0.1:4000/secret/api/v1")
@@ -30,7 +30,7 @@ final class ServerRoutesTests: XCTestCase {
         let networking = FakeNetworking()
         networking.probe.respond = { _ in throw NetworkDown() }
         let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
-        let connection = DeviceConnection(record: record, networking: networking) {}
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
         _ = try await connection.client.getHealth().ok
         XCTAssertTrue(networking.home.sent.isEmpty)
         XCTAssertEqual(networking.loopback.sent.count, 1)
@@ -41,7 +41,7 @@ final class ServerRoutesTests: XCTestCase {
         let networking = FakeNetworking()
         networking.probe.respond = { _ in throw URLError(.timedOut) }
         let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
-        let connection = DeviceConnection(record: record, networking: networking) {}
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
         _ = try await connection.client.getHealth().ok
         let status = connection.routes.status
         XCTAssertTrue(status.hasHome && status.hasAway)
@@ -57,7 +57,7 @@ final class ServerRoutesTests: XCTestCase {
         networking.home.respond = { _ in throw URLError(.cannotConnectToHost) }
         networking.loopback.respond = { _ in (502, "{}") }
         let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
-        let connection = DeviceConnection(record: record, networking: networking) {}
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
         _ = try? await connection.client.getHealth()
         let status = connection.routes.status
         XCTAssertEqual(status.home.failure, "could not connect")
@@ -67,7 +67,7 @@ final class ServerRoutesTests: XCTestCase {
 
     func testStatusOfAHomeOnlyPairingHasNoAwayRoute() async throws {
         let networking = FakeNetworking()
-        let connection = DeviceConnection(record: try PairingRecord(lan: homeLAN()), networking: networking) {}
+        let connection = DeviceConnection(record: try PairingRecord(lan: homeLAN()), pairingID: UUID(), networking: networking) {}
         _ = try await connection.client.getHealth().ok
         let status = connection.routes.status
         XCTAssertFalse(status.hasAway)
@@ -78,7 +78,7 @@ final class ServerRoutesTests: XCTestCase {
         let networking = FakeNetworking()
         networking.home.respond = { _ in throw NetworkDown() }
         let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
-        let connection = DeviceConnection(record: record, networking: networking) {}
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
         _ = try await connection.client.getHealth().ok
         XCTAssertEqual(networking.home.sent.count, 1)
         XCTAssertEqual(networking.loopback.sent.count, 1)
@@ -88,7 +88,7 @@ final class ServerRoutesTests: XCTestCase {
         let networking = FakeNetworking()
         networking.home.respond = { _ in throw NetworkDown() }
         let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
-        let connection = DeviceConnection(record: record, networking: networking) {}
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
         do {
             _ = try await connection.client.addFavorite(path: .init(kind: .album, itemId: "a1"))
             XCTFail("expected the write to fail")
@@ -102,7 +102,7 @@ final class ServerRoutesTests: XCTestCase {
         let networking = FakeNetworking()
         networking.home.respond = { _ in (401, #"{"title":"Unauthorized","status":401,"detail":"revoked"}"#) }
         let revoked = expectation(description: "revoked")
-        let connection = DeviceConnection(record: try PairingRecord(lan: homeLAN()), networking: networking) {
+        let connection = DeviceConnection(record: try PairingRecord(lan: homeLAN()), pairingID: UUID(), networking: networking) {
             revoked.fulfill()
         }
         do {
@@ -118,7 +118,7 @@ final class ServerRoutesTests: XCTestCase {
     func testMediaRequestsFollowRoute() throws {
         let networking = FakeNetworking()
         let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
-        let routes = DeviceConnection(record: record, networking: networking) {}.routes
+        let routes = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}.routes
         let home = try routes.mediaRequest(path: "/api/v1/media/tracks/t1?formats=mp3:mp3", route: .home)
         XCTAssertEqual(home.url?.absoluteString, "https://192.168.1.20:8443/api/v1/media/tracks/t1?formats=mp3:mp3")
         XCTAssertEqual(home.value(forHTTPHeaderField: "Authorization"), "Bearer \(testCredential)")

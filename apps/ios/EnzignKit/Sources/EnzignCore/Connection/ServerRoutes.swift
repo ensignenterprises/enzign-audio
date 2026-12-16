@@ -20,6 +20,11 @@ public protocol Tunnels: Sendable {
     func open(address: String, deviceKey: String) throws -> Tunnel
 }
 
+/** A transport that can cancel requests and release its underlying session. */
+public protocol ClosingTransport: ClientTransport {
+    func close()
+}
+
 /** The transports a connection sends through. The app builds them on URLSession. */
 public struct RouteTransports: Sendable {
     /** Pinned to the home server's certificate. */
@@ -107,6 +112,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
 
     /** A media request for [path] on [route], such as a track's mediaUrl with a formats query. */
     public func mediaRequest(path: String, route: Route) throws -> URLRequest {
+        try checkOpen()
         let logical = try PairedOrigin.mediaURL(path)
         var request: URLRequest
         switch route {
@@ -138,6 +144,14 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
             return tunnel
         }
         open?.close()
+        (transports.home as? ClosingTransport)?.close()
+        (transports.homeProbe as? ClosingTransport)?.close()
+        (transports.away as? ClosingTransport)?.close()
+    }
+
+    private func checkOpen() throws {
+        try Task.checkCancellation()
+        if lock.withLock({ closed }) { throw CancellationError() }
     }
 
     private func sendVia(
@@ -146,6 +160,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
         _ body: HTTPBody?,
         _ operationID: String
     ) async throws -> (HTTPResponse, HTTPBody?) {
+        try checkOpen()
         var routed = request
         routed.headerFields[.authorization] = nil
         switch route {
@@ -193,6 +208,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
         var request = HTTPRequest(method: .get, scheme: nil, authority: nil, path: "/system/health")
         request.headerFields[.authorization] = "Bearer \(credential)"
         do {
+            try checkOpen()
             // Any answer from the pinned server means home is reachable.
             _ = try await probe.send(request, body: nil, baseURL: home.apiBase, operationID: "getHealth")
             health.worked(.home)

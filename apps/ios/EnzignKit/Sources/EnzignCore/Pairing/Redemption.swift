@@ -25,7 +25,9 @@ public struct Redeemer: Redeeming {
 
     /** Redeems a home-only code over pinned HTTPS. The device is approved at once. */
     private func redeemHome(server: PinnedServer, id: String, code: String, deviceName: String) async throws -> PairingRecord {
-        let client = makeClient(networking.pinnedTransport(server, timeout: 30), serverURL: server.apiBase)
+        let transport = networking.pinnedTransport(server, timeout: 30)
+        defer { (transport as? ClosingTransport)?.close() }
+        let client = makeClient(transport, serverURL: server.apiBase)
         let device = try await client.redeemPairing(
             body: .json(.init(code: code, deviceName: deviceName, pairingId: id))
         ).ok.body.json
@@ -48,8 +50,10 @@ public struct Redeemer: Redeeming {
         let deviceKey = tunnels.newDeviceKey()
         let tunnel = try await Task.detached { try tunnels.open(address: address, deviceKey: deviceKey) }.value
         defer { tunnel.close() }
+        let transport = networking.loopbackTransport(timeout: 60)
+        defer { (transport as? ClosingTransport)?.close() }
         let client = makeClient(
-            networking.loopbackTransport(timeout: 60),
+            transport,
             serverURL: tunnel.baseURL.appendingPathComponent("api/v1")
         )
         let device = try await client.redeemPairing(

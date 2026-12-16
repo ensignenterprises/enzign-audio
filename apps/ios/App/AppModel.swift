@@ -8,19 +8,30 @@ import UIKit
 @Observable
 final class AppModel {
     let pairing: PairingModel
-    let playback = PlaybackModel()
+    let playback: PlaybackModel
     /** Streaming services this build has keys for (ADR 0017); nil hides them. */
     let spotify = SpotifyModel.fromBundle()
-    let appleMusic = AppleMusicModel.fromBundle()
+    let appleMusic: AppleMusicModel?
     private(set) var session: LibrarySession?
     private(set) var pairingError: String?
     private let monitor = NetworkMonitor()
     private let defaults = DefaultsStore()
 
     init() {
+        let playback = PlaybackModel()
+        let appleMusic = AppleMusicModel.fromBundle()
+        self.playback = playback
+        self.appleMusic = appleMusic
         let networking = AppNetworking()
-        pairing = PairingModel(store: KeychainCredentialStore(), redeemer: Redeemer(networking: networking)) { record, revoked in
-            DeviceConnection(record: record, networking: networking, unauthorized: revoked)
+        pairing = PairingModel(
+            credentials: KeychainCredentialStore(), settings: defaults, redeemer: Redeemer(networking: networking),
+            adminAuthentication: DeviceAuthentication(),
+            beforeDisconnect: { [weak playback, weak appleMusic] in
+                playback?.attach(nil, positions: nil)
+                appleMusic?.pauseForOtherPlayback()
+            }
+        ) { record, id, revoked in
+            DeviceConnection(record: record, pairingID: id, networking: networking, unauthorized: revoked)
         }
         pairing.restore()
         // Only one player is audible: each pauses the other as it starts.
@@ -30,7 +41,10 @@ final class AppModel {
                 if playback?.isPlaying == true { playback?.pause() }
             }
         }
-        monitor.start { [weak self] in self?.pairing.networkChanged() }
+        monitor.start { [weak self] in
+            self?.pairing.networkChanged()
+            self?.playback.flushPositions()
+        }
         sync()
     }
 
@@ -43,36 +57,21 @@ final class AppModel {
         }
     }
 
-    func pair(_ text: String) async {
+    @discardableResult
+    func pair(_ text: String) async -> Bool {
         pairingError = nil
         do {
             try await pairing.pair(text, deviceName: Self.deviceName)
-        } catch let failure as PairingFailure {
-            pairingError = Self.message(for: failure)
+            sync()
+            return true
         } catch {
-            pairingError = Self.message(for: .unavailable)
+            pairingError = Self.message(for: error)
+            return false
         }
-        sync()
     }
 
     func clearPairingError() {
         pairingError = nil
-    }
-
-    func forget() {
-        do {
-            playback.stop()
-            try pairing.forget()
-        } catch {
-            pairingError = "Couldn’t remove the pairing from this device. Try again."
-        }
-        sync()
-    }
-
-    /** A pairing link opened from another app, such as a shared invite. */
-    func open(_ url: URL) {
-        guard url.scheme == "enzign-audio", pairing.connection == nil else { return }
-        Task { await pair(url.absoluteString) }
     }
 
     private static var deviceName: String {
@@ -83,10 +82,15 @@ final class AppModel {
     static func message(for failure: PairingFailure) -> String {
         switch failure {
         case .invalidCode: "That isn’t an Enzign Archive pairing code."
-        case .certificate: "This server’s security certificate doesn’t match the code. Scan a new code from your server."
-        case let .rejected(detail): detail ?? "The server refused this code. Create a new one and try again."
-        case .unavailable: "Couldn’t reach the server. Check that your phone and the server are online, then try again."
-        case .storage: "Couldn’t save the pairing on this device. Try again."
+        case .certificate: "The server’s certificate doesn’t match. Scan a new code."
+        case let .rejected(detail): detail ?? "The server refused this code. Ask for a new one."
+        case .unavailable: "Couldn’t reach the server. Try again."
+        case .storage: "Couldn’t access the pairing on this device. Try again."
+        case .limit: "This device can save up to 8 profiles. Remove one before adding another."
+        case .busy: "Wait for the current pairing action to finish."
+        case .screenLockRequired: "Set a device passcode to switch to this admin profile."
+        case .authenticationFailed: "Couldn’t unlock this profile. Try again."
+        case .cancelled: ""
         }
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 /**
- * Keeps the pairing, including its bearer credential and device key, in the
+ * Keeps each pairing, including its bearer credential and device key, in the
  * Keychain on this device only: never synced to iCloud or restored to
  * another device, and readable after the first unlock so playback can
  * reconnect in the background.
@@ -14,19 +14,17 @@ struct KeychainCredentialStore: CredentialStore {
     }
 
     private let service = "com.ensignenterprises.audio.pairing"
-    private let account = "paired-server"
-
-    private var query: [String: Any] {
+    private func query(id: UUID?) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: id?.uuidString ?? "paired-server",
             kSecAttrSynchronizable as String: false,
         ]
     }
 
-    func read() throws -> PairingRecord? {
-        var lookup = query
+    func read(id: UUID?) throws -> PairingRecord? {
+        var lookup = query(id: id)
         lookup[kSecReturnData as String] = true
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -36,7 +34,8 @@ struct KeychainCredentialStore: CredentialStore {
         return try PairingRecord.decode(data)
     }
 
-    func write(_ record: PairingRecord) throws {
+    func write(_ record: PairingRecord, id: UUID?) throws {
+        let query = query(id: id)
         let data = try record.encoded()
         let update: [String: Any] = [
             kSecValueData as String: data,
@@ -51,8 +50,8 @@ struct KeychainCredentialStore: CredentialStore {
         guard status == errSecSuccess else { throw KeychainError(status: status) }
     }
 
-    func clear() throws {
-        let status = SecItemDelete(query as CFDictionary)
+    func clear(id: UUID?) throws {
+        let status = SecItemDelete(query(id: id) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 }

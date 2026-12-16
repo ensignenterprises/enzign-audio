@@ -26,18 +26,26 @@ final class AppTests: XCTestCase {
 
     func testKeychainRoundTrip() throws {
         let store = KeychainCredentialStore()
-        try store.clear()
-        XCTAssertNil(try store.read())
+        let id = UUID()
+        let otherID = UUID()
+        defer {
+            try? store.clear(id: id)
+            try? store.clear(id: otherID)
+        }
+        XCTAssertNil(try store.read(id: id))
         let record = try PairingRecord(lan: LANConnection(
             address: "https://192.168.1.20:8443",
             pin: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
             credential: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
         ))
-        try store.write(record)
-        XCTAssertEqual(try store.read(), record)
-        try store.write(record.approving())
-        try store.clear()
-        XCTAssertNil(try store.read())
+        let other = try PairingRecord(remote: RemoteConnection(address: "synthetic-server", deviceKey: "synthetic-key"))
+        try store.write(record, id: id)
+        try store.write(other, id: otherID)
+        XCTAssertEqual(try store.read(id: id), record)
+        XCTAssertEqual(try store.read(id: otherID), other)
+        try store.clear(id: id)
+        XCTAssertNil(try store.read(id: id))
+        XCTAssertEqual(try store.read(id: otherID), other)
     }
 }
 

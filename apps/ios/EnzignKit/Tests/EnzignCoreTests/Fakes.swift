@@ -80,21 +80,24 @@ final class FakeNetworking: Networking, @unchecked Sendable {
 }
 
 final class MemoryStore: CredentialStore, @unchecked Sendable {
-    var record: PairingRecord?
+    var legacy: PairingRecord?
+    var records: [UUID: PairingRecord] = [:]
     var failReads = false
     var failWrites = false
 
-    func read() throws -> PairingRecord? {
-        if failReads { throw InvalidPairing("unreadable") }
-        return record
+    func read(id: UUID?) throws -> PairingRecord? {
+        if failReads && (id != nil || legacy != nil) { throw InvalidPairing("unreadable") }
+        return id.map { records[$0] } ?? legacy
     }
 
-    func write(_ record: PairingRecord) throws {
+    func write(_ record: PairingRecord, id: UUID?) throws {
         if failWrites { throw InvalidPairing("unwritable") }
-        self.record = record
+        if let id { records[id] = record } else { legacy = record }
     }
 
-    func clear() throws { record = nil }
+    func clear(id: UUID?) throws {
+        if let id { records[id] = nil } else { legacy = nil }
+    }
 }
 
 final class MemoryKeyValues: KeyValueStore, @unchecked Sendable {
