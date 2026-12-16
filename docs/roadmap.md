@@ -34,6 +34,8 @@ usable.
 - [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
 - [x] Spoken bookmarks per profile with part, offset, label and note on Android and the server
 - [ ] Spoken bookmarks on iOS and desktop
+- [ ] Profile picker: several saved pairings per device, switching from More, screen lock for admin profiles, on Android, iOS and desktop ([ADR 0019](decisions/0019-profiles-on-one-device.md))
+- [ ] Household in the apps for admins: create, rename and delete profiles, invite by QR or shared link, approve, dismiss and revoke devices
 - [ ] Android: load missing parts when jumping to a bookmark from a partial queue
 
 ## M3: First apps
