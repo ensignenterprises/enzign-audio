@@ -231,6 +231,20 @@ type DeviceName = string
 // Servers always send it; older servers omit it, which means approved.
 type DeviceStatus string
 
+// DuplicateCandidate defines model for DuplicateCandidate.
+type DuplicateCandidate struct {
+	DurationMs int64  `json:"durationMs"`
+	Path       string `json:"path"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	TrackId    string `json:"trackId"`
+}
+
+// DuplicatePage defines model for DuplicatePage.
+type DuplicatePage struct {
+	Items      []DuplicateCandidate `json:"items"`
+	NextOffset *int                 `json:"nextOffset,omitempty"`
+}
+
 // Favorite defines model for Favorite.
 type Favorite struct {
 	Album     *LibraryAlbum `json:"album,omitempty"`
@@ -890,6 +904,12 @@ type ListLibraryBooksParams struct {
 // GetLibraryCoverParamsKind defines parameters for GetLibraryCover.
 type GetLibraryCoverParamsKind string
 
+// ListDuplicateCandidatesParams defines parameters for ListDuplicateCandidates.
+type ListDuplicateCandidatesParams struct {
+	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // BrowseServerFoldersParams defines parameters for BrowseServerFolders.
 type BrowseServerFoldersParams struct {
 	// Path Absolute folder path on the server, as returned by this operation.
@@ -1034,6 +1054,9 @@ type ServerInterface interface {
 	// GetLibraryCover Load local album, audiobook or track artwork
 	// (GET /library/covers/{kind}/{itemId})
 	GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string)
+	// ListDuplicateCandidates Find possible duplicate library files
+	// (GET /library/duplicates)
+	ListDuplicateCandidates(w http.ResponseWriter, r *http.Request, params ListDuplicateCandidatesParams)
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(w http.ResponseWriter, r *http.Request, params BrowseServerFoldersParams)
@@ -1472,6 +1495,52 @@ func (siw *ServerInterfaceWrapper) GetLibraryCover(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLibraryCover(w, r, kind, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDuplicateCandidates operation middleware
+func (siw *ServerInterfaceWrapper) ListDuplicateCandidates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDuplicateCandidatesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDuplicateCandidates(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2774,6 +2843,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/info", wrapper.GetSystemInfo)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/scans", wrapper.StartLibraryScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/scans/{scanId}", wrapper.GetLibraryScan)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/duplicates", wrapper.ListDuplicateCandidates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/roots", wrapper.ListLibraryRoots)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/roots", wrapper.AddLibraryRoot)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/library/roots/{rootId}", wrapper.RemoveLibraryRoot)
@@ -3726,6 +3796,97 @@ func (response GetLibraryCover404ApplicationProblemPlusJSONResponse) VisitGetLib
 type GetLibraryCover500ApplicationProblemPlusJSONResponse Problem
 
 func (response GetLibraryCover500ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidatesRequestObject struct {
+	Params ListDuplicateCandidatesParams
+}
+
+type ListDuplicateCandidatesResponseObject interface {
+	VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error
+}
+
+type ListDuplicateCandidates200JSONResponse DuplicatePage
+
+func (response ListDuplicateCandidates200JSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidates400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListDuplicateCandidates400ApplicationProblemPlusJSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidates401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListDuplicateCandidates401ApplicationProblemPlusJSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidates403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListDuplicateCandidates403ApplicationProblemPlusJSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDuplicateCandidates500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListDuplicateCandidates500ApplicationProblemPlusJSONResponse) VisitListDuplicateCandidatesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -7324,6 +7485,9 @@ type StrictServerInterface interface {
 	// GetLibraryCover Load local album, audiobook or track artwork
 	// (GET /library/covers/{kind}/{itemId})
 	GetLibraryCover(ctx context.Context, request GetLibraryCoverRequestObject) (GetLibraryCoverResponseObject, error)
+	// ListDuplicateCandidates Find possible duplicate library files
+	// (GET /library/duplicates)
+	ListDuplicateCandidates(ctx context.Context, request ListDuplicateCandidatesRequestObject) (ListDuplicateCandidatesResponseObject, error)
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(ctx context.Context, request BrowseServerFoldersRequestObject) (BrowseServerFoldersResponseObject, error)
@@ -7773,6 +7937,32 @@ func (sh *strictHandler) GetLibraryCover(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLibraryCoverResponseObject); ok {
 		if err := validResponse.VisitGetLibraryCoverResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDuplicateCandidates operation middleware
+func (sh *strictHandler) ListDuplicateCandidates(w http.ResponseWriter, r *http.Request, params ListDuplicateCandidatesParams) {
+	var request ListDuplicateCandidatesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDuplicateCandidates(ctx, request.(ListDuplicateCandidatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDuplicateCandidates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDuplicateCandidatesResponseObject); ok {
+		if err := validResponse.VisitListDuplicateCandidatesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

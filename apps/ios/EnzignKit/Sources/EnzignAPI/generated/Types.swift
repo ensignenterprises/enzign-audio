@@ -39,6 +39,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/scans/{scanId}`.
     /// - Remark: Generated from `#/paths//library/scans/{scanId}/get(getLibraryScan)`.
     func getLibraryScan(_ input: Operations.GetLibraryScan.Input) async throws -> Operations.GetLibraryScan.Output
+    /// Find possible duplicate library files
+    ///
+    /// Admin only. Lists files with matching byte size and duration in
+    /// group order. A match is a hint for review, not proof of identical audio.
+    /// The admin receives server paths. No files are modified.
+    ///
+    ///
+    /// - Remark: HTTP `GET /library/duplicates`.
+    /// - Remark: Generated from `#/paths//library/duplicates/get(listDuplicateCandidates)`.
+    func listDuplicateCandidates(_ input: Operations.ListDuplicateCandidates.Input) async throws -> Operations.ListDuplicateCandidates.Output
     /// List library folders
     ///
     /// Requires an admin. Lists folders from the server's start-up settings
@@ -440,6 +450,24 @@ extension APIProtocol {
     ) async throws -> Operations.GetLibraryScan.Output {
         try await getLibraryScan(Operations.GetLibraryScan.Input(
             path: path,
+            headers: headers
+        ))
+    }
+    /// Find possible duplicate library files
+    ///
+    /// Admin only. Lists files with matching byte size and duration in
+    /// group order. A match is a hint for review, not proof of identical audio.
+    /// The admin receives server paths. No files are modified.
+    ///
+    ///
+    /// - Remark: HTTP `GET /library/duplicates`.
+    /// - Remark: Generated from `#/paths//library/duplicates/get(listDuplicateCandidates)`.
+    public func listDuplicateCandidates(
+        query: Operations.ListDuplicateCandidates.Input.Query = .init(),
+        headers: Operations.ListDuplicateCandidates.Input.Headers = .init()
+    ) async throws -> Operations.ListDuplicateCandidates.Output {
+        try await listDuplicateCandidates(Operations.ListDuplicateCandidates.Input(
+            query: query,
             headers: headers
         ))
     }

@@ -189,3 +189,11 @@ func TestQRCode(t *testing.T) {
 		t.Fatal("encoded text too long for a QR code")
 	}
 }
+
+func TestEmptyDuplicatesCommand(t *testing.T) {
+	dir := t.TempDir()
+	serveAdmin(t, dir)
+	if out, err := admin(dir, "duplicates"); err != nil || out != "" {
+		t.Fatalf("report %q: %v", out, err)
+	}
+}

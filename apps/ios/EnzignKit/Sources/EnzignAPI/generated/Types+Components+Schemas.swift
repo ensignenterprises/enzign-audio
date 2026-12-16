@@ -1410,6 +1410,64 @@ extension Components {
                 case available
             }
         }
+        /// - Remark: Generated from `#/components/schemas/DuplicateCandidate`.
+        public struct DuplicateCandidate: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DuplicateCandidate/trackId`.
+            public var trackId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DuplicateCandidate/path`.
+            public var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DuplicateCandidate/sizeBytes`.
+            public var sizeBytes: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DuplicateCandidate/durationMs`.
+            public var durationMs: Swift.Int64
+            /// Creates a new `DuplicateCandidate`.
+            ///
+            /// - Parameters:
+            ///   - trackId:
+            ///   - path:
+            ///   - sizeBytes:
+            ///   - durationMs:
+            public init(
+                trackId: Swift.String,
+                path: Swift.String,
+                sizeBytes: Swift.Int64,
+                durationMs: Swift.Int64
+            ) {
+                self.trackId = trackId
+                self.path = path
+                self.sizeBytes = sizeBytes
+                self.durationMs = durationMs
+            }
+            public enum CodingKeys: String, CodingKey {
+                case trackId
+                case path
+                case sizeBytes
+                case durationMs
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DuplicatePage`.
+        public struct DuplicatePage: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DuplicatePage/items`.
+            public var items: [Components.Schemas.DuplicateCandidate]
+            /// - Remark: Generated from `#/components/schemas/DuplicatePage/nextOffset`.
+            public var nextOffset: Swift.Int?
+            /// Creates a new `DuplicatePage`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - nextOffset:
+            public init(
+                items: [Components.Schemas.DuplicateCandidate],
+                nextOffset: Swift.Int? = nil
+            ) {
+                self.items = items
+                self.nextOffset = nextOffset
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+                case nextOffset
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/LibraryRootList`.
         public struct LibraryRootList: Codable, Hashable, Sendable {
             /// True when no library folder is configured.
