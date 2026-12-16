@@ -879,6 +879,48 @@ paths:
               schema: {$ref: "#/components/schemas/PlaylistDetail"}
         "403": {$ref: "#/components/responses/MeProblem"}
         "404": {$ref: "#/components/responses/MeProblem"}
+  /me/bookmarks/{bookId}:
+    parameters:
+      - {in: path, name: bookId, required: true, schema: {type: string}}
+    get:
+      operationId: listSpokenBookmarks
+      tags: [progress]
+      summary: List this profile's bookmarks for one audiobook or story
+      responses:
+        "200":
+          description: Saved bookmarks, newest first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SpokenBookmarkList"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+  /me/bookmarks/{bookId}/{bookmarkId}:
+    parameters:
+      - {in: path, name: bookId, required: true, schema: {type: string}}
+      - {in: path, name: bookmarkId, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+    put:
+      operationId: saveSpokenBookmark
+      tags: [progress]
+      summary: Create or replace a bookmark with a client-generated ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SpokenPosition"}
+      responses:
+        "204": {description: Bookmark saved.}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    delete:
+      operationId: deleteSpokenBookmark
+      tags: [progress]
+      summary: Forget a bookmark on this profile
+      responses:
+        "204": {description: Bookmark absent.}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
   /me/queue:
     get:
       operationId: getPlaybackQueue
@@ -1367,6 +1409,27 @@ components:
         updatedAt: {type: string, format: date-time}
         track: {$ref: "#/components/schemas/LibraryTrack"}
         book: {$ref: "#/components/schemas/LibraryBook"}
+    SpokenPosition:
+      type: object
+      required: [trackId, positionMs, label, note]
+      properties:
+        trackId: {type: string, minLength: 1, maxLength: 128}
+        positionMs: {type: integer, format: int64, minimum: 0}
+        label: {type: string, maxLength: 160}
+        note: {type: string, maxLength: 4096}
+    SpokenBookmark:
+      type: object
+      required: [id, position]
+      properties:
+        id: {type: string}
+        position: {$ref: "#/components/schemas/SpokenPosition"}
+    SpokenBookmarkList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/SpokenBookmark"}
     QueueSnapshot:
       type: object
       required: [trackIds, index, positionMs, playbackRate, repeatMode]

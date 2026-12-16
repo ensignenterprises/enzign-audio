@@ -30,10 +30,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.library.Cover
 
 @Composable
-internal fun NowPlayingBar(player: Player) {
+internal fun NowPlayingBar(
+    player: Player,
+    api: ProgressApi,
+) {
     val progress by rememberPlaybackProgress(player)
     var expanded by rememberSaveable(player) { mutableStateOf(false) }
     if (progress.item == null) return
@@ -87,7 +91,7 @@ internal fun NowPlayingBar(player: Player) {
     }
 
     if (expanded) {
-        FullPlayer(player, progress, cues, activeCue, onDismiss = { expanded = false })
+        FullPlayer(player, progress, cues, api, onDismiss = { expanded = false })
     }
 }
 

@@ -193,11 +193,17 @@ type importMarker struct {
 // importedRows are the rows an import inserted for one profile. A row the
 // profile already had is not listed, even if the import updated it.
 type importedRows struct {
-	ProfileID string   `json:"profile_id"`
-	Favorites []rowKey `json:"favorites,omitempty"`
-	Playlists []string `json:"playlists,omitempty"`
-	Progress  []rowKey `json:"progress,omitempty"`
-	Recents   []rowKey `json:"recents,omitempty"`
+	ProfileID string        `json:"profile_id"`
+	Bookmarks []bookmarkKey `json:"bookmarks,omitempty"`
+	Favorites []rowKey      `json:"favorites,omitempty"`
+	Playlists []string      `json:"playlists,omitempty"`
+	Progress  []rowKey      `json:"progress,omitempty"`
+	Recents   []rowKey      `json:"recents,omitempty"`
+}
+
+type bookmarkKey struct {
+	Book string `json:"book"`
+	ID   string `json:"id"`
 }
 
 type rowKey struct {
@@ -239,6 +245,8 @@ func (s sink) clear(ctx context.Context, imported []importedRows) error {
 			stmt string
 			keys any
 		}{
+			{`DELETE FROM spoken_bookmarks WHERE imported=1 AND profile_id = ? AND (book_id, id) IN
+				(SELECT value ->> 'book', value ->> 'id' FROM json_each(?))`, r.Bookmarks},
 			{`DELETE FROM favorites WHERE profile_id = ?` + keyed, r.Favorites},
 			{`DELETE FROM playlists WHERE profile_id = ? AND id IN (SELECT value FROM json_each(?))`, r.Playlists},
 			{`DELETE FROM progress WHERE profile_id = ?` + keyed, r.Progress},
@@ -349,6 +357,15 @@ func Imported(ctx context.Context, database *db.DB) (bool, error) {
 	var found bool
 	err := database.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM server_meta WHERE key = ?)`, markerKey).Scan(&found)
 	return found, err
+}
+
+func (s sink) bookmark(ctx context.Context, profile string, b Bookmark) (bookmarkKey, error) {
+	key := bookmarkKey{Book: b.Target.ID, ID: rand.Text()}
+	_, err := s.tx.ExecContext(ctx, `INSERT INTO spoken_bookmarks
+		(profile_id, book_id, id, track_id, position_ms, label, note, updated_at_ms, imported)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`, profile, key.Book, key.ID, b.Target.TrackID,
+		max(0, b.Target.OffsetMS), bookmarkText(b.Label, 160), bookmarkText(b.Note, 4096), b.CreatedAtMS)
+	return key, err
 }
 
 // Only these fields can reach the archive. In particular, never copy credentials,

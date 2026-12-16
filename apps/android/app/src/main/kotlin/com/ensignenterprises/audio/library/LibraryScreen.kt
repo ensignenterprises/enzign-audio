@@ -87,7 +87,7 @@ internal fun LibraryScreen(
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             if (playback.failed) LibraryMessage(R.string.playback_unavailable, { attempt++ })
             if (forgetFailed) Text(stringResource(R.string.pairing_removal_failed), Modifier.padding(16.dp))
-            if (player != null) NowPlayingBar(player)
+            if (player != null) NowPlayingBar(player, connection.progress)
             LibraryTabs(page, nav::navigate)
         }
     }) { padding ->

@@ -8759,6 +8759,571 @@ public enum Operations {
             }
         }
     }
+    /// List this profile's bookmarks for one audiobook or story
+    ///
+    /// - Remark: HTTP `GET /me/bookmarks/{bookId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/get(listSpokenBookmarks)`.
+    public enum ListSpokenBookmarks {
+        public static let id: Swift.String = "listSpokenBookmarks"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/GET/path/bookId`.
+                public var bookId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - bookId:
+                public init(bookId: Swift.String) {
+                    self.bookId = bookId
+                }
+            }
+            public var path: Operations.ListSpokenBookmarks.Input.Path
+            /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListSpokenBookmarks.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListSpokenBookmarks.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.ListSpokenBookmarks.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.ListSpokenBookmarks.Input.Path,
+                headers: Operations.ListSpokenBookmarks.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.SpokenBookmarkList)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.SpokenBookmarkList {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ListSpokenBookmarks.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ListSpokenBookmarks.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Saved bookmarks, newest first.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/get(listSpokenBookmarks)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ListSpokenBookmarks.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.ListSpokenBookmarks.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// The LAN HTTPS request did not provide a valid device credential.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/get(listSpokenBookmarks)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.LANUnauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Components.Responses.LANUnauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details. 403 means the caller is not a paired device.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/get(listSpokenBookmarks)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Components.Responses.MeProblem)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Components.Responses.MeProblem {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case applicationProblemJson
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                case "application/problem+json":
+                    self = .applicationProblemJson
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                case .applicationProblemJson:
+                    return "application/problem+json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json,
+                    .applicationProblemJson
+                ]
+            }
+        }
+    }
+    /// Create or replace a bookmark with a client-generated ID
+    ///
+    /// - Remark: HTTP `PUT /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)`.
+    public enum SaveSpokenBookmark {
+        public static let id: Swift.String = "saveSpokenBookmark"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/PUT/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/PUT/path/bookId`.
+                public var bookId: Swift.String
+                /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/PUT/path/bookmarkId`.
+                public var bookmarkId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - bookId:
+                ///   - bookmarkId:
+                public init(
+                    bookId: Swift.String,
+                    bookmarkId: Swift.String
+                ) {
+                    self.bookId = bookId
+                    self.bookmarkId = bookmarkId
+                }
+            }
+            public var path: Operations.SaveSpokenBookmark.Input.Path
+            /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/PUT/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveSpokenBookmark.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SaveSpokenBookmark.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.SaveSpokenBookmark.Input.Headers
+            /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/PUT/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/PUT/requestBody/content/application\/json`.
+                case json(Components.Schemas.SpokenPosition)
+            }
+            public var body: Operations.SaveSpokenBookmark.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.SaveSpokenBookmark.Input.Path,
+                headers: Operations.SaveSpokenBookmark.Input.Headers = .init(),
+                body: Operations.SaveSpokenBookmark.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Bookmark saved.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SaveSpokenBookmark.Output.NoContent)
+            /// Bookmark saved.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SaveSpokenBookmark.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details. 403 means the caller is not a paired device.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.MeProblem)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Components.Responses.MeProblem {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// The LAN HTTPS request did not provide a valid device credential.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.LANUnauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Components.Responses.LANUnauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details. 403 means the caller is not a paired device.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Components.Responses.MeProblem)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Components.Responses.MeProblem {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details. 403 means the caller is not a paired device.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/put(saveSpokenBookmark)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.MeProblem)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Components.Responses.MeProblem {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case applicationProblemJson
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/problem+json":
+                    self = .applicationProblemJson
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .applicationProblemJson:
+                    return "application/problem+json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .applicationProblemJson
+                ]
+            }
+        }
+    }
+    /// Forget a bookmark on this profile
+    ///
+    /// - Remark: HTTP `DELETE /me/bookmarks/{bookId}/{bookmarkId}`.
+    /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)`.
+    public enum DeleteSpokenBookmark {
+        public static let id: Swift.String = "deleteSpokenBookmark"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/DELETE/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/DELETE/path/bookId`.
+                public var bookId: Swift.String
+                /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/DELETE/path/bookmarkId`.
+                public var bookmarkId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - bookId:
+                ///   - bookmarkId:
+                public init(
+                    bookId: Swift.String,
+                    bookmarkId: Swift.String
+                ) {
+                    self.bookId = bookId
+                    self.bookmarkId = bookmarkId
+                }
+            }
+            public var path: Operations.DeleteSpokenBookmark.Input.Path
+            /// - Remark: Generated from `#/paths/me/bookmarks/{bookId}/{bookmarkId}/DELETE/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteSpokenBookmark.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteSpokenBookmark.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.DeleteSpokenBookmark.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.DeleteSpokenBookmark.Input.Path,
+                headers: Operations.DeleteSpokenBookmark.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Bookmark absent.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.DeleteSpokenBookmark.Output.NoContent)
+            /// Bookmark absent.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.DeleteSpokenBookmark.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// The LAN HTTPS request did not provide a valid device credential.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.LANUnauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Components.Responses.LANUnauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details. 403 means the caller is not a paired device.
+            ///
+            /// - Remark: Generated from `#/paths//me/bookmarks/{bookId}/{bookmarkId}/delete(deleteSpokenBookmark)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Components.Responses.MeProblem)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Components.Responses.MeProblem {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case applicationProblemJson
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/problem+json":
+                    self = .applicationProblemJson
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .applicationProblemJson:
+                    return "application/problem+json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .applicationProblemJson
+                ]
+            }
+        }
+    }
     /// Resume the last queue saved by this profile, with current media URLs
     ///
     /// - Remark: HTTP `GET /me/queue`.

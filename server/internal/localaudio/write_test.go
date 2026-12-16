@@ -103,6 +103,7 @@ func TestWriteStoresEachPersonsData(t *testing.T) {
 		t.Fatalf("written = %+v\nwant %+v", written, want)
 	}
 	checks := map[string][]string{
+		`profile_id, book_id, track_id, position_ms, label, note, updated_at_ms FROM spoken_bookmarks`: {"p-rain|bk|s1|250|Start||40"},
 		`profile_id, kind, item_id, created_at_ms FROM favorites ORDER BY created_at_ms`: {
 			"p-rain|track|t1|10", "p-rain|album|albA|11", "p-rain|book|bk|12"},
 		`p.profile_id, p.name, i.position, i.track_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id ORDER BY i.position`: {
@@ -139,7 +140,7 @@ func TestWriteRefusesASecondRunUnlessReplacing(t *testing.T) {
 	if _, err := Write(context.Background(), database, p, writeOpts(t)); err != nil {
 		t.Fatal(err)
 	}
-	all := `(SELECT count(*) FROM favorites), (SELECT count(*) FROM playlists), (SELECT count(*) FROM playlist_items),
+	all := `(SELECT count(*) FROM spoken_bookmarks), (SELECT count(*) FROM favorites), (SELECT count(*) FROM playlists), (SELECT count(*) FROM playlist_items),
 		(SELECT count(*) FROM progress), (SELECT count(*) FROM recents), (SELECT count(*) FROM profiles)`
 	before := rows(t, database, all)
 	if _, err := Write(context.Background(), database, p, writeOpts(t)); !errors.Is(err, ErrAlreadyImported) {
@@ -165,7 +166,7 @@ func TestWriteIsAllOrNothing(t *testing.T) {
 		t.Fatal("Write succeeded with a failing profile")
 	}
 	got := rows(t, database, `(SELECT count(*) FROM profiles) + (SELECT count(*) FROM favorites) + (SELECT count(*) FROM playlists)
-		+ (SELECT count(*) FROM progress) + (SELECT count(*) FROM recents) + (SELECT count(*) FROM server_meta WHERE key = ?)`, markerKey)
+		+ (SELECT count(*) FROM spoken_bookmarks) + (SELECT count(*) FROM progress) + (SELECT count(*) FROM recents) + (SELECT count(*) FROM server_meta WHERE key = ?)`, markerKey)
 	if !reflect.DeepEqual(got, []string{"0"}) {
 		t.Errorf("rows left after a failed import = %v, want 0", got)
 	}
@@ -381,5 +382,32 @@ func TestWriteBookmarkStagingFailures(t *testing.T) {
 	}
 	if got := rows(t, database, `count(*) FROM profiles`); !reflect.DeepEqual(got, []string{"0"}) {
 		t.Errorf("profiles after a failed import = %v", got)
+	}
+}
+
+func TestReplaceKeepsPersonalBookmarksAndEdits(t *testing.T) {
+	p := plan(t, newHousehold(t, SchemaVersion), Options{})
+	database := serverDB(t)
+	opts := writeOpts(t)
+	if _, err := Write(t.Context(), database, p, opts); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`UPDATE spoken_bookmarks SET note='Edited', imported=0`,
+		`INSERT INTO spoken_bookmarks VALUES ('p-rain','bk','new','s1',10,'','Personal',42,0)`,
+	} {
+		if _, err := database.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts.Replace = true
+	if _, err := Write(t.Context(), database, p, opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(t, database, `note FROM spoken_bookmarks ORDER BY note`); !reflect.DeepEqual(got, []string{"", "Edited", "Personal"}) {
+		t.Fatalf("notes after replace = %v", got)
+	}
+	if bookmarkText("ééé", 2) != "éé" {
+		t.Fatal("split a multibyte label")
 	}
 }

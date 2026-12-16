@@ -178,7 +178,7 @@ func writeImported(out io.Writer, written []localaudio.Written, snapshot string)
 			fmt.Fprintf(b, "    %d items left out: past this server's limits, or older than what the profile already had\n", w.Dropped)
 		}
 	}
-	fmt.Fprintf(b, "\nBookmarks are kept in bookmarks.json until this server stores them.\n"+
+	fmt.Fprintf(b, "\nSpoken bookmarks were imported. All matched bookmarks are also in bookmarks.json.\n"+
 		"This server's database before the import: %s\n", snapshot)
 	b.WriteString("\nStart the server, then pair each person's phone (add -home-only for home-network access only):\n")
 	for _, w := range written {

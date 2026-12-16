@@ -187,12 +187,14 @@ func bounded(value *int, fallback, maximum int) (int, bool) {
 }
 
 var slugs = map[Error]string{
+	errBookmark:     "invalid-bookmark",
 	errInvalidQueue: "invalid-queue", errNoQueue: "queue-not-found",
 	ErrNoProfile: "profile-required", ErrNotFound: "progress-not-found",
 	ErrNotInLibrary: "not-in-library", ErrInvalid: "invalid-progress",
 }
 
 var statuses = map[Error]int{
+	errBookmark:     http.StatusBadRequest,
 	errInvalidQueue: http.StatusBadRequest, errNoQueue: http.StatusNotFound,
 	ErrNoProfile: http.StatusForbidden, ErrNotFound: http.StatusNotFound,
 	ErrNotInLibrary: http.StatusNotFound, ErrInvalid: http.StatusBadRequest,
@@ -255,4 +257,47 @@ func (h *ListeningHandlers) GetPlaybackQueue(ctx context.Context, _ apigen.GetPl
 		out.Tracks[i].MediaUrl = h.mediaURL(t.Id)
 	}
 	return apigen.GetPlaybackQueue200JSONResponse(out), nil
+}
+
+// SaveSpokenBookmark stores the label and note at a specific part and offset.
+func (h *ListeningHandlers) SaveSpokenBookmark(ctx context.Context, req apigen.SaveSpokenBookmarkRequestObject) (apigen.SaveSpokenBookmarkResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.SaveSpokenBookmark403ApplicationProblemPlusJSONResponse(problem(ErrNoProfile)), nil
+	}
+	err := h.svc.saveBookmark(ctx, profile, req.BookId, req.BookmarkId, req.Body)
+	switch {
+	case errors.Is(err, errBookmark):
+		return apigen.SaveSpokenBookmark400ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(err)}, nil
+	case errors.Is(err, ErrNotInLibrary):
+		return apigen.SaveSpokenBookmark404ApplicationProblemPlusJSONResponse(problem(err)), nil
+	case err != nil:
+		return nil, err
+	}
+	return apigen.SaveSpokenBookmark204Response{}, nil
+}
+
+// ListSpokenBookmarks includes notes for temporarily unavailable parts.
+func (h *ListeningHandlers) ListSpokenBookmarks(ctx context.Context, req apigen.ListSpokenBookmarksRequestObject) (apigen.ListSpokenBookmarksResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.ListSpokenBookmarks403ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(ErrNoProfile)}, nil
+	}
+	list, err := h.svc.store.bookmarks(ctx, profile, req.BookId)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.ListSpokenBookmarks200JSONResponse{Items: list}, nil
+}
+
+// DeleteSpokenBookmark only affects the paired profile.
+func (h *ListeningHandlers) DeleteSpokenBookmark(ctx context.Context, req apigen.DeleteSpokenBookmarkRequestObject) (apigen.DeleteSpokenBookmarkResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.DeleteSpokenBookmark403ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: wrap(ErrNoProfile)}, nil
+	}
+	if err := h.svc.store.deleteBookmark(ctx, profile, req.BookId, req.BookmarkId); err != nil {
+		return nil, err
+	}
+	return apigen.DeleteSpokenBookmark204Response{}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,5 +105,19 @@ func TestQueueValidation(t *testing.T) {
 	book = "book"
 	if err := svc.saveQueue(t.Context(), "p", q); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBookmarkLimits(t *testing.T) {
+	svc := openService(t)
+	save := func(label, note string) error {
+		return svc.saveBookmark(t.Context(), "p", "book", "id", &apigen.SpokenPosition{TrackId: "t", Label: label, Note: note})
+	}
+	label, note := strings.Repeat("é", 160), strings.Repeat("ñ", 4096)
+	if err := save(label, note); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(save(label+"a", note), errBookmark) || !errors.Is(save(label, note+"b"), errBookmark) {
+		t.Fatal("accepted an oversized bookmark")
 	}
 }

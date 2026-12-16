@@ -159,3 +159,38 @@ func (s store) queue(ctx context.Context, profile string) (apigen.QueueSnapshot,
 	err = json.Unmarshal([]byte(data), &q)
 	return q, err
 }
+
+func (s store) putBookmark(ctx context.Context, profile, book, id string, p apigen.SpokenPosition, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO spoken_bookmarks
+		(profile_id, book_id, id, track_id, position_ms, label, note, updated_at_ms)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(profile_id, book_id, id) DO UPDATE SET
+		track_id=excluded.track_id, position_ms=excluded.position_ms, label=excluded.label,
+		note=excluded.note, updated_at_ms=excluded.updated_at_ms, imported=0`,
+		profile, book, id, p.TrackId, p.PositionMs, p.Label, p.Note, at.UnixMilli())
+	return err
+}
+
+func (s store) bookmarks(ctx context.Context, profile, book string) ([]apigen.SpokenBookmark, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, track_id, position_ms, label, note
+		FROM spoken_bookmarks WHERE profile_id=? AND book_id=? ORDER BY updated_at_ms DESC, id`, profile, book)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	list := []apigen.SpokenBookmark{}
+	for rows.Next() {
+		var b apigen.SpokenBookmark
+		p := &b.Position
+		if err := rows.Scan(&b.Id, &p.TrackId, &p.PositionMs, &p.Label, &p.Note); err != nil {
+			return nil, err
+		}
+		list = append(list, b)
+	}
+	return list, rows.Err()
+}
+
+func (s store) deleteBookmark(ctx context.Context, profile, book, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM spoken_bookmarks WHERE profile_id=? AND book_id=? AND id=?`, profile, book, id)
+	return err
+}

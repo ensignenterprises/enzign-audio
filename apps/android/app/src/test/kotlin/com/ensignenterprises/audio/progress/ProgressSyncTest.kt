@@ -9,6 +9,7 @@ import com.ensignenterprises.audio.api.models.ProgressList
 import com.ensignenterprises.audio.api.models.ProgressUpdate
 import com.ensignenterprises.audio.api.models.QueueSnapshot
 import com.ensignenterprises.audio.api.models.RecentList
+import com.ensignenterprises.audio.api.models.SpokenPosition
 import com.squareup.moshi.JsonDataException
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -52,6 +53,19 @@ class ProgressSyncTest {
     }
 
     private class FakeApi : ProgressApi {
+        override suspend fun listSpokenBookmarks(bookId: String) = error("unused")
+
+        override suspend fun saveSpokenBookmark(
+            bookId: String,
+            bookmarkId: String,
+            spokenPosition: SpokenPosition,
+        ) = error("unused")
+
+        override suspend fun deleteSpokenBookmark(
+            bookId: String,
+            bookmarkId: String,
+        ) = error("unused")
+
         override suspend fun getPlaybackQueue() = error("unused")
 
         override suspend fun savePlaybackQueue(queueSnapshot: QueueSnapshot) = error("unused")
