@@ -211,7 +211,8 @@ const partOrder = `coalesce(disc_number, 1), track_number IS NULL, track_number,
 const bookSummary = `SELECT b.id,
 	(SELECT collection FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1) AS title,
 	(SELECT collection_artist FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1),
-	count(t.id), sum(t.duration_ms), max(t.has_cover)
+	count(t.id), sum(t.duration_ms), max(t.has_cover),
+	(SELECT raw_tags FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1)
 FROM library_books b JOIN library_tracks t ON t.book_id = b.id`
 
 func (s store) books(ctx context.Context, p page) ([]apigen.LibraryBook, error) {

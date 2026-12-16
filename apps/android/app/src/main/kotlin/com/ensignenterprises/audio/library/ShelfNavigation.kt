@@ -229,9 +229,11 @@ internal fun StoryShelf(
     page: ShelfPage,
     open: (ShelfEntry) -> Unit,
     read: () -> Unit,
+    tabs: @Composable () -> Unit,
 ) {
     LazyColumn {
         item { ReaderLink(read) }
+        item { tabs() }
         if (page.entries.isNotEmpty()) {
             item {
                 CoverStrip(page.entries, open)

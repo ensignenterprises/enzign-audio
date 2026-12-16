@@ -1624,6 +1624,10 @@ components:
         partCount: {$ref: "#/components/schemas/LibraryCount"}
         durationMs: {$ref: "#/components/schemas/LibraryDuration"}
         hasCover: {type: boolean}
+        author: {type: string, description: Tagged author or collection artist.}
+        narrator: {type: string, description: Narrator named in the spoken audio tags.}
+        series: {type: string}
+        seriesIndex: {type: number, format: double, description: Numeric series position including fractional entries.}
     LibraryTrack:
       type: object
       required: [id, title, durationMs, codec, hasCover, chapters, mediaUrl]

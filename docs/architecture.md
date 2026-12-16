@@ -476,6 +476,15 @@ opaque IDs that persist across rescans. Search matches word prefixes in
 NFC-normalized titles, artist names and collection titles. The API keeps
 filesystem paths and raw metadata private.
 
+The book list and detail API read credits from the first part's indexed
+tags. Author falls back to the collection artist. Narrator, Read By and
+Performer supply the narrator. Series names and positions accept series,
+series-part, series-index and MP4 movement tags. Series are grouped by
+name and author. Android's Stories tab loads the remaining pages for the
+Authors, Narrators and Series lists. Series positions sort numerically,
+including zero and fractional entries, with unnumbered books last.
+Books without a matching credit remain available under All.
+
 `POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
 a `Location` for status. Pass `?full=true` when starting a full scan. Status
 reports discovered candidates while the walk runs, catalog changes as each
