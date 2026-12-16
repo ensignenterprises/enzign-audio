@@ -2,30 +2,11 @@
 import Foundation
 import XCTest
 
-private struct FakeRedeemer: Redeeming {
-    var result: @Sendable (PairingCode) async throws -> PairingRecord
-
-    func redeem(_ code: PairingCode, deviceName _: String, now _: Date) async throws -> PairingRecord {
-        try await result(code)
-    }
-}
-
-@MainActor
-private final class Authentication: AdminAuthenticating {
-    var attempts = 0
-    var failure: PairingFailure?
-
-    func authenticate() async throws(PairingFailure) {
-        attempts += 1
-        if let failure { throw failure }
-    }
-}
-
 @MainActor
 final class PairingModelTests: XCTestCase {
     private let homeLink = "enzign-audio://pair?addr=https%3A%2F%2F192.168.1.20%3A8443&pin=\(testPin)&id=p1&code=c1"
 
-    private func model(
+    func model(
         store: MemoryStore = MemoryStore(),
         settings: MemoryKeyValues = MemoryKeyValues(),
         networking: FakeNetworking = FakeNetworking(),
@@ -188,10 +169,10 @@ final class PairingModelTests: XCTestCase {
         XCTAssertTrue(store.records.isEmpty)
     }
 
-    private nonisolated static let member = """
+    nonisolated static let member = """
         {"deviceId":"device","profile":{"id":"member","displayName":"Member","role":"member","createdAt":"2026-01-01T00:00:00Z"}}
         """
-    private nonisolated static let admin = """
+    nonisolated static let admin = """
         {"deviceId":"device","profile":{"id":"admin","displayName":"Admin","role":"admin","createdAt":"2026-01-01T00:00:00Z"}}
         """
 
@@ -250,13 +231,15 @@ final class PairingModelTests: XCTestCase {
         let id = try XCTUnwrap(pairing.activeID)
         let key = try XCTUnwrap(pairing.connection?.storageKey)
         XCTAssertEqual(store.records[id], record)
-        XCTAssertNil(store.legacy)
+        // The legacy item stays until a later launch confirms the saved index.
+        XCTAssertNotNil(store.legacy)
         XCTAssertEqual(PositionLog(store: settings, pairingKey: key).pending().map(\.positionMs), [32])
         XCTAssertEqual(settings.data(forKey: "setup-dismissed-" + key), Data([1]))
         let restored = model(store: store, settings: settings)
         restored.restore()
         XCTAssertEqual(restored.activeID, id)
         XCTAssertEqual(restored.entries, pairing.entries)
+        XCTAssertNil(store.legacy)
         try restored.remove(id)
         let empty = model(store: store, settings: settings)
         empty.restore()
@@ -355,6 +338,44 @@ final class PairingModelTests: XCTestCase {
         try await pairing.switchTo(pending)
         await waitUntil { networking.loopback.sent.count > count }
         try await pairing.switchTo(member)
+    }
+
+    func testCachedMemberPromotedToAdminStillNeedsScreenLock() async throws {
+        let store = MemoryStore()
+        store.legacy = try PairingRecord(lan: homeLAN())
+        let networking = FakeNetworking()
+        let promoted = LockedFlag()
+        networking.home.respond = { _ in (200, promoted.value ? Self.admin : Self.member) }
+        let auth = Authentication()
+        let pairing = model(store: store, networking: networking, auth: auth)
+        pairing.restore()
+        await waitUntil { pairing.activeEntry?.role == .member }
+        let cachedMember = try XCTUnwrap(pairing.activeID)
+        try await pairing.pair(homeLink, deviceName: "Synthetic")
+        promoted.value = true
+        auth.failure = .screenLockRequired
+        do {
+            try await pairing.switchTo(cachedMember)
+            XCTFail("expected the screen lock")
+        } catch {
+            XCTAssertEqual(error, .screenLockRequired)
+        }
+        XCTAssertNotEqual(pairing.activeID, cachedMember)
+        XCTAssertEqual(auth.attempts, 1)
+    }
+
+    func testMigrationRepeatsSafelyWhenTheIndexWasNotSaved() throws {
+        let store = MemoryStore()
+        let record = try PairingRecord(lan: homeLAN())
+        store.legacy = record
+        let first = model(store: store, settings: MemoryKeyValues())
+        first.restore()
+        // Defaults lost before they were flushed: the next launch migrates again into the same item.
+        let again = model(store: store, settings: MemoryKeyValues())
+        again.restore()
+        XCTAssertEqual(again.activeID, first.activeID)
+        XCTAssertEqual(store.records.count, 1)
+        XCTAssertEqual(again.connection?.record, record)
     }
 
     private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {

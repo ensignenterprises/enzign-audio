@@ -134,7 +134,8 @@ internal class PairingRepository(
                 publish(PairingState.Restoring)
                 val target = connect(id, record)
                 candidate = target
-                val profile = if (unlock != null && !unlocked) readProfile(target) else null
+                // An unreachable server can't confirm a member, so ask for the screen lock instead.
+                val profile = if (unlock != null && !unlocked) readOrNull(target) else null
                 val refreshed = if (profile == null) entry else entry.withProfile(profile)
                 if (unlock != null && !unlocked && profile?.role != ProfileRole.member) {
                     if (profile != null) updateProfile(entry, profile)
@@ -325,6 +326,14 @@ internal class PairingRepository(
 
     private inline fun <T> attempt(block: () -> T): Result<T> =
         runCatching(block).onFailure { if (it is CancellationException || it !is Exception) throw it }
+
+    // HTTP errors still reach the caller, so a 401 removes the revoked pairing.
+    private suspend fun readOrNull(connection: DeviceConnection): Profile? =
+        try {
+            readProfile(connection)
+        } catch (_: IOException) {
+            null
+        }
 
     private companion object {
         const val PENDING_TTL_MILLIS = 24 * 60 * 60 * 1000L

@@ -107,3 +107,22 @@ final class MemoryKeyValues: KeyValueStore, @unchecked Sendable {
 }
 
 struct NetworkDown: Error {}
+
+struct FakeRedeemer: Redeeming {
+    var result: @Sendable (PairingCode) async throws -> PairingRecord
+
+    func redeem(_ code: PairingCode, deviceName _: String, now _: Date) async throws -> PairingRecord {
+        try await result(code)
+    }
+}
+
+@MainActor
+final class Authentication: AdminAuthenticating {
+    var attempts = 0
+    var failure: PairingFailure?
+
+    func authenticate() async throws(PairingFailure) {
+        attempts += 1
+        if let failure { throw failure }
+    }
+}

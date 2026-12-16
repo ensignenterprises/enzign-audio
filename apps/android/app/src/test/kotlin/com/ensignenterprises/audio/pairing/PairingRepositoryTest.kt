@@ -204,6 +204,28 @@ class PairingRepositoryTest {
             }
         }
 
+    @Test
+    fun unreachableMemberAsksForScreenLockInsteadOfFailing() =
+        runBlocking {
+            SyntheticHttpsServer().use { server ->
+                val store = MemoryCredentials()
+                val record = PairingRecord(lan = server.record)
+                val entry = record.savedPairing().copy(role = ProfileRole.member)
+                store.write(entry.id, record)
+                store.writeIndex(PairingIndex(listOf(entry)))
+                val repository =
+                    PairingRepository(store, this, NoTunnels, readProfile = { throw java.io.IOException("offline") })
+                await(repository) { it is PairingState.Unpaired }
+                var prompts = 0
+                repository.switchTo(entry.id) {
+                    prompts++
+                    true
+                }
+                assertEquals(1, prompts)
+                assertEquals(entry.id, repository.saved.value.activeId)
+            }
+        }
+
     private suspend fun CoroutineScope.readyRepository(
         store: MemoryCredentials,
         stop: suspend (DeviceConnection) -> Unit = {},

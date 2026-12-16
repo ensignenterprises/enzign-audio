@@ -153,19 +153,37 @@ public final class PairingModel {
               let entry = entries.first(where: { $0.id == id }) else { return }
         busy = true
         defer { busy = false }
-        // Fail closed for a pending or offline pairing whose role is still unknown.
-        if entry.role != .member { try await authenticate.authenticate() }
-        guard entries.contains(where: { $0.id == id }) else { return }
         let record: PairingRecord
         do {
             guard let saved = try store.credentials.read(id: id) else { throw PairingFailure.storage }
             record = saved
+        } catch { throw .storage }
+        // A cached member role may be stale, so only the server's current answer skips
+        // the screen lock. Pending, offline or unknown pairings fail closed.
+        var verified: DeviceConnection?
+        if entry.role == .member, record.pending == nil {
+            let candidate = makeConnection(record, id: id)
+            if (try? await candidate.client.getMe().ok.body.json)?.profile.role == .member {
+                verified = candidate
+            } else {
+                candidate.close()
+            }
+        }
+        if verified == nil { try await authenticate.authenticate() }
+        guard entries.contains(where: { $0.id == id }) else {
+            verified?.close()
+            return
+        }
+        do {
             var updated = index
             updated.activeID = id
             try commit(updated)
-        } catch { throw .storage }
+        } catch {
+            verified?.close()
+            throw .storage
+        }
         disconnect()
-        adopt(record, id: id)
+        adopt(record, id: id, connection: verified)
     }
 
     public func remove(_ id: UUID) throws(PairingFailure) {
@@ -204,10 +222,14 @@ public final class PairingModel {
         index = updated
     }
 
-    private func adopt(_ record: PairingRecord, id: UUID) {
-        let connection = connect(record, id) { [weak self] in
+    private func makeConnection(_ record: PairingRecord, id: UUID) -> DeviceConnection {
+        connect(record, id) { [weak self] in
             Task { @MainActor in self?.lose(id, reason: .revoked) }
         }
+    }
+
+    private func adopt(_ record: PairingRecord, id: UUID, connection existing: DeviceConnection? = nil) {
+        let connection = existing ?? makeConnection(record, id: id)
         if let pending = record.pending {
             state = .awaitingApproval(connection, fingerprint: pending.fingerprint)
             approvalTask = Task { [weak self] in await self?.awaitApproval(connection, id: id, since: pending.since) }

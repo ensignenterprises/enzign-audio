@@ -47,7 +47,8 @@ struct SavedPairings {
         }
         let index = PairingIndex(entries: [saved], activeID: saved.id)
         try save(index)
-        try? credentials.clear(id: nil)
+        // Keep the legacy item until a later launch reads the index back: defaults
+        // flush lazily, while a Keychain delete is immediate.
         return index
     }
 
