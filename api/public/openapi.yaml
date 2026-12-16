@@ -347,6 +347,19 @@ paths:
               schema: {$ref: "#/components/schemas/LibrarySearchPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/prewarm/{trackId}:
+    post:
+      operationId: prewarmTrack
+      tags: [library]
+      summary: Request a cached AAC copy for the next ALAC or WMA track
+      description: |
+        Best effort. The server may skip the request when disabled, already
+        cached, busy or unsupported. Play normally even if preparation fails.
+      parameters:
+        - {in: path, name: trackId, required: true, schema: {type: string}}
+      responses:
+        "202": {description: Request received. No completion guarantee.}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
   /media/tracks/{trackId}:
     parameters:
       - name: trackId
@@ -379,7 +392,7 @@ paths:
         to the full response. With If-Range, a range requires a single matching
         strong ETag. HTTP dates and repeated If-Range fields select the full
         response. If-Match and If-None-Match apply to the original and accept
-        ETag lists across multiple field lines. Transcoded output starts at
+        ETag lists across multiple field lines. Completed cached AAC copies support the same ranges and validators as originals. Live transcoded output starts at
         the beginning and streams without a fixed length, validators or
         byte-range support. Omit Content-Length or set it to zero. A nonzero
         Content-Length or any Transfer-Encoding returns 400 and closes an
@@ -391,7 +404,7 @@ paths:
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
-          description: Full original file or a live transcode.
+          description: Full original, cached AAC or live transcode.
           headers:
             Accept-Ranges: {$ref: "#/components/headers/MediaAcceptRanges"}
             Content-Length: {$ref: "#/components/headers/MediaContentLength"}
@@ -405,7 +418,7 @@ paths:
             application/octet-stream:
               schema: {type: string, format: binary}
         "206":
-          description: The requested byte range of the original file.
+          description: The requested byte range of the original or cached AAC copy.
           headers:
             Accept-Ranges: {$ref: "#/components/headers/MediaAcceptRanges"}
             Content-Length: {$ref: "#/components/headers/MediaContentLength"}
@@ -1022,16 +1035,16 @@ paths:
 components:
   headers:
     MediaAcceptRanges:
-      description: bytes for the original, none for a live transcode.
+      description: bytes for originals and cached AAC, none for a live transcode.
       schema: {type: string}
     MediaContentLength:
-      description: Number of bytes in this response when serving the original.
+      description: Number of bytes in this response when serving the original or cached AAC.
       schema: {type: integer, format: int64}
     MediaContentRange:
       description: The included byte range, or bytes */size when the requested range lies outside the file.
       schema: {type: string}
     MediaETag:
-      description: Strong validator for the original file.
+      description: Strong validator for the original file or cached AAC representation.
       schema: {type: string}
     MediaLastModified:
       description: Modification time of the original file as an HTTP date.

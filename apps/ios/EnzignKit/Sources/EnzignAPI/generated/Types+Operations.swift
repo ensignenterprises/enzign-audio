@@ -3114,13 +3114,152 @@ public enum Operations {
             }
         }
     }
+    /// Request a cached AAC copy for the next ALAC or WMA track
+    ///
+    /// Best effort. The server may skip the request when disabled, already
+    /// cached, busy or unsupported. Play normally even if preparation fails.
+    ///
+    ///
+    /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
+    /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)`.
+    public enum PrewarmTrack {
+        public static let id: Swift.String = "prewarmTrack"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/library/prewarm/{trackId}/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/prewarm/{trackId}/POST/path/trackId`.
+                public var trackId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - trackId:
+                public init(trackId: Swift.String) {
+                    self.trackId = trackId
+                }
+            }
+            public var path: Operations.PrewarmTrack.Input.Path
+            /// - Remark: Generated from `#/paths/library/prewarm/{trackId}/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.PrewarmTrack.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.PrewarmTrack.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.PrewarmTrack.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.PrewarmTrack.Input.Path,
+                headers: Operations.PrewarmTrack.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Accepted: Sendable, Hashable {
+                /// Creates a new `Accepted`.
+                public init() {}
+            }
+            /// Request received. No completion guarantee.
+            ///
+            /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)/responses/202`.
+            ///
+            /// HTTP response code: `202 accepted`.
+            case accepted(Operations.PrewarmTrack.Output.Accepted)
+            /// Request received. No completion guarantee.
+            ///
+            /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)/responses/202`.
+            ///
+            /// HTTP response code: `202 accepted`.
+            public static var accepted: Self {
+                .accepted(.init())
+            }
+            /// The associated value of the enum case if `self` is `.accepted`.
+            ///
+            /// - Throws: An error if `self` is not `.accepted`.
+            /// - SeeAlso: `.accepted`.
+            public var accepted: Operations.PrewarmTrack.Output.Accepted {
+                get throws {
+                    switch self {
+                    case let .accepted(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "accepted",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// The LAN HTTPS request did not provide a valid device credential.
+            ///
+            /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.LANUnauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Components.Responses.LANUnauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case applicationProblemJson
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/problem+json":
+                    self = .applicationProblemJson
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .applicationProblemJson:
+                    return "application/problem+json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .applicationProblemJson
+                ]
+            }
+        }
+    }
     /// Stream the selected audio representation
     ///
     /// The original supports one byte range. A multi-range request falls back
     /// to the full response. With If-Range, a range requires a single matching
     /// strong ETag. HTTP dates and repeated If-Range fields select the full
     /// response. If-Match and If-None-Match apply to the original and accept
-    /// ETag lists across multiple field lines. Transcoded output starts at
+    /// ETag lists across multiple field lines. Completed cached AAC copies support the same ranges and validators as originals. Live transcoded output starts at
     /// the beginning and streams without a fixed length, validators or
     /// byte-range support. Omit Content-Length or set it to zero. A nonzero
     /// Content-Length or any Transfer-Encoding returns 400 and closes an
@@ -3241,15 +3380,15 @@ public enum Operations {
             public struct Ok: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/200/headers`.
                 public struct Headers: Sendable, Hashable {
-                    /// bytes for the original, none for a live transcode.
+                    /// bytes for originals and cached AAC, none for a live transcode.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/200/headers/Accept-Ranges`.
                     public var acceptRanges: Components.Headers.MediaAcceptRanges?
-                    /// Number of bytes in this response when serving the original.
+                    /// Number of bytes in this response when serving the original or cached AAC.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/200/headers/Content-Length`.
                     public var contentLength: Components.Headers.MediaContentLength?
-                    /// Strong validator for the original file.
+                    /// Strong validator for the original file or cached AAC representation.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/200/headers/ETag`.
                     public var eTag: Components.Headers.MediaETag?
@@ -3260,9 +3399,9 @@ public enum Operations {
                     /// Creates a new `Headers`.
                     ///
                     /// - Parameters:
-                    ///   - acceptRanges: bytes for the original, none for a live transcode.
-                    ///   - contentLength: Number of bytes in this response when serving the original.
-                    ///   - eTag: Strong validator for the original file.
+                    ///   - acceptRanges: bytes for originals and cached AAC, none for a live transcode.
+                    ///   - contentLength: Number of bytes in this response when serving the original or cached AAC.
+                    ///   - eTag: Strong validator for the original file or cached AAC representation.
                     ///   - lastModified: Modification time of the original file as an HTTP date.
                     public init(
                         acceptRanges: Components.Headers.MediaAcceptRanges? = nil,
@@ -3353,7 +3492,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Full original file or a live transcode.
+            /// Full original, cached AAC or live transcode.
             ///
             /// - Remark: Generated from `#/paths//media/tracks/{trackId}/get(getTrackMedia)/responses/200`.
             ///
@@ -3379,11 +3518,11 @@ public enum Operations {
             public struct PartialContent: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/206/headers`.
                 public struct Headers: Sendable, Hashable {
-                    /// bytes for the original, none for a live transcode.
+                    /// bytes for originals and cached AAC, none for a live transcode.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/206/headers/Accept-Ranges`.
                     public var acceptRanges: Components.Headers.MediaAcceptRanges?
-                    /// Number of bytes in this response when serving the original.
+                    /// Number of bytes in this response when serving the original or cached AAC.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/206/headers/Content-Length`.
                     public var contentLength: Components.Headers.MediaContentLength?
@@ -3391,7 +3530,7 @@ public enum Operations {
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/206/headers/Content-Range`.
                     public var contentRange: Components.Headers.MediaContentRange?
-                    /// Strong validator for the original file.
+                    /// Strong validator for the original file or cached AAC representation.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/responses/206/headers/ETag`.
                     public var eTag: Components.Headers.MediaETag?
@@ -3402,10 +3541,10 @@ public enum Operations {
                     /// Creates a new `Headers`.
                     ///
                     /// - Parameters:
-                    ///   - acceptRanges: bytes for the original, none for a live transcode.
-                    ///   - contentLength: Number of bytes in this response when serving the original.
+                    ///   - acceptRanges: bytes for originals and cached AAC, none for a live transcode.
+                    ///   - contentLength: Number of bytes in this response when serving the original or cached AAC.
                     ///   - contentRange: The included byte range, or bytes */size when the requested range lies outside the file.
-                    ///   - eTag: Strong validator for the original file.
+                    ///   - eTag: Strong validator for the original file or cached AAC representation.
                     ///   - lastModified: Modification time of the original file as an HTTP date.
                     public init(
                         acceptRanges: Components.Headers.MediaAcceptRanges? = nil,
@@ -3498,7 +3637,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// The requested byte range of the original file.
+            /// The requested byte range of the original or cached AAC copy.
             ///
             /// - Remark: Generated from `#/paths//media/tracks/{trackId}/get(getTrackMedia)/responses/206`.
             ///
@@ -3994,15 +4133,15 @@ public enum Operations {
             public struct Ok: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/responses/200/headers`.
                 public struct Headers: Sendable, Hashable {
-                    /// bytes for the original, none for a live transcode.
+                    /// bytes for originals and cached AAC, none for a live transcode.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/responses/200/headers/Accept-Ranges`.
                     public var acceptRanges: Components.Headers.MediaAcceptRanges?
-                    /// Number of bytes in this response when serving the original.
+                    /// Number of bytes in this response when serving the original or cached AAC.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/responses/200/headers/Content-Length`.
                     public var contentLength: Components.Headers.MediaContentLength?
-                    /// Strong validator for the original file.
+                    /// Strong validator for the original file or cached AAC representation.
                     ///
                     /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/responses/200/headers/ETag`.
                     public var eTag: Components.Headers.MediaETag?
@@ -4013,9 +4152,9 @@ public enum Operations {
                     /// Creates a new `Headers`.
                     ///
                     /// - Parameters:
-                    ///   - acceptRanges: bytes for the original, none for a live transcode.
-                    ///   - contentLength: Number of bytes in this response when serving the original.
-                    ///   - eTag: Strong validator for the original file.
+                    ///   - acceptRanges: bytes for originals and cached AAC, none for a live transcode.
+                    ///   - contentLength: Number of bytes in this response when serving the original or cached AAC.
+                    ///   - eTag: Strong validator for the original file or cached AAC representation.
                     ///   - lastModified: Modification time of the original file as an HTTP date.
                     public init(
                         acceptRanges: Components.Headers.MediaAcceptRanges? = nil,

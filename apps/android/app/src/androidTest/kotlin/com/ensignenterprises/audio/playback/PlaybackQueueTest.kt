@@ -27,6 +27,26 @@ class PlaybackQueueTest {
     private val server = PairedOrigin
 
     @Test
+    fun requestsAacAndPreparesOnlyTheNextUnsupportedTrack() =
+        withPlayer { player ->
+            val tracks = listOf("mp3", "alac", "wmav2", "flac").map { track(it, it).copy(codec = it) }
+            player.playTracks(tracks, 0, server)
+            assertEquals(
+                listOf(null, "mp4:aac", "mp4:aac", null),
+                player.items.map { it.requestMetadata.mediaUri?.getQueryParameter("formats") },
+            )
+            val requests = mutableListOf<String>()
+            val listener = NextTrackHint { requests.add(it) }
+            listener.update(player)
+            listener.update(player)
+            player.seekTo(1, 0)
+            listener.update(player)
+            player.seekTo(2, 0)
+            listener.update(player)
+            assertEquals(listOf("alac", "wmav2"), requests)
+        }
+
+    @Test
     fun bookResumesAtPartOffsetAndKeepsChaptersAfterMediaSessionSerialization() =
         withPlayer { player ->
             val first =

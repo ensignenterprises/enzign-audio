@@ -121,9 +121,22 @@ private fun LibraryTrack.queueItem(
         ).setRequestMetadata(
             MediaItem.RequestMetadata
                 .Builder()
-                .setMediaUri(Uri.parse(server.mediaUrl(mediaUrl).toString()))
+                .setMediaUri(playbackUri(server))
                 .build(),
         ).build()
+
+private fun LibraryTrack.playbackUri(server: PairedOrigin): Uri {
+    val original = server.mediaUrl(mediaUrl)
+    val selected =
+        if (codec == "alac" || codec.startsWith("wma")) {
+            original.newBuilder().setQueryParameter("formats", AAC_FORMAT).build()
+        } else {
+            original
+        }
+    return Uri.parse(selected.toString())
+}
+
+internal const val AAC_FORMAT = "mp4:aac"
 
 // Keep one item per file so Android's media session can retain the file-relative resume point.
 private fun LibraryTrack.chapterExtras(bookId: String): Bundle {

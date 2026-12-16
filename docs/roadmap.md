@@ -17,6 +17,8 @@ usable.
 - [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
 - [x] Library folders chosen from the apps: owner-only folder browser, app-added roots alongside start-up roots
 - [x] Media: Range/ETag streaming endpoint; transcode only when needed
+- [x] Bounded server AAC cache and Android next-track preparation for ALAC and WMA
+- [ ] iOS and desktop next-track preparation where a codec needs conversion
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
 

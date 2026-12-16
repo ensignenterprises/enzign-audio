@@ -196,6 +196,20 @@ interface LibraryApi {
     suspend fun listLibraryRoots(): LibraryRootList
 
     /**
+     * POST library/prewarm/{trackId}
+     * Request a cached AAC copy for the next ALAC or WMA track
+     * Best effort. The server may skip the request when disabled, already cached, busy or unsupported. Play normally even if preparation fails.
+     * Responses:
+     *  - 202: Request received. No completion guarantee.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *
+     * @param trackId
+     * @return [Unit]
+     */
+    @POST("library/prewarm/{trackId}")
+    suspend fun prewarmTrack(@Path("trackId") trackId: kotlin.String)
+
+    /**
      * DELETE library/roots/{rootId}
      * Remove a library folder
      * Requires an admin. Removes a folder added from an app and its catalog entries. Files on disk are untouched. Managed folders return 409.

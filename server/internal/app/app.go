@@ -52,6 +52,7 @@ type App struct {
 	// LAN authenticates devices and serves the pairing exchange. Serve it with TLSConfig.
 	LAN       http.Handler
 	TLSConfig *tls.Config
+	media     *media.Service
 	library   *library.Service
 	remote    *remote.Service
 }
@@ -59,7 +60,7 @@ type App struct {
 // Close stops remote access and background work, waiting up to the caller's
 // deadline.
 func (a *App) Close(ctx context.Context) error {
-	return errors.Join(a.remote.Close(ctx), a.library.Close(ctx))
+	return errors.Join(a.media.Close(ctx), a.remote.Close(ctx), a.library.Close(ctx))
 }
 
 // New builds the server's HTTP handler and starts background feature jobs.
@@ -89,9 +90,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	}
 
 	trackURL := func(id string) string { return media.TrackURL(APIBase, id) }
+	streaming := media.New(libraryTracks{catalog}, cfg.FFmpeg)
+	streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		Handlers:          system.NewHandlers(sys),
-		StreamingHandlers: media.NewHandlers(media.New(libraryTracks{catalog}, cfg.FFmpeg)),
+		StreamingHandlers: media.NewHandlers(streaming),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL, cfg.FFmpeg),
 		ListeningHandlers: progress.NewHandlers(progress.New(database, progressItems{catalog}), trackURL),
 		PlaylistHandlers:  playlists.NewHandlers(playlists.New(database, playlistTracks{catalog}), trackURL),
@@ -111,7 +114,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	})
 	handler := httpx.LogRequests(log, httpx.LimitRequestBodies(httpx.ProblemOnUnmatched(mux)))
 	if err := devices.Serve(ctx, handler); err != nil {
-		return nil, errors.Join(err, catalog.Close(ctx))
+		return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))
 	}
-	return &App{Handler: handler, LAN: devices.LANHandler(handler), TLSConfig: tlsConfig, library: catalog, remote: devices}, nil
+	return &App{Handler: handler, LAN: devices.LANHandler(handler), TLSConfig: tlsConfig, library: catalog, remote: devices, media: streaming}, nil
 }
