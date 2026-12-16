@@ -21,7 +21,8 @@ import retrofit2.HttpException
 import javax.net.ssl.SSLException
 
 @Composable
-internal fun PairScreen(repository: PairingRepository, reason: LostConnection?) {
+internal fun PairScreen(repository: PairingRepository, reason: LostConnection?, onBack: (() -> Unit)? = null) {
+    val saved by repository.saved.collectAsState()
     var link by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember(reason) { mutableStateOf(when (reason) {
@@ -32,7 +33,7 @@ internal fun PairScreen(repository: PairingRepository, reason: LostConnection?) 
     }) }
     val scope = rememberCoroutineScope()
     fun submit() {
-        if (busy || link.isBlank() || reason == LostConnection.STORAGE) return
+        if (busy || link.isBlank() || (reason == LostConnection.STORAGE && saved.records.isEmpty())) return
         busy = true
         error = null
         scope.launch {
@@ -40,6 +41,8 @@ internal fun PairScreen(repository: PairingRepository, reason: LostConnection?) 
                 repository.pair(link.trim(), "Enzign Audio Desktop")
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: PairingLimitReached) {
+                error = "This device already has eight saved profiles."
             } catch (_: IllegalArgumentException) {
                 error = "Paste the complete home link starting with enzign-audio://pair."
             } catch (_: SSLException) {
@@ -58,8 +61,11 @@ internal fun PairScreen(repository: PairingRepository, reason: LostConnection?) 
         Column(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Wordmark()
             Spacer(Modifier.height(8.dp))
-            Text("Connect to your library", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            if (reason == LostConnection.STORAGE) {
+            Text(if (onBack == null) "Connect to your library" else "Add profile", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            if (onBack == null && saved.records.isNotEmpty()) {
+                DesktopProfilePicker(repository, inline = true)
+            }
+            if (reason == LostConnection.STORAGE && saved.records.isEmpty()) {
                 Text(requireNotNull(error), color = MaterialTheme.colorScheme.error)
                 Button(enabled = !busy, onClick = {
                     busy = true
@@ -93,6 +99,7 @@ internal fun PairScreen(repository: PairingRepository, reason: LostConnection?) 
             Button(onClick = ::submit, enabled = !busy && link.isNotBlank()) {
                 Text(if (busy) "Connecting…" else "Connect")
             }
+            onBack?.let { TextButton(onClick = it, enabled = !busy) { Text("Back") } }
         }
     }
 }

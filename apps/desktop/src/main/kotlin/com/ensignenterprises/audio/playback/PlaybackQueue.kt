@@ -5,6 +5,7 @@ import com.ensignenterprises.audio.connection.DeviceConnection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.Closeable
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -95,6 +96,12 @@ internal class PlaybackQueue(private val connection: DeviceConnection) : Closeab
     private fun release() {
         engine?.close()
         engine = null
+    }
+
+    fun closeFor(previous: DeviceConnection) {
+        if (connection !== previous) return
+        close()
+        if (!worker.awaitTermination(10, TimeUnit.SECONDS)) throw IOException("Playback could not stop")
     }
 
     @Synchronized

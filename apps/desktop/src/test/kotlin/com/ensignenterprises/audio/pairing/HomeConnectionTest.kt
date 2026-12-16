@@ -34,17 +34,8 @@ class HomeConnectionTest {
 
     @Test
     fun forgetUnreadableRecordCanRetryAndCannotClearANewPairing() = runBlocking {
-        val store = object : CredentialStore {
-            var locked = true
-            var saved: PairingRecord? = null
-            override fun read(): PairingRecord? = error("Corrupt record")
-            override fun write(record: PairingRecord) { saved = record }
-            override fun clear() {
-                check(!locked)
-                saved = null
-            }
-        }
-        val repository = PairingRepository(store, this, HomeOnlyTunnels)
+        val store = TestCredentials().apply { locked = true }
+        val repository = PairingRepository(store, this, HomeOnlyTunnels, readProfile = { null })
         val unavailable = PairingState.Unpaired(LostConnection.STORAGE)
         withTimeout(5000) { repository.state.first { it == unavailable } }
         assertTrue(runCatching { repository.forgetUnreadable() }.isFailure)
@@ -62,14 +53,9 @@ class HomeConnectionTest {
 
     @Test
     fun pastedLinkMustMatchThePinAndRevocationForgetsTheSavedDevice() = runBlocking {
-        val store = object : CredentialStore {
-            var saved: PairingRecord? = null
-            override fun read() = saved
-            override fun write(record: PairingRecord) { saved = record }
-            override fun clear() { saved = null }
-        }
+        val store = TestCredentials()
         SyntheticHttpsServer().use { server ->
-            val repository = PairingRepository(store, this, HomeOnlyTunnels)
+            val repository = PairingRepository(store, this, HomeOnlyTunnels, readProfile = { null })
             withTimeout(5000) { repository.state.first { it is PairingState.Unpaired } }
             val rejected = runCatching { repository.pair(server.qr(server.credential), "Desktop") }
             assertTrue(rejected.exceptionOrNull() is SSLException)
@@ -77,7 +63,7 @@ class HomeConnectionTest {
             server.enqueuePairingResponse()
             repository.pair(server.qr(), "Desktop")
             assertEquals(PairingRecord(lan = server.record), store.saved)
-            val restored = PairingRepository(store, this, HomeOnlyTunnels)
+            val restored = PairingRepository(store, this, HomeOnlyTunnels, readProfile = { null })
             withTimeout(5000) { restored.state.first { it is PairingState.Connected } }
             server.enqueue(MockResponse().setResponseCode(401))
             val result = runCatching { restored.connection!!.library.listLibraryBooks() }
@@ -89,17 +75,35 @@ class HomeConnectionTest {
 
     @Test
     fun tailcatInviteIsRefusedWithoutSavingAnything() = runBlocking {
-        val store = object : CredentialStore {
-            var saved: PairingRecord? = null
-            override fun read() = saved
-            override fun write(record: PairingRecord) { saved = record }
-            override fun clear() { saved = null }
-        }
-        val repository = PairingRepository(store, this, HomeOnlyTunnels)
+        val store = TestCredentials()
+        val repository = PairingRepository(store, this, HomeOnlyTunnels, readProfile = { null })
         withTimeout(5000) { repository.state.first { it is PairingState.Unpaired } }
         val refused = runCatching { repository.pair("enzign-audio://pair?addr=tcPAIRING&code=SYNTHETIC", "Desktop") }
         assertTrue(refused.exceptionOrNull() is IllegalArgumentException)
         assertEquals(PairingState.Unpaired(), repository.state.value)
         assertNull(store.saved)
     }
+}
+
+
+private class TestCredentials : CredentialStore {
+    var locked = false
+    private val records = mutableMapOf<String, PairingRecord>()
+    private var index: PairingIndex? = null
+    val saved get() = index?.activeId?.let(records::get)
+
+    override fun read(id: String): PairingRecord? {
+        check(!locked)
+        return records[id]
+    }
+
+    override fun write(id: String, record: PairingRecord) { records[id] = record }
+
+    override fun clear(id: String) {
+        check(!locked)
+        records.remove(id)
+    }
+
+    override fun readIndex() = index
+    override fun writeIndex(index: PairingIndex) { this.index = index }
 }

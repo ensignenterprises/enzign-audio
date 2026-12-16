@@ -164,6 +164,19 @@ class ProgressSyncTest {
     }
 
     @Test
+    fun authorizationFailuresLeaveProgressQueued() {
+        val preferences = MemoryPreferences(mapOf(PART_PREFIX + "book" to "part", UPDATED_PREFIX + "book" to 5L))
+        val api = FakeApi()
+        for (status in listOf(401, 403)) {
+            api.failure = HttpException(Response.error<Unit>(status, "".toResponseBody()))
+            runBlocking { ProgressUploader(api, preferences).flush() }
+        }
+        api.failure = null
+        runBlocking { ProgressUploader(api, preferences).flush() }
+        assertEquals("book", api.saved.single().first)
+    }
+
+    @Test
     fun dropsPositionsTheServerRejectsAndSurvivesBadResponses() {
         val preferences = MemoryPreferences(mapOf(PART_PREFIX + "gone" to "part", UPDATED_PREFIX + "gone" to 5L))
         val api = FakeApi()

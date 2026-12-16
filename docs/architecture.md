@@ -293,7 +293,12 @@ and the reasons in [decisions/](decisions/).
   ktlint, detekt and unit tests, then builds the release bundle and device
   tests. Contract, fixture and app changes run these checks in CI.
   `mise run check` includes them when an Android SDK is configured.
-  `mise run android:apk` builds the debug-signed APK.
+  `mise run android:apk` builds the debug-signed APK. The profile row in More
+  opens a picker. Tap a member to switch, unlock the device to switch to an
+  admin, or long-press a profile to remove it from the app. Admins open
+  Household from More to manage profiles and devices. Invites display a QR
+  code on a screen that blocks screenshots and hand the link to the system
+  share sheet only when tapped.
 - Release builds sign when `ANDROID_KEYSTORE_PATH`,
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
   are all set, build unsigned when none are, and fail when only some are.
@@ -320,13 +325,17 @@ and the reasons in [decisions/](decisions/).
 
 `apps/desktop` is a Compose Desktop JVM app. It and Android compile the
 same generated Retrofit client and device connection from Android's source
-tree, plus the pairing repository, link parser and pinned OkHttp transport
-from `shared/kotlin`. Desktop takes the printed home link. The self-signed LAN
-certificate uses Enzign Audio as its issuer so Java can parse it. The
-IP address and public-key pin remain the identity checks. Windows encrypts the record
-with user DPAPI under LocalAppData. Linux uses Secret Service through
-`secret-tool` from PATH with a fallback to `/usr/bin`. Users can discard an
-unreadable saved connection before pairing again. On a 401 the repository forgets the device and drops playback.
+tree, plus the pairing repository, link parser and Household UI in
+`shared/kotlin`. Desktop redeems home links over pinned HTTPS. The
+self-signed LAN certificate uses Enzign Audio as its issuer so Java can
+parse it. The IP address and public-key pin remain the identity checks.
+More opens the profile picker and, for admins, Household. Users switch
+with one click and remove a saved profile from its context menu. Admins
+can create home or away invites and copy their link from the invite screen.
+Windows stores one DPAPI file per pairing under LocalAppData. Linux stores
+each pairing in Secret Service under its own account key, via `secret-tool`
+from PATH with a fallback to `/usr/bin`. The old home pairing moves into
+the new store on first launch.
 
 Albums and books are paged. Selecting a track or part starts its collection
 there. A single worker serializes playback, polls time and advances at EOF.
@@ -882,18 +891,33 @@ Device names and pairing secrets are omitted from request logs.
 Android checks the certificate's public-key pin and IP address in the TLS
 handshake before sending the QR code. For a tailcat link it creates a
 device key, starts the bridge to the pairing address, redeems the code and
-closes that bridge. It saves the home connection, the main tailcat address
-and the device key as one record, encrypted with an Android Keystore key in
-the app's private directory excluded from backup; records saved by earlier
-versions still load. The app restores the record on launch. While the
-device is pending it shows the fingerprint and checks the server's health
-until it is approved, every five seconds at first and backing off to once a
-minute. A dismissed or expired device gets no answer through the tunnel, so
-24 hours after redemption the app removes the pairing and asks for a new
-invite. A 401 from the paired server
-clears the record and playback session and returns to the welcome page.
-Android 17 and newer ask for local-network access when the user starts pairing
-or resumes using a paired server.
+closes that bridge. It saves the home connection, main tailcat address and
+device key as one record encrypted with an Android Keystore key in the
+app's private directory excluded from backup.
+
+Android and desktop save up to eight separate pairings. An index records
+which one is active and caches the profile name and role from `/me` and a
+server label. Older installs keep their existing pairing and its local
+data. Adding a profile keeps the current pairing active until redemption
+succeeds. Switching stops playback, closes the old connection and bridge,
+and opens the selected pairing. Android follows the pairing's local
+favorites, recents, book positions and setup choices. Book progress still
+waiting to upload is sent when its pairing next becomes active. Local
+reader books and streaming sign-ins belong to the device.
+
+Only the active pending pairing shows its fingerprint and checks for
+approval, every five seconds at first and backing off to once a minute.
+A dismissed or expired device gets no answer through the tunnel. The app
+drops a pending pairing after 24 hours and drops a pairing when its server
+returns 401. Other saved profiles are available from the pairing screen.
+Removing a saved profile in the picker leaves its server device intact.
+Admins can approve or dismiss waiting devices and revoke access in
+Household. That screen matches waiting devices by fingerprint. Home-only
+invites last five minutes. When remote access is enabled, home-and-away
+invites can also last one hour or one day. The invite stays in memory while
+its screen is open and is never logged. Android 17 and newer ask for
+local-network access when the user starts pairing or resumes using a
+paired server.
 
 Library and media requests address `https://paired-server.invalid`, and
 the app's HTTP client sends each one home or away. With both routes, it
