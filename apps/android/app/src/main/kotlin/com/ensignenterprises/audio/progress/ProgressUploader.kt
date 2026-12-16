@@ -7,6 +7,8 @@ import com.ensignenterprises.audio.api.models.ProgressUpdate
 import com.squareup.moshi.JsonDataException
 import retrofit2.HttpException
 import java.io.IOException
+import java.net.HttpURLConnection.HTTP_FORBIDDEN
+import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -38,7 +40,7 @@ internal class ProgressUploader(
             api.saveProgress(ProgressKind.book, position.bookId, position.update())
             true
         } catch (error: HttpException) {
-            error.code() in CLIENT_ERRORS
+            error.code() in CLIENT_ERRORS && error.code() != HTTP_UNAUTHORIZED && error.code() != HTTP_FORBIDDEN
         } catch (_: IOException) {
             false
         } catch (_: JsonDataException) {
