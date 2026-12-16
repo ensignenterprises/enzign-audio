@@ -134,7 +134,10 @@ Before the switch:
 After the switch:
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
-- [ ] Server-backed ebooks, EPUB reading, narration and pronunciation overrides
+- [x] Shared server folder for TXT, EPUB and PDF files with paged listing and downloads
+- [ ] Native Android, iOS and desktop readers for shared files, with per-profile progress, highlights and notes
+- [ ] Ebook uploads and import from the Local Audio archive
+- [ ] Narration, read-along and pronunciation overrides
 - [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards
 
 ## M6: Bridges

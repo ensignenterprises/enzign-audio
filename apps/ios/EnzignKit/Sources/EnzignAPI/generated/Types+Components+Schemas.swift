@@ -10,6 +10,72 @@ public import Foundation
 extension Components {
     /// Types generated from the `#/components/schemas` section of the OpenAPI document.
     public enum Schemas {
+        /// - Remark: Generated from `#/components/schemas/Ebook`.
+        public struct Ebook: Codable, Hashable, Sendable {
+            /// Refresh the shelf after moving or changing a file.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Ebook/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Ebook/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Ebook/format`.
+            @frozen public enum FormatPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case txt = "txt"
+                case epub = "epub"
+                case pdf = "pdf"
+            }
+            /// - Remark: Generated from `#/components/schemas/Ebook/format`.
+            public var format: Components.Schemas.Ebook.FormatPayload
+            /// - Remark: Generated from `#/components/schemas/Ebook/sizeBytes`.
+            public var sizeBytes: Swift.Int64
+            /// Creates a new `Ebook`.
+            ///
+            /// - Parameters:
+            ///   - id: Refresh the shelf after moving or changing a file.
+            ///   - title:
+            ///   - format:
+            ///   - sizeBytes:
+            public init(
+                id: Swift.String,
+                title: Swift.String,
+                format: Components.Schemas.Ebook.FormatPayload,
+                sizeBytes: Swift.Int64
+            ) {
+                self.id = id
+                self.title = title
+                self.format = format
+                self.sizeBytes = sizeBytes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case title
+                case format
+                case sizeBytes
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EbookPage`.
+        public struct EbookPage: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EbookPage/items`.
+            public var items: [Components.Schemas.Ebook]
+            /// - Remark: Generated from `#/components/schemas/EbookPage/nextOffset`.
+            public var nextOffset: Swift.Int?
+            /// Creates a new `EbookPage`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - nextOffset:
+            public init(
+                items: [Components.Schemas.Ebook],
+                nextOffset: Swift.Int? = nil
+            ) {
+                self.items = items
+                self.nextOffset = nextOffset
+            }
+            public enum CodingKeys: String, CodingKey {
+                case items
+                case nextOffset
+            }
+        }
         /// Name shown to admins, 1 to 64 characters after trimming, without control characters.
         ///
         /// - Remark: Generated from `#/components/schemas/DeviceName`.

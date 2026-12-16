@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
+
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/audioproc"
 )
 
@@ -50,7 +52,7 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 	}()
 	copyOut := s.cache.capture(key)
 	defer copyOut.finish(false)
-	output := &transcodeOutput{copyOut: copyOut, stream: newStreamWriter(w, s.writeTimeout), source: source.File, ctx: ctx, cancel: cancel}
+	output := &transcodeOutput{copyOut: copyOut, stream: httpx.NewStreamWriter(w, s.writeTimeout), source: source.File, ctx: ctx, cancel: cancel}
 	output.progress.Store(time.Now().UnixNano())
 	// Cancel FFmpeg if it stops producing output or the client stalls.
 	go watchTranscodeProgress(ctx, output, s.writeTimeout, cancel)
@@ -109,7 +111,7 @@ func transcodeCommand(ctx context.Context, binary string, file *os.File, audioSt
 // and flushes each write. HTTP/1.1 uses chunking and HTTP/2 uses data frames.
 type transcodeOutput struct {
 	copyOut  *liveCopy
-	stream   streamWriter
+	stream   httpx.StreamWriter
 	source   VerifiedFile
 	ctx      context.Context
 	cancel   context.CancelCauseFunc
@@ -144,11 +146,11 @@ func (o *transcodeOutput) Write(p []byte) (int, error) {
 		return 0, ErrChanged
 	}
 	if !o.started {
-		o.stream.writer.Header().Set("Content-Type", transcodeType)
-		o.stream.writer.Header().Set("Accept-Ranges", "none")
+		o.stream.Header().Set("Content-Type", transcodeType)
+		o.stream.Header().Set("Accept-Ranges", "none")
 		o.started = true
 	}
-	n, err := o.stream.writeContext(o.ctx, p, true)
+	n, err := o.stream.WriteContext(o.ctx, p, true)
 	if err == nil {
 		o.copyOut.offer(p[:n])
 		o.progress.Store(time.Now().UnixNano())

@@ -596,6 +596,23 @@ with a browser of folders on the server, which can be skipped once per
 pairing. More › Library folders adds and removes folders and starts a scan.
 Member profiles see neither.
 
+Owners can share a dedicated folder with every paired profile by setting
+`-ebook-dir` or `ENZIGN_AUDIO_EBOOK_DIR` to an absolute directory path.
+Sharing is disabled by default. Use a folder containing only books the
+whole household can read. The server exposes original files, including
+any embedded metadata, and derives display titles from filenames.
+
+`GET /api/v1/ebooks` lists nonempty TXT, EPUB and PDF files directly in
+that folder. It skips dotfiles, symbolic links and subfolders. Each request
+reads the folder again. Pages sort by title and contain at most 100 items.
+The ID depends on the filename, size and modification time. Refresh the
+list after changing files. `GET /api/v1/ebooks/{ebookId}/content` opens the
+selected file under the folder handle and streams its bytes as an attachment.
+The server does not parse or execute book content. As with audio, it aborts
+stalled writes after 30 seconds and interrupts transfers on revocation.
+A short read aborts the response. The generated Android client streams
+the download so a large book need not fit in memory.
+
 Stories also opens a local text reader. Android's local document picker copies
 UTF-8 plain text into a private SQLite database excluded from backups. The app
 accepts up to 100 books of at most 1 MiB each. The shelf, chapter positions

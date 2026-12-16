@@ -26,6 +26,8 @@ type Config struct {
 	LANAdvertise netip.Addr
 	// DataDir holds the database and other server state.
 	DataDir string
+	// EbookDir is an optional flat folder shared with paired readers.
+	EbookDir string
 	// LogLevel is the minimum level logged.
 	LogLevel slog.Level
 	// FFprobe is the executable name or path used to inspect audio files.
@@ -125,10 +127,12 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		}
 		c.TranscodeCacheMiB = n
 	}
+	c.EbookDir = getenv(envPrefix + "EBOOK_DIR")
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTPS listen address (IP:port)")
 	fs.StringVar(&advertise, "lan-advertise", advertise, "IP to advertise for LAN pairing (required for wildcard binds)")
+	fs.StringVar(&c.EbookDir, "ebook-dir", c.EbookDir, "shared folder of TXT, EPUB and PDF files (disabled by default)")
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
 	fs.StringVar(&c.FFprobe, "ffprobe", c.FFprobe, "FFprobe executable name or path")
@@ -225,6 +229,9 @@ func (c *Config) validate(advertise string) error {
 	}
 	if err := c.setLANAdvertise(bind.Unmap(), advertise); err != nil {
 		return err
+	}
+	if c.EbookDir != "" && !filepath.IsAbs(c.EbookDir) {
+		return errors.New("config: ebook folder must be absolute")
 	}
 	if strings.TrimSpace(c.DataDir) == "" {
 		return errors.New("config: data dir must not be empty")

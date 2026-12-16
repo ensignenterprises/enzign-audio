@@ -249,3 +249,17 @@ func TestCacheBudget(t *testing.T) {
 		t.Fatal("cannot disable cache")
 	}
 }
+
+func TestEbookFolderIsExplicit(t *testing.T) {
+	if Defaults().EbookDir != "" {
+		t.Fatal("enabled by default")
+	}
+	if _, err := Load([]string{"-ebook-dir=."}, env(nil)); err == nil {
+		t.Fatal("accepted relative folder")
+	}
+	dir := t.TempDir()
+	cfg, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_EBOOK_DIR": dir}))
+	if err != nil || cfg.EbookDir != dir {
+		t.Fatal("missing ebook folder")
+	}
+}

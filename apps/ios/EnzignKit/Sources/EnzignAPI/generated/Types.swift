@@ -49,6 +49,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/duplicates`.
     /// - Remark: Generated from `#/paths//library/duplicates/get(listDuplicateCandidates)`.
     func listDuplicateCandidates(_ input: Operations.ListDuplicateCandidates.Input) async throws -> Operations.ListDuplicateCandidates.Output
+    /// Browse shared TXT, EPUB and PDF files by title
+    ///
+    /// Lists regular files directly inside the configured ebook folder.
+    /// The title comes from the filename without its extension. A disabled
+    /// shelf returns an empty page. Refresh the list if the folder changes.
+    ///
+    ///
+    /// - Remark: HTTP `GET /ebooks`.
+    /// - Remark: Generated from `#/paths//ebooks/get(listEbooks)`.
+    func listEbooks(_ input: Operations.ListEbooks.Input) async throws -> Operations.ListEbooks.Output
+    /// Download a shared ebook by its opaque version ID
+    ///
+    /// - Remark: HTTP `GET /ebooks/{ebookId}/content`.
+    /// - Remark: Generated from `#/paths//ebooks/{ebookId}/content/get(getEbookContent)`.
+    func getEbookContent(_ input: Operations.GetEbookContent.Input) async throws -> Operations.GetEbookContent.Output
     /// List library folders
     ///
     /// Requires an admin. Lists folders from the server's start-up settings
@@ -473,6 +488,37 @@ extension APIProtocol {
     ) async throws -> Operations.ListDuplicateCandidates.Output {
         try await listDuplicateCandidates(Operations.ListDuplicateCandidates.Input(
             query: query,
+            headers: headers
+        ))
+    }
+    /// Browse shared TXT, EPUB and PDF files by title
+    ///
+    /// Lists regular files directly inside the configured ebook folder.
+    /// The title comes from the filename without its extension. A disabled
+    /// shelf returns an empty page. Refresh the list if the folder changes.
+    ///
+    ///
+    /// - Remark: HTTP `GET /ebooks`.
+    /// - Remark: Generated from `#/paths//ebooks/get(listEbooks)`.
+    public func listEbooks(
+        query: Operations.ListEbooks.Input.Query = .init(),
+        headers: Operations.ListEbooks.Input.Headers = .init()
+    ) async throws -> Operations.ListEbooks.Output {
+        try await listEbooks(Operations.ListEbooks.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Download a shared ebook by its opaque version ID
+    ///
+    /// - Remark: HTTP `GET /ebooks/{ebookId}/content`.
+    /// - Remark: Generated from `#/paths//ebooks/{ebookId}/content/get(getEbookContent)`.
+    public func getEbookContent(
+        path: Operations.GetEbookContent.Input.Path,
+        headers: Operations.GetEbookContent.Input.Headers = .init()
+    ) async throws -> Operations.GetEbookContent.Output {
+        try await getEbookContent(Operations.GetEbookContent.Input(
+            path: path,
             headers: headers
         ))
     }
