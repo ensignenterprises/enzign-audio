@@ -178,7 +178,7 @@ INSERT INTO play_history (user_id, media_kind, media_item_id, played_at_ms) VALU
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"bookmarks.json", "enzign-audio-before-import.db", "unmatched.csv"} {
+	for _, name := range []string{"local-audio.zip", "bookmarks.json", "enzign-audio-before-import.db", "unmatched.csv"} {
 		if _, err := os.Stat(filepath.Join(opts.WorkDir, name)); err != nil {
 			t.Errorf("run folder lacks %s: %v", name, err)
 		}
