@@ -52,6 +52,7 @@ final class LibrarySession {
     let favorites: FavoritesModel
     let folders: FoldersModel
     let playlists: PlaylistsModel
+    let household: HouseholdModel
     private(set) var recent: [ShelfEntry] = []
     private(set) var continuing: [ShelfEntry] = []
     var setupOpen = false
@@ -74,6 +75,7 @@ final class LibrarySession {
         favorites = FavoritesModel(client: client)
         folders = FoldersModel(client: client)
         playlists = PlaylistsModel(client: client)
+        household = HouseholdModel(client: client)
     }
 
     /** Loads everything the home screen shows. */

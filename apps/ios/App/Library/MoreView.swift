@@ -30,6 +30,13 @@ struct MoreView: View {
                 if session.folders.access.isOwner {
                     NavigationLink(value: LibraryRoute.folders) { Label("Library folders", systemImage: "folder") }
                 }
+                if isAdmin {
+                    NavigationLink(value: LibraryRoute.household) {
+                        Label("Household", systemImage: "person.2")
+                    }
+                    .badge(session.household.pendingCount)
+                    .accessibilityValue(session.household.pendingCount == 0 ? "" : "\(session.household.pendingCount) waiting")
+                }
                 NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }
             }
             ConnectionStatusView(routes: session.connection.routes)
@@ -49,6 +56,9 @@ struct MoreView: View {
         .task {
             if app.pairing.identity == nil { app.pairing.refreshIdentity() }
             await session.folders.refreshIfUnavailable()
+        }
+        .task(id: isAdmin) {
+            if isAdmin { _ = try? await session.household.refreshDevices() }
         }
         .sheet(isPresented: $picking) { ProfilePickerSheet() }
     }

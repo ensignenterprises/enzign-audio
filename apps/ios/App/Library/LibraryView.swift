@@ -12,6 +12,7 @@ enum LibraryRoute: Hashable {
     case playlists
     case playlist(String, String)
     case folders
+    case household
     case reader
     case spotify
     case appleMusic
@@ -68,6 +69,7 @@ extension View {
                 case .playlists: PlaylistsView()
                 case let .playlist(id, name): PlaylistDetailView(id: id, name: name)
                 case .folders: LibraryFoldersView()
+                case .household: HouseholdView()
                 case .reader: ReaderShelfView()
                 case .spotify: SpotifyView()
                 case .appleMusic: AppleMusicView()

@@ -362,10 +362,23 @@ The app matches Android's features: QR scanning or a pasted (or opened)
 `enzign-audio://pair` link, owner approval for tailcat pairings, shelves of
 albums and stories, artists, search, recents and continue listening,
 favorites, playlists, an admin's library folders with first-run setup, and
-the local text reader. The pairing record is one Keychain item that stays on
-this device and is readable after the first unlock. Book positions, shelf
-settings and imported books stay on the device; imported books are excluded
-from backups.
+the local text reader. More opens a picker for up to eight saved profiles.
+Each pairing has its own device-only Keychain item, readable after the first
+unlock. Existing single pairings carry over with their saved book positions
+and setup settings. A small local index keeps profile names, roles, server
+labels and the active pairing. A switch stops playback and closes the old
+connection, including its tailcat bridge. Switching to an admin profile
+uses the iPhone or iPad screen lock. Only the active pairing polls for
+approval or uploads book progress. Removing a pairing in the picker
+removes it from this device. Reader imports and streaming sign-ins are
+device-wide. Imported books are excluded from backups.
+
+Admins open More › Household to manage profiles and approve, dismiss or
+revoke devices. An invite can be home-only for five minutes or work at
+home and away for five minutes, one hour or one day when the server has
+remote access enabled. The app shows a QR code and countdown, checks for
+new devices waiting for approval, and passes the link to the system share
+sheet on request. It keeps the invite in memory while the screen is open.
 
 Home requests go through URLSession with a delegate that accepts the server
 only when its leaf certificate's SubjectPublicKeyInfo hashes to the pin, the
