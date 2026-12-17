@@ -23,6 +23,7 @@ struct MoreView: View {
             .foregroundStyle(.primary)
 
             Section {
+                NavigationLink(value: LibraryRoute.recents) { Label("Recents", systemImage: "clock") }
                 NavigationLink(value: LibraryRoute.artists) { Label("Artists", systemImage: "music.mic") }
                 NavigationLink(value: LibraryRoute.audioFolders(false)) { Label("Tracks and folders", systemImage: "folder") }
                 NavigationLink(value: LibraryRoute.search("")) { Label("Search", systemImage: "magnifyingglass") }

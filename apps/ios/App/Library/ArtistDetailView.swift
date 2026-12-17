@@ -26,6 +26,7 @@ struct ArtistDetailView: View {
             .contextMenu { MusicQueueActions(track: track) }
         }
         .id(term)
+        .safeAreaInset(edge: .top) { ArtistShuffle(artistID: artistId) }
         .navigationTitle(name)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tracks")
         .onChange(of: query) { query = String(query.prefix(200)) }
@@ -39,8 +40,9 @@ struct AudioFileLabel: View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text(track.title).foregroundStyle(Theme.ivory)
-                if let collection = track.collection {
-                    Text(collection).font(.caption).foregroundStyle(Theme.muted)
+                let credits = [track.artist, track.collection].compactMap { $0 }.joined(separator: " · ")
+                if !credits.isEmpty {
+                    Text(credits).font(.caption).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()

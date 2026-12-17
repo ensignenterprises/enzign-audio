@@ -99,6 +99,9 @@ struct FullPlayerView: View {
                         }
                         if !playback.isBook {
                             TrackVisualizer(track: queue.item.id).id(queue.item.id)
+                            if let artist = queue.item.artistId {
+                                ArtistShuffle(artistID: artist, currentID: queue.item.id).id(queue.item.id)
+                            }
                         }
                         seekBar
                         controls(queue)

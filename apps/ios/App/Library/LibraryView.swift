@@ -25,7 +25,7 @@ enum LibraryRoute: Hashable {
 }
 
 private enum LibraryTab: Hashable {
-    case library, albums, stories, recents, more
+    case library, albums, songs, stories, more
 }
 
 /** The paired library: five tabs, with the now-playing bar above them. */
@@ -45,8 +45,8 @@ struct LibraryView: View {
                 TabView(selection: $selectedTab) {
                     tab(.library, "Library", "books.vertical") { HomeView() }
                     tab(.albums, "Albums", "square.stack") { AlbumsView() }
+                    tab(.songs, "Songs", "music.note") { AudioFolderView(spoken: false, songsOnly: true) }
                     tab(.stories, "Stories", "book") { StoriesView() }
-                    tab(.recents, "Recents", "clock") { RecentsView() }
                     tab(.more, "More", "ellipsis.circle") { MoreView() }
                 }
             }

@@ -582,6 +582,12 @@ story and each story's order within its immediate folder. Pass `nextAfter`
 as `after` to continue even if earlier rows disappear.
 Members can browse relative folder names beneath each opaque root ID. This
 reads the index only. Admin controls for choosing server folders stay separate.
+The Songs tab lists music across all library roots. Play all and Shuffle all
+queue the full search result after loading every page. Recents is available
+in Library and More. In the expanded music player and on artist pages,
+Shuffle this artist gathers every page of songs credited to that artist,
+skips spoken files and duplicate IDs, and starts with a different song
+when possible from the player. The new queue replaces the previous one.
 All apps have More → Tracks and folders for music and Stories → Folders for
 spoken audio. Folder play includes descendants. Music shuffle uses the
 filtered selection and starts with the first item in the shuffled order.

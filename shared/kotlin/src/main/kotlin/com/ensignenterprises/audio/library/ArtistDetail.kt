@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.PairedOrigin
 import com.ensignenterprises.audio.platform.LocalNotice
+import com.ensignenterprises.audio.playback.ArtistShuffle
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import com.ensignenterprises.audio.playback.playTracks
 import com.ensignenterprises.audio.playback.playbackTime
@@ -25,6 +26,7 @@ internal fun ArtistDetail(
     val term = query.trim().takeIf { it.isNotEmpty() }
     val notice = LocalNotice.current
     Column {
+        if (player != null) ArtistShuffle(connection.library, player, artistId)
         DetailSearch(query, { query = it })
         key(connection, artistId, term) {
             PagedResults(fetch = { offset ->
