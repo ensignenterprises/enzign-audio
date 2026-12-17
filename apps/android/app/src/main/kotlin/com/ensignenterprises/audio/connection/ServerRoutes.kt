@@ -5,12 +5,14 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import java.io.Closeable
 import java.io.IOException
 import java.net.HttpURLConnection.HTTP_BAD_GATEWAY
 import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * One HTTP client for a paired server that reaches it at home over pinned
@@ -85,8 +87,35 @@ internal class ServerRoutes(
     ): Response {
         // The bridge answers 502 when the tunnel can't reach the server.
         if (route == Route.AWAY && response.code == HTTP_BAD_GATEWAY) selector.failed(route)
-        if (response.code == HTTP_UNAUTHORIZED) unauthorized()
-        return response
+        val body = response.body
+        if (response.code != HTTP_UNAUTHORIZED || body == null) {
+            if (response.code == HTTP_UNAUTHORIZED) unauthorized()
+            return response
+        }
+        // Revocation closes these routes, which cancels every call. Report it once the
+        // caller has closed this response, or the 401 itself arrives as "Canceled".
+        return response.newBuilder().body(AfterClose(body, unauthorized)).build()
+    }
+
+    private class AfterClose(
+        private val delegate: ResponseBody,
+        private val action: () -> Unit,
+    ) : ResponseBody() {
+        private val done = AtomicBoolean()
+
+        override fun contentType() = delegate.contentType()
+
+        override fun contentLength() = delegate.contentLength()
+
+        override fun source() = delegate.source()
+
+        override fun close() {
+            try {
+                delegate.close()
+            } finally {
+                if (done.compareAndSet(false, true)) action()
+            }
+        }
     }
 
     private fun target(
