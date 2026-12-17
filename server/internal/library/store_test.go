@@ -57,27 +57,27 @@ func TestStoreCatalogGroupsAndMetadata(t *testing.T) {
 		t.Fatalf("stored metadata = %q, %d, %d, %d", rawTag, normalized, size, mtime)
 	}
 
-	albums, err := storage.albums(ctx, page{limit: 1})
+	albums, err := storage.browse().Albums(ctx, 1, 0)
 	if err != nil || len(albums) != 2 || albums[0].Title != "Together" || albums[1].Title != "Unsorted" || albums[0].TrackCount != 2 || !albums[0].HasCover {
 		t.Fatalf("albums = %+v, %v", albums, err)
 	}
-	album, err := storage.album(ctx, albums[0].Id)
+	album, err := storage.browse().Album(ctx, albums[0].Id)
 	if err != nil || len(album.Tracks) != 2 || album.Tracks[0].Title != "First" || album.Tracks[0].DurationMs != 2500 || album.Tracks[1].Title != "Second" {
 		t.Fatalf("album = %+v, %v", album, err)
 	}
-	artists, err := storage.artists(ctx, page{limit: 10})
+	artists, err := storage.browse().Artists(ctx, 10, 0)
 	if err != nil || len(artists) != 3 || artists[0].Name != "Ensemble" || artists[1].Name != "Guest" || artists[2].Name != "Soloist" {
 		t.Fatalf("artists = %+v, %v", artists, err)
 	}
-	books, err := storage.books(ctx, page{limit: 10})
+	books, err := storage.browse().Books(ctx, 10, 0)
 	if err != nil || len(books) != 2 || books[0].Title != "One Book" || books[1].Title != "Own Book" {
 		t.Fatalf("books = %+v, %v", books, err)
 	}
-	multi, err := storage.book(ctx, books[0].Id)
+	multi, err := storage.browse().Book(ctx, books[0].Id)
 	if err != nil || len(multi.Parts) != 2 || multi.Parts[0].Title != "First Part" || multi.Parts[1].Title != "Second Part" {
 		t.Fatalf("multipart book = %+v, %v", multi, err)
 	}
-	single, err := storage.book(ctx, books[1].Id)
+	single, err := storage.browse().Book(ctx, books[1].Id)
 	if err != nil || len(single.Parts) != 1 || len(single.Parts[0].Chapters) != 2 || single.Parts[0].Chapters[1].StartMs != 1000 {
 		t.Fatalf("single-file book = %+v, %v", single, err)
 	}
@@ -86,14 +86,14 @@ func TestStoreCatalogGroupsAndMetadata(t *testing.T) {
 	if err != nil || len(keep) != 1 || keep[0].id != roots[1].id {
 		t.Fatalf("remaining roots: %+v, %v", keep, err)
 	}
-	remaining, err := storage.album(ctx, albums[0].Id)
+	remaining, err := storage.browse().Album(ctx, albums[0].Id)
 	if err != nil || len(remaining.Tracks) != 1 || remaining.Tracks[0].Id != album.Tracks[1].Id {
 		t.Fatalf("remaining album = %+v, %v", remaining, err)
 	}
-	if _, err := storage.book(ctx, books[0].Id); !errors.Is(err, errNotFound) {
+	if _, err := storage.browse().Book(ctx, books[0].Id); !errors.Is(err, errNotFound) {
 		t.Fatalf("removed book: %v", err)
 	}
-	artists, err = storage.artists(ctx, page{limit: 10})
+	artists, err = storage.browse().Artists(ctx, 10, 0)
 	if err != nil || len(artists) != 2 {
 		t.Fatalf("remaining artists = %+v, %v", artists, err)
 	}

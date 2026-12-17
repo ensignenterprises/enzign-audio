@@ -4,11 +4,9 @@ import (
 	"cmp"
 	"path"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 )
@@ -77,9 +75,6 @@ func (f indexedFile) collection(r root) collection {
 	return collection{key, cmp.Or(f.Tags.Album, folderName), artist}
 }
 
-// variousArtists is shown for an album whose tracks name different artists.
-const variousArtists = "Various Artists"
-
 var discFolder = regexp.MustCompile(`^(?i)(cd|dis[ck])[ _.-]*\d+$`)
 
 // albumFolder treats "Album/CD1" and "Album/Disc 2" as the same album.
@@ -94,18 +89,6 @@ func isSingleBook(name string) bool { return strings.EqualFold(path.Ext(name), "
 
 func (f indexedFile) title() string {
 	return cmp.Or(f.Tags.Title, strings.TrimSuffix(path.Base(f.path), path.Ext(f.path)))
-}
-
-func publicChapters(chapters []probe.Chapter) []apigen.LibraryChapter {
-	result := make([]apigen.LibraryChapter, 0, len(chapters))
-	for _, chapter := range chapters {
-		start := max(0, chapter.Start.Milliseconds())
-		result = append(result, apigen.LibraryChapter{
-			Title: chapter.Title, StartMs: start, EndMs: max(start, chapter.End.Milliseconds()),
-		})
-	}
-	slices.SortStableFunc(result, func(a, b apigen.LibraryChapter) int { return cmp.Compare(a.StartMs, b.StartMs) })
-	return result
 }
 
 func optional[T comparable](value T) *T {

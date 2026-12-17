@@ -29,5 +29,5 @@ func TrackFiles(ctx context.Context, database *db.DB) ([]TrackFile, error) {
 // TrackOrder lists the playable tracks of every album and book in the order
 // browsing plays them, for tools that expand a collection into tracks.
 func TrackOrder(ctx context.Context, database *db.DB) (albums, books map[string][]string, err error) {
-	return store{db: database}.trackOrder(ctx)
+	return (store{db: database}).browse().TrackOrder(ctx)
 }

@@ -5,8 +5,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
-
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -51,24 +49,3 @@ func searchQuery(input string) (string, error) {
 	}
 	return strings.Join(words, " "), nil
 }
-
-func readAlbum(row scanner) (album apigen.LibraryAlbum, err error) {
-	err = row.Scan(&album.Id, &album.Title, &album.Artist, &album.TrackCount, &album.HasCover)
-	return album, err
-}
-
-func readBook(row scanner) (book apigen.LibraryBook, err error) {
-	var raw string
-	err = row.Scan(&book.Id, &book.Title, &book.Artist, &book.PartCount, &book.DurationMs, &book.HasCover, &raw)
-	if err == nil {
-		spokenCredits(&book, raw)
-	}
-	return book, err
-}
-
-func readArtist(row scanner) (artist apigen.LibraryArtist, err error) {
-	err = row.Scan(&artist.Id, &artist.Name)
-	return artist, err
-}
-
-type scanner interface{ Scan(...any) error }

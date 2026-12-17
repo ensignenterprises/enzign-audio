@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/library/browse"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
@@ -27,7 +28,7 @@ type serviceError string
 func (e serviceError) Error() string { return string(e) }
 
 const (
-	errNotFound        serviceError = "Library item not found"
+	errNotFound                     = browse.ErrNotFound
 	errAdminRequired   serviceError = "Starting a scan requires an admin"
 	errAdminOnly       serviceError = "Managing library folders requires an admin"
 	errScanUnavailable serviceError = "Library scanner is shutting down"

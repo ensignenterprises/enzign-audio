@@ -25,11 +25,11 @@ func TestSpokenFolderPartsUseTagsThenNaturalFileNames(t *testing.T) {
 	if err := s.applyBatch(ctx, roots[0], 1, changes); err != nil {
 		t.Fatal(err)
 	}
-	books, err := s.books(ctx, page{limit: 10})
+	books, err := s.browse().Books(ctx, 10, 0)
 	if err != nil || len(books) != 2 || books[0].Title != "Standalone" || books[1].Title != "Tale" {
 		t.Fatalf("book shelf = %+v, %v", books, err)
 	}
-	detail, err := s.book(ctx, books[1].Id)
+	detail, err := s.browse().Book(ctx, books[1].Id)
 	if err != nil {
 		t.Fatal(err)
 	}

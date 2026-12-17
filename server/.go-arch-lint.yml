@@ -17,6 +17,7 @@ components:
   ebooks:    { in: internal/ebooks }
   system:    { in: internal/system }
   library:   { in: internal/library }
+  library-browse: { in: internal/library/browse }
   media:     { in: internal/media }
   profiles:  { in: internal/profiles }
   remote:    { in: internal/remote }
@@ -42,6 +43,8 @@ deps:
   system:
     mayDependOn: [apigen]
   library:
+    mayDependOn: [apigen, library-browse]
+  library-browse:
     mayDependOn: [apigen]
   media:
     mayDependOn: [apigen]

@@ -66,14 +66,14 @@ func (h *HTTPHandlers) ListLibraryAlbums(ctx context.Context, req apigen.ListLib
 			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
 		}, nil
 	}
-	items, err := h.svc.store.albums(ctx, p)
+	items, err := h.svc.store.browse().Albums(ctx, p.limit, p.offset)
 	items, next := pageItems(p, items)
 	return apigen.ListLibraryAlbums200JSONResponse{Items: items, NextOffset: next}, err
 }
 
 // GetLibraryAlbum returns the album and its ordered tracks.
 func (h *HTTPHandlers) GetLibraryAlbum(ctx context.Context, req apigen.GetLibraryAlbumRequestObject) (apigen.GetLibraryAlbumResponseObject, error) {
-	album, err := h.svc.store.album(ctx, req.AlbumId)
+	album, err := h.svc.store.browse().Album(ctx, req.AlbumId)
 	if errors.Is(err, errNotFound) {
 		return apigen.GetLibraryAlbum404ApplicationProblemPlusJSONResponse{
 			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, err),
@@ -93,7 +93,7 @@ func (h *HTTPHandlers) ListLibraryArtists(ctx context.Context, req apigen.ListLi
 			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
 		}, nil
 	}
-	items, err := h.svc.store.artists(ctx, p)
+	items, err := h.svc.store.browse().Artists(ctx, p.limit, p.offset)
 	items, next := pageItems(p, items)
 	return apigen.ListLibraryArtists200JSONResponse{Items: items, NextOffset: next}, err
 }
@@ -110,10 +110,11 @@ func (h *HTTPHandlers) ListLibraryArtistTracks(ctx context.Context, req apigen.L
 			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
 		}, nil
 	}
-	result, err := h.svc.store.artistTracks(ctx, req.ArtistId, query, p)
+	result, err := h.svc.store.browse().ArtistTracks(ctx, req.ArtistId, query, p.limit, p.offset)
 	if errors.Is(err, errNotFound) {
 		return apigen.ListLibraryArtistTracks404ApplicationProblemPlusJSONResponse(problem(http.StatusNotFound, err)), nil
 	}
+	result.Items, result.NextOffset = pageItems(p, result.Items)
 	for i := range result.Items {
 		result.Items[i].MediaUrl = h.mediaURL(result.Items[i].Id)
 	}
@@ -128,14 +129,14 @@ func (h *HTTPHandlers) ListLibraryBooks(ctx context.Context, req apigen.ListLibr
 			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
 		}, nil
 	}
-	items, err := h.svc.store.books(ctx, p)
+	items, err := h.svc.store.browse().Books(ctx, p.limit, p.offset)
 	items, next := pageItems(p, items)
 	return apigen.ListLibraryBooks200JSONResponse{Items: items, NextOffset: next}, err
 }
 
 // GetLibraryBook returns the book and its ordered parts.
 func (h *HTTPHandlers) GetLibraryBook(ctx context.Context, req apigen.GetLibraryBookRequestObject) (apigen.GetLibraryBookResponseObject, error) {
-	book, err := h.svc.store.book(ctx, req.BookId)
+	book, err := h.svc.store.browse().Book(ctx, req.BookId)
 	if errors.Is(err, errNotFound) {
 		return apigen.GetLibraryBook404ApplicationProblemPlusJSONResponse{
 			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, err),
@@ -157,7 +158,7 @@ func (h *HTTPHandlers) SearchLibrary(ctx context.Context, req apigen.SearchLibra
 	if err != nil {
 		return searchBadRequest(err), nil
 	}
-	items, err := h.svc.store.search(ctx, query, p)
+	items, err := h.svc.store.browse().Search(ctx, query, p.limit, p.offset)
 	items, next := pageItems(p, items)
 	for i := range items {
 		items[i].MediaUrl = h.mediaURL(items[i].Id)
@@ -223,7 +224,7 @@ func (h *HTTPHandlers) ListLibraryMusic(ctx context.Context, req apigen.ListLibr
 	if req.Params.After != nil {
 		after = *req.Params.After
 	}
-	songs, err := h.svc.store.folderAudio(ctx, p, after, spoken)
+	songs, err := h.svc.store.browse().FolderAudio(ctx, p.limit, after, spoken)
 	if err != nil {
 		return nil, err
 	}

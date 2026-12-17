@@ -121,7 +121,7 @@ exit 2
 	}
 	libraryHit(t, svc, "Retained")
 	libraryHit(t, svc, "Kept")
-	if hits, err := svc.store.search(t.Context(), "Pruned", page{limit: 10}); err != nil || len(hits) != 0 {
+	if hits, err := svc.store.browse().Search(t.Context(), "Pruned", 10, 0); err != nil || len(hits) != 0 {
 		t.Fatalf("pruned track search = %+v, %v", hits, err)
 	}
 }

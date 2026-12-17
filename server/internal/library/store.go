@@ -12,11 +12,14 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/library/browse"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
 type store struct{ db *db.DB }
+
+func (s store) browse() browse.Store { return browse.Store{DB: s.db} }
 
 func (s store) nextGeneration(ctx context.Context) (generation int64, err error) {
 	err = s.db.QueryRowContext(ctx, `UPDATE library_scan_generation SET generation = generation + 1 RETURNING generation`).Scan(&generation)
@@ -35,7 +38,7 @@ func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate)
 		args = append(args, entry.path)
 	}
 	paths := strings.Repeat("?,", len(batch)-1) + "?"
-	files, err := queryRows(ctx, s.db, func(row scanner) (f catalogFile, err error) {
+	files, err := db.QueryRows(ctx, s.db, func(row db.Scanner) (f catalogFile, err error) {
 		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity, &f.reprobe, &f.gainDB)
 		return f, err
 	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity, needs_reprobe, json_extract(normalized_tags, '$.GainDB') FROM library_tracks
@@ -187,82 +190,8 @@ func (s store) playbackTrack(ctx context.Context, id string) (track playbackTrac
 	return track, err
 }
 
-func catalogError(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return errNotFound
-	}
-	return err
-}
-
-func queryRows[T any](ctx context.Context, q querier, read func(scanner) (T, error), query string, args ...any) ([]T, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	result := make([]T, 0)
-	for rows.Next() {
-		item, err := read(rows)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, item)
-	}
-	return result, rows.Err()
-}
-
-type querier interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
-// items returns summaries of the listed albums, books and tracks that are in
-// the catalog, keyed by ID. Tracks include their collection.
-func (s store) items(ctx context.Context, albumIDs, bookIDs, trackIDs []string) (Items, error) {
-	items := Items{Albums: map[string]apigen.LibraryAlbum{}, Books: map[string]apigen.LibraryBook{}, Tracks: map[string]apigen.LibraryTrack{}}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return items, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	const ids = ` IN (SELECT value FROM json_each(?))`
-	albums, err := queryRows(ctx, tx, readAlbum, albumSummary+` WHERE a.id`+ids+` GROUP BY a.id`, jsonIDs(albumIDs))
-	if err != nil {
-		return items, err
-	}
-	books, err := queryRows(ctx, tx, readBook, bookSummary+` WHERE b.id IN (SELECT coalesce(a.book_id, value) FROM json_each(?) LEFT JOIN library_book_aliases a ON a.id = value) GROUP BY b.id`, jsonIDs(bookIDs))
-	if err != nil {
-		return items, err
-	}
-	tracks, err := queryRows(ctx, tx, readListedTrack, listedTracks+` WHERE id`+ids, jsonIDs(trackIDs))
-	if err != nil {
-		return items, err
-	}
-	for _, a := range albums {
-		items.Albums[a.Id] = a
-	}
-	for _, b := range books {
-		items.Books[b.Id] = b
-	}
-	aliases, err := queryRows(ctx, tx, func(row scanner) (pair [2]string, err error) {
-		err = row.Scan(&pair[0], &pair[1])
-		return
-	}, `SELECT id, book_id FROM library_book_aliases WHERE id`+ids, jsonIDs(bookIDs))
-	if err != nil {
-		return items, err
-	}
-	for _, alias := range aliases {
-		if book, ok := items.Books[alias[1]]; ok {
-			items.Books[alias[0]] = book
-		}
-	}
-	for _, t := range tracks {
-		items.Tracks[t.Id] = t
-	}
-	return items, err
-}
-
 func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
-	return queryRows(ctx, s.db, func(row scanner) (f TrackFile, err error) {
+	return db.QueryRows(ctx, s.db, func(row db.Scanner) (f TrackFile, err error) {
 		var root, rel string
 		err = row.Scan(&f.ID, &root, &rel, &f.AlbumID, &f.BookID, &f.Size, &f.DurationMS, &f.Title, &f.Artist, &f.Collection)
 		f.Path = filepath.Join(root, filepath.FromSlash(rel))
@@ -273,52 +202,8 @@ func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
 		WHERE t.invalid_media = 0 ORDER BY r.path, t.relative_path`)
 }
 
-func (s store) trackOrder(ctx context.Context) (albums, books map[string][]string, err error) {
-	type entry struct{ id, album string }
-	rows, err := queryRows(ctx, s.db, func(row scanner) (e entry, err error) {
-		err = row.Scan(&e.id, &e.album)
-		return e, err
-	}, `SELECT id, album_id FROM library_tracks WHERE invalid_media = 0 AND album_id IS NOT NULL ORDER BY `+partOrder)
-	if err != nil {
-		return nil, nil, err
-	}
-	albums = map[string][]string{}
-	for _, e := range rows {
-		albums[e.album] = append(albums[e.album], e.id)
-	}
-	books, err = orderedSpoken(ctx, s.db, nil)
-	return albums, books, err
-}
-
-// Prefer the first embedded cover in playback order. If there is none,
-// the first track identifies the folder for the collection's sidecar.
-func (s store) coverSource(ctx context.Context, kind apigen.GetLibraryCoverParamsKind, id string) (coverSource, error) {
-	var source coverSource
-	column := ""
-	switch kind {
-	case apigen.GetLibraryCoverParamsKindAlbum:
-		column = "album_id"
-	case apigen.GetLibraryCoverParamsKindBook:
-		canonical, err := s.db.CanonicalBookID(ctx, id)
-		if err != nil {
-			return source, err
-		}
-		id, column = canonical, "book_id"
-	case apigen.GetLibraryCoverParamsKindTrack:
-		column = "id"
-	default:
-		return source, errNotFound
-	}
-	query := `SELECT id, has_cover FROM library_tracks WHERE invalid_media = 0 AND ` + column + ` = ? ORDER BY has_cover DESC, ` + partOrder + ` LIMIT 1`
-	err := s.db.QueryRowContext(ctx, query, id).Scan(&source.id, &source.embedded)
-	if errors.Is(err, sql.ErrNoRows) {
-		return source, errNotFound
-	}
-	return source, err
-}
-
 func (s store) duplicateFiles(ctx context.Context, p page) ([]apigen.DuplicateCandidate, error) {
-	return queryRows(ctx, s.db, func(row scanner) (item apigen.DuplicateCandidate, err error) {
+	return db.QueryRows(ctx, s.db, func(row db.Scanner) (item apigen.DuplicateCandidate, err error) {
 		var root, relative string
 		err = row.Scan(&item.TrackId, &root, &relative, &item.SizeBytes, &item.DurationMs)
 		item.Path = filepath.Join(root, filepath.FromSlash(relative))
@@ -331,4 +216,97 @@ func (s store) duplicateFiles(ctx context.Context, p page) ([]apigen.DuplicateCa
  SELECT t.id, r.path, t.relative_path, t.size_bytes, t.duration_ms
  FROM candidates t JOIN library_roots r ON r.id = t.root_id
  WHERE t.copies > 1 ORDER BY t.size_bytes DESC, t.duration_ms, t.id LIMIT ? OFFSET ?`, p.limit+1, p.offset)
+}
+
+// configure makes the start-up roots managed, drops managed roots that are no
+// longer configured and keeps roots added from an app. A start-up root takes
+// over an app-added row for the same path; a different kind replaces it, and
+// an app-added root inside or around a start-up root is dropped.
+// It returns managed roots in configured order, then app-added roots.
+func (s store) configure(ctx context.Context, roots []config.LibraryRoot) ([]root, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	existing, err := listRoots(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	active := make([]root, 0, len(roots)+len(existing))
+	keep := make(map[string]bool, len(roots))
+	removed := false
+	for _, cfg := range roots {
+		r := root{LibraryRoot: cfg, managed: true}
+		err := tx.QueryRowContext(ctx, `INSERT INTO library_roots (id, path, kind, source) VALUES (?, ?, ?, ?)
+			ON CONFLICT (path, kind) DO UPDATE SET source = excluded.source RETURNING id`,
+			rand.Text(), cfg.Path, cfg.Kind, sourceConfig).Scan(&r.id)
+		if err != nil {
+			return nil, err
+		}
+		keep[r.id] = true
+		active = append(active, r)
+	}
+	for _, old := range existing {
+		switch {
+		case keep[old.id]:
+		case old.managed || overlapsConfigured(roots, old.Path):
+			if err := deleteRoot(ctx, tx, old.id); err != nil {
+				return nil, err
+			}
+			removed = true
+		default:
+			active = append(active, old)
+		}
+	}
+	if removed {
+		if err := pruneGroups(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	return active, tx.Commit()
+}
+
+func listRoots(ctx context.Context, tx *sql.Tx) ([]root, error) {
+	return db.QueryRows(ctx, tx, func(row db.Scanner) (r root, err error) {
+		var source string
+		err = row.Scan(&r.id, &r.Path, &r.Kind, &source)
+		r.managed = source == sourceConfig
+		return r, err
+	}, `SELECT id, path, kind, source FROM library_roots ORDER BY rowid`)
+}
+
+func deleteRoot(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM library_roots WHERE id = ?`, id)
+	return err
+}
+
+// addRoot stores an app-added root.
+func (s store) addRoot(ctx context.Context, cfg config.LibraryRoot) (root, error) {
+	r := root{LibraryRoot: cfg, id: rand.Text()}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO library_roots (id, path, kind, source) VALUES (?, ?, ?, ?)`,
+		r.id, cfg.Path, cfg.Kind, sourceOwner)
+	return r, err
+}
+
+// removeRoot deletes an app-added root with its catalog entries.
+func (s store) removeRoot(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `DELETE FROM library_roots WHERE id = ? AND source = ?`, id, sourceOwner)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return errNotFound
+	}
+	if err := pruneGroups(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
