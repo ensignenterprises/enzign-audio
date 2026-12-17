@@ -94,10 +94,10 @@ class PlaybackQueueTest {
             assertEquals(1, cues.currentCueIndex(mediaItemIndex = 0, positionMs = 20_000))
             assertEquals(2, cues.currentCueIndex(mediaItemIndex = 1, positionMs = 12_000))
 
-            player.seekToCue(cues[1], player.currentMediaItemIndex)
+            Media3Engine(player).seekToCue(cues[1], player.currentMediaItemIndex)
             assertEquals(0, player.currentMediaItemIndex)
             assertEquals(20_000L, player.currentPosition)
-            player.seekToCue(cues[0], player.currentMediaItemIndex)
+            Media3Engine(player).seekToCue(cues[0], player.currentMediaItemIndex)
             assertEquals(0L, player.currentPosition)
         }
 

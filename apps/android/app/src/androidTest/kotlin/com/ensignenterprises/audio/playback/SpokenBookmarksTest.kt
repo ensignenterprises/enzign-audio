@@ -90,7 +90,7 @@ class SpokenBookmarksTest {
                 player.prepare()
             }
             rule.waitUntil(10000) { rule.runOnUiThread { player.playbackState == Player.STATE_READY } }
-            rule.setContent { BookmarkDialog(api, "book", player) {} }
+            rule.setContent { BookmarkDialog(api, "book", Media3Engine(player)) {} }
             rule.waitUntil(10000) {
                 rule.onAllNodes(hasText("Add a bookmark at your current position.")).fetchSemanticsNodes().isNotEmpty()
             }
