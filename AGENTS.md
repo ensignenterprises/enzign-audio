@@ -117,9 +117,9 @@ for a feature without data, and no app step until that app exists in `apps/`.
 4. **Tests:** service unit tests and an HTTP test through the generated
    router; store tests against a temp SQLite database if it stores data.
    Use synthetic fixtures only.
-5. **Apps (once they exist):** regenerate clients, then build the UI in the
-   feature's folder on each existing platform, or add a roadmap item for
-   platforms you didn't cover.
+5. **Apps:** regenerate clients, then build the UI on every app in the same
+   batch: once in shared Compose for Android and desktop, and once in SwiftUI
+   for iOS. A gap is allowed only when the roadmap names it on purpose.
 6. **Docs:** update `docs/architecture.md` if runtime behaviour changed. Tick
    off or edit the item in `docs/roadmap.md`. Delete any doc your change makes
    stale.
@@ -139,33 +139,39 @@ for a feature without data, and no app step until that app exists in `apps/`.
 - **Every bug fix adds a test** that fails without the fix.
 - **Network tests use a local relay**, never Tailscale's public relays.
 
-## Working loop
+## Working loop: batches
 
-The full suite takes 10 minutes or more locally and CI takes longer. Run it
-once per task, not after every edit.
+Work ships in **batches**: a group of related features or fixes built on one
+branch and shipped as one PR. The expensive steps (the full suite, review, CI,
+device tests) run once per batch, not once per change.
 
-1. **While you work, run only what you touched.** `mise run check:quick` tests
-   the Go packages, Gradle projects and Swift package that changed since
-   `origin/main` (no `-race`, no lint, no release builds). For a narrower
-   loop, run one package or one test class directly:
+1. **Build the whole batch first.** While you work, run only what you touched.
+   `mise run check:quick` tests the Go packages, Gradle projects and Swift
+   package that changed since `origin/main` (no `-race`, no lint, no release
+   builds). For a narrower loop, run one package or one test class directly:
    - `mise run server:test-pkg ./internal/library/ -run TestScan`
    - `mise run android:unit --tests '*PairingRepositoryTest'`
    - `mise run desktop:unit --tests '*QueueTest'`
-2. **At the end, run `mise run check` once.** If it fails, fix the failure and
-   rerun only the failing task (such as `mise run server:test`), then run
-   `mise run check` once more before you push.
-3. **Push once and check CI once.** Open the PR as a draft: drafts run only the
-   fast CI jobs. Mark it ready for review when the work is done; that runs the
-   full matrix. Then wait for the result with one watcher (`gh pr checks
-   --watch`, or your tool's PR watcher), not a polling loop. If a job fails,
-   read its log, fix, and push again.
-4. **Device and emulator tests run once, at the end,** and only when the change
-   touches Android or iOS UI, pairing or playback (`mise run
-   android:device-tests`). Never run them after each edit.
-5. **Don't loop tests to prove stability** unless the task is a flake hunt.
+
+   No PRs, reviews or full runs in this phase. Commit locally as you go.
+2. **Keep the apps level inside the batch.** A user-facing feature lands on
+   Android, desktop and iOS in the same batch. Once the Compose side is done,
+   port it to SwiftUI (a Sonnet worker given the Compose diff is enough).
+3. **Review once.** One review of the whole batch diff, at the depth the
+   global rules set for its riskiest part. Fix what matters.
+4. **Push once and let CI run the full matrix.** CI runs every platform in
+   parallel, so don't run `mise run check` locally first unless CI is
+   unavailable. Open the PR ready for review and wait with one watcher, not a
+   polling loop.
+5. **Fix only what failed.** Read the failing job's log, fix it, and run that
+   job's task locally (such as `mise run server:test`). Then push.
+6. **Device, emulator and playtest passes run once per batch,** after CI is
+   green, and only when the batch touches app UI, pairing or playback (`mise
+   run android:device-tests`).
+7. **Don't loop tests to prove stability** unless the task is a flake hunt.
    Then use `-count=20` (Go) or 20 Gradle reruns at most, and stop at the
    first failure: dump threads at the stall instead of rerunning.
-6. **Scratch files go to `~/.cache/etmp`,** not `/tmp`: mise sets `TMPDIR`,
+8. **Scratch files go to `~/.cache/etmp`,** not `/tmp`: mise sets `TMPDIR`,
    `GOTMPDIR` and Java's temp dir for every task, so a small or quota-limited
    `/tmp` no longer breaks builds. Don't set them yourself.
 
@@ -177,7 +183,7 @@ toolchains.
 ```sh
 mise install          # pinned toolchains
 mise run check:quick  # fast tests for what changed; use while working
-mise run check        # everything CI runs for the parts you can build locally; once, at the end
+mise run check        # everything CI runs that builds locally; only when CI is unavailable
 mise run gen          # regenerate code from api/ contracts
 mise run server:dev   # run the server locally
 mise run size         # report files over the size limit
@@ -185,9 +191,10 @@ mise run size         # report files over the size limit
 
 ## Definition of done
 
-- `mise run check` passes, and CI's `gate` check is green.
+- CI's `gate` check is green on the batch PR.
 - Generated code is regenerated and committed (CI fails on drift).
-- Tests cover the change. Docs and roadmap are updated.
+- Tests cover the change. Every app has it, or the roadmap names the gap.
+  Docs and roadmap are updated.
 - The PR description says what changed, how it was verified, and whether it
   changes the API, the database or the privacy promise.
 
@@ -195,5 +202,6 @@ mise run size         # report files over the size limit
 
 - **Branch from `main`.** Open a PR; never push to `main`. Squash-merge with a
   descriptive title.
-- **One topic per PR.** Batch only small related fixes.
+- **One batch per PR.** A batch is one theme (for example "library browsing"),
+  not unrelated work bundled together.
 - **Never commit secrets, credentials, real media or personal data.**
