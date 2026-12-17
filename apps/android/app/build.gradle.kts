@@ -1,3 +1,4 @@
+import org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask
 import java.net.URI
 import java.security.MessageDigest
 
@@ -108,6 +109,8 @@ val spotifyAppRemote =
         }
     }
 
+val sharedKotlin = rootProject.file("../../shared/kotlin/src/main/kotlin")
+
 android {
     namespace = "com.ensignenterprises.audio"
     compileSdk {
@@ -165,7 +168,7 @@ android {
 
     sourceSets.named("main") {
         kotlin.directories.add("src/generated/kotlin")
-        kotlin.directories.add(rootProject.file("../../shared/kotlin/src/main/kotlin").absolutePath)
+        kotlin.directories.add(sharedKotlin.absolutePath)
         kotlin.directories.add(spotifySources)
         kotlin.directories.add("$appleMusicSources/kotlin")
         if (musicKitSdk) java.directories.add("$appleMusicSources/java")
@@ -176,11 +179,20 @@ android {
     }
 }
 
+// Keep the moved Android sources under detekt. The original shared
+// household and pairing files already contained findings outside this batch.
+val sharedDetektSources =
+    fileTree(sharedKotlin) {
+        include("**/*.kt")
+        exclude("**/household/**", "**/pairing/CredentialStore.kt", "**/pairing/PairingRepository.kt")
+    }
+
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
     source.setFrom(
         "src/main/kotlin",
+        sharedDetektSources,
         spotifySources,
         "$appleMusicSources/kotlin",
         "src/test/kotlin",
@@ -191,6 +203,13 @@ detekt {
 ktlint {
     filter {
         exclude { it.file.toPath().startsWith(project.file("src/generated").toPath()) }
+    }
+}
+
+// Include the shared source root in the Android lint tasks.
+tasks.withType<BaseKtLintCheckTask>().configureEach {
+    if (name == "runKtlintCheckOverMainSourceSet" || name == "runKtlintFormatOverMainSourceSet") {
+        source(fileTree(sharedKotlin) { include("**/*.kt") })
     }
 }
 

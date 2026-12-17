@@ -2,13 +2,14 @@ package com.ensignenterprises.audio.playback
 
 import com.ensignenterprises.audio.connection.DeviceConnection
 import okhttp3.Call
+import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import java.io.Closeable
 
 /** One read cursor for libmpv. Only cancel() can race the demuxer's reads. */
-internal class MediaStream(private val connection: DeviceConnection, path: String) : Closeable {
-    private val url = connection.server.mediaUrl(path)
+internal class MediaStream(private val connection: DeviceConnection, private val url: HttpUrl) : Closeable {
+    constructor(connection: DeviceConnection, path: String) : this(connection, connection.server.mediaUrl(path))
     private var response: Response? = null
     private var length = -1L
     private var position = 0L

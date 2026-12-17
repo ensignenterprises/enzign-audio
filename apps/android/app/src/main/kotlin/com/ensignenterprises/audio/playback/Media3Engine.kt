@@ -1,0 +1,134 @@
+package com.ensignenterprises.audio.playback
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+@OptIn(UnstableApi::class)
+@Suppress("TooManyFunctions")
+internal class Media3Engine(
+    private val player: Player,
+) : PlaybackEngine,
+    Player.Listener {
+    private var nativeTimeline: Timeline? = null
+    private var timeline = PlaybackTimeline()
+    private val mutable = MutableStateFlow(currentProgress())
+    override val progress = mutable.asStateFlow()
+
+    override fun onEvents(
+        player: Player,
+        events: Player.Events,
+    ) = update()
+
+    fun update() {
+        mutable.value = currentProgress()
+    }
+
+    override fun currentProgress(): PlaybackProgress {
+        val current = player.currentTimeline
+        if (nativeTimeline !== current) {
+            nativeTimeline = current
+            timeline = current.sharedTimeline()
+        }
+        return PlaybackProgress(
+            timeline = timeline,
+            itemIndex = player.currentMediaItemIndex,
+            positionMs = player.currentPosition.coerceAtLeast(0),
+            durationMs = player.duration.coerceAtLeast(0),
+            seekable = player.isCurrentMediaItemSeekable,
+            showPlay = Util.shouldShowPlayButton(player),
+            failed = player.playerError != null,
+            commands = commands.filterValues(player::isCommandAvailable).keys,
+            shuffle = player.shuffleModeEnabled,
+            repeat =
+                when (player.repeatMode) {
+                    Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+                    Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+                    else -> RepeatMode.OFF
+                },
+            speed = player.playbackParameters.speed,
+            hasNext = player.hasNextMediaItem(),
+            hasPrevious = player.hasPreviousMediaItem(),
+        )
+    }
+
+    override fun togglePlayback() {
+        Util.handlePlayPauseButtonAction(player)
+    }
+
+    override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+
+    override fun seekTo(
+        index: Int,
+        positionMs: Long,
+    ) = player.seekTo(index, positionMs)
+
+    override fun seekToNextMediaItem() = player.seekToNextMediaItem()
+
+    override fun seekToPreviousMediaItem() = player.seekToPreviousMediaItem()
+
+    override fun setPlaybackSpeed(speed: Float) = player.setPlaybackSpeed(speed)
+
+    override fun setShuffle(enabled: Boolean) {
+        player.shuffleModeEnabled = enabled
+    }
+
+    override fun setRepeat(repeat: RepeatMode) {
+        player.repeatMode =
+            when (repeat) {
+                RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+                RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+                RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+            }
+    }
+
+    override fun loadQueue(queue: QueueStart) {
+        val items = queue.entries.map(QueueEntry::media3Item)
+        val canSetSpeed = player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
+        queue.speed?.takeIf { canSetSpeed && it != player.playbackParameters.speed }?.let(::setPlaybackSpeed)
+        if (player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) setShuffle(queue.shuffle)
+        if (player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)) queue.repeat?.let(::setRepeat)
+        player.setMediaItems(items, queue.index, queue.positionMs ?: C.TIME_UNSET)
+        player.prepare()
+        player.play()
+    }
+
+    override fun insertMusic(
+        entry: QueueEntry,
+        next: Boolean,
+    ) {
+        if (player.shuffleModeEnabled) setShuffle(false)
+        if (next) {
+            player.addMediaItem(player.currentMediaItemIndex + 1, entry.media3Item())
+        } else {
+            player.addMediaItem(entry.media3Item())
+        }
+    }
+
+    override fun moveMediaItem(
+        from: Int,
+        to: Int,
+    ) = player.moveMediaItem(from, to)
+
+    override fun removeMediaItem(index: Int) = player.removeMediaItem(index)
+
+    private companion object {
+        val commands =
+            mapOf(
+                PlaybackCommand.PLAY_PAUSE to Player.COMMAND_PLAY_PAUSE,
+                PlaybackCommand.SEEK to Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                PlaybackCommand.SEEK_ITEM to Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+                PlaybackCommand.NEXT to Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                PlaybackCommand.PREVIOUS to Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                PlaybackCommand.SPEED to Player.COMMAND_SET_SPEED_AND_PITCH,
+                PlaybackCommand.SHUFFLE to Player.COMMAND_SET_SHUFFLE_MODE,
+                PlaybackCommand.REPEAT to Player.COMMAND_SET_REPEAT_MODE,
+                PlaybackCommand.EDIT_QUEUE to Player.COMMAND_CHANGE_MEDIA_ITEMS,
+            )
+    }
+}

@@ -20,12 +20,13 @@ import java.util.concurrent.TimeUnit
 @OptIn(UnstableApi::class)
 internal class SleepTimer(
     private val now: () -> Long = SystemClock::elapsedRealtime,
-) : Player.Listener {
+) : Player.Listener,
+    SleepControl {
     private var engine: ExoPlayer? = null
     private var job: Job? = null
     private var boundary = false
     private var chapter = false
-    var label by mutableStateOf<String?>(null)
+    override var label by mutableStateOf<String?>(null)
         private set
 
     fun attach(player: ExoPlayer?) {
@@ -35,7 +36,7 @@ internal class SleepTimer(
         player?.addListener(this)
     }
 
-    fun cancel() {
+    override fun cancel() {
         job?.cancel()
         job = null
         if (boundary) engine?.pauseAtEndOfMediaItems = false
@@ -43,7 +44,7 @@ internal class SleepTimer(
         label = null
     }
 
-    fun minutes(count: Int) {
+    override fun minutes(count: Int) {
         val player = engine ?: return
         cancel()
         val deadline = now() + TimeUnit.MINUTES.toMillis(count.toLong())
@@ -60,7 +61,7 @@ internal class SleepTimer(
             }
     }
 
-    fun endOfChapter(book: Boolean) {
+    override fun endOfChapter(book: Boolean) {
         val player = engine ?: return
         cancel()
         boundary = true

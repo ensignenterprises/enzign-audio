@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import com.ensignenterprises.audio.api.apis.DevicesApi
 import com.ensignenterprises.audio.api.apis.ProfilesApi
 import com.ensignenterprises.audio.connection.PairedOrigin
-import com.ensignenterprises.audio.profile.SecureInvite
+import com.ensignenterprises.audio.platform.SecureInvite
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol

@@ -30,7 +30,9 @@ internal data class HouseholdSnapshot(
 
 internal val Device.isPending get() = status == DeviceStatus.pending
 
-internal enum class HouseholdError(val message: String) {
+internal enum class HouseholdError(
+    val message: String,
+) {
     OWN_PROFILE("You can’t delete your own profile."),
     LAST_ADMIN("Keep at least one admin."),
     NAME_EXISTS("That name is already used."),
@@ -46,50 +48,70 @@ internal class Household(
     private val mutableSnapshot = MutableStateFlow(HouseholdSnapshot())
     val snapshot = mutableSnapshot.asStateFlow()
 
-    suspend fun refresh() = lock.withLock {
-        mutableSnapshot.value = HouseholdSnapshot(
-            profiles.listProfiles().items.sortedBy { it.displayName.lowercase() },
-            devices.listDevices().items,
-        )
-    }
+    suspend fun refresh() =
+        lock.withLock {
+            mutableSnapshot.value =
+                HouseholdSnapshot(
+                    profiles.listProfiles().items.sortedBy { it.displayName.lowercase() },
+                    devices.listDevices().items,
+                )
+        }
 
-    suspend fun refreshDevices(): List<Device> = lock.withLock {
-        devices.listDevices().items.also { mutableSnapshot.value = snapshot.value.copy(devices = it) }
-    }
+    suspend fun refreshDevices(): List<Device> =
+        lock.withLock {
+            devices.listDevices().items.also { mutableSnapshot.value = snapshot.value.copy(devices = it) }
+        }
 
-    suspend fun create(name: String, role: ProfileRole): Profile = lock.withLock {
-        profiles.createProfile(ProfileRequest(name.trim(), role)).also(::put)
-    }
+    suspend fun create(
+        name: String,
+        role: ProfileRole,
+    ): Profile =
+        lock.withLock {
+            profiles.createProfile(ProfileRequest(name.trim(), role)).also(::put)
+        }
 
-    suspend fun rename(profile: Profile, name: String): Profile = lock.withLock {
-        profiles.renameProfile(profile.id, ProfileRename(name.trim())).also(::put)
-    }
+    suspend fun rename(
+        profile: Profile,
+        name: String,
+    ): Profile =
+        lock.withLock {
+            profiles.renameProfile(profile.id, ProfileRename(name.trim())).also(::put)
+        }
 
-    suspend fun delete(profile: Profile) = lock.withLock {
-        profiles.deleteProfile(profile.id)
-        val old = snapshot.value
-        mutableSnapshot.value = HouseholdSnapshot(
-            old.profiles.filterNot { it.id == profile.id },
-            old.devices.filterNot { it.profileId == profile.id },
-        )
-    }
+    suspend fun delete(profile: Profile) =
+        lock.withLock {
+            profiles.deleteProfile(profile.id)
+            val old = snapshot.value
+            mutableSnapshot.value =
+                HouseholdSnapshot(
+                    old.profiles.filterNot { it.id == profile.id },
+                    old.devices.filterNot { it.profileId == profile.id },
+                )
+        }
 
-    suspend fun approve(device: Device) = lock.withLock {
-        devices.approveDevice(device.id)
-        mutableSnapshot.value = snapshot.value.copy(
-            devices = snapshot.value.devices.map {
-                if (it.id == device.id) it.copy(status = DeviceStatus.approved) else it
-            },
-        )
-    }
+    suspend fun approve(device: Device) =
+        lock.withLock {
+            devices.approveDevice(device.id)
+            mutableSnapshot.value =
+                snapshot.value.copy(
+                    devices =
+                        snapshot.value.devices.map {
+                            if (it.id == device.id) it.copy(status = DeviceStatus.approved) else it
+                        },
+                )
+        }
 
-    suspend fun revoke(device: Device) = lock.withLock {
-        devices.revokeDevice(device.id)
-        mutableSnapshot.value = snapshot.value.copy(devices = snapshot.value.devices.filterNot { it.id == device.id })
-    }
+    suspend fun revoke(device: Device) =
+        lock.withLock {
+            devices.revokeDevice(device.id)
+            mutableSnapshot.value = snapshot.value.copy(devices = snapshot.value.devices.filterNot { it.id == device.id })
+        }
 
-    suspend fun invite(profile: Profile, homeOnly: Boolean, minutes: Int): Pairing =
-        devices.createPairing(PairingRequest(profile.displayName, homeOnly, if (homeOnly) 5 else minutes))
+    suspend fun invite(
+        profile: Profile,
+        homeOnly: Boolean,
+        minutes: Int,
+    ): Pairing = devices.createPairing(PairingRequest(profile.displayName, homeOnly, if (homeOnly) 5 else minutes))
 
     private fun put(profile: Profile) {
         val updated = snapshot.value.profiles.filterNot { it.id == profile.id } + profile
@@ -107,9 +129,18 @@ internal suspend fun <T> householdRequest(block: suspend () -> T): Result<T> =
     }
 
 internal fun Throwable.householdError(): HouseholdError {
-    val type = (this as? HttpException)?.response()?.errorBody()?.use { body ->
-        runCatching { Serializer.moshi.adapter(Problem::class.java).fromJson(body.string())?.type }.getOrNull()
-    }?.substringAfterLast('/')
+    val type =
+        (this as? HttpException)
+            ?.response()
+            ?.errorBody()
+            ?.use { body ->
+                runCatching {
+                    Serializer.moshi
+                        .adapter(Problem::class.java)
+                        .fromJson(body.string())
+                        ?.type
+                }.getOrNull()
+            }?.substringAfterLast('/')
     return when (type) {
         "own-profile" -> HouseholdError.OWN_PROFILE
         "last-admin" -> HouseholdError.LAST_ADMIN
@@ -119,9 +150,11 @@ internal fun Throwable.householdError(): HouseholdError {
     }
 }
 
-internal class InviteArrival(private val profileId: String, existing: List<Device>) {
+internal class InviteArrival(
+    private val profileId: String,
+    existing: List<Device>,
+) {
     private val seen = existing.map(Device::id).toSet()
 
-    fun find(devices: List<Device>): Device? =
-        devices.firstOrNull { it.profileId == profileId && it.id !in seen }
+    fun find(devices: List<Device>): Device? = devices.firstOrNull { it.profileId == profileId && it.id !in seen }
 }

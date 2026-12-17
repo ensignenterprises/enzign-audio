@@ -1,0 +1,163 @@
+package com.ensignenterprises.audio.library
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.favorites.FavoritesShelf
+import com.ensignenterprises.audio.folders.LibraryFolders
+import com.ensignenterprises.audio.folders.LibraryFoldersScreen
+import com.ensignenterprises.audio.folders.LibrarySetupScreen
+import com.ensignenterprises.audio.folders.rememberFolderSetup
+import com.ensignenterprises.audio.folders.rememberLibraryFolders
+import com.ensignenterprises.audio.home.HomeShelf
+import com.ensignenterprises.audio.platform.BackHandler
+import com.ensignenterprises.audio.playback.NowPlayingBar
+import com.ensignenterprises.audio.playback.PlaybackEngine
+import com.ensignenterprises.audio.playback.PlaybackSession
+import com.ensignenterprises.audio.playback.SleepControl
+import com.ensignenterprises.audio.playlists.PlaylistsScreen
+import com.ensignenterprises.audio.profile.ProfileMenu
+import com.ensignenterprises.audio.reader.ReaderLibrary
+import com.ensignenterprises.audio.streaming.StreamingPages
+
+@Composable
+@Suppress("LongParameterList", "LongMethod")
+internal fun LibraryScreen(
+    connection: DeviceConnection,
+    profileMenu: ProfileMenu,
+    playback: PlaybackSession,
+    timer: SleepControl,
+    retryPlayback: () -> Unit = {},
+    streaming: StreamingPages = StreamingPages(),
+    wideNavigation: Boolean = false,
+) {
+    val listening = rememberListening(connection)
+    val player = playback.engine
+    val nav = rememberNavigation()
+    val holder = rememberSaveableStateHolder()
+    val page = nav.page
+    val detail = nav.selected
+    BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
+    val folders = rememberLibraryFolders(connection)
+    val albums = rememberShelf(connection, false, folders.changes)
+    val books = rememberShelf(connection, true, folders.changes)
+    val setup = rememberFolderSetup(connection, folders)
+    // A failed admin check hides folder settings; try again when More opens.
+    LaunchedEffect(folders, page) { if (page == Destination.MORE) folders.refreshIfUnavailable() }
+    // A device demoted to member while setup is open falls back to the library.
+    if (setup.open && folders.isOwner) {
+        LibrarySetupScreen(connection.library, folders, setup::finish)
+        return
+    }
+    if (profileMenu.ShowHousehold()) return
+    val fullscreen: (@Composable (Modifier) -> Unit)? =
+        when (page) {
+            Destination.READER -> { modifier ->
+                ReaderLibrary(modifier, onBack = (nav::back).takeIf { wideNavigation })
+            }
+            Destination.SPOTIFY -> streaming.spotify
+            Destination.APPLE_MUSIC -> streaming.appleMusic
+            else -> null
+        }
+    if (fullscreen != null) {
+        fullscreen(Modifier.safeDrawingPadding())
+    } else {
+        LibraryLayout(
+            nav,
+            wideNavigation,
+            header = { LibraryHeader(nav) },
+            player = {
+                if (playback.failed) LibraryMessage(LibraryText.PLAYBACK_UNAVAILABLE, retryPlayback)
+                if (player != null) NowPlayingBar(player, connection.progress, timer)
+            },
+        ) {
+            if (detail != null) {
+                CollectionDetail(detail, connection, player, listening)
+            } else {
+                holder.SaveableStateProvider(page.name) {
+                    LibraryPage(nav, albums, books, connection, listening, folders, player, streaming, profileMenu)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun LibraryPage(
+    nav: LibraryNavigation,
+    albums: ShelfPage,
+    books: ShelfPage,
+    connection: DeviceConnection,
+    listening: Listening,
+    folders: LibraryFolders,
+    player: PlaybackEngine?,
+    streaming: StreamingPages,
+    profileMenu: ProfileMenu,
+) {
+    when (nav.page) {
+        Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
+        Destination.ALBUMS -> AlbumShelf(albums, nav::open)
+        Destination.STORIES -> SpokenShelves(books, nav::open) { nav.navigate(Destination.READER) }
+        Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
+        Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
+        Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
+        Destination.MORE ->
+            MoreScreen(
+                nav::navigate,
+                folders.isOwner,
+                profile = { profileMenu.Picker() },
+                household = { profileMenu.HouseholdLink() },
+                streaming =
+                    listOfNotNull(
+                        Destination.SPOTIFY.takeIf { streaming.spotify != null },
+                        Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
+                    ),
+                handoff = { if (player != null) QueueHandoff(connection.progress, player) },
+            )
+        Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
+        Destination.TRACKS -> MusicBrowser(connection, player)
+        Destination.ARTISTS -> Artists(connection, nav::search)
+        Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
+        Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC -> Unit
+    }
+}
+
+@Composable
+private fun LibraryHeader(nav: LibraryNavigation) {
+    Row(
+        Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (nav.showBack) IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        Text(
+            if (nav.selected == null) nav.page.label else nav.title,
+            Modifier.weight(1f).padding(6.dp),
+            fontFamily = FontFamily.Serif,
+            fontSize = if (nav.showBack) 26.sp else 36.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (nav.page != Destination.SEARCH) {
+            IconButton(onClick = { nav.search() }) { Icon(Icons.Default.Search, "Search") }
+        }
+    }
+}

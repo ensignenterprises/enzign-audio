@@ -1,0 +1,82 @@
+package com.ensignenterprises.audio.reader
+
+import com.ensignenterprises.audio.platform.writePrivateFile
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.Path
+
+internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
+    private val mutex = Mutex()
+    private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+    private val bookAdapter = moshi.adapter(ReaderBook::class.java)
+    private val settingsAdapter = moshi.adapter(ReaderSettings::class.java)
+    private var lastId = 0L
+    private val settingsFile get() = directory.resolve("settings.json")
+
+    override suspend fun books(): List<ReaderBook> = readWrite(::listBooks)
+
+    private fun listBooks(): List<ReaderBook> =
+        Files.newDirectoryStream(directory, "book-*.json").use { files ->
+            files.mapNotNull { bookAdapter.fromJson(Files.readString(it)) }
+                .sortedWith(compareByDescending<ReaderBook> { it.lastOpened }.thenByDescending { it.id })
+        }
+
+    override suspend fun import(name: String, input: InputStream) = readWrite {
+        val text = readBookText(input)
+        val books = listBooks()
+        if (books.size >= MAX_READER_BOOKS) throw ReaderImportException.LibraryFull()
+        val id = maxOf(lastId, books.maxOfOrNull { it.id } ?: 0, System.currentTimeMillis()) + 1
+        lastId = id
+        writePrivateFile(body(id)) { Files.writeString(it, text) }
+        writeBook(ReaderBook(id, readerTitle(name), ReaderPosition(), 0))
+    }
+
+    override suspend fun document(id: Long): ReaderDocument? = readWrite {
+        readBook(id)?.let { ReaderDocument(it, readerChapters(Files.readString(body(id)))) }
+    }
+
+    override suspend fun savePosition(id: Long, position: ReaderPosition, opened: Long) = readWrite {
+        val book = readBook(id)
+        if (book != null && book.lastOpened <= opened) writeBook(book.copy(position = position, lastOpened = opened))
+    }
+
+    override suspend fun remove(id: Long) {
+        readWrite {
+            Files.deleteIfExists(metadata(id))
+            Files.deleteIfExists(body(id))
+        }
+    }
+
+    override suspend fun settings(): ReaderSettings = readWrite {
+        if (Files.exists(settingsFile)) settingsAdapter.fromJson(Files.readString(settingsFile)) ?: ReaderSettings()
+        else ReaderSettings()
+    }
+
+    override suspend fun saveSettings(settings: ReaderSettings) = readWrite {
+        writePrivateFile(settingsFile) { Files.writeString(it, settingsAdapter.toJson(settings)) }
+    }
+
+    private fun metadata(id: Long) = directory.resolve("book-$id.json")
+
+    private fun body(id: Long) = directory.resolve("book-$id.txt")
+
+    private fun readBook(id: Long): ReaderBook? =
+        if (Files.exists(metadata(id))) bookAdapter.fromJson(Files.readString(metadata(id))) else null
+
+    private fun writeBook(book: ReaderBook) {
+        writePrivateFile(metadata(book.id)) { Files.writeString(it, bookAdapter.toJson(book)) }
+    }
+
+    private suspend fun <T> readWrite(action: () -> T): T = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            Files.createDirectories(directory)
+            action()
+        }
+    }
+}

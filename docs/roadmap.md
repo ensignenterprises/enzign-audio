@@ -18,7 +18,8 @@ usable.
 - [x] Library folders chosen from the apps: owner-only folder browser, app-added roots alongside start-up roots
 - [x] Media: Range/ETag streaming endpoint; transcode only when needed
 - [x] Bounded server AAC cache and Android next-track preparation for ALAC and WMA
-- [ ] iOS and desktop next-track preparation where a codec needs conversion
+- [ ] iOS next-track preparation where a codec needs conversion
+- [ ] Desktop next-track preparation and codec fallback when its bundled decoder needs conversion
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
 
@@ -33,10 +34,11 @@ usable.
 - [x] Playlists per profile: create, rename, delete, add, remove, reorder; Android plays and shuffles them
 - [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
 - [x] Spoken bookmarks per profile with part, offset, label and note on Android and the server
-- [ ] Spoken bookmarks on iOS and desktop
-- [x] Profile picker: several saved pairings per device, switching from More, screen lock for admin profiles, on Android, iOS and desktop ([ADR 0019](decisions/0019-profiles-on-one-device.md))
+- [ ] Spoken bookmarks on iOS
+- [x] Spoken bookmarks on desktop
+- [x] Profile picker: several saved pairings per device, switching from More on Android, iOS and desktop, with screen lock for mobile admin profiles ([ADR 0019](decisions/0019-profiles-on-one-device.md))
 - [x] Household in the apps for admins: create, rename and delete profiles, invite by QR or shared link, approve, dismiss and revoke devices
-- [ ] Android: load missing parts when jumping to a bookmark from a partial queue
+- [ ] Android and desktop: load missing parts when jumping to a bookmark from a partial queue
 
 ## M3: First apps
 
@@ -81,13 +83,16 @@ iOS (macOS only where unavoidable):
 
 Desktop:
 - [x] Windows and Linux home pairing, album and audiobook browsing, libmpv queue and seeking
+- [x] Shared Compose welcome, library navigation, artists, search, favorites, playlists, recents, continue listening and admin folder setup
+- [x] Local UTF-8 bookshelf with file import, chapter navigation, saved positions and typography settings
 - [x] Linux MPRIS, Windows media keys, unsigned AppImage and MSI CI artifacts
 - [x] Include LGPL notices, source archives, patches and build scripts with each desktop package
 - [ ] Prioritize Windows SMTC for media controls that coexist with other players
 - [x] Accept ADR 0016: keep the SHA-256-pinned prebuilt libmpv builds with their sources in each package
 - [ ] Verify audio, media keys, keyring recovery and MSI upgrades on physical devices
 - [ ] Add protected tag-only Windows Authenticode and Linux detached signing
-- [ ] macOS and remote pairing
+- [ ] Desktop remote pairing and automatic home/tunnel routing
+- [ ] macOS desktop build
 
 Then:
 - [x] Android remote pairing over tailcat: pasted or scanned invite, owner approval, home first with automatic tunnel fallback
@@ -111,18 +116,23 @@ Before the switch:
 - [x] Member profiles: API, admin commands and pairing per person
 - [x] Favorites, playlists, progress and recents stored per profile on the server
 - [x] Android Stories groups books by author, narrator and series in numeric order
-- [ ] Browse these spoken groups in iOS and desktop
+- [ ] Browse these spoken groups on iOS
+- [x] Browse these spoken groups on desktop
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
-- [ ] iOS and desktop: repeat, queue editing, sleep timer and saved queue handoff
-- [ ] Android: save queues longer than 500 items
+- [ ] iOS: repeat, queue editing, sleep timer and saved queue handoff
+- [x] Desktop: repeat, queue editing, sleep timer and saved queue handoff
+- [ ] Android and desktop: save queues longer than 500 items
 - [x] Embedded and sidecar cover art on the server and Android
-- [ ] Display local cover art on iOS and desktop
+- [ ] Display local cover art on iOS
+- [x] Display local cover art on desktop
 - [x] Server music loudness analysis and Android attenuation
 - [ ] Album gain and sample-accurate changes for gapless Android playback
-- [ ] Loudness levelling on iOS and desktop
+- [ ] Loudness levelling on iOS
+- [x] Track loudness levelling on desktop
 - [x] Android music browser: track list, filters, sorting, folder navigation and shuffle by library, album, playlist or folder
 - [x] Android system theme and optional warm palette
-- [ ] iOS and desktop: track and folder browser, filters, sorting, shuffle controls and theme choice
+- [ ] iOS: track and folder browser, filters, sorting, shuffle controls and theme choice
+- [x] Desktop: track and folder browser, filters, sorting, shuffle controls and theme choice
 - [x] Automatic incremental scans with a configurable server interval
 - [x] Server admin duplicate candidate report by byte size and duration
 - [ ] Android, iOS and desktop duplicate review and byte-for-byte verification
@@ -137,7 +147,8 @@ After the switch:
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
 - [x] Shared server folder for TXT, EPUB and PDF files with paged listing and downloads
-- [ ] Native Android, iOS and desktop readers for shared files, with per-profile progress, highlights and notes
+- [ ] Native Android and iOS readers for shared files, with per-profile progress, highlights and notes
+- [ ] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
 - [ ] Ebook uploads and import from the Local Audio archive
 - [ ] Narration, read-along and pronunciation overrides
 - [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards

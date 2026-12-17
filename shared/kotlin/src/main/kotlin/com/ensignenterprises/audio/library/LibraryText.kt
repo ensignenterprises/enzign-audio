@@ -1,0 +1,67 @@
+package com.ensignenterprises.audio.library
+
+internal object LibraryText {
+    const val TRACKS_UNAVAILABLE = "Couldn’t load tracks. Check your connection."
+    const val RETRY = "Retry"
+    const val PRIVACY_POLICY = "Privacy policy"
+    const val PLAY = "Play"
+    const val PAUSE = "Pause"
+    const val SEEK = "Seek"
+    const val PLAYBACK_UNAVAILABLE = "Playback controls are unavailable"
+    const val PLAYBACK_FAILED = "Couldn’t play this track"
+    const val INVALID_MEDIA = "The server returned an invalid media link"
+    const val LIBRARY_UNAVAILABLE = "Couldn’t load the library."
+    const val EMPTY_SHELF = "Nothing here yet"
+    const val BACK = "Back"
+    const val SETUP_TITLE = "Set up your library"
+    const val SETUP_EXPLANATION =
+        "Choose the folders on your server that hold music and audiobooks. You can change " +
+            "them later in More › Library folders."
+    const val SETUP_SKIP = "Skip for now"
+    const val SETUP_DONE = "Done"
+    const val FOLDERS_EXPLANATION =
+        "These folders on your server are scanned for music and audiobooks. Files stay where " +
+            "they are."
+    const val MUSIC_FOLDERS = "Music"
+    const val SPOKEN_FOLDERS = "Audiobooks and stories"
+    const val NO_FOLDERS = "No folders yet"
+    const val ADD_FOLDER = "Add folder"
+    const val REMOVE_FOLDER = "Remove folder"
+    const val REMOVE_FOLDER_CONFIRMATION = "Stop scanning %1\$s? The files on the server are not deleted."
+    const val FOLDER_MANAGED = "Set in server settings"
+    const val FOLDER_UNAVAILABLE = "Server can’t read this folder"
+    const val RESCAN_LIBRARY = "Scan for changes"
+    const val SCAN_STARTED = "Scanning. New items appear in your library as they are found."
+    const val FOLDER_SAVED_SCAN_FAILED = "Folder saved, but the scan didn’t start. Tap Scan for changes to try again."
+    const val FOLDER_CHANGE_FAILED = "Couldn’t change library folders. Check home Wi-Fi."
+    const val FOLDERS_UNAVAILABLE = "Couldn’t load folders from the server."
+    const val CHOOSE_MUSIC_FOLDER = "Choose a music folder"
+    const val CHOOSE_SPOKEN_FOLDER = "Choose an audiobook folder"
+    const val SERVER_PLACES = "Places on your server"
+    const val USE_THIS_FOLDER = "Use this folder"
+    const val NO_SUBFOLDERS = "No folders inside"
+    const val FOLDERS_TRUNCATED = "Only the first 1,000 folders are shown."
+    const val CONTINUE_LISTENING = "Continue listening"
+    const val NEW_PLAYLIST = "New playlist"
+    const val ADD_TO_PLAYLIST = "Add to playlist"
+    const val PLAYLIST_UNAVAILABLE = "The playlist could not be loaded or saved. Check the connection."
+    const val SHUFFLE = "Shuffle"
+    const val RENAME = "Rename"
+    const val SAVE = "Save"
+    const val DELETE_PLAYLIST = "Delete playlist"
+    const val TRACK_MISSING = "Missing from the library"
+    const val MOVE_UP = "Move up"
+    const val MOVE_DOWN = "Move down"
+    const val REMOVE_FROM_PLAYLIST = "Remove from playlist"
+    const val FAVORITES_UNAVAILABLE = "Favorites could not be loaded or saved. Check the connection."
+    const val MEASURE_MUSIC = "Full scan and measure loudness"
+    const val MEASURE_MUSIC_DETAIL =
+        "Checks all files and measures songs missing loudness data. This can take a long " +
+            "time. Start a new queue afterward to hear the changes."
+    const val FULL_SCAN_UNAVAILABLE =
+        "Full scan unavailable. Wait for any current scan to finish and check the server " +
+            "version."
+    const val SCAN_INFO = "Scan %1\$s · %2\$d files found"
+    const val MEASURED_COUNT = "%1\$d songs with loudness data in this scan"
+    const val CANCEL = "Cancel"
+}

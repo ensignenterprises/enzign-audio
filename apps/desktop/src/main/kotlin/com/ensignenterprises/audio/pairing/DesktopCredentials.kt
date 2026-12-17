@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.pairing
 import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.decodePairingRecord
 import com.ensignenterprises.audio.connection.encode
+import com.ensignenterprises.audio.platform.desktopDataDirectory
 import com.sun.jna.Platform
 import com.sun.jna.platform.win32.Crypt32Util
 import java.nio.file.Files
@@ -28,7 +29,7 @@ internal fun decodeHomeRecord(text: String): PairingRecord =
     decodePairingRecord(text).also { require(it.remote == null && it.lan != null) { "Not a home pairing" } }
 
 internal class DesktopCredentials(
-    private val directory: Path = credentialDirectory(),
+    private val directory: Path = desktopDataDirectory(),
 ) : CredentialStore {
     private val indexFile = directory.resolve("saved-pairings.json")
 
@@ -90,13 +91,3 @@ internal class DesktopCredentials(
         }
     }
 }
-
-
-private fun credentialDirectory(): Path =
-    if (Platform.isWindows()) {
-        Path.of(System.getenv("LOCALAPPDATA"), "Enzign Audio")
-    } else {
-        val state = System.getenv("XDG_STATE_HOME")?.let(Path::of)?.takeIf { it.isAbsolute }
-            ?: Path.of(System.getProperty("user.home"), ".local", "state")
-        state.resolve("enzign-audio")
-    }

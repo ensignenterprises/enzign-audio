@@ -1,7 +1,7 @@
 package com.ensignenterprises.audio.controls
 
 import com.ensignenterprises.audio.playback.NowPlaying
-import com.ensignenterprises.audio.playback.PlaybackQueue
+import com.ensignenterprises.audio.playback.DesktopPlaybackEngine
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
@@ -36,14 +36,14 @@ interface MprisPlayer : DBusInterface {
 
 internal fun sameTrack(remote: DBusPath, local: DBusPath) = remote.path == local.path
 
-internal class Mpris(private val queue: PlaybackQueue) : MprisRoot, MprisPlayer, Properties {
+internal class Mpris(private val queue: DesktopPlaybackEngine) : MprisRoot, MprisPlayer, Properties {
     private val current get() = queue.state.value
     override fun getObjectPath() = PATH
     override fun Raise() = Unit
     override fun Quit() = Unit
-    override fun Next() = queue.next()
-    override fun Previous() = queue.previous()
-    override fun PlayPause() = queue.toggle()
+    override fun Next() = queue.seekToNextMediaItem()
+    override fun Previous() = queue.seekToPreviousMediaItem()
+    override fun PlayPause() = queue.togglePlayback()
     override fun Pause() = queue.toggle(true)
     override fun Play() = queue.toggle(false)
     override fun Stop() = queue.stop()
@@ -70,12 +70,12 @@ internal class Mpris(private val queue: PlaybackQueue) : MprisRoot, MprisPlayer,
         "PlaybackStatus" to Variant(if (!state.active) "Stopped" else if (state.paused) "Paused" else "Playing"),
         "Metadata" to metadata(state),
         "CanGoNext" to Variant(state.hasNext),
-        "CanGoPrevious" to Variant(state.index > 0),
+        "CanGoPrevious" to Variant(state.hasPrevious),
         "CanPlay" to Variant(state.track != null),
         "CanPause" to Variant(state.active),
         "CanSeek" to Variant(state.progress.ready),
         "CanControl" to Variant(true),
-        "Rate" to Variant(1.0),
+        "Rate" to Variant(state.speed.toDouble()),
         "MinimumRate" to Variant(1.0),
         "MaximumRate" to Variant(1.0),
     )
@@ -98,7 +98,7 @@ internal class Mpris(private val queue: PlaybackQueue) : MprisRoot, MprisPlayer,
     override fun <A> Set(name: String, key: String, value: A) = throw UnsupportedOperationException()
 }
 
-internal suspend fun serveMpris(queue: PlaybackQueue) {
+internal suspend fun serveMpris(queue: DesktopPlaybackEngine) {
     DBusConnectionBuilder.forSessionBus().withShared(false).build().use { bus ->
         val service = Mpris(queue)
         bus.exportObject(PATH, service)

@@ -24,8 +24,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: passed
+        uses: ./.github/actions/passed-inputs
+        if: github.ref_type != 'tag'
+        with:
+          job: desktop-${{ matrix.os }}
+          paths: >-
+            apps/desktop apps/android shared/kotlin server api
+            tools/appimage.sh mise.toml NOTICE LICENSE .github/workflows/desktop.yml
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        if: steps.passed.outputs.passed != 'true'
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        if: steps.passed.outputs.passed != 'true'
         with:
           install_args: java go
           cache: true
@@ -33,6 +43,7 @@ jobs:
       # from Maven Central, which rate-limits hosted runners (HTTP 429). On a
       # miss, start from the android job's cache: it holds the same Kotlin plugin.
       - name: Gradle cache
+        if: steps.passed.outputs.passed != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -46,20 +57,29 @@ jobs:
       # file is SHA-256-verified before use (ADR 0016). No restore-keys: the
       # build fails rather than replace a stale file under the same name.
       - name: Player download cache
+        if: steps.passed.outputs.passed != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/desktop/build/downloads
           key: desktop-downloads-${{ runner.os }}-${{ hashFiles('apps/desktop/build.gradle.kts', 'apps/desktop/libmpv-git-sources.sha256') }}
       - name: Install AppImage build tools
-        if: runner.os == 'Linux'
+        if: steps.passed.outputs.passed != 'true' && runner.os == 'Linux'
         uses: ./.github/actions/apt-install
         with:
           packages: squashfs-tools
       - name: Test and package
+        if: steps.passed.outputs.passed != 'true'
         run: mise run desktop:package
       # TODO(signing) Add protected tag-only steps before upload. Never expose signing inputs to PRs.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.passed.outputs.passed != 'true'
         with:
           name: enzign-audio-x86_64-${{ matrix.extension }}
           path: apps/desktop/build/packages/*.${{ matrix.extension }}
           if-no-files-found: error
+      - name: Record passing inputs
+        if: steps.passed.outputs.passed != 'true' && github.ref_type != 'tag'
+        shell: bash
+        run: |
+          mkdir -p out/ci-passed
+          touch out/ci-passed/passed

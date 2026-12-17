@@ -17,6 +17,7 @@ import com.ensignenterprises.audio.api.models.LibraryChapter
 import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.api.models.PlaybackQueue
 import com.ensignenterprises.audio.connection.PairedOrigin
+import com.ensignenterprises.audio.platform.AndroidPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,7 +31,7 @@ class PlaybackQueueTest {
     fun requestsAacAndPreparesOnlyTheNextUnsupportedTrack() =
         withPlayer { player ->
             val tracks = listOf("mp3", "alac", "wmav2", "flac").map { track(it, it).copy(codec = it) }
-            player.playTracks(tracks, 0, server)
+            Media3Engine(player).playTracks(tracks, 0, server)
             assertEquals(
                 listOf(null, "mp4:aac", "mp4:aac", null),
                 player.items.map { it.requestMetadata.mediaUri?.getQueryParameter("formats") },
@@ -65,7 +66,7 @@ class PlaybackQueueTest {
                 )
 
             player.shuffleModeEnabled = true
-            player.playBook(book, index = 1, server = server, positionMs = 12_000)
+            Media3Engine(player).playBook(book, index = 1, server = server, positionMs = 12_000)
             assertEquals(listOf("first", "second"), player.items.map { it.mediaId })
             assertEquals(1, player.currentMediaItemIndex)
             assertEquals(12_000L, player.currentPosition)
@@ -93,10 +94,10 @@ class PlaybackQueueTest {
             assertEquals(1, cues.currentCueIndex(mediaItemIndex = 0, positionMs = 20_000))
             assertEquals(2, cues.currentCueIndex(mediaItemIndex = 1, positionMs = 12_000))
 
-            player.seekToCue(cues[1], player.currentMediaItemIndex)
+            Media3Engine(player).seekToCue(cues[1], player.currentMediaItemIndex)
             assertEquals(0, player.currentMediaItemIndex)
             assertEquals(20_000L, player.currentPosition)
-            player.seekToCue(cues[0], player.currentMediaItemIndex)
+            Media3Engine(player).seekToCue(cues[0], player.currentMediaItemIndex)
             assertEquals(0L, player.currentPosition)
         }
 
@@ -114,7 +115,7 @@ class PlaybackQueueTest {
                 )
 
             player.setPlaybackSpeed(1.5f)
-            player.playAlbum(album, index = 1, server = server)
+            Media3Engine(player).playAlbum(album, index = 1, server = server)
             assertEquals(listOf("one", "two"), player.items.map { it.mediaId })
             assertEquals(1, player.currentMediaItemIndex)
             assertEquals(C.TIME_UNSET, player.requestedPositionMs)
@@ -151,9 +152,9 @@ class PlaybackQueueTest {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val prefs = context.getSharedPreferences("test-book-positions", 0)
             prefs.edit().clear().apply()
-            val positions = BookPositions(prefs)
+            val positions = BookPositions(AndroidPreferences(prefs))
             val book = LibraryBookDetail(LibraryBook("work", "Test", 1, 40000L, false), listOf(track("part", "One")))
-            player.playBook(book, 0, server)
+            Media3Engine(player).playBook(book, 0, server)
             player.seekTo(12_000)
             positions.detach(player)
             assertEquals("part", prefs.getString("part/book/work", null))
@@ -164,15 +165,15 @@ class PlaybackQueueTest {
     fun handoffKeepsShuffledOrderPositionAndRepeat() =
         withPlayer { player ->
             val tracks = listOf(track("one", "First"), track("two", "Second"), track("one", "First"))
-            player.playTracks(tracks, 1, server, shuffle = true)
+            Media3Engine(player).playTracks(tracks, 1, server, shuffle = true)
             player.repeatMode = Player.REPEAT_MODE_ONE
             player.seekTo(1234)
-            val snapshot = player.snapshotQueue()
+            val snapshot = Media3Engine(player).snapshotQueue()
             assertEquals("two", snapshot.trackIds[snapshot.index])
             val ordered = snapshot.trackIds.map { id -> tracks.first { it.id == id } }
             player.clearMediaItems()
             player.repeatMode = Player.REPEAT_MODE_OFF
-            player.resumeQueue(PlaybackQueue(snapshot, ordered))
+            Media3Engine(player).resumeQueue(PlaybackQueue(snapshot, ordered))
             assertEquals(snapshot.trackIds, player.items.map { it.mediaId })
             assertEquals(snapshot.index, player.currentMediaItemIndex)
             assertEquals(1234L, player.currentPosition)
@@ -183,14 +184,14 @@ class PlaybackQueueTest {
     @Test
     fun insertNextAndAppendPreserveTheCurrentTrack() =
         withPlayer { player ->
-            player.playTracks(listOf(track("a", "A"), track("b", "B")), 0, server, shuffle = true)
+            Media3Engine(player).playTracks(listOf(track("a", "A"), track("b", "B")), 0, server, shuffle = true)
             player.seekTo(777)
-            player.enqueueMusic(track("c", "C"), next = true)
+            Media3Engine(player).enqueueMusic(track("c", "C"), next = true)
             assertFalse(player.shuffleModeEnabled)
             player.shuffleModeEnabled = true
-            player.enqueueMusic(track("d", "D"), next = false)
+            Media3Engine(player).enqueueMusic(track("d", "D"), next = false)
             assertFalse(player.shuffleModeEnabled)
-            assertEquals(listOf("a", "c", "b", "d"), player.snapshotQueue().trackIds)
+            assertEquals(listOf("a", "c", "b", "d"), Media3Engine(player).snapshotQueue().trackIds)
             assertEquals("a", player.currentMediaItem?.mediaId)
             assertEquals(777L, player.currentPosition)
         }
@@ -202,7 +203,7 @@ class PlaybackQueueTest {
             player.addListener(TrackLevel(player))
             val loud = track("loud", "Loud").copy(gainDb = -6.0, albumId = "album")
             val plain = track("plain", "Unmeasured")
-            player.playTracks(listOf(loud, loud.copy(id = "other"), plain), 0, server, shuffle = false)
+            Media3Engine(player).playTracks(listOf(loud, loud.copy(id = "other"), plain), 0, server, shuffle = false)
             assertEquals(0.401f, player.volume, 0.002f)
             val metadata = requireNotNull(player.currentMediaItem).mediaMetadata
             assertEquals("album", metadata.extras?.getString(ALBUM_ID))

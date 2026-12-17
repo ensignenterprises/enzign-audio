@@ -48,7 +48,7 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
 | `apps/android` | Native Android app. |
 | `apps/ios` | Native iPhone and iPad app (SwiftUI). |
 | `apps/desktop` | Compose Desktop app for Windows and Linux. |
-| `shared/kotlin` | Kotlin code shared by Android and desktop. |
+| `shared/kotlin` | Shared Android and desktop Compose screens, feature state and interfaces for native services. Both Gradle projects compile this source directory. |
 | `transport/` | The tailcat bridge embedded in the apps (Go; Android via gomobile). |
 | `workers/<name>` | Optional add-ons, such as GPU lyrics and narration (not created yet). |
 | `deploy/` | Install files: the server image and Compose project. |
@@ -164,7 +164,8 @@ device tests) run once per batch, not once per change.
    unavailable. Open the PR ready for review and wait with one watcher, not a
    polling loop.
 5. **Fix only what failed.** Read the failing job's log, fix it, and run that
-   job's task locally (such as `mise run server:test`). Then push.
+   job's task locally (such as `mise run server:test`). Then push. CI skips
+   heavy steps when the job's inputs match a passing run.
 6. **Device, emulator and playtest passes run once per batch,** after CI is
    green, and only when the batch touches app UI, pairing or playback (`mise
    run android:device-tests`).

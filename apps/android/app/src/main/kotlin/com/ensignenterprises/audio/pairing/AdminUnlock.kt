@@ -14,8 +14,6 @@ import com.ensignenterprises.audio.R
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-internal enum class UnlockResult { GRANTED, CANCELLED, NO_SCREEN_LOCK }
-
 internal enum class UnlockMethod { COMBINED_PROMPT, BIOMETRICS_WITH_CREDENTIAL_FALLBACK, CREDENTIAL, UNAVAILABLE }
 
 internal fun adminUnlockMethod(
@@ -33,7 +31,7 @@ internal fun adminUnlockMethod(
 /** API 29 rejects STRONG | DEVICE_CREDENTIAL, so its credential fallback opens Keyguard. */
 internal class AdminUnlock(
     private val activity: FragmentActivity,
-) {
+) : ProfileUnlock {
     private var activePrompt: BiometricPrompt? = null
     private var finish: ((UnlockResult) -> Unit)? = null
     private val credentials =
@@ -41,7 +39,7 @@ internal class AdminUnlock(
             complete(if (it.resultCode == Activity.RESULT_OK) UnlockResult.GRANTED else UnlockResult.CANCELLED)
         }
 
-    suspend fun verify(name: String): UnlockResult =
+    override suspend fun verify(name: String): UnlockResult =
         suspendCancellableCoroutine { continuation ->
             val keyguard = activity.getSystemService(KeyguardManager::class.java)
             val biometrics = BiometricManager.from(activity)

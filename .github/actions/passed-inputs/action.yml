@@ -1,0 +1,31 @@
+name: Reuse a passing CI result
+description: Look up a successful run for the same committed inputs
+inputs:
+  job:
+    description: Check name, including the check mode or matrix variant if applicable
+    required: true
+  paths:
+    description: Whitespace-separated Git paths relative to the repository root
+    required: true
+outputs:
+  passed:
+    description: True when these inputs already passed
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: inputs
+      shell: bash
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+      run: |
+        set -o pipefail
+        read -r -a paths <<< "$(tr '\n' ' ' <<< "$INPUT_PATHS")"
+        # Container jobs check out as another user, so trust this checkout for this command only.
+        digest=$(git -c safe.directory="$PWD" ls-tree HEAD -- .gitattributes .github/workflows/ci.yml .github/actions "${paths[@]}" | sha256sum)
+        echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: out/ci-passed
+        key: passed-v1-${{ inputs.job }}-${{ steps.inputs.outputs.digest }}

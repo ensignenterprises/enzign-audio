@@ -111,10 +111,10 @@ and the reasons in [decisions/](decisions/).
     and shuffle the listed tracks themselves.
   - `internal/progress` keeps each profile's listening positions under
     `/api/v1/me/progress` and recently played items under `/api/v1/me/recents`.
-    Android's expanded spoken player opens Bookmarks for the current book.
+    The expanded spoken player on Android and desktop opens Bookmarks for the current book.
     Add here captures the part and offset before the listener types a label
     (up to 160 characters) and note (up to 4096). The profile can edit,
-    delete and revisit these positions from any paired Android device.
+    delete and revisit these positions from either app.
     `GET /api/v1/me/bookmarks/{bookId}` lists the newest edits first.
     PUT and DELETE append a client-generated bookmark ID to that path.
     A missing part leaves its notes intact. Deleting the profile removes them.
@@ -129,10 +129,10 @@ and the reasons in [decisions/](decisions/).
     clock count as now. A save replaces the state, so playing a finished or
     hidden item again shows it again. The continue list holds unfinished,
     visible positions. Recents keep the latest play of up to 200 tracks,
-    albums and books. The Android app saves book positions on the phone and,
-    every five seconds, uploads each one recorded after the last the server
+    albums and books. Android and desktop save book positions locally and,
+    every five seconds, upload each one recorded after the last the server
     took, so positions survive restarts and offline listening; positions
-    saved before this feature go up the same way. It resumes from the newer
+    saved before this feature go up the same way. Each app resumes from the newer
     of its own and the server's position, or from the start if the newer one
     finished the book. Recents it had saved only on the phone move up once.
     Deleting a position leaves no tombstone, so another device may save it
@@ -276,7 +276,12 @@ and the reasons in [decisions/](decisions/).
   [Running in Docker](#running-in-docker)) when server, deploy or fixture
   sources change. Draft runs report a separate `draft gate` that can
   be cancelled when the PR becomes ready. The required `gate` still checks
-  failed or cancelled jobs on full runs, even on the same commit.
+  failed or cancelled jobs on full runs, even on the same commit. Each eligible
+  platform job checks for a passing marker keyed by the Git objects for its
+  inputs and CI definitions. A cache hit completes the job without the build,
+  tests or packaging. Draft Android checks, full Android checks, each desktop
+  runner and the two iOS jobs have separate markers. Desktop tag builds always
+  build and upload their release packages.
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
   Android 10 and newer). A phone without a paired server opens a welcome
   page. Connect opens pairing, where the user can scan a QR code or paste an
@@ -321,29 +326,45 @@ and the reasons in [decisions/](decisions/).
   track's releases and version codes. Without the secret, the step only logs a
   notice.
 
+## Shared Compose apps
+
+Android and desktop compile the same feature folders in
+`shared/kotlin/src/main/kotlin` and the generated Kotlin Retrofit client in
+`apps/android/app/src/generated/kotlin`. Their Gradle projects include the shared
+directory directly. It contains welcome, library and search, artist and story
+shelves, tracks and folders, favorites, playlists, recent plays, continue
+listening, artwork, theme, the player, the local text reader, and profile and
+Household screens. It also holds the pairing repository, routing and listening
+state. Shared labels and icons are Kotlin strings and Compose vectors.
+
+Platform adapters provide credential and preference storage, document selection,
+image decoding, back navigation, sharing, and playback. The shared player builds
+queues and renders state through a playback engine interface. Android's
+Media3 service and desktop's libmpv engine each own audible playback on their
+platform. Android retains camera pairing, the tailcat bridge, its system media
+session and notification, screen-lock authentication, and the Spotify and
+Apple Music integrations.
+
 ## Desktop
 
-`apps/desktop` is a Compose Desktop JVM app. It and Android compile the
-same generated Retrofit client and device connection from Android's source
-tree, plus the pairing repository, link parser and Household UI in
-`shared/kotlin`. Desktop redeems home links over pinned HTTPS. The
-self-signed LAN certificate uses Enzign Audio as its issuer so Java can
-parse it. The IP address and public-key pin remain the identity checks.
-More opens the profile picker and, for admins, Household. Users switch
-with one click and remove a saved profile from its context menu. Admins
-can create home or away invites and copy their link from the invite screen.
-Windows stores one DPAPI file per pairing under LocalAppData. Linux stores
-each pairing in Secret Service under its own account key, via `secret-tool`
-from PATH with a fallback to `/usr/bin`. The old home pairing moves into
-the new store on first launch.
+`apps/desktop` is the Windows and Linux Compose JVM host. The library uses a
+navigation rail in wider windows, bottom tabs in smaller windows, and Escape
+to go back. Desktop redeems home links over pinned HTTPS. The self-signed LAN
+certificate uses Enzign Audio as its issuer so Java can parse it. The IP address
+and public-key pin remain the identity checks. People switch between their
+saved profiles with one click and can remove one from its context menu. Admins
+can create home or away invites in Household and copy the link. Windows stores
+one DPAPI file per pairing under LocalAppData. Linux uses Secret Service via
+`secret-tool`. The old home pairing moves into the new store on first launch.
 
-Albums and books are paged. Selecting a track or part starts its collection
-there. A single worker serializes playback, polls time and advances at EOF.
-libmpv reads through JNA stream callbacks. The client sends the credential
-only over pinned HTTPS and validates partial responses on byte seeks. No
-listening port is opened. Linux publishes MPRIS playback state and metadata
-on the session bus. Windows registers available media keys while playing
-and releases them on pause or stop.
+One worker serializes queue commands and advances when a track ends. libmpv
+reads through JNA stream callbacks over the paired HTTPS client, which
+validates partial responses on byte seeks. No listening port is opened.
+Linux publishes MPRIS playback state and metadata on the session bus. Windows
+registers available media keys while playing and releases them on pause or
+stop. Desktop imports UTF-8 books through a native file dialog, with copies,
+reading positions and typography settings stored locally in the app's data
+directory.
 
 The CI gate includes unsigned Windows MSI and Linux AppImage jobs for
 desktop changes. Both packages include the corresponding player source.
@@ -528,21 +549,21 @@ with an error. If the catalog changes during paging, run it again.
 Pass `nextAfter` as `after` to continue even if earlier rows disappear.
 Members can browse folder names beneath each opaque root ID. This reads
 the index only. Admin controls for choosing server folders stay separate.
-On Android, More → Tracks and folders loads pages of 100 songs, showing
+On Android and desktop, More → Tracks and folders loads pages of 100 songs, showing
 the first page while it loads the rest. It filters titles, artists, albums
 and codecs and sorts by title, artist, album or duration. The folder picker
 includes all descendants. Shuffle uses the entire filtered selection once
 loading finishes. Album pages also offer Shuffle. Handoff supports up to
 500 tracks, including when shuffling a selection.
 
-Android follows the system light or dark theme by default. More → Warm
+Android and desktop follow the system light or dark theme by default. More → Warm
 theme saves the warm dark palette on this device across app restarts.
 
 The book list and detail API read credits from the first part's indexed
 tags. Author falls back to the collection artist. Narrator, Read By and
 Performer supply the narrator. Series names and positions accept series,
 series-part, series-index and MP4 movement tags. Series are grouped by
-name and author. Android's Stories tab loads the remaining pages for the
+name and author. The Stories tab on Android and desktop loads the remaining pages for the
 Authors, Narrators and Series lists. Series positions sort numerically,
 including zero and fractional entries, with unnumbered books last.
 Books without a matching credit remain available under All.
@@ -553,7 +574,7 @@ The response's `full` flag
 indicates what is actually running when a request joins an earlier scan.
 `levelledTracks` counts music files refreshed with gain information.
 
-On Android, admins can select **Full scan and measure loudness** in
+On Android and desktop, admins can select **Full scan and measure loudness** in
 Library folders. Scans read ReplayGain track tags for new and changed
 music. The server measures untagged songs one at a time using FFmpeg's
 EBU R128 filter on the verified open file. This reads the whole song,
@@ -563,8 +584,8 @@ existing files too, reusing gain when the identity and timestamps match.
 Folder additions may wait for a running scan.
 
 The server stores attenuation in the existing normalized tags and
-returns it as optional `gainDb` in track details. Android applies it to
-new music queues, including handoff, in the playback service. Measured
+returns it as optional `gainDb` in track details. Media3 and libmpv apply it
+when playing music, including a saved queue. Measured
 songs target −18 LUFS. Attenuation is limited to 24 dB, with no boost
 for quiet tracks. Spoken audio, unmeasured tracks and device volume are
 unchanged. Start a new queue to pick up updated values.
@@ -587,7 +608,7 @@ headers without starting FFmpeg. GET and HEAD accept an omitted or zero
 `Content-Length`. A nonzero length or any `Transfer-Encoding` returns 400
 and closes the HTTP/1.x connection after the response.
 
-Android shelves, collection details and the player request local artwork
+Android and desktop shelves, collection details and the player request local artwork
 from `GET /api/v1/library/covers/{kind}/{itemId}` by album, book or track ID.
 For a collection the server chooses the first track with embedded art in
 playback order, or the first track if none has art. It tries the embedded
@@ -597,22 +618,22 @@ The server verifies the audio file before serving either type of cover.
 After retagging an audio file, rescan to refresh its identity. The server
 processes one cover at a time, rejects images over 12 MiB or 12 million
 pixels, removes metadata
-and sends JPEGs up to 768 pixels on the longest edge. Android keeps a 16 MiB
+and sends JPEGs up to 768 pixels on the longest edge. Each app keeps a 16 MiB
 memory cache for the connected library and draws a tile when art is missing.
 It remembers up to 512 missing covers for a minute. Connection failures can
 retry on the next load.
 
-On Android, selecting a track queues its album in order at that track.
+On Android and desktop, selecting a track queues its album in order at that track.
 Selecting an audiobook part queues the book. The full player offers a queue,
 chapter seeks, spoken playback speed and skip controls. Music can repeat one
 track or the whole queue. Use + on an album track to play it next or append
 it to a music queue. The queue menu moves or removes tracks. Reordering
-requires shuffle off. The service can pause after 5, 10, 15, 30, 45 or 60
+requires shuffle off. The engine can pause after 5, 10, 15, 30, 45 or 60
 minutes or at the end of the current chapter or track. The app saves the
 last 40 selected collections, favorites and audiobook resume points in private
 preferences scoped to the pairing. These stay on the device.
 
-On Android, an admin's app reads the server's library folders. When the
+On Android and desktop, an admin's app reads the server's library folders. When the
 server has none, it offers first-run setup to pick music and audiobook folders
 with a browser of folders on the server, which can be skipped once per
 pairing. More › Library folders adds and removes folders and starts a scan.
@@ -645,7 +666,7 @@ Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same client and
 route as the library client, at home or through the tunnel. It owns the player and presents Android
 media controls during foreground playback, including when the screen
-locks. The live queue stays in memory. On Android, More → Save queue
+locks. The live queue stays in memory. On Android and desktop, More → Save queue
 captures its current order, including shuffle. More → Resume saved queue
 starts that order with shuffle off on a device paired to the same profile.
 Saving leaves the source device playing. The sleep timer stays on its device.
@@ -900,7 +921,7 @@ which one is active and caches the profile name and role from `/me` and a
 server label. Older installs keep their existing pairing and its local
 data. Adding a profile keeps the current pairing active until redemption
 succeeds. Switching stops playback, closes the old connection and bridge,
-and opens the selected pairing. Android follows the pairing's local
+and opens the selected pairing. Both apps follow the pairing's local
 favorites, recents, book positions and setup choices. Book progress still
 waiting to upload is sent when its pairing next becomes active. Local
 reader books and streaming sign-ins belong to the device.

@@ -10,6 +10,7 @@ import com.ensignenterprises.audio.api.models.ProgressUpdate
 import com.ensignenterprises.audio.api.models.QueueSnapshot
 import com.ensignenterprises.audio.api.models.RecentList
 import com.ensignenterprises.audio.api.models.SpokenPosition
+import com.ensignenterprises.audio.platform.AndroidPreferences
 import com.squareup.moshi.JsonDataException
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -127,12 +128,12 @@ class ProgressSyncTest {
         val api = FakeApi()
 
         api.failure = IOException("offline")
-        runBlocking { ProgressUploader(api, preferences).flush() }
+        runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         assertTrue(api.saved.isEmpty())
 
         // A new uploader, as after a restart, still has the queue.
         api.failure = null
-        runBlocking { ProgressUploader(api, preferences).flush() }
+        runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         assertEquals(setOf("book-1", "old-book"), api.saved.map { it.first }.toSet())
         val old = api.saved.single { it.first == "old-book" }.second
         assertEquals("old-part", old.trackId)
@@ -146,7 +147,7 @@ class ProgressSyncTest {
         )
 
         api.saved.clear()
-        runBlocking { ProgressUploader(api, preferences).flush() }
+        runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         assertTrue("nothing is sent twice", api.saved.isEmpty())
 
         preferences
@@ -154,7 +155,7 @@ class ProgressSyncTest {
             .putLong(UPDATED_PREFIX + "book-1", 20L)
             .putBoolean(FINISHED_PREFIX + "book-1", true)
             .apply()
-        runBlocking { ProgressUploader(api, preferences).flush() }
+        runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         assertEquals(
             true,
             api.saved
@@ -169,10 +170,10 @@ class ProgressSyncTest {
         val api = FakeApi()
         for (status in listOf(401, 403)) {
             api.failure = HttpException(Response.error<Unit>(status, "".toResponseBody()))
-            runBlocking { ProgressUploader(api, preferences).flush() }
+            runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         }
         api.failure = null
-        runBlocking { ProgressUploader(api, preferences).flush() }
+        runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         assertEquals("book", api.saved.single().first)
     }
 
@@ -181,11 +182,11 @@ class ProgressSyncTest {
         val preferences = MemoryPreferences(mapOf(PART_PREFIX + "gone" to "part", UPDATED_PREFIX + "gone" to 5L))
         val api = FakeApi()
         api.failure = JsonDataException("bad body")
-        runBlocking { ProgressUploader(api, preferences).flush() }
+        runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         api.failure = HttpException(Response.error<Unit>(404, "".toResponseBody()))
-        runBlocking { ProgressUploader(api, preferences).flush() }
+        runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         api.failure = null
-        runBlocking { ProgressUploader(api, preferences).flush() }
+        runBlocking { ProgressUploader(api, AndroidPreferences(preferences)).flush() }
         assertTrue(api.saved.isEmpty())
     }
 }

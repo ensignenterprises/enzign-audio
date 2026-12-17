@@ -1,0 +1,49 @@
+package com.ensignenterprises.audio.playback
+
+internal data class PlaybackCue(
+    val mediaItemIndex: Int,
+    val title: String,
+    val positionMs: Long = 0,
+)
+
+internal data class PlaybackItem(
+    val id: String,
+    val title: String,
+    val artist: String? = null,
+    val collection: String? = null,
+    val albumId: String? = null,
+    val bookId: String? = null,
+    val chapters: List<PlaybackChapter> = emptyList(),
+    val music: Boolean = bookId == null,
+)
+
+internal data class PlaybackChapter(
+    val startMs: Long,
+    val title: String,
+)
+
+internal data class PlaybackTimeline(
+    val items: List<PlaybackItem> = emptyList(),
+    val shuffledIndices: List<Int> = items.indices.toList(),
+) {
+    fun playbackCues(
+        book: Boolean,
+        shuffle: Boolean,
+    ): List<PlaybackCue> =
+        buildList {
+            val order = if (shuffle) shuffledIndices else items.indices
+            for (index in order) {
+                val item = items[index]
+                val chapters = if (book) item.chapters else emptyList()
+                if (chapters.firstOrNull()?.startMs != 0L) add(PlaybackCue(index, item.title))
+                chapters.forEach { chapter ->
+                    add(PlaybackCue(index, chapter.title.ifBlank { item.title }, chapter.startMs))
+                }
+            }
+        }
+}
+
+internal fun List<PlaybackCue>.currentCueIndex(
+    mediaItemIndex: Int,
+    positionMs: Long,
+): Int = indexOfLast { it.mediaItemIndex == mediaItemIndex && it.positionMs <= positionMs }

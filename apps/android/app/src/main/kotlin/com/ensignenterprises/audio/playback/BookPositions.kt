@@ -1,18 +1,15 @@
 package com.ensignenterprises.audio.playback
 
-import android.content.SharedPreferences
 import androidx.media3.common.Player
-import com.ensignenterprises.audio.progress.FINISHED_PREFIX
-import com.ensignenterprises.audio.progress.PART_PREFIX
-import com.ensignenterprises.audio.progress.POSITION_PREFIX
-import com.ensignenterprises.audio.progress.RATE_PREFIX
-import com.ensignenterprises.audio.progress.UPDATED_PREFIX
+import com.ensignenterprises.audio.platform.ShelfPreferences
+import com.ensignenterprises.audio.progress.BookPosition
+import com.ensignenterprises.audio.progress.savePosition
 
 internal const val BOOK_ID = "com.ensignenterprises.audio.bookId"
 
 // Owned by the media service so closing the library doesn't stop recording progress.
 internal class BookPositions(
-    private val preferences: SharedPreferences,
+    private val preferences: ShelfPreferences,
 ) : Player.Listener {
     override fun onEvents(
         player: Player,
@@ -36,13 +33,15 @@ internal class BookPositions(
     fun save(player: Player) {
         val item = player.currentMediaItem ?: return
         val book = item.mediaMetadata.extras?.getString(BOOK_ID) ?: return
-        preferences
-            .edit()
-            .putString(PART_PREFIX + book, item.mediaId)
-            .putLong(POSITION_PREFIX + book, player.currentPosition.coerceAtLeast(0))
-            .putLong(UPDATED_PREFIX + book, System.currentTimeMillis())
-            .putFloat(RATE_PREFIX + book, player.playbackParameters.speed)
-            .putBoolean(FINISHED_PREFIX + book, player.playbackState == Player.STATE_ENDED)
-            .apply()
+        preferences.savePosition(
+            BookPosition(
+                book,
+                item.mediaId,
+                player.currentPosition.coerceAtLeast(0),
+                System.currentTimeMillis(),
+                player.playbackParameters.speed,
+                player.playbackState == Player.STATE_ENDED,
+            ),
+        )
     }
 }

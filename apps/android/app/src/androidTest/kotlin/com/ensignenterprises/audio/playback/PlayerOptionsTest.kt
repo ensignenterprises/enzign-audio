@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -64,9 +65,10 @@ class PlayerOptionsTest {
     fun editsMusicAndSetsAndCancelsSleep() {
         rule.setContent {
             MaterialTheme {
-                val progress by rememberPlaybackProgress(player)
+                val engine = rememberMedia3Engine(player)
+                val progress by engine.progress.collectAsState()
                 val cues = progress.timeline.playbackCues(false, false)
-                FullPlayer(player, progress, cues) {}
+                FullPlayer(engine, progress, cues, timer) {}
             }
         }
         rule.onNodeWithText("Repeat off").performScrollTo().performClick()

@@ -25,11 +25,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -111,10 +111,11 @@ internal fun HouseholdScreen(
                 IconButton(onClick = { editor = ProfileEditor(selected) }, enabled = !busy) { Icon(Icons.Default.Edit, "Rename") }
                 IconButton(
                     onClick = {
-                        confirmation = HouseholdConfirmation("Delete ${selected.displayName}?", "Delete") {
-                            household.delete(selected)
-                            detailId = null
-                        }
+                        confirmation =
+                            HouseholdConfirmation("Delete ${selected.displayName}?", "Delete") {
+                                household.delete(selected)
+                                detailId = null
+                            }
                     },
                     enabled = !busy,
                 ) { Icon(Icons.Default.Delete, "Delete profile") }
@@ -147,9 +148,13 @@ internal fun HouseholdScreen(
                         enabled = !busy,
                         onApprove = { run { household.approve(device) } },
                         onRemove = {
-                            if (device.isPending) run { household.revoke(device) }
-                            else confirmation = HouseholdConfirmation("Revoke access for ${device.name}?", "Revoke") {
-                                household.revoke(device)
+                            if (device.isPending) {
+                                run { household.revoke(device) }
+                            } else {
+                                confirmation =
+                                    HouseholdConfirmation("Revoke access for ${device.name}?", "Revoke") {
+                                        household.revoke(device)
+                                    }
                             }
                         },
                     )
@@ -188,7 +193,11 @@ internal fun HouseholdScreen(
 }
 
 @Composable
-private fun ProfileListRow(profile: Profile, devices: List<Device>, open: () -> Unit) {
+private fun ProfileListRow(
+    profile: Profile,
+    devices: List<Device>,
+    open: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = open).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -234,9 +243,15 @@ internal fun HouseholdDeviceRow(
     }
 }
 
-private class ProfileEditor(val profile: Profile?)
+private class ProfileEditor(
+    val profile: Profile?,
+)
 
-private class HouseholdConfirmation(val title: String, val label: String, val action: suspend () -> Unit)
+private class HouseholdConfirmation(
+    val title: String,
+    val label: String,
+    val action: suspend () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -253,8 +268,11 @@ private fun ProfileEditorDialog(
             Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
                 Text("New profile", style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(
-                    name, { name = it.take(64) }, Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("Name") },
+                    name,
+                    { name = it.take(64) },
+                    Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Name") },
                 )
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),

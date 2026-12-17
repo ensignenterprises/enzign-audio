@@ -10,7 +10,10 @@ import java.util.UUID
 internal interface CredentialStore {
     fun read(id: String): PairingRecord?
 
-    fun write(id: String, record: PairingRecord)
+    fun write(
+        id: String,
+        record: PairingRecord,
+    )
 
     fun clear(id: String)
 
