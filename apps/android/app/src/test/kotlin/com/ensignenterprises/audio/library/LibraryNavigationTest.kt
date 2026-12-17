@@ -11,12 +11,25 @@ class LibraryNavigationTest {
     private val nav =
         LibraryNavigation(
             mutableStateOf(Destination.HOME),
-            mutableStateOf(Destination.HOME),
+            mutableStateOf(emptyList()),
             mutableStateOf(""),
             mutableStateOf(null),
             mutableStateOf(""),
             mutableStateOf(emptyList()),
         )
+
+    @Test
+    fun recentsReturnsToItsSourceEvenAfterSearching() {
+        for (source in listOf(Destination.HOME, Destination.MORE)) {
+            nav.navigate(source)
+            nav.navigate(Destination.RECENT)
+            nav.search()
+            nav.back()
+            assertEquals(Destination.RECENT, nav.page)
+            nav.back()
+            assertEquals(source, nav.page)
+        }
+    }
 
     @Test
     fun searchReturnsFromDetailToQueryThenToSource() {

@@ -30,7 +30,6 @@ internal enum class Destination(
 
 private val morePages =
     setOf(
-        Destination.RECENT,
         Destination.ARTISTS,
         Destination.TRACKS,
         Destination.STORY_FOLDERS,
@@ -43,7 +42,7 @@ private val morePages =
 
 internal class LibraryNavigation(
     current: MutableState<Destination>,
-    last: MutableState<Destination>,
+    last: MutableState<List<Destination>>,
     search: MutableState<String>,
     selection: MutableState<String?>,
     heading: MutableState<String>,
@@ -58,7 +57,14 @@ internal class LibraryNavigation(
     val showBack get() = selected != null || page > Destination.MORE
 
     fun navigate(next: Destination) {
-        if (page != next) previous = page
+        if (page != next) {
+            previous =
+                when (next) {
+                    Destination.SEARCH, Destination.READER -> previous + page
+                    Destination.RECENT -> listOf(page)
+                    else -> emptyList()
+                }
+        }
         selected = null
         details = emptyList()
         page = next
@@ -85,7 +91,10 @@ internal class LibraryNavigation(
                 details = details.dropLast(2)
             }
             page == Destination.STORY_FOLDERS -> page = Destination.STORIES
-            page == Destination.READER || page == Destination.SEARCH -> page = previous
+            previous.isNotEmpty() -> {
+                page = previous.last()
+                previous = previous.dropLast(1)
+            }
             page in morePages -> page = Destination.MORE
             else -> page = Destination.HOME
         }
@@ -101,7 +110,7 @@ internal class LibraryNavigation(
 internal fun rememberNavigation() =
     LibraryNavigation(
         rememberSaveable { mutableStateOf(Destination.HOME) },
-        rememberSaveable { mutableStateOf(Destination.HOME) },
+        rememberSaveable { mutableStateOf(emptyList<Destination>()) },
         rememberSaveable { mutableStateOf("") },
         rememberSaveable { mutableStateOf<String?>(null) },
         rememberSaveable { mutableStateOf("") },
