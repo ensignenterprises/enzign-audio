@@ -47,7 +47,7 @@ internal class ServerListening(
     suspend fun listened(entry: ShelfEntry) {
         history.listened(entry)
         recent = history.recent
-        loadLibrary { api.markPlayed(entry.kind, entry.id) }
+        loadLibrary { api.recordPlayed(entry) }
     }
 
     /** Sends the phone's recents oldest first, a second apart, to keep their order. */
@@ -68,6 +68,13 @@ internal class ServerListening(
         return true
     }
 }
+
+/**
+ * Tells the server the entry was just played. Retrofit rejects a null body
+ * before sending, and the generated default is null, so this sends an empty
+ * update and the server records its own time.
+ */
+internal suspend fun ProgressApi.recordPlayed(entry: ShelfEntry) = markPlayed(entry.kind, entry.id, PlayedUpdate())
 
 private val ShelfEntry.kind get() = if (book) FavoriteKind.book else FavoriteKind.album
 
