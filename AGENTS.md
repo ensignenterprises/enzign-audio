@@ -48,7 +48,7 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
 | `apps/android` | Native Android app. |
 | `apps/ios` | Native iPhone and iPad app (SwiftUI). |
 | `apps/desktop` | Compose Desktop app for Windows and Linux. |
-| `shared/kotlin` | Kotlin code shared by Android and desktop. |
+| `shared/kotlin` | Shared Android and desktop Compose screens, feature state and interfaces for native services. Both Gradle projects compile this source directory. |
 | `transport/` | The tailcat bridge embedded in the apps (Go; Android via gomobile). |
 | `workers/<name>` | Optional add-ons, such as GPU lyrics and narration (not created yet). |
 | `deploy/` | Install files: the server image and Compose project. |
