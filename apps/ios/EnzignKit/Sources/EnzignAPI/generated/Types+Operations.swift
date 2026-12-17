@@ -4033,6 +4033,227 @@ public enum Operations {
             }
         }
     }
+    /// Get the stories directly in a folder, in playback order
+    ///
+    /// - Remark: HTTP `GET /library/story-folders/{rootId}`.
+    /// - Remark: Generated from `#/paths//library/story-folders/{rootId}/get(getLibraryStoryFolder)`.
+    public enum GetLibraryStoryFolder {
+        public static let id: Swift.String = "getLibraryStoryFolder"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/library/story-folders/{rootId}/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/story-folders/{rootId}/GET/path/rootId`.
+                public var rootId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - rootId:
+                public init(rootId: Swift.String) {
+                    self.rootId = rootId
+                }
+            }
+            public var path: Operations.GetLibraryStoryFolder.Input.Path
+            /// - Remark: Generated from `#/paths/library/story-folders/{rootId}/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// Relative folder path from a book summary.
+                ///
+                /// - Remark: Generated from `#/paths/library/story-folders/{rootId}/GET/query/folder`.
+                public var folder: Swift.String
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - folder: Relative folder path from a book summary.
+                public init(folder: Swift.String) {
+                    self.folder = folder
+                }
+            }
+            public var query: Operations.GetLibraryStoryFolder.Input.Query
+            /// - Remark: Generated from `#/paths/library/story-folders/{rootId}/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetLibraryStoryFolder.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetLibraryStoryFolder.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetLibraryStoryFolder.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - query:
+            ///   - headers:
+            public init(
+                path: Operations.GetLibraryStoryFolder.Input.Path,
+                query: Operations.GetLibraryStoryFolder.Input.Query,
+                headers: Operations.GetLibraryStoryFolder.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            /// The LAN HTTPS request did not provide a valid device credential.
+            ///
+            /// - Remark: Generated from `#/paths//library/story-folders/{rootId}/get(getLibraryStoryFolder)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.LANUnauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Components.Responses.LANUnauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/story-folders/{rootId}/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/library/story-folders/{rootId}/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.LibraryStoryFolderDetail)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.LibraryStoryFolderDetail {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetLibraryStoryFolder.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.GetLibraryStoryFolder.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The folder and its separate books, including each book's playable files.
+            ///
+            /// - Remark: Generated from `#/paths//library/story-folders/{rootId}/get(getLibraryStoryFolder)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetLibraryStoryFolder.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetLibraryStoryFolder.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/story-folders/{rootId}/get(getLibraryStoryFolder)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/story-folders/{rootId}/get(getLibraryStoryFolder)/responses/500`.
+            ///
+            /// HTTP response code: `500 internalServerError`.
+            case internalServerError(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.internalServerError`.
+            ///
+            /// - Throws: An error if `self` is not `.internalServerError`.
+            /// - SeeAlso: `.internalServerError`.
+            public var internalServerError: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .internalServerError(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case applicationProblemJson
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/problem+json":
+                    self = .applicationProblemJson
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .applicationProblemJson:
+                    return "application/problem+json"
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .applicationProblemJson,
+                    .json
+                ]
+            }
+        }
+    }
     /// Search tracks and book parts by title, artist or collection
     ///
     /// Every word is matched as a case-insensitive prefix. Results are sorted by relevance, then title.
@@ -10862,17 +11083,24 @@ public enum Operations {
                 public var state: Operations.ListProgress.Input.Query.StatePayload?
                 /// - Remark: Generated from `#/paths/me/progress/GET/query/limit`.
                 public var limit: Swift.Int?
+                /// Only return positions for these books, with no embedded catalog details.
+                ///
+                /// - Remark: Generated from `#/paths/me/progress/GET/query/bookIds`.
+                public var bookIds: [Swift.String]?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - state: continue lists unfinished, visible items for a "continue listening" row; all lists everything.
                 ///   - limit:
+                ///   - bookIds: Only return positions for these books, with no embedded catalog details.
                 public init(
                     state: Operations.ListProgress.Input.Query.StatePayload? = nil,
-                    limit: Swift.Int? = nil
+                    limit: Swift.Int? = nil,
+                    bookIds: [Swift.String]? = nil
                 ) {
                     self.state = state
                     self.limit = limit
+                    self.bookIds = bookIds
                 }
             }
             public var query: Operations.ListProgress.Input.Query

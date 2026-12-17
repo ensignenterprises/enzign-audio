@@ -15,7 +15,7 @@ struct StoryGroupsView: View {
                     HStack {
                         Text(group.label).foregroundStyle(Theme.ivory)
                         Spacer()
-                        Text(group.entries.count.formatted()).foregroundStyle(Theme.muted)
+                        Text(storyCards(group.entries).count.formatted()).foregroundStyle(Theme.muted)
                     }
                 }
                 .listRowBackground(Theme.background)
@@ -86,11 +86,11 @@ private struct StoryGroupList: View {
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = entries.filter { entry in
-            term.isEmpty || [entry.title, entry.artist, entry.narrator, entry.series].compactMap { $0 }
+            term.isEmpty || [entry.title, entry.artist, entry.narrator, entry.series, entry.folder?.name].compactMap { $0 }
                 .contains { $0.localizedCaseInsensitiveContains(term) }
         }
         List {
-            ForEach(visible) { ShelfRow(entry: $0) }
+            ForEach(storyCards(visible)) { ShelfRow(entry: $0) }
             StoryGroupStatus(shelf: shelf, emptyMessage: visible.isEmpty ? "No matching stories." : nil)
         }
         .listStyle(.plain)

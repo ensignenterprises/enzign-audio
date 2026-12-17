@@ -43,40 +43,60 @@ func TestArtistDetailSearchAndSpokenFolderListing(t *testing.T) {
 	h.do(token, http.MethodGet, "/library/music?kind=unknown", "", http.StatusBadRequest, nil)
 }
 
-func TestFormerStoryIDWorksThroughTheGeneratedRouter(t *testing.T) {
+func TestStoryFolderAndIndependentProgressThroughTheGeneratedRouter(t *testing.T) {
 	h := newHousehold(t)
 	h.seedLibrary()
-	if _, err := h.db.ExecContext(t.Context(), `INSERT INTO library_book_aliases VALUES ('earlier', 'book-1')`); err != nil {
-		t.Fatal(err)
+	for _, query := range []string{
+		`INSERT INTO library_books VALUES ('book-2', 'root-1', 'file:b/Part 10.m4b')`,
+		`INSERT INTO library_tracks (id, root_id, relative_path, size_bytes, mtime_ns, ctime_ns,
+		  scan_generation, title, collection, book_id, duration_ms, codec, has_cover, normalized_tags, raw_tags, chapters)
+		  VALUES ('part-10', 'root-1', 'b/Part 10.m4b', 1, 1, 1, 0, 'Part 10', 'Part 10', 'book-2', 1000, 'aac', 0, '{}', '{}', '[]')`,
+	} {
+		if _, err := h.db.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
 	}
 	h.addMember("Listener")
 	token, _ := h.pair("Listener")
-	var book apigen.LibraryBookDetail
-	h.do(token, http.MethodGet, "/library/books/earlier", "", http.StatusOK, &book)
-	if book.Book.Id != "book-1" || len(book.Parts) != 2 || book.PreviousIds == nil || len(*book.PreviousIds) != 1 {
-		t.Fatalf("book through old ID: %+v", book)
+	var page apigen.LibraryBookPage
+	h.do(token, http.MethodGet, "/library/books?limit=1", "", http.StatusOK, &page)
+	if len(page.Items) != 1 || page.Items[0].Folder == nil || page.Items[0].Folder.Name != "b" || page.NextOffset == nil {
+		t.Fatalf("paged book folder reference: %+v", page)
 	}
-	h.do(token, http.MethodPut, "/me/progress/book/earlier", `{"trackId":"part-2","positionMs":42}`, http.StatusOK, nil)
-	var progress apigen.Progress
-	h.do(token, http.MethodGet, "/me/progress/book/book-1", "", http.StatusOK, &progress)
-	if progress.Id != "book-1" || progress.TrackId != "part-2" || progress.PositionMs != 42 {
-		t.Fatalf("canonical progress: %+v", progress)
+	var folder apigen.LibraryStoryFolderDetail
+	h.do(token, http.MethodGet, "/library/story-folders/root-1?folder=b", "", http.StatusOK, &folder)
+	if folder.Folder.Name != "b" || len(folder.Stories) != 2 || folder.Stories[0].Book.Id != "book-1" ||
+		folder.Stories[1].Book.Id != "book-2" || folder.Stories[1].Parts[0].MediaUrl == "" {
+		t.Fatalf("story folder: %+v", folder)
 	}
-	h.do(token, http.MethodPut, "/me/bookmarks/earlier/note", `{"trackId":"part-2","positionMs":42,"label":"Test","note":""}`, http.StatusNoContent, nil)
-	var bookmarks apigen.SpokenBookmarkList
-	h.do(token, http.MethodGet, "/me/bookmarks/book-1", "", http.StatusOK, &bookmarks)
-	if len(bookmarks.Items) != 1 || bookmarks.Items[0].Position.TrackId != "part-2" {
-		t.Fatalf("canonical bookmarks: %+v", bookmarks)
+	h.do(token, http.MethodGet, "/library/story-folders/root-1?folder=.", "", http.StatusNotFound, nil)
+	h.do(token, http.MethodPut, "/me/progress/book/book-1", `{"trackId":"part-2","positionMs":42}`, http.StatusOK, nil)
+	h.do(token, http.MethodPut, "/me/progress/book/book-2", `{"trackId":"part-10","positionMs":99,"finished":true}`, http.StatusOK, nil)
+	var positions apigen.ProgressList
+	h.do(token, http.MethodGet, "/me/progress?state=all&bookIds=missing&bookIds=book-2", "", http.StatusOK, &positions)
+	if len(positions.Items) != 1 || positions.Items[0].Id != "book-2" ||
+		positions.Items[0].PositionMs != 99 || positions.Items[0].FinishedAt == nil || positions.Items[0].Book != nil {
+		t.Fatalf("filtered positions: %+v", positions)
 	}
-	h.do(token, http.MethodDelete, "/me/bookmarks/earlier/note", "", http.StatusNoContent, nil)
-	h.do(token, http.MethodGet, "/me/bookmarks/book-1", "", http.StatusOK, &bookmarks)
-	if len(bookmarks.Items) != 0 {
-		t.Fatalf("deleted bookmarks: %+v", bookmarks)
+	h.do(token, http.MethodGet, "/me/progress", "", http.StatusOK, &positions)
+	if len(positions.Items) != 1 || positions.Items[0].Book == nil || positions.Items[0].Book.Folder == nil {
+		t.Fatalf("continue listening folder: %+v", positions)
 	}
-	h.do(token, http.MethodPut, "/me/favorites/book/earlier", "", http.StatusNoContent, nil)
-	var favorites apigen.FavoriteList
-	h.do(token, http.MethodGet, "/me/favorites", "", http.StatusOK, &favorites)
-	if len(favorites.Items) != 1 || favorites.Items[0].Id != "book-1" {
-		t.Fatalf("canonical favorites: %+v", favorites)
+}
+
+func TestSavedQueuePreservesExplicitPlaybackMode(t *testing.T) {
+	h := newHousehold(t)
+	h.seedLibrary()
+	h.addMember("Listener")
+	phone, _ := h.pair("Listener")
+	tablet, _ := h.pair("Listener")
+	const path = "/me/queue"
+	h.do(phone, http.MethodPut, path, `{"trackIds":["part-1","track-1"],"index":0,"positionMs":42,"playbackRate":1,"repeatMode":"off","mode":"standard"}`, http.StatusNoContent, nil)
+	h.do(phone, http.MethodPut, path, `{"trackIds":["part-1","track-1"],"index":0,"positionMs":42,"playbackRate":1,"repeatMode":"off","mode":"spoken"}`, http.StatusNotFound, nil)
+	var queue apigen.PlaybackQueue
+	h.do(tablet, http.MethodGet, path, "", http.StatusOK, &queue)
+	if queue.Snapshot.Mode == nil || *queue.Snapshot.Mode != apigen.QueueSnapshotModeStandard ||
+		queue.Snapshot.BookId != nil || len(queue.Tracks) != 2 || queue.Tracks[0].BookId == nil {
+		t.Fatalf("mixed playlist handoff: %+v", queue)
 	}
 }

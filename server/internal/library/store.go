@@ -165,8 +165,7 @@ type catalogWriter interface {
 func pruneGroups(ctx context.Context, tx catalogWriter) error {
 	for _, query := range []string{
 		`DELETE FROM library_albums WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE album_id = library_albums.id)`,
-		`DELETE FROM library_books WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE book_id = library_books.id)
-         AND NOT EXISTS (SELECT 1 FROM library_book_aliases WHERE book_id = library_books.id)`,
+		`DELETE FROM library_books WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE book_id = library_books.id)`,
 		`DELETE FROM library_artists WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE artist_id = library_artists.id)
 		 AND NOT EXISTS (SELECT 1 FROM library_tracks WHERE album_artist_id = library_artists.id)`,
 	} {

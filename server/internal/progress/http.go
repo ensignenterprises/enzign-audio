@@ -35,10 +35,18 @@ func (h *ListeningHandlers) ListProgress(ctx context.Context, req apigen.ListPro
 	if req.Params.State != nil {
 		state = *req.Params.State
 	}
+	var bookIDs []string
+	if req.Params.BookIds != nil {
+		bookIDs = *req.Params.BookIds
+		ok = ok && len(bookIDs) >= 1 && len(bookIDs) <= 100
+		for _, id := range bookIDs {
+			ok = ok && len(id) >= 1 && len(id) <= 128
+		}
+	}
 	if !ok || (state != apigen.ListProgressParamsStateContinue && state != apigen.ListProgressParamsStateAll) {
 		return apigen.ListProgress400ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: badRequest()}, nil
 	}
-	list, items, err := h.svc.List(ctx, profileID, state == apigen.ListProgressParamsStateContinue, limit)
+	list, items, err := h.svc.List(ctx, profileID, state == apigen.ListProgressParamsStateContinue, limit, bookIDs)
 	if err != nil {
 		return nil, err
 	}

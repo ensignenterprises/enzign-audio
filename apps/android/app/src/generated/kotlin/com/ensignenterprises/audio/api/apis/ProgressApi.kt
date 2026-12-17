@@ -105,10 +105,11 @@ interface ProgressApi {
      *
      * @param state continue lists unfinished, visible items for a \&quot;continue listening\&quot; row; all lists everything. (optional, default to State.`continue`)
      * @param limit  (optional, default to 20)
+     * @param bookIds Only return positions for these books, with no embedded catalog details. (optional)
      * @return [ProgressList]
      */
     @GET("me/progress")
-    suspend fun listProgress(@Query("state") state: StateListProgress? = StateListProgress.`continue`, @Query("limit") limit: kotlin.Int? = 20): ProgressList
+    suspend fun listProgress(@Query("state") state: StateListProgress? = StateListProgress.`continue`, @Query("limit") limit: kotlin.Int? = 20, @Query("bookIds") bookIds: @JvmSuppressWildcards kotlin.collections.List<kotlin.String>? = null): ProgressList
 
     /**
      * GET me/recents

@@ -45,17 +45,18 @@ public struct BookPosition: Codable, Equatable, Sendable {
     }
 }
 
-/**
- * Picks where to resume a book: the newer of this device's and the server's
- * position, or nowhere if the newer one finished the book.
- */
-public func newerPosition(local: BookPosition?, server: ServerProgress?) -> BookPosition? {
+/** The newest recorded position, including completed books. */
+public func latestPosition(local: BookPosition?, server: ServerProgress?) -> BookPosition? {
     let remote = server.map(BookPosition.init)
-    let newer: BookPosition? = switch (local, remote) {
+    return switch (local, remote) {
     case let (local?, remote?): local.updatedAt > remote.updatedAt ? local : remote
     case let (local, remote): local ?? remote
     }
-    return newer?.finished == true ? nil : newer
+}
+
+public func newerPosition(local: BookPosition?, server: ServerProgress?) -> BookPosition? {
+    let latest = latestPosition(local: local, server: server)
+    return latest?.finished == true ? nil : latest
 }
 
 /** Small device-local storage, such as UserDefaults. */
@@ -95,6 +96,13 @@ public final class PositionLog: @unchecked Sendable {
 
     public func position(book: String) -> BookPosition? {
         lock.withLock { read()[book]?.position }
+    }
+
+    public func positions(books: [String]) -> [String: BookPosition] {
+        lock.withLock {
+            let entries = read()
+            return books.reduce(into: [:]) { positions, id in positions[id] = entries[id]?.position }
+        }
     }
 
     /** Positions the server hasn't taken yet. */

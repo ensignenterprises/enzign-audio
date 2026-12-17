@@ -23,6 +23,7 @@ final class PlaybackModel {
     private(set) var durationMs: Int64 = 0
     private(set) var rate: Float = 1
     var showPlayer = false
+    private var positionRevision = 0
     /** Runs just before this player becomes audible, so another player (Apple Music) can pause. */
     @ObservationIgnored var willPlay: () -> Void = {}
 
@@ -79,8 +80,13 @@ final class PlaybackModel {
     var currentCue: Int? { queue?.currentCue(in: cues, positionMs: positionMs) }
 
     /** Where this device last was in a book, if anywhere. */
-    func savedPosition(book: String, previousIds: [String] = []) -> BookPosition? {
-        ([book] + previousIds).compactMap { positions?.position(book: $0) }.max { $0.updatedAt < $1.updatedAt }
+    func savedPosition(book: String) -> BookPosition? {
+        positions?.position(book: book)
+    }
+
+    func savedPositions(books: [String]) -> [String: BookPosition] {
+        _ = positionRevision
+        return positions?.positions(books: books) ?? [:]
     }
 
     func playAlbum(_ detail: LibraryAlbumDetail, at index: Int) {
@@ -93,7 +99,7 @@ final class PlaybackModel {
         let items = detail.parts.map {
             QueueItem(track: $0, artist: detail.book.author ?? detail.book.artist, collection: detail.book.title, bookId: detail.book.id)
         }
-        if let saved = savedPosition(book: detail.book.id, previousIds: detail.previousIds ?? []) { rate = Float(saved.rate) }
+        if let saved = savedPosition(book: detail.book.id) { rate = Float(saved.rate) }
         start(PlaybackQueue(items: items, start: index), at: positionMs)
     }
 
@@ -109,6 +115,25 @@ final class PlaybackModel {
         guard tracks.indices.contains(index) else { return }
         let items = tracks.map { QueueItem(track: $0, artist: nil, collection: nil, bookId: $0.bookId) }
         start(PlaybackQueue(items: items, start: index), at: 0)
+    }
+
+    func playStoryFolder(_ stories: [LibraryBookDetail], at selected: Int, resume position: BookPosition?) {
+        let story = stories[selected]
+        let items = stories.flatMap { detail in
+            detail.parts.map {
+                QueueItem(track: $0, artist: detail.book.author ?? detail.book.artist, collection: detail.book.title, bookId: detail.book.id)
+            }
+        }
+        let part = story.parts.firstIndex { $0.id == position?.partId }
+        let startIndex = stories.prefix(selected).reduce(0) { $0 + $1.parts.count } + (part ?? 0)
+        let startMs: Int64
+        if let part, let position {
+            let duration = Int64(story.parts[part].durationMs)
+            startMs = duration > 0 ? min(position.positionMs, duration) : position.positionMs
+        } else {
+            startMs = 0
+        }
+        start(PlaybackQueue(items: items, start: startIndex), at: startMs, rate: position.map { Float(min(max($0.rate, 0.25), 4)) })
     }
 
     func togglePlay() {
@@ -194,8 +219,9 @@ final class PlaybackModel {
         queue?.setShuffle(on)
     }
 
-    private func start(_ newQueue: PlaybackQueue, at milliseconds: Int64) {
+    private func start(_ newQueue: PlaybackQueue, at milliseconds: Int64, rate newRate: Float? = nil) {
         savePosition(force: true)
+        if let newRate { rate = newRate }
         queue = newQueue
         load(at: milliseconds)
         resume()
@@ -280,6 +306,7 @@ final class PlaybackModel {
             bookId: book, partId: item.id, positionMs: positionMs, updatedAt: Date(),
             rate: Double(rate), finished: finished
         ))
+        positionRevision &+= 1
         flushPositions()
     }
 

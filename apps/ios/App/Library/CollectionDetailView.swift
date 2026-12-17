@@ -121,7 +121,7 @@ struct CollectionDetailView: View {
     private var resumePosition: BookPosition? {
         guard entry.isBook else { return nil }
         return newerPosition(
-            local: playback.savedPosition(book: currentEntry.itemId, previousIds: book?.previousIds ?? []),
+            local: playback.savedPosition(book: currentEntry.itemId),
             server: serverPosition
         )
     }

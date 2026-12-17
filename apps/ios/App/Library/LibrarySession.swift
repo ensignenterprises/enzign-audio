@@ -96,7 +96,7 @@ final class LibrarySession {
             recent = list.items.compactMap(\.entry)
         }
         if let list = try? await client.listProgress(query: .init(state: ._continue, limit: 40)).ok.body.json {
-            continuing = list.items.compactMap { $0.book.map(ShelfEntry.init) }
+            continuing = list.items.compactMap { $0.book.map(ShelfEntry.continueListening) }
         }
     }
 

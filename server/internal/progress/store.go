@@ -62,23 +62,20 @@ func (s store) delete(ctx context.Context, profileID string, kind Kind, itemID s
 	return err
 }
 
-func (s store) list(ctx context.Context, profileID string, unfinished bool, limit int) ([]Progress, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+progressColumns+` FROM progress
-		WHERE profile_id = ? AND (NOT ? OR (finished_at_ms IS NULL AND hidden = 0))
-		ORDER BY updated_at_ms DESC, kind, item_id LIMIT ?`, profileID, unfinished, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	list := []Progress{}
-	for rows.Next() {
-		p, err := scanProgress(rows)
+func (s store) list(ctx context.Context, profileID string, unfinished bool, limit int, bookIDs []string) ([]Progress, error) {
+	query := `SELECT ` + progressColumns + ` FROM progress
+		WHERE profile_id = ? AND (NOT ? OR (finished_at_ms IS NULL AND hidden = 0))`
+	args := []any{profileID, unfinished}
+	if bookIDs != nil {
+		ids, err := json.Marshal(bookIDs)
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, p)
+		query += ` AND kind = 'book' AND item_id IN (SELECT value FROM json_each(?))`
+		args = append(args, string(ids))
 	}
-	return list, rows.Err()
+	return db.QueryRows(ctx, s.db, func(row db.Scanner) (Progress, error) { return scanProgress(row) },
+		query+` ORDER BY updated_at_ms DESC, kind, item_id LIMIT ?`, append(args, limit)...)
 }
 
 func (s store) markPlayed(ctx context.Context, profileID string, kind Kind, itemID string, at time.Time) error {
@@ -173,7 +170,7 @@ func (s store) putBookmark(ctx context.Context, profile, book, id string, p apig
 
 func (s store) bookmarks(ctx context.Context, profile, book string) ([]apigen.SpokenBookmark, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, track_id, position_ms, label, note
-		FROM spoken_bookmarks WHERE profile_id=?1 AND book_id=coalesce((SELECT book_id FROM library_book_aliases WHERE id=?2), ?2) ORDER BY updated_at_ms DESC, id`, profile, book)
+		FROM spoken_bookmarks WHERE profile_id=? AND book_id=? ORDER BY updated_at_ms DESC, id`, profile, book)
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +188,6 @@ func (s store) bookmarks(ctx context.Context, profile, book string) ([]apigen.Sp
 }
 
 func (s store) deleteBookmark(ctx context.Context, profile, book, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM spoken_bookmarks WHERE profile_id=?1 AND book_id=coalesce((SELECT book_id FROM library_book_aliases WHERE id=?2), ?2) AND id=?3`, profile, book, id)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM spoken_bookmarks WHERE profile_id=? AND book_id=? AND id=?`, profile, book, id)
 	return err
 }

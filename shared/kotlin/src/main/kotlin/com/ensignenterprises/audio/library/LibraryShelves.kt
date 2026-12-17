@@ -70,13 +70,7 @@ internal fun StoryShelf(
     LazyColumn {
         item { ReaderLink(read) }
         item { tabs() }
-        if (page.entries.isNotEmpty()) {
-            item {
-                CoverStrip(page.entries, open)
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-        shelfRows(page.entries, open)
+        shelfRows(page.entries.storyCards(), open)
         item { ShelfFooter(page) }
     }
 }

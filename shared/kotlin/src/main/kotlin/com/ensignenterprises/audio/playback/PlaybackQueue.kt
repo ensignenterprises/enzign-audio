@@ -6,6 +6,7 @@ import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.api.models.PlaybackQueue
 import com.ensignenterprises.audio.api.models.QueueSnapshot
 import com.ensignenterprises.audio.connection.PairedOrigin
+import com.ensignenterprises.audio.progress.BookPosition
 import okhttp3.HttpUrl
 
 internal data class QueueEntry(
@@ -106,6 +107,24 @@ internal fun PlaybackEngine.playSpokenTracks(
     loadQueue(QueueStart(entries, if (shuffle) 0 else index, positionMs = 0, repeat = RepeatMode.OFF))
 }
 
+internal fun PlaybackEngine.playStoryFolder(
+    stories: List<LibraryBookDetail>,
+    selected: Int,
+    resume: BookPosition?,
+) {
+    val story = stories[selected]
+    val entries =
+        stories.flatMap { detail ->
+            val book = detail.book
+            detail.parts.map { it.bookEntry(PairedOrigin, book.id, book.title, book.author ?: book.artist ?: it.artist) }
+        }
+    val part = story.parts.indexOfFirst { it.id == resume?.partId }
+    val index = stories.take(selected).sumOf { it.parts.size } + part.coerceAtLeast(0)
+    val duration = story.parts.getOrNull(part)?.durationMs?.takeIf { it > 0 } ?: Long.MAX_VALUE
+    val position = if (part >= 0 && resume != null) resume.positionMs.coerceIn(0, duration) else 0
+    loadQueue(QueueStart(entries, index, position, repeat = RepeatMode.OFF, speed = resume?.rate?.coerceIn(MIN_RATE, MAX_RATE)))
+}
+
 private fun LibraryTrack.bookEntry(
     server: PairedOrigin,
     book: String,
@@ -144,6 +163,7 @@ internal fun PlaybackEngine.snapshotQueue(): QueueSnapshot {
         playbackRate = state.speed,
         repeatMode = mode,
         bookId = state.item?.bookId?.takeIf { book -> state.timeline.items.all { it.bookId == book } },
+        mode = if (state.isBook) QueueSnapshot.Mode.spoken else QueueSnapshot.Mode.standard,
     )
 }
 
@@ -152,14 +172,14 @@ internal fun PlaybackEngine.resumeQueue(queue: PlaybackQueue) {
     require(q.index in queue.tracks.indices && q.trackIds == queue.tracks.map { it.id })
     require(q.playbackRate in MIN_RATE..MAX_RATE && q.positionMs >= 0)
     val book = q.bookId
+    val spoken = q.mode?.let { it == QueueSnapshot.Mode.spoken } ?: (book != null)
     val entries =
         queue.tracks.map { track ->
             require(book == null || track.bookId == book)
-            val trackBook = track.bookId
-            if (trackBook == null) {
-                track.musicEntry(PairedOrigin)
+            if (spoken) {
+                track.bookEntry(PairedOrigin, requireNotNull(track.bookId), track.collection, track.artist)
             } else {
-                track.bookEntry(PairedOrigin, trackBook, track.collection, track.artist)
+                track.musicEntry(PairedOrigin)
             }
         }
     val repeat =

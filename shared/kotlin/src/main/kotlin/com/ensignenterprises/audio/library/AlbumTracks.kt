@@ -103,7 +103,7 @@ internal fun CollectionDetail(
                     }
                 }
                 val resume = {
-                    book?.let { newerPosition(listening.history.position(entry, it.previousIds.orEmpty()), remote) }
+                    book?.let { newerPosition(listening.history.position(entry.id), remote) }
                 }
                 val favorites = listening.favorites
                 TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, play)

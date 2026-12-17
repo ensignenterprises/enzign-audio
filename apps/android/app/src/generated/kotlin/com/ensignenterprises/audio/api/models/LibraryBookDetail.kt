@@ -32,7 +32,6 @@ import com.squareup.moshi.JsonClass
 /**
  * @param book
  * @param parts
- * @param previousIds Older book IDs merged into this book. Clients can use these to recover device-local positions.
  */
 
 
@@ -42,11 +41,7 @@ data class LibraryBookDetail (
     val book: LibraryBook,
 
     @Json(name = "parts")
-    val parts: kotlin.collections.List<LibraryTrack>,
-
-    /* Older book IDs merged into this book. Clients can use these to recover device-local positions. */
-    @Json(name = "previousIds")
-    val previousIds: kotlin.collections.List<kotlin.String>? = null
+    val parts: kotlin.collections.List<LibraryTrack>
 
 ) {
 

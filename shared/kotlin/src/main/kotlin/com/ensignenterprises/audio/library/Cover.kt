@@ -25,7 +25,7 @@ internal fun Cover(
     entry: ShelfEntry,
     modifier: Modifier,
 ) {
-    Cover(entry.title, modifier, entry.book, entry.key)
+    Cover(entry.title, modifier, entry.book, entry.key.takeUnless { entry.folderCard })
 }
 
 // Keep the title-based tile while loading and when artwork is unavailable.

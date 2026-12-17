@@ -98,6 +98,7 @@ class ProgressSyncTest {
         override suspend fun listProgress(
             state: ProgressApi.StateListProgress?,
             limit: Int?,
+            bookIds: List<String>?,
         ): ProgressList = error("unused")
 
         override suspend fun listRecents(limit: Int?): RecentList = error("unused")

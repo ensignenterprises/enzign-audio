@@ -103,9 +103,6 @@ func (s *Service) Add(ctx context.Context, profileID string, kind Kind, itemID s
 	if !items.has(kind, itemID) {
 		return ErrNotInLibrary
 	}
-	if kind == Book {
-		itemID = items.Books[itemID].Id
-	}
 	return s.store.add(ctx, profileID, kind, itemID, time.Now())
 }
 
@@ -114,13 +111,6 @@ func (s *Service) Add(ctx context.Context, profileID string, kind Kind, itemID s
 func (s *Service) Remove(ctx context.Context, profileID string, kind Kind, itemID string) error {
 	if !kind.valid() {
 		return nil
-	}
-	if kind == Book {
-		canonical, err := s.store.db.CanonicalBookID(ctx, itemID)
-		if err != nil {
-			return err
-		}
-		itemID = canonical
 	}
 	return s.store.remove(ctx, profileID, kind, itemID)
 }

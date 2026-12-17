@@ -34,6 +34,7 @@ import com.squareup.moshi.JsonClass
  * @param playbackRate
  * @param repeatMode
  * @param bookId
+ * @param mode Whether to track book progress. If omitted, bookId denotes spoken playback.
  */
 
 
@@ -56,7 +57,11 @@ data class QueueSnapshot (
     val repeatMode: QueueSnapshot.RepeatMode,
 
     @Json(name = "bookId")
-    val bookId: kotlin.String? = null
+    val bookId: kotlin.String? = null,
+
+    /* Whether to track book progress. If omitted, bookId denotes spoken playback. */
+    @Json(name = "mode")
+    val mode: QueueSnapshot.Mode? = null
 
 ) {
 
@@ -68,6 +73,16 @@ data class QueueSnapshot (
         @Json(name = "off") off("off"),
         @Json(name = "all") all("all"),
         @Json(name = "one") one("one");
+    }
+    /**
+     * Whether to track book progress. If omitted, bookId denotes spoken playback.
+     *
+     * Values: standard,spoken
+     */
+    @JsonClass(generateAdapter = false)
+    enum class Mode(val value: kotlin.String) {
+        @Json(name = "standard") standard("standard"),
+        @Json(name = "spoken") spoken("spoken");
     }
 
 }

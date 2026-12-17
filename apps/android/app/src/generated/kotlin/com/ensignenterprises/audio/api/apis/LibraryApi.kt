@@ -19,6 +19,7 @@ import com.ensignenterprises.audio.api.models.LibraryRootList
 import com.ensignenterprises.audio.api.models.LibraryRootRequest
 import com.ensignenterprises.audio.api.models.LibraryScan
 import com.ensignenterprises.audio.api.models.LibrarySearchPage
+import com.ensignenterprises.audio.api.models.LibraryStoryFolderDetail
 import com.ensignenterprises.audio.api.models.Problem
 import com.ensignenterprises.audio.api.models.ServerFolderList
 
@@ -131,6 +132,23 @@ interface LibraryApi {
      */
     @GET("library/scans/{scanId}")
     suspend fun getLibraryScan(@Path("scanId") scanId: kotlin.String): LibraryScan
+
+    /**
+     * GET library/story-folders/{rootId}
+     * Get the stories directly in a folder, in playback order
+     *
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: The folder and its separate books, including each book's playable files.
+     *  - 404: RFC 9457 problem details.
+     *  - 500: RFC 9457 problem details.
+     *
+     * @param rootId
+     * @param folder Relative folder path from a book summary.
+     * @return [LibraryStoryFolderDetail]
+     */
+    @GET("library/story-folders/{rootId}")
+    suspend fun getLibraryStoryFolder(@Path("rootId") rootId: kotlin.String, @Query("folder") folder: kotlin.String): LibraryStoryFolderDetail
 
     /**
      * GET library/albums

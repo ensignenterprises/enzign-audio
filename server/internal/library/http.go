@@ -148,6 +148,23 @@ func (h *HTTPHandlers) GetLibraryBook(ctx context.Context, req apigen.GetLibrary
 	return apigen.GetLibraryBook200JSONResponse(book), err
 }
 
+// GetLibraryStoryFolder returns the separate stories directly in a spoken folder.
+func (h *HTTPHandlers) GetLibraryStoryFolder(ctx context.Context, req apigen.GetLibraryStoryFolderRequestObject) (apigen.GetLibraryStoryFolderResponseObject, error) {
+	detail, err := h.svc.store.browse().StoryFolder(ctx, req.RootId, req.Params.Folder)
+	if errors.Is(err, errNotFound) {
+		return apigen.GetLibraryStoryFolder404ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusNotFound, err),
+		}, nil
+	}
+	for i := range detail.Stories {
+		for j := range detail.Stories[i].Parts {
+			track := &detail.Stories[i].Parts[j]
+			track.MediaUrl = h.mediaURL(track.Id)
+		}
+	}
+	return apigen.GetLibraryStoryFolder200JSONResponse(detail), err
+}
+
 // SearchLibrary searches indexed title, artist and collection text.
 func (h *HTTPHandlers) SearchLibrary(ctx context.Context, req apigen.SearchLibraryRequestObject) (apigen.SearchLibraryResponseObject, error) {
 	p, err := newPage(req.Params.Limit, req.Params.Offset)

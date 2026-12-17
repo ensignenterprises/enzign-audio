@@ -943,6 +943,17 @@ extension Components {
             public var repeatMode: Components.Schemas.QueueSnapshot.RepeatModePayload
             /// - Remark: Generated from `#/components/schemas/QueueSnapshot/bookId`.
             public var bookId: Swift.String?
+            /// Whether to track book progress. If omitted, bookId denotes spoken playback.
+            ///
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/mode`.
+            @frozen public enum ModePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case standard = "standard"
+                case spoken = "spoken"
+            }
+            /// Whether to track book progress. If omitted, bookId denotes spoken playback.
+            ///
+            /// - Remark: Generated from `#/components/schemas/QueueSnapshot/mode`.
+            public var mode: Components.Schemas.QueueSnapshot.ModePayload?
             /// Creates a new `QueueSnapshot`.
             ///
             /// - Parameters:
@@ -952,13 +963,15 @@ extension Components {
             ///   - playbackRate:
             ///   - repeatMode:
             ///   - bookId:
+            ///   - mode: Whether to track book progress. If omitted, bookId denotes spoken playback.
             public init(
                 trackIds: [Swift.String],
                 index: Swift.Int,
                 positionMs: Swift.Int64,
                 playbackRate: Swift.Float,
                 repeatMode: Components.Schemas.QueueSnapshot.RepeatModePayload,
-                bookId: Swift.String? = nil
+                bookId: Swift.String? = nil,
+                mode: Components.Schemas.QueueSnapshot.ModePayload? = nil
             ) {
                 self.trackIds = trackIds
                 self.index = index
@@ -966,6 +979,7 @@ extension Components {
                 self.playbackRate = playbackRate
                 self.repeatMode = repeatMode
                 self.bookId = bookId
+                self.mode = mode
             }
             public enum CodingKeys: String, CodingKey {
                 case trackIds
@@ -974,6 +988,7 @@ extension Components {
                 case playbackRate
                 case repeatMode
                 case bookId
+                case mode
             }
         }
         /// - Remark: Generated from `#/components/schemas/PlaybackQueue`.
@@ -1775,6 +1790,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryBook/seriesIndex`.
             public var seriesIndex: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/LibraryBook/folder`.
+            public var folder: Components.Schemas.LibraryStoryFolder?
             /// Creates a new `LibraryBook`.
             ///
             /// - Parameters:
@@ -1788,6 +1805,7 @@ extension Components {
             ///   - narrator: Narrator named in the spoken audio tags.
             ///   - series:
             ///   - seriesIndex: Numeric series position including fractional entries.
+            ///   - folder:
             public init(
                 id: Swift.String,
                 title: Swift.String,
@@ -1798,7 +1816,8 @@ extension Components {
                 author: Swift.String? = nil,
                 narrator: Swift.String? = nil,
                 series: Swift.String? = nil,
-                seriesIndex: Swift.Double? = nil
+                seriesIndex: Swift.Double? = nil,
+                folder: Components.Schemas.LibraryStoryFolder? = nil
             ) {
                 self.id = id
                 self.title = title
@@ -1810,6 +1829,7 @@ extension Components {
                 self.narrator = narrator
                 self.series = series
                 self.seriesIndex = seriesIndex
+                self.folder = folder
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1822,6 +1842,65 @@ extension Components {
                 case narrator
                 case series
                 case seriesIndex
+                case folder
+            }
+        }
+        /// A folder below a spoken root containing at least two playable books.
+        ///
+        /// - Remark: Generated from `#/components/schemas/LibraryStoryFolder`.
+        public struct LibraryStoryFolder: Codable, Hashable, Sendable {
+            /// Opaque ID of the library root.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryStoryFolder/rootId`.
+            public var rootId: Swift.String
+            /// Relative folder path below the root
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryStoryFolder/path`.
+            public var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/LibraryStoryFolder/name`.
+            public var name: Swift.String
+            /// Creates a new `LibraryStoryFolder`.
+            ///
+            /// - Parameters:
+            ///   - rootId: Opaque ID of the library root.
+            ///   - path: Relative folder path below the root
+            ///   - name:
+            public init(
+                rootId: Swift.String,
+                path: Swift.String,
+                name: Swift.String
+            ) {
+                self.rootId = rootId
+                self.path = path
+                self.name = name
+            }
+            public enum CodingKeys: String, CodingKey {
+                case rootId
+                case path
+                case name
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/LibraryStoryFolderDetail`.
+        public struct LibraryStoryFolderDetail: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/LibraryStoryFolderDetail/folder`.
+            public var folder: Components.Schemas.LibraryStoryFolder
+            /// - Remark: Generated from `#/components/schemas/LibraryStoryFolderDetail/stories`.
+            public var stories: [Components.Schemas.LibraryBookDetail]
+            /// Creates a new `LibraryStoryFolderDetail`.
+            ///
+            /// - Parameters:
+            ///   - folder:
+            ///   - stories:
+            public init(
+                folder: Components.Schemas.LibraryStoryFolder,
+                stories: [Components.Schemas.LibraryBookDetail]
+            ) {
+                self.folder = folder
+                self.stories = stories
+            }
+            public enum CodingKeys: String, CodingKey {
+                case folder
+                case stories
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryMusicPage`.
@@ -2061,29 +2140,21 @@ extension Components {
             public var book: Components.Schemas.LibraryBook
             /// - Remark: Generated from `#/components/schemas/LibraryBookDetail/parts`.
             public var parts: [Components.Schemas.LibraryTrack]
-            /// Older book IDs merged into this book. Clients can use these to recover device-local positions.
-            ///
-            /// - Remark: Generated from `#/components/schemas/LibraryBookDetail/previousIds`.
-            public var previousIds: [Swift.String]?
             /// Creates a new `LibraryBookDetail`.
             ///
             /// - Parameters:
             ///   - book:
             ///   - parts:
-            ///   - previousIds: Older book IDs merged into this book. Clients can use these to recover device-local positions.
             public init(
                 book: Components.Schemas.LibraryBook,
-                parts: [Components.Schemas.LibraryTrack],
-                previousIds: [Swift.String]? = nil
+                parts: [Components.Schemas.LibraryTrack]
             ) {
                 self.book = book
                 self.parts = parts
-                self.previousIds = previousIds
             }
             public enum CodingKeys: String, CodingKey {
                 case book
                 case parts
-                case previousIds
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibrarySearchHit`.

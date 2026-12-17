@@ -84,7 +84,13 @@ struct LibraryView: View {
 extension View {
     /** Where shelves, rows and the More list navigate to. */
     func libraryDestinations() -> some View {
-        navigationDestination(for: ShelfEntry.self) { CollectionDetailView(entry: $0) }
+        navigationDestination(for: ShelfEntry.self) { entry in
+            if entry.folderCard, let folder = entry.folder {
+                StoryFolderDetailView(folder: folder)
+            } else {
+                CollectionDetailView(entry: entry)
+            }
+        }
             .navigationDestination(for: LibraryRoute.self) { route in
                 switch route {
                 case let .search(query): SearchView(initial: query)
@@ -147,7 +153,7 @@ struct HomeView: View {
                 SectionLink(title: "Albums", route: .albums)
                 shelf(session.albums)
                 SectionLink(title: "Stories", route: .stories)
-                shelf(session.books)
+                shelf(session.books, grouped: true)
                 NavigationLink(value: LibraryRoute.reader) {
                     Label("Reader", systemImage: "text.book.closed")
                         .frame(maxWidth: .infinity, minHeight: 56)
@@ -169,11 +175,11 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func shelf(_ shelf: Shelf) -> some View {
+    private func shelf(_ shelf: Shelf, grouped: Bool = false) -> some View {
         if shelf.entries.isEmpty {
             ShelfFooter(shelf: shelf).padding(.horizontal, 20)
         } else {
-            CoverStrip(entries: shelf.entries)
+            CoverStrip(entries: grouped ? storyCards(shelf.entries) : shelf.entries)
         }
     }
 }
@@ -213,6 +219,7 @@ struct StoriesView: View {
     var body: some View {
         ShelfList(
             shelf: session.books,
+            grouped: true,
             header: AnyView(
                 VStack(alignment: .leading, spacing: 16) {
                     NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }

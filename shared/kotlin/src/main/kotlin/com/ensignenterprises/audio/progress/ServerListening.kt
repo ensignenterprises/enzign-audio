@@ -9,6 +9,7 @@ import com.ensignenterprises.audio.api.models.PlayedUpdate
 import com.ensignenterprises.audio.api.models.Recent
 import com.ensignenterprises.audio.library.ListeningHistory
 import com.ensignenterprises.audio.library.ShelfEntry
+import com.ensignenterprises.audio.library.continueEntry
 import com.ensignenterprises.audio.library.entry
 import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.platform.ShelfPreferences
@@ -40,7 +41,7 @@ internal class ServerListening(
             history.cache(recent)
         }
         loadLibrary { api.listProgress() }?.let { list ->
-            continuing = list.items.mapNotNull { it.book?.entry() }
+            continuing = list.items.mapNotNull { it.book?.continueEntry() }
         }
     }
 

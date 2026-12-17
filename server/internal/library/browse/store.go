@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"path"
 	"slices"
 
@@ -66,67 +67,12 @@ func (s Store) Artists(ctx context.Context, limit, offset int) ([]apigen.Library
 }
 
 const partOrder = `coalesce(disc_number, 1), track_number IS NULL, track_number, relative_path COLLATE NOCASE, id`
-const bookSummary = `SELECT b.id,
-	CASE WHEN count(t.id) = 1 AND lower(substr(min(t.relative_path), -4)) = '.m4b' THEN min(t.title)
-      ELSE (SELECT collection FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1) END AS title,
-	(SELECT collection_artist FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1),
-	count(t.id), sum(t.duration_ms), max(t.has_cover),
-	(SELECT raw_tags FROM library_tracks WHERE book_id = b.id ORDER BY ` + partOrder + ` LIMIT 1)
-FROM library_books b JOIN library_tracks t ON t.book_id = b.id`
-
-// Books lists one title-ordered page.
-func (s Store) Books(ctx context.Context, limit, offset int) ([]apigen.LibraryBook, error) {
-	return db.QueryRows(ctx, s.DB, readBook, bookSummary+`
-		GROUP BY b.id ORDER BY title COLLATE NOCASE, b.id LIMIT ? OFFSET ?`, limit+1, offset)
-}
-
-// Book loads a story and its ordered parts.
-func (s Store) Book(ctx context.Context, id string) (apigen.LibraryBookDetail, error) {
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return apigen.LibraryBookDetail{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	book, err := readBook(tx.QueryRowContext(ctx, bookSummary+` WHERE b.id = coalesce((SELECT book_id FROM library_book_aliases WHERE id = ?1), ?1) GROUP BY b.id`, id))
-	if err != nil {
-		return apigen.LibraryBookDetail{}, databaseError(err)
-	}
-	parts, err := db.QueryRows(ctx, tx, readListedTrack, listedTracks+` WHERE book_id = ? AND invalid_media = 0`, book.Id)
-	if err != nil {
-		return apigen.LibraryBookDetail{}, err
-	}
-	order, err := orderedSpoken(ctx, tx, []string{book.Id})
-	if err != nil {
-		return apigen.LibraryBookDetail{}, err
-	}
-	byID := make(map[string]apigen.LibraryTrack, len(parts))
-	for _, part := range parts {
-		byID[part.Id] = part
-	}
-	tracks := make([]apigen.LibraryTrack, 0, len(parts))
-	for _, id := range order[book.Id] {
-		tracks = append(tracks, byID[id])
-	}
-	previous, err := db.QueryRows(ctx, tx, func(row db.Scanner) (id string, err error) {
-		err = row.Scan(&id)
-		return
-	}, `SELECT id FROM library_book_aliases WHERE book_id = ? ORDER BY id`, book.Id)
-	detail := apigen.LibraryBookDetail{Book: book, Parts: tracks}
-	if len(previous) > 0 {
-		detail.PreviousIds = &previous
-	}
-	return detail, err
-}
-
 const trackColumns = `SELECT t.id, t.title, coalesce(t.artist, CASE WHEN t.album_id IS NOT NULL THEN t.collection_artist END),
     t.disc_number, t.track_number, t.duration_ms, t.codec, t.has_cover, t.chapters,
     json_extract(t.normalized_tags, '$.GainDB')`
 
 const listedColumns = trackColumns + `,
-    CASE WHEN t.book_id IS NOT NULL AND lower(substr(t.relative_path, -4)) = '.m4b'
-        AND NOT EXISTS (SELECT 1 FROM library_tracks p WHERE p.book_id = t.book_id AND p.id <> t.id)
-        THEN t.title ELSE t.collection END,
-    t.album_id, t.book_id, coalesce(t.artist_id, t.album_artist_id)`
+    t.collection, t.album_id, t.book_id, coalesce(t.artist_id, t.album_artist_id)`
 
 const listedTracks = listedColumns + ` FROM library_tracks t`
 
@@ -178,8 +124,11 @@ func (s Store) Items(ctx context.Context, albumIDs, bookIDs, trackIDs []string) 
 	if err != nil {
 		return items, err
 	}
-	books, err := db.QueryRows(ctx, tx, readBook, bookSummary+` WHERE b.id IN (SELECT coalesce(a.book_id, value) FROM json_each(?) LEFT JOIN library_book_aliases a ON a.id = value) GROUP BY b.id`, jsonIDs(bookIDs))
+	books, err := readBooksByID(ctx, tx, bookIDs)
 	if err != nil {
+		return items, err
+	}
+	if err := linkStoryFolders(ctx, tx, books); err != nil {
 		return items, err
 	}
 	tracks, err := db.QueryRows(ctx, tx, readListedTrack, listedTracks+` WHERE id`+ids, jsonIDs(trackIDs))
@@ -189,20 +138,8 @@ func (s Store) Items(ctx context.Context, albumIDs, bookIDs, trackIDs []string) 
 	for _, a := range albums {
 		items.Albums[a.Id] = a
 	}
-	for _, b := range books {
-		items.Books[b.Id] = b
-	}
-	aliases, err := db.QueryRows(ctx, tx, func(row db.Scanner) (pair [2]string, err error) {
-		err = row.Scan(&pair[0], &pair[1])
-		return
-	}, `SELECT id, book_id FROM library_book_aliases WHERE id`+ids, jsonIDs(bookIDs))
-	if err != nil {
-		return items, err
-	}
-	for _, alias := range aliases {
-		if book, ok := items.Books[alias[1]]; ok {
-			items.Books[alias[0]] = book
-		}
+	for id, b := range books {
+		items.Books[id] = b.book
 	}
 	for _, t := range tracks {
 		items.Tracks[t.Id] = t
@@ -224,68 +161,7 @@ func (s Store) FolderAudio(ctx context.Context, limit int, after string, spoken 
 		return songs, err
 	}
 
-	books := make(map[string]apigen.LibraryBook)
-	ids := []string{}
-	for _, song := range songs {
-		id := *song.Track.BookId
-		if _, exists := books[id]; !exists {
-			books[id] = apigen.LibraryBook{}
-			ids = append(ids, id)
-		}
-	}
-	summaries, err := db.QueryRows(ctx, tx, readBook, bookSummary+
-		` WHERE b.id IN (SELECT value FROM json_each(?)) GROUP BY b.id`, jsonIDs(ids))
-	if err != nil {
-		return nil, err
-	}
-	for _, book := range summaries {
-		books[book.Id] = book
-	}
-	order, err := orderedSpoken(ctx, tx, ids)
-	if err != nil {
-		return nil, err
-	}
-	partIndices := make(map[string]int, len(songs))
-	for _, tracks := range order {
-		for index, id := range tracks {
-			partIndices[id] = index
-		}
-	}
-	for i := range songs {
-		book := books[*songs[i].Track.BookId]
-		songs[i].Track.Collection = &book.Title
-		if book.Author != nil {
-			songs[i].Track.Artist = book.Author
-		}
-		songs[i].PartIndex = new(partIndices[songs[i].Track.Id])
-	}
-	return songs, nil
-}
-
-// Only return an ordinal to paired clients. The filename stays on the server.
-func orderedSpoken(ctx context.Context, q db.Querier, bookIDs []string) (map[string][]string, error) {
-	query := `SELECT id, book_id, relative_path, disc_number, track_number FROM library_tracks
-        WHERE book_id IS NOT NULL AND invalid_media = 0`
-	var args []any
-	if bookIDs != nil {
-		query += ` AND book_id IN (SELECT value FROM json_each(?))`
-		args = append(args, jsonIDs(bookIDs))
-	}
-	parts, err := db.QueryRows(ctx, q, func(row db.Scanner) (part spokenPart, err error) {
-		var rel string
-		err = row.Scan(&part.id, &part.book, &rel, &part.disc, &part.track)
-		part.fileOrder = naturalFileOrder(path.Base(rel))
-		return
-	}, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	slices.SortFunc(parts, compareSpokenParts)
-	order := make(map[string][]string)
-	for _, part := range parts {
-		order[part.book] = append(order[part.book], part.id)
-	}
-	return order, nil
+	return annotateSpokenSongs(ctx, tx, songs)
 }
 
 // TrackOrder returns the playback order for each collection.
@@ -314,11 +190,7 @@ func (s Store) CoverSource(ctx context.Context, kind apigen.GetLibraryCoverParam
 	case apigen.GetLibraryCoverParamsKindAlbum:
 		column = "album_id"
 	case apigen.GetLibraryCoverParamsKindBook:
-		canonical, err := s.DB.CanonicalBookID(ctx, id)
-		if err != nil {
-			return track, embedded, err
-		}
-		id, column = canonical, "book_id"
+		column = "book_id"
 	case apigen.GetLibraryCoverParamsKindTrack:
 		column = "id"
 	default:
@@ -330,4 +202,197 @@ func (s Store) CoverSource(ctx context.Context, kind apigen.GetLibraryCoverParam
 		return "", false, ErrNotFound
 	}
 	return track, embedded, err
+}
+
+// The path range covers the folder prefix using the root/path index.
+// The slash check excludes deeper descendants.
+const booksInFolder = ` AND t.root_id = ?1 AND t.relative_path >= ?2 || '/'
+	AND t.relative_path < ?2 || '0' AND instr(substr(t.relative_path, length(?2) + 2), '/') = 0`
+
+// readBooks uses the same first file for display metadata as playback.
+func readBooks(ctx context.Context, q db.Querier, filter string, args ...any) (map[string]*indexedBook, error) {
+	rows, err := q.QueryContext(ctx, `SELECT t.book_id, t.id, t.root_id, t.relative_path, t.disc_number, t.track_number,
+	    t.collection, t.collection_artist, t.duration_ms, t.has_cover, t.invalid_media
+	    FROM library_tracks t WHERE t.book_id IS NOT NULL`+filter, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	books := make(map[string]*indexedBook)
+	for rows.Next() {
+		if err := scanBookPart(rows, books); err != nil {
+			return nil, err
+		}
+	}
+	return books, rows.Err()
+}
+
+func readBooksByID(ctx context.Context, q db.Querier, ids []string) (map[string]*indexedBook, error) {
+	books, err := readBooks(ctx, q, ` AND t.book_id IN (SELECT value FROM json_each(?))`, jsonIDs(ids))
+	if err != nil {
+		return nil, err
+	}
+	return books, addBookCredits(ctx, q, slices.Collect(maps.Values(books)))
+}
+
+func linkStoryFolders(ctx context.Context, tx *sql.Tx, books map[string]*indexedBook) error {
+	counts := make(map[storyLocation]int)
+	for _, b := range books {
+		loc := b.location
+		if loc.folder == "." || !b.playable {
+			continue
+		}
+		count, ok := counts[loc]
+		if !ok {
+			err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT t.book_id) FROM library_tracks t
+			    WHERE t.book_id IS NOT NULL AND t.invalid_media = 0`+booksInFolder, loc.rootID, loc.folder).Scan(&count)
+			if err != nil {
+				return err
+			}
+			counts[loc] = count
+		}
+		if count > 1 {
+			b.book.Folder = loc.reference()
+		}
+	}
+	return nil
+}
+
+// Decode raw credits only for the summaries being returned, from the chosen first files.
+func addBookCredits(ctx context.Context, q db.Querier, books []*indexedBook) error {
+	if len(books) == 0 {
+		return nil
+	}
+	byTrack, ids := booksByFirstTrack(books)
+	_, err := db.QueryRows(ctx, q, func(row db.Scanner) (struct{}, error) {
+		var id, raw string
+		err := row.Scan(&id, &raw)
+		if err == nil {
+			spokenCredits(&byTrack[id].book, raw)
+		}
+		return struct{}{}, err
+	}, `SELECT id, raw_tags FROM library_tracks WHERE id IN (SELECT value FROM json_each(?))`, jsonIDs(ids))
+	return err
+}
+
+// Books lists one title-ordered page.
+func (s Store) Books(ctx context.Context, limit, offset int) ([]apigen.LibraryBook, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	books, err := readBooks(ctx, tx, "")
+	if err != nil {
+		return nil, err
+	}
+	page := bookPage(books, limit, offset)
+	if err := addBookCredits(ctx, tx, page); err != nil {
+		return nil, err
+	}
+	items := make([]apigen.LibraryBook, 0, len(page))
+	for _, b := range page {
+		items = append(items, b.book)
+	}
+	return items, nil
+}
+
+// Book loads a story and its ordered playable files.
+func (s Store) Book(ctx context.Context, id string) (apigen.LibraryBookDetail, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return apigen.LibraryBookDetail{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	books, err := readBooks(ctx, tx, ` AND t.book_id = ?`, id)
+	if err != nil {
+		return apigen.LibraryBookDetail{}, err
+	}
+	book := books[id]
+	if book == nil {
+		return apigen.LibraryBookDetail{}, ErrNotFound
+	}
+	if err := linkStoryFolders(ctx, tx, books); err != nil {
+		return apigen.LibraryBookDetail{}, err
+	}
+	if err := addBookCredits(ctx, tx, []*indexedBook{book}); err != nil {
+		return apigen.LibraryBookDetail{}, err
+	}
+	parts, err := bookParts(ctx, tx, []string{id})
+	tracks := parts[id]
+	if tracks == nil {
+		tracks = []apigen.LibraryTrack{}
+	}
+	return apigen.LibraryBookDetail{Book: book.book, Parts: tracks}, err
+}
+
+// StoryFolder lists the books directly in an indexed folder beneath a spoken root.
+func (s Store) StoryFolder(ctx context.Context, rootID, folder string) (apigen.LibraryStoryFolderDetail, error) {
+	if !validStoryFolder(folder) {
+		return apigen.LibraryStoryFolderDetail{}, ErrNotFound
+	}
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return apigen.LibraryStoryFolderDetail{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	books, err := readBooks(ctx, tx, booksInFolder, rootID, folder)
+	if err != nil {
+		return apigen.LibraryStoryFolderDetail{}, err
+	}
+	ordered := orderedFolderBooks(books)
+	if len(ordered) < 2 {
+		return apigen.LibraryStoryFolderDetail{}, ErrNotFound
+	}
+	ids := make([]string, 0, len(ordered))
+	for _, b := range ordered {
+		ids = append(ids, b.book.Id)
+	}
+	parts, err := bookParts(ctx, tx, ids)
+	if err != nil {
+		return apigen.LibraryStoryFolderDetail{}, err
+	}
+	if err := addBookCredits(ctx, tx, ordered); err != nil {
+		return apigen.LibraryStoryFolderDetail{}, err
+	}
+	return storyFolderDetail(storyLocation{rootID, folder}, ordered, parts), nil
+}
+
+func bookParts(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]apigen.LibraryTrack, error) {
+	tracks, err := db.QueryRows(ctx, tx, readListedTrack, listedTracks+
+		` WHERE invalid_media = 0 AND book_id IN (SELECT value FROM json_each(?))`, jsonIDs(ids))
+	if err != nil {
+		return nil, err
+	}
+	order, err := orderedSpoken(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return tracksByBook(tracks, order), nil
+}
+
+// Only return an ordinal to paired clients. The filename stays on the server.
+func orderedSpoken(ctx context.Context, q db.Querier, bookIDs []string) (map[string][]string, error) {
+	query := `SELECT id, book_id, relative_path, disc_number, track_number FROM library_tracks
+        WHERE book_id IS NOT NULL AND invalid_media = 0`
+	var args []any
+	if bookIDs != nil {
+		query += ` AND book_id IN (SELECT value FROM json_each(?))`
+		args = append(args, jsonIDs(bookIDs))
+	}
+	parts, err := db.QueryRows(ctx, q, func(row db.Scanner) (part spokenPart, err error) {
+		var rel string
+		err = row.Scan(&part.id, &part.book, &rel, &part.disc, &part.track)
+		part.fileOrder = naturalFileOrder(path.Base(rel))
+		return
+	}, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(parts, compareSpokenParts)
+	order := make(map[string][]string)
+	for _, part := range parts {
+		order[part.book] = append(order[part.book], part.id)
+	}
+	return order, nil
 }

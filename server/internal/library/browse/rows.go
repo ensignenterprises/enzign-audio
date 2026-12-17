@@ -25,15 +25,6 @@ func readAlbum(row db.Scanner) (album apigen.LibraryAlbum, err error) {
 	return album, err
 }
 
-func readBook(row db.Scanner) (book apigen.LibraryBook, err error) {
-	var raw string
-	err = row.Scan(&book.Id, &book.Title, &book.Artist, &book.PartCount, &book.DurationMs, &book.HasCover, &raw)
-	if err == nil {
-		spokenCredits(&book, raw)
-	}
-	return book, err
-}
-
 func readArtist(row db.Scanner) (artist apigen.LibraryArtist, err error) {
 	err = row.Scan(&artist.Id, &artist.Name)
 	return artist, err

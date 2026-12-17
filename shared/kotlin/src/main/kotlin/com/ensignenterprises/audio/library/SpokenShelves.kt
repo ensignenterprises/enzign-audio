@@ -60,7 +60,16 @@ internal fun SpokenShelves(
             item { tabs() }
             if (name == null) {
                 items(groups.keys.toList(), key = { it }) { credit ->
-                    LibraryRow(credit, null, groups.getValue(credit).size.toString(), { selected = credit })
+                    LibraryRow(
+                        credit,
+                        null,
+                        groups
+                            .getValue(credit)
+                            .storyCards()
+                            .size
+                            .toString(),
+                        { selected = credit },
+                    )
                 }
                 if (groups.isEmpty() && complete) {
                     item { Text("No matching tags in this library.", Modifier.padding(20.dp)) }
@@ -74,7 +83,7 @@ internal fun SpokenShelves(
                 if (groups[name].isNullOrEmpty() && complete) {
                     item { Text("No books in this group.", Modifier.padding(20.dp)) }
                 }
-                items(groups[name].orEmpty().filter { it.matchesGroup(query) }, key = { it.id }) { entry ->
+                items(groups[name].orEmpty().filter { it.matchesGroup(query) }.storyCards(), key = { it.key }) { entry ->
                     GroupStoryRow(entry, open)
                 }
             }
@@ -144,7 +153,7 @@ internal fun StoryAuthorDetail(
             DetailSearch(query, { query = it }, "Search stories")
         }
         LazyColumn {
-            items(stories.filter { it.matchesGroup(query) }, key = { it.id }) { GroupStoryRow(it, open) }
+            items(stories.filter { it.matchesGroup(query) }.storyCards(), key = { it.key }) { GroupStoryRow(it, open) }
             val shelfUnavailable = page.loading || page.failed
             if (loading || entry == null || shelfUnavailable) {
                 item {
@@ -167,7 +176,7 @@ private fun LoadSpokenGroups(page: ShelfPage) {
 }
 
 private fun ShelfEntry.matchesGroup(query: String): Boolean =
-    listOfNotNull(title, artist, narrator, series).any { it.contains(query.trim(), ignoreCase = true) }
+    listOfNotNull(title, artist, narrator, series, folder?.name).any { it.contains(query.trim(), ignoreCase = true) }
 
 @Composable
 private fun GroupStoryRow(

@@ -127,45 +127,29 @@ func (s *Service) Save(ctx context.Context, profileID string, kind Kind, itemID 
 		return Progress{}, ErrNotInLibrary
 	}
 	if kind == Book {
-		book, ok := items.Books[itemID]
-		if !ok || track.BookId == nil || *track.BookId != book.Id {
+		if _, ok := items.Books[itemID]; !ok || track.BookId == nil || *track.BookId != itemID {
 			return Progress{}, ErrNotInLibrary
 		}
-		itemID = book.Id
 	}
 	return s.store.save(ctx, profileID, kind, itemID, u)
 }
 
 // Get returns the stored position in one item.
 func (s *Service) Get(ctx context.Context, profileID string, kind Kind, itemID string) (Progress, error) {
-	if kind == Book {
-		canonical, err := s.store.db.CanonicalBookID(ctx, itemID)
-		if err != nil {
-			return Progress{}, err
-		}
-		itemID = canonical
-	}
 	return s.store.get(ctx, profileID, kind, itemID)
 }
 
 // Delete forgets the position in one item.
 func (s *Service) Delete(ctx context.Context, profileID string, kind Kind, itemID string) error {
-	if kind == Book {
-		canonical, err := s.store.db.CanonicalBookID(ctx, itemID)
-		if err != nil {
-			return err
-		}
-		itemID = canonical
-	}
 	return s.store.delete(ctx, profileID, kind, itemID)
 }
 
 // List returns positions, most recently updated first. With unfinished,
 // only visible, unfinished positions are listed.
-func (s *Service) List(ctx context.Context, profileID string, unfinished bool, limit int) ([]Progress, Items, error) {
-	list, err := s.store.list(ctx, profileID, unfinished, limit)
-	if err != nil {
-		return nil, Items{}, err
+func (s *Service) List(ctx context.Context, profileID string, unfinished bool, limit int, bookIDs []string) ([]Progress, Items, error) {
+	list, err := s.store.list(ctx, profileID, unfinished, limit, bookIDs)
+	if err != nil || bookIDs != nil {
+		return list, Items{}, err
 	}
 	var books, tracks []string
 	for _, p := range list {
@@ -202,12 +186,9 @@ func (s *Service) MarkPlayed(ctx context.Context, profileID string, kind Kind, i
 	}
 	_, track := items.Tracks[itemID]
 	_, album := items.Albums[itemID]
-	book, isBook := items.Books[itemID]
-	if !track && !album && !isBook {
+	_, book := items.Books[itemID]
+	if !track && !album && !book {
 		return ErrNotInLibrary
-	}
-	if isBook {
-		itemID = book.Id
 	}
 	return s.store.markPlayed(ctx, profileID, kind, itemID, at)
 }
@@ -240,12 +221,11 @@ func (s *Service) saveBookmark(ctx context.Context, profile, book, id string, p 
 		return err
 	}
 	t := items.Tracks[p.TrackId]
-	canonical, ok := items.Books[book]
-	if !ok || t.BookId == nil || *t.BookId != canonical.Id {
+	if _, ok := items.Books[book]; !ok || t.BookId == nil || *t.BookId != book {
 		return ErrNotInLibrary
 	}
 	if t.DurationMs > 0 && p.PositionMs > t.DurationMs {
 		return errBookmark
 	}
-	return s.store.putBookmark(ctx, profile, canonical.Id, id, *p, s.now())
+	return s.store.putBookmark(ctx, profile, book, id, *p, s.now())
 }
