@@ -28,6 +28,8 @@ func main() {
 	switch {
 	case len(args) > 0 && isAdminCommand(args[0]):
 		err = runAdmin(args, os.Getenv, os.Stdout)
+	case len(args) > 0 && args[0] == "import-ebooks":
+		err = runImportEbooks(args[1:], os.Getenv, os.Stdout)
 	case len(args) > 0 && args[0] == "import-local-audio":
 		err = runImportLocalAudio(args[1:], os.Getenv, os.Stdout)
 	default:

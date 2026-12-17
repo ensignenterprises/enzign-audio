@@ -97,7 +97,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	streaming := media.New(libraryTracks{catalog}, cfg.FFmpeg)
 	streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)
 	strict := apigen.NewStrictHandlerWithOptions(api{
-		ShelfHandlers:     ebooks.NewHandlers(ebooks.New(cfg.EbookDir)),
+		ShelfHandlers:     ebooks.NewHandlers(ebooks.New(cfg.EbookDir, database)),
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(streaming),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL, cfg.FFmpeg),

@@ -53,6 +53,84 @@ extension Components {
                 case sizeBytes
             }
         }
+        /// - Remark: Generated from `#/components/schemas/EbookReading`.
+        public struct EbookReading: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EbookReading/revision`.
+            public var revision: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EbookReading/chapter`.
+            public var chapter: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EbookReading/item`.
+            public var item: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EbookReading/offset`.
+            public var offset: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EbookReading/percent`.
+            public var percent: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EbookReading/marks`.
+            public var marks: [Components.Schemas.EbookMark]
+            /// Creates a new `EbookReading`.
+            ///
+            /// - Parameters:
+            ///   - revision:
+            ///   - chapter:
+            ///   - item:
+            ///   - offset:
+            ///   - percent:
+            ///   - marks:
+            public init(
+                revision: Swift.Int,
+                chapter: Swift.Int,
+                item: Swift.Int,
+                offset: Swift.Int,
+                percent: Swift.Int,
+                marks: [Components.Schemas.EbookMark]
+            ) {
+                self.revision = revision
+                self.chapter = chapter
+                self.item = item
+                self.offset = offset
+                self.percent = percent
+                self.marks = marks
+            }
+            public enum CodingKeys: String, CodingKey {
+                case revision
+                case chapter
+                case item
+                case offset
+                case percent
+                case marks
+            }
+        }
+        /// A highlighted block, optionally annotated.
+        ///
+        /// - Remark: Generated from `#/components/schemas/EbookMark`.
+        public struct EbookMark: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EbookMark/chapter`.
+            public var chapter: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EbookMark/item`.
+            public var item: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EbookMark/note`.
+            public var note: Swift.String
+            /// Creates a new `EbookMark`.
+            ///
+            /// - Parameters:
+            ///   - chapter:
+            ///   - item:
+            ///   - note:
+            public init(
+                chapter: Swift.Int,
+                item: Swift.Int,
+                note: Swift.String
+            ) {
+                self.chapter = chapter
+                self.item = item
+                self.note = note
+            }
+            public enum CodingKeys: String, CodingKey {
+                case chapter
+                case item
+                case note
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/EbookPage`.
         public struct EbookPage: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/EbookPage/items`.

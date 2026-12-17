@@ -39,6 +39,9 @@ val renderAndroidApi = tasks.register<JavaExec>("renderAndroidApi") {
                 // Retrofit buffers binary bodies unless the endpoint opts in to streaming.
                 if (line.trimStart().startsWith("suspend fun getEbookContent(")) {
                     "    @Streaming\n" + line.trimEnd()
+                } else if (line.trimStart().startsWith("suspend fun uploadEbook(")) {
+                    // Retrofit sends RequestBody verbatim, bypassing the JSON converter.
+                    line.trimEnd().replace("@Body body: java.io.File", "@Body body: RequestBody")
                 } else {
                     line.trimEnd()
                 }

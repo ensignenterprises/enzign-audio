@@ -171,6 +171,68 @@ paths:
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "503": {$ref: "#/components/responses/LibraryProblem"}
+    post:
+      operationId: uploadEbook
+      tags: [ebooks]
+      summary: Add a new book to the shared folder (admin only)
+      description: |
+        Shares the original file with every paired profile. Requires a writable,
+        configured shelf. Accepts at most 32 MiB. Never replaces a file.
+      parameters:
+        - {in: query, name: filename, required: true, schema: {type: string, maxLength: 200}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: New shared book.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Ebook"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "409": {$ref: "#/components/responses/LibraryProblem"}
+        "413": {$ref: "#/components/responses/LibraryProblem"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
+  /me/ebooks/{ebookId}:
+    parameters:
+      - {in: path, name: ebookId, required: true, schema: {type: string}}
+    get:
+      operationId: getEbookReading
+      tags: [ebooks]
+      summary: Read this profile's place and highlights, starting at revision zero
+      responses:
+        "200":
+          description: Current reading state for the selected version.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EbookReading"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+    put:
+      operationId: saveEbookReading
+      tags: [ebooks]
+      summary: Save this profile's place and highlights if the revision still matches
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EbookReading"}
+      responses:
+        "200":
+          description: Saved reading state with the new revision.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EbookReading"}
+        "400": {$ref: "#/components/responses/MeProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/MeProblem"}
+        "404": {$ref: "#/components/responses/MeProblem"}
+        "409": {$ref: "#/components/responses/MeProblem"}
   /ebooks/{ebookId}/content:
     get:
       operationId: getEbookContent
@@ -1275,6 +1337,24 @@ components:
         title: {type: string}
         format: {type: string, enum: [txt, epub, pdf]}
         sizeBytes: {type: integer, format: int64}
+    EbookReading:
+      type: object
+      required: [revision, chapter, item, offset, percent, marks]
+      properties:
+        revision: {type: integer, minimum: 0}
+        chapter: {type: integer, minimum: 0}
+        item: {type: integer, minimum: 0}
+        offset: {type: integer, minimum: 0}
+        percent: {type: integer, minimum: 0, maximum: 100}
+        marks: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/EbookMark"}}
+    EbookMark:
+      type: object
+      description: A highlighted block, optionally annotated.
+      required: [chapter, item, note]
+      properties:
+        chapter: {type: integer, minimum: 0}
+        item: {type: integer, minimum: 0}
+        note: {type: string, maxLength: 512}
     EbookPage:
       type: object
       required: [items]

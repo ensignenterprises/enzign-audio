@@ -59,6 +59,25 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /ebooks`.
     /// - Remark: Generated from `#/paths//ebooks/get(listEbooks)`.
     func listEbooks(_ input: Operations.ListEbooks.Input) async throws -> Operations.ListEbooks.Output
+    /// Add a new book to the shared folder (admin only)
+    ///
+    /// Shares the original file with every paired profile. Requires a writable,
+    /// configured shelf. Accepts at most 32 MiB. Never replaces a file.
+    ///
+    ///
+    /// - Remark: HTTP `POST /ebooks`.
+    /// - Remark: Generated from `#/paths//ebooks/post(uploadEbook)`.
+    func uploadEbook(_ input: Operations.UploadEbook.Input) async throws -> Operations.UploadEbook.Output
+    /// Read this profile's place and highlights, starting at revision zero
+    ///
+    /// - Remark: HTTP `GET /me/ebooks/{ebookId}`.
+    /// - Remark: Generated from `#/paths//me/ebooks/{ebookId}/get(getEbookReading)`.
+    func getEbookReading(_ input: Operations.GetEbookReading.Input) async throws -> Operations.GetEbookReading.Output
+    /// Save this profile's place and highlights if the revision still matches
+    ///
+    /// - Remark: HTTP `PUT /me/ebooks/{ebookId}`.
+    /// - Remark: Generated from `#/paths//me/ebooks/{ebookId}/put(saveEbookReading)`.
+    func saveEbookReading(_ input: Operations.SaveEbookReading.Input) async throws -> Operations.SaveEbookReading.Output
     /// Download a shared ebook by its opaque version ID
     ///
     /// - Remark: HTTP `GET /ebooks/{ebookId}/content`.
@@ -517,6 +536,53 @@ extension APIProtocol {
         try await listEbooks(Operations.ListEbooks.Input(
             query: query,
             headers: headers
+        ))
+    }
+    /// Add a new book to the shared folder (admin only)
+    ///
+    /// Shares the original file with every paired profile. Requires a writable,
+    /// configured shelf. Accepts at most 32 MiB. Never replaces a file.
+    ///
+    ///
+    /// - Remark: HTTP `POST /ebooks`.
+    /// - Remark: Generated from `#/paths//ebooks/post(uploadEbook)`.
+    public func uploadEbook(
+        query: Operations.UploadEbook.Input.Query,
+        headers: Operations.UploadEbook.Input.Headers = .init(),
+        body: Operations.UploadEbook.Input.Body
+    ) async throws -> Operations.UploadEbook.Output {
+        try await uploadEbook(Operations.UploadEbook.Input(
+            query: query,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Read this profile's place and highlights, starting at revision zero
+    ///
+    /// - Remark: HTTP `GET /me/ebooks/{ebookId}`.
+    /// - Remark: Generated from `#/paths//me/ebooks/{ebookId}/get(getEbookReading)`.
+    public func getEbookReading(
+        path: Operations.GetEbookReading.Input.Path,
+        headers: Operations.GetEbookReading.Input.Headers = .init()
+    ) async throws -> Operations.GetEbookReading.Output {
+        try await getEbookReading(Operations.GetEbookReading.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Save this profile's place and highlights if the revision still matches
+    ///
+    /// - Remark: HTTP `PUT /me/ebooks/{ebookId}`.
+    /// - Remark: Generated from `#/paths//me/ebooks/{ebookId}/put(saveEbookReading)`.
+    public func saveEbookReading(
+        path: Operations.SaveEbookReading.Input.Path,
+        headers: Operations.SaveEbookReading.Input.Headers = .init(),
+        body: Operations.SaveEbookReading.Input.Body
+    ) async throws -> Operations.SaveEbookReading.Output {
+        try await saveEbookReading(Operations.SaveEbookReading.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// Download a shared ebook by its opaque version ID

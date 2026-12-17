@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
@@ -50,4 +51,49 @@ func TestEbookShelf(t *testing.T) {
 	}
 	mediaRequest(t, app, http.MethodGet, base+"?limit=101", nil, 400)
 	mediaRequest(t, app, http.MethodGet, base+"/secret.db/content", nil, 404)
+}
+
+func TestEbookUploadAndProfileReading(t *testing.T) {
+	h := householdWithShelf(t, t.TempDir())
+	h.addMember("Member")
+	member, _ := h.pair("Member")
+	owner, _ := h.pair("Owner")
+	tablet, _ := h.pair("Member")
+	const upload = "/ebooks?filename=Example.txt"
+	h.do(member, http.MethodPost, upload, "Denied", 403, nil)
+	h.do(owner, http.MethodPost, "/ebooks?filename=..%2FExample.txt", "Denied", 400, nil)
+	var book apigen.Ebook
+	data := strings.Repeat("x", 70000)
+	h.do(owner, http.MethodPost, upload, data, 201, &book)
+	if book.SizeBytes != int64(len(data)) || book.Title != "Example" {
+		t.Fatalf("upload = %+v", book)
+	}
+	h.do(owner, http.MethodPost, upload, "Replacement", 409, nil)
+	path := "/me/ebooks/" + book.Id
+	h.do("", http.MethodGet, path, "", 403, nil)
+	h.do(owner, http.MethodGet, "/me/ebooks/missing", "", 404, nil)
+	var state apigen.EbookReading
+	h.do(member, http.MethodGet, path, "", 200, &state)
+	if state.Revision != 0 || state.Marks == nil {
+		t.Fatal("missing default state")
+	}
+	const saved = `{"chapter":1,"item":2,"percent":32,"offset":3,"revision":0,"marks":[{"chapter":1,"item":2,"note":"Revisit"}]}`
+	h.do(member, http.MethodPut, path, saved, 200, &state)
+	if state.Revision != 1 {
+		t.Fatal("did not advance revision")
+	}
+	h.do(tablet, http.MethodPut, path, saved, 409, nil)
+	h.do(tablet, http.MethodGet, path, "", 200, &state)
+	if state.Item != 2 || state.Offset != 3 || state.Percent != 32 || len(state.Marks) != 1 || state.Marks[0].Note != "Revisit" {
+		t.Fatal("reading state not restored")
+	}
+	h.do(tablet, http.MethodPut, path, strings.Replace(saved, `"revision":0`, `"revision":1`, 1), 200, &state)
+	if state.Revision != 2 {
+		t.Fatal("did not advance revision on update")
+	}
+	h.do(member, http.MethodPut, path, strings.Replace(saved, "32", "101", 1), 400, nil)
+	h.do(owner, http.MethodGet, path, "", 200, &state)
+	if state.Revision != 0 || len(state.Marks) != 0 {
+		t.Fatal("reading state leaked to owner")
+	}
 }

@@ -26,8 +26,14 @@ type household struct {
 
 func newHousehold(t *testing.T) *household {
 	t.Helper()
+	return householdWithShelf(t, "")
+}
+
+func householdWithShelf(t *testing.T, dir string) *household {
+	t.Helper()
 	cfg := config.Defaults()
 	cfg.Remote = false
+	cfg.EbookDir = dir
 	database, err := db.Open(filepath.Join(t.TempDir(), "enzign-audio.db"))
 	if err != nil {
 		t.Fatal(err)

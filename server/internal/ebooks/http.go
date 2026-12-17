@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 )
 
@@ -76,4 +77,54 @@ func (c content) VisitGetEbookContentResponse(w http.ResponseWriter) error {
 		panic(http.ErrAbortHandler)
 	}
 	return nil
+}
+
+// UploadEbook publishes an original file only for an administrator.
+func (h *ShelfHandlers) UploadEbook(ctx context.Context, req apigen.UploadEbookRequestObject) (apigen.UploadEbookResponseObject, error) {
+	if !caller.From(ctx).IsAdmin() {
+		return apigen.UploadEbook403ApplicationProblemPlusJSONResponse(httpx.NewProblem(403, "", "Administrator required")), nil
+	}
+	book, err := h.service.upload(ctx, req.Params.Filename, req.Body)
+	switch {
+	case errors.Is(err, badBook):
+		return apigen.UploadEbook400ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: apigen.LibraryProblemApplicationProblemPlusJSONResponse(httpx.NewProblem(400, "", badBook.Error()))}, nil
+	case errors.Is(err, exists):
+		return apigen.UploadEbook409ApplicationProblemPlusJSONResponse(httpx.NewProblem(409, "", exists.Error())), nil
+	case errors.Is(err, tooLarge):
+		return apigen.UploadEbook413ApplicationProblemPlusJSONResponse(httpx.NewProblem(413, "", tooLarge.Error())), nil
+	case errors.Is(err, unavailable):
+		return apigen.UploadEbook503ApplicationProblemPlusJSONResponse(httpx.NewProblem(503, "", unavailable.Error())), nil
+	}
+	return apigen.UploadEbook201JSONResponse(book), err
+}
+
+// GetEbookReading returns the paired profile's reading state for a shared book.
+func (h *ShelfHandlers) GetEbookReading(ctx context.Context, req apigen.GetEbookReadingRequestObject) (apigen.GetEbookReadingResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.GetEbookReading403ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: apigen.MeProblemApplicationProblemPlusJSONResponse(httpx.NewProblem(403, "", "Paired profile required"))}, nil
+	}
+	state, err := h.service.load(ctx, profile, req.EbookId)
+	if errors.Is(err, missing) || errors.Is(err, unavailable) {
+		return apigen.GetEbookReading404ApplicationProblemPlusJSONResponse(httpx.NewProblem(404, "", missing.Error())), nil
+	}
+	return apigen.GetEbookReading200JSONResponse(state), err
+}
+
+// SaveEbookReading rejects stale writes instead of losing newer notes.
+func (h *ShelfHandlers) SaveEbookReading(ctx context.Context, req apigen.SaveEbookReadingRequestObject) (apigen.SaveEbookReadingResponseObject, error) {
+	profile, ok := caller.From(ctx).Profile()
+	if !ok {
+		return apigen.SaveEbookReading403ApplicationProblemPlusJSONResponse(httpx.NewProblem(403, "", "Paired profile required")), nil
+	}
+	state, err := h.service.save(ctx, profile, req.EbookId, *req.Body)
+	switch {
+	case errors.Is(err, invalidReading):
+		return apigen.SaveEbookReading400ApplicationProblemPlusJSONResponse{MeProblemApplicationProblemPlusJSONResponse: apigen.MeProblemApplicationProblemPlusJSONResponse(httpx.NewProblem(400, "", invalidReading.Error()))}, nil
+	case errors.Is(err, missing), errors.Is(err, unavailable):
+		return apigen.SaveEbookReading404ApplicationProblemPlusJSONResponse(httpx.NewProblem(404, "", missing.Error())), nil
+	case errors.Is(err, conflict):
+		return apigen.SaveEbookReading409ApplicationProblemPlusJSONResponse(httpx.NewProblem(409, "", conflict.Error())), nil
+	}
+	return apigen.SaveEbookReading200JSONResponse(state), err
 }
