@@ -60,7 +60,7 @@ class LibraryArtworkTest {
     fun loadsTheCoverFromThePairedApi() {
         val library = api()
         rule.setContent {
-            WithLibraryArtwork(library) {
+            WithLibraryArtwork(library, ::decodeAndroidCover) {
                 Cover("Synthetic album", Modifier.size(160.dp).testTag("art"), itemKey = "album/test")
             }
         }
@@ -78,12 +78,12 @@ class LibraryArtworkTest {
     fun cacheLivesOnlyForOnePairingAndMissingArtworkFallsBack() =
         runBlocking {
             val library = api()
-            val first = LibraryArtwork(library)
+            val first = LibraryArtwork(library, ::decodeAndroidCover)
             val cover = requireNotNull(first.load("book/test"))
             assertSame(cover, first.cached("book/test"))
             assertSame(cover, first.load("book/test"))
             assertEquals(1, requests.size)
-            LibraryArtwork(library).load("book/test")
+            LibraryArtwork(library, ::decodeAndroidCover).load("book/test")
             assertEquals(2, requests.size)
             assertNull(first.load("track/missing"))
             assertNull(first.load("track/missing"))

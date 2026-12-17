@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +35,7 @@ import com.ensignenterprises.audio.applemusic.AppleMusicScreen
 import com.ensignenterprises.audio.applemusic.AppleMusicServices
 import com.ensignenterprises.audio.library.LibraryScreen
 import com.ensignenterprises.audio.library.WithLibraryArtwork
+import com.ensignenterprises.audio.library.decodeAndroidCover
 import com.ensignenterprises.audio.pairing.AdminUnlock
 import com.ensignenterprises.audio.pairing.ApprovalScreen
 import com.ensignenterprises.audio.pairing.PairingActions
@@ -42,6 +44,9 @@ import com.ensignenterprises.audio.pairing.PairingScreen
 import com.ensignenterprises.audio.pairing.PairingState
 import com.ensignenterprises.audio.pairing.PanelAction
 import com.ensignenterprises.audio.pairing.message
+import com.ensignenterprises.audio.platform.AndroidScreenEffects
+import com.ensignenterprises.audio.platform.androidInviteSharing
+import com.ensignenterprises.audio.playback.rememberMedia3Session
 import com.ensignenterprises.audio.profile.ProfilePicker
 import com.ensignenterprises.audio.profile.SavedProfileRows
 import com.ensignenterprises.audio.profile.rememberProfileMenu
@@ -94,27 +99,29 @@ internal fun AudioApp(
         if (leavesConnectOnBack(progress.busy)) connecting.value = false
     }
 
-    ArchiveTheme {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            when (val current = state) {
-                PairingState.Restoring -> PairingPanel(busy = true)
-                else ->
-                    if (showsWelcome(current, connecting.value) && saved.records.isEmpty()) {
-                        WelcomeScreen(
-                            onConnect = { connecting.value = true },
-                            notice = (current as? PairingState.Unpaired)?.reason?.message?.let { stringResource(it) },
-                            spotify = spotifyAccount,
-                            appleMusic = appleMusicAccount,
-                            spotifyPage = streaming.spotify ?: {},
-                            appleMusicPage = streaming.appleMusic ?: {},
-                        )
-                    } else if (networkAccess != LocalNetworkAccess.GRANTED) {
-                        LocalNetworkPanel(networkAccess == LocalNetworkAccess.SETTINGS) {
-                            permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+    AndroidScreenEffects {
+        ArchiveTheme {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                when (val current = state) {
+                    PairingState.Restoring -> PairingPanel(busy = true)
+                    else ->
+                        if (showsWelcome(current, connecting.value) && saved.records.isEmpty()) {
+                            WelcomeScreen(
+                                onConnect = { connecting.value = true },
+                                notice = (current as? PairingState.Unpaired)?.reason?.message,
+                                spotify = spotifyAccount,
+                                appleMusic = appleMusicAccount,
+                                spotifyPage = streaming.spotify ?: {},
+                                appleMusicPage = streaming.appleMusic ?: {},
+                            )
+                        } else if (networkAccess != LocalNetworkAccess.GRANTED) {
+                            LocalNetworkPanel(networkAccess == LocalNetworkAccess.SETTINGS) {
+                                permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                            }
+                        } else {
+                            PairingContent(current, actions, unlock, streaming, connecting)
                         }
-                    } else {
-                        PairingContent(current, actions, unlock, streaming, connecting)
-                    }
+                }
             }
         }
     }
@@ -147,8 +154,22 @@ private fun PairingContent(
             }
         state is PairingState.Connected ->
             key(state.connection) {
-                val menu = rememberProfileMenu(state.connection, actions, unlock, add)
-                WithLibraryArtwork(state.connection.library) { LibraryScreen(state.connection, menu, streaming) }
+                val context = LocalContext.current
+                val invite = remember(context) { androidInviteSharing(context) }
+                val menu = rememberProfileMenu(state.connection, actions, unlock, invite, add)
+                val timer = (context.applicationContext as AudioApplication).sleepTimer
+                var attempt by remember { mutableIntStateOf(0) }
+                val playback = rememberMedia3Session(attempt)
+                WithLibraryArtwork(state.connection.library, ::decodeAndroidCover) {
+                    LibraryScreen(
+                        state.connection,
+                        menu,
+                        playback,
+                        timer,
+                        retryPlayback = { attempt++ },
+                        streaming = streaming,
+                    )
+                }
             }
     }
 }

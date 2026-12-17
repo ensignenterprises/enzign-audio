@@ -1,0 +1,137 @@
+package com.ensignenterprises.audio.reader
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.ensignenterprises.audio.platform.BackHandler
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun ReaderLibrary(
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+) {
+    val platform = LocalReader.current
+    val scope = rememberCoroutineScope()
+    val state = remember(platform) { ReaderLibraryState(platform.storage) }
+    val snackbar = remember { SnackbarHostState() }
+    val shelfState = rememberSaveableStateHolder()
+    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isReading by rememberSaveable { mutableStateOf(false) }
+    val importBook =
+        platform.rememberImport(
+            onImport = { source -> scope.launch { state.changeLibrary("Couldn’t import this file") { source() } } },
+            onUnavailable = { state.error = "The system file picker is unavailable." },
+        )
+
+    LaunchedEffect(state) { state.load() }
+    LaunchedEffect(state.error) {
+        state.error?.let {
+            snackbar.showSnackbar(it)
+            state.error = null
+        }
+    }
+
+    val close = {
+        selectedId = null
+        isReading = false
+    }
+    Surface(modifier.fillMaxSize(), color = ReaderColors.Background, contentColor = ReaderColors.Ivory) {
+        Box {
+            val selected = selectedId
+            if (selected == null) {
+                shelfState.SaveableStateProvider("shelf") {
+                    ReaderShelf(
+                        books = state.books,
+                        busy = state.busy,
+                        onOpen = { selectedId = it },
+                        onImport = importBook,
+                        onRetry = { scope.launch { state.load() } },
+                        onBack = onBack,
+                    )
+                }
+            } else {
+                key(selected) {
+                    ReaderSelection(
+                        state = state,
+                        id = selected,
+                        reading = isReading,
+                        onRead = { isReading = true },
+                        onClose = close,
+                    )
+                }
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+@Composable
+private fun ReaderSelection(
+    state: ReaderLibraryState,
+    id: Long,
+    reading: Boolean,
+    onRead: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val document by produceState<ReaderDocument?>(null, id) {
+        value = state.loadBook(id)
+        if (value == null) onClose()
+    }
+    val openBook = document
+    when {
+        openBook == null -> {
+            BackHandler(onBack = onClose)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
+        reading -> {
+            val opened = remember { System.currentTimeMillis() }
+            ReaderPage(
+                document = openBook,
+                settings = state.settings,
+                onSettings = { settings ->
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        withContext(NonCancellable) { state.changeSettings(settings) }
+                    }
+                },
+                onPosition = { position ->
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        withContext(NonCancellable) { state.savePosition(openBook.book.id, position, opened) }
+                    }
+                },
+                onClose = onClose,
+            )
+        }
+        else ->
+            ReaderBookPreview(
+                document = openBook,
+                onRead = onRead,
+                onClose = onClose,
+                onRemove = {
+                    scope.launch {
+                        if (state.changeLibrary("Couldn’t remove this book") { remove(id) }) onClose()
+                    }
+                },
+            )
+    }
+}

@@ -1,12 +1,12 @@
 package com.ensignenterprises.audio.welcome
 
-import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.NoTunnels
 import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.RemoteConnection
 import com.ensignenterprises.audio.pairing.LostConnection
 import com.ensignenterprises.audio.pairing.PairingState
+import com.ensignenterprises.audio.pairing.PairingText
 import com.ensignenterprises.audio.pairing.message
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,8 +55,8 @@ class WelcomeRouteTest {
 
     @Test
     fun aLostPairingExplainsItself() {
-        assertEquals(R.string.pairing_revoked, LostConnection.REVOKED.message)
-        assertEquals(R.string.pairing_storage, LostConnection.STORAGE.message)
-        assertEquals(R.string.pairing_not_approved, LostConnection.NOT_APPROVED.message)
+        assertEquals(PairingText.PAIRING_REVOKED, LostConnection.REVOKED.message)
+        assertEquals(PairingText.PAIRING_STORAGE, LostConnection.STORAGE.message)
+        assertEquals(PairingText.PAIRING_NOT_APPROVED, LostConnection.NOT_APPROVED.message)
     }
 }

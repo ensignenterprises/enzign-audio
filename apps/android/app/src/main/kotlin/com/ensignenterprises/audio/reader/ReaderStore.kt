@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.DatabaseUtils
+import android.database.SQLException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
@@ -20,10 +21,10 @@ import java.io.InputStream
 internal class ReaderStore(
     private val context: Context,
     private val directory: File = context.noBackupFilesDir,
-) {
+) : ReaderStorage {
     private val lock = Mutex()
 
-    suspend fun books(): List<ReaderBook> =
+    override suspend fun books(): List<ReaderBook> =
         withDatabase { database ->
             database
                 .query("books", bookColumns, null, null, null, null, "last_opened DESC, id DESC")
@@ -42,7 +43,7 @@ internal class ReaderStore(
         }
     }
 
-    suspend fun import(
+    override suspend fun import(
         name: String,
         input: InputStream,
     ) {
@@ -68,7 +69,7 @@ internal class ReaderStore(
         }
     }
 
-    suspend fun document(id: Long): ReaderDocument? =
+    override suspend fun document(id: Long): ReaderDocument? =
         withDatabase { database ->
             database
                 .query(
@@ -89,7 +90,7 @@ internal class ReaderStore(
                 }
         }
 
-    suspend fun savePosition(
+    override suspend fun savePosition(
         id: Long,
         position: ReaderPosition,
         opened: Long,
@@ -110,11 +111,11 @@ internal class ReaderStore(
         }
     }
 
-    suspend fun remove(id: Long) {
+    override suspend fun remove(id: Long) {
         withDatabase { database -> database.delete("books", "id = ?", arrayOf(id.toString())) }
     }
 
-    suspend fun settings(): ReaderSettings =
+    override suspend fun settings(): ReaderSettings =
         withDatabase { database ->
             database.rawQuery("SELECT font, text_size FROM settings WHERE id = 1", null).use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -125,7 +126,7 @@ internal class ReaderStore(
             }
         }
 
-    suspend fun saveSettings(settings: ReaderSettings) {
+    override suspend fun saveSettings(settings: ReaderSettings) {
         withDatabase { database ->
             database.replaceOrThrow(
                 "settings",
@@ -142,7 +143,11 @@ internal class ReaderStore(
     private suspend fun <T> withDatabase(operation: (SQLiteDatabase) -> T): T =
         lock.withLock {
             withContext(Dispatchers.IO) {
-                ReaderDatabase(context, File(directory, "reader.db")).use { operation(it.writableDatabase) }
+                try {
+                    ReaderDatabase(context, File(directory, "reader.db")).use { operation(it.writableDatabase) }
+                } catch (failure: SQLException) {
+                    throw IOException("Could not access the reader database", failure)
+                }
             }
         }
 }

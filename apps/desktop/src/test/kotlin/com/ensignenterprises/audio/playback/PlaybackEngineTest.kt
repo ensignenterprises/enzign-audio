@@ -51,7 +51,7 @@ class PlaybackEngineTest {
                         .setBody(Buffer().write(wav, offset, wav.size - offset))
                 }
             })
-            PlaybackEngine(MediaStream(connection, "/fixture.wav"), silent = true).use { engine ->
+            MpvTrack(MediaStream(connection, "/fixture.wav"), silent = true).use { engine ->
                 while (!engine.poll().ready) Thread.sleep(20)
                 engine.pause(true)
                 engine.seek(1250)

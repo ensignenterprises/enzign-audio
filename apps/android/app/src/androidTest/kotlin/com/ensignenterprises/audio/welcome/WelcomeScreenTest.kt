@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.ensignenterprises.audio.platform.AndroidScreenEffects
 import com.ensignenterprises.audio.streaming.StreamingAccount
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -24,15 +25,17 @@ class WelcomeScreenTest {
         notice: String? = null,
         spotify: StreamingAccount = StreamingAccount.Unavailable,
     ) = rule.setContent {
-        MaterialTheme {
-            // Stand-in pages: the real ones read the installed app's library and Spotify account.
-            WelcomeScreen(
-                onConnect = { connects++ },
-                notice = notice,
-                spotify = spotify,
-                spotifyPage = { Text("Test Spotify", it) },
-                bookshelf = { Text("Test shelf", it) },
-            )
+        AndroidScreenEffects {
+            MaterialTheme {
+                // Stand-in pages: the real ones read the installed app's library and Spotify account.
+                WelcomeScreen(
+                    onConnect = { connects++ },
+                    notice = notice,
+                    spotify = spotify,
+                    spotifyPage = { Text("Test Spotify", it) },
+                    bookshelf = { Text("Test shelf", it) },
+                )
+            }
         }
     }
 

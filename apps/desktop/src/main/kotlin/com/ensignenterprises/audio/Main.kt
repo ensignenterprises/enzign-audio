@@ -1,75 +1,108 @@
 package com.ensignenterprises.audio
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.*
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.controls.platformControls
-import com.ensignenterprises.audio.household.Household
-import com.ensignenterprises.audio.household.HouseholdScreen
-import com.ensignenterprises.audio.household.householdRequest
-import com.ensignenterprises.audio.api.models.ProfileRole
-import com.ensignenterprises.audio.library.Library
-import com.ensignenterprises.audio.pairing.*
-import com.ensignenterprises.audio.playback.PlaybackQueue
-import com.ensignenterprises.audio.playback.PlayerBar
+import com.ensignenterprises.audio.library.LibraryScreen
+import com.ensignenterprises.audio.library.WithLibraryArtwork
+import com.ensignenterprises.audio.library.decodeDesktopCover
+import com.ensignenterprises.audio.pairing.ApprovalScreen
+import com.ensignenterprises.audio.pairing.DesktopCredentials
+import com.ensignenterprises.audio.pairing.HomeOnlyTunnels
+import com.ensignenterprises.audio.pairing.LostConnection
+import com.ensignenterprises.audio.pairing.message
+import com.ensignenterprises.audio.pairing.PairScreen
+import com.ensignenterprises.audio.pairing.PairingActions
+import com.ensignenterprises.audio.pairing.PairingPanel
+import com.ensignenterprises.audio.pairing.PairingRepository
+import com.ensignenterprises.audio.pairing.PairingState
+import com.ensignenterprises.audio.platform.BackHandler
+import com.ensignenterprises.audio.platform.DesktopBack
+import com.ensignenterprises.audio.platform.DesktopScreenEffects
+import com.ensignenterprises.audio.platform.LocalPreferences
+import com.ensignenterprises.audio.platform.desktopDataDirectory
+import com.ensignenterprises.audio.playback.DesktopPlaybackEngine
+import com.ensignenterprises.audio.playback.PlaybackSession
+import com.ensignenterprises.audio.profile.InviteSharing
+import com.ensignenterprises.audio.profile.ProfilePicker
+import com.ensignenterprises.audio.profile.rememberProfileMenu
+import com.ensignenterprises.audio.theme.ArchiveTheme
+import com.ensignenterprises.audio.welcome.WelcomeScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.awt.Dimension
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
 
+private const val APP_NAME = "Enzign Archive"
 private val icon by lazy {
     BitmapPainter(ImageIO.read(DesktopCredentials::class.java.getResource("/audio.png")).toComposeImageBitmap())
 }
 
 fun main() = application {
     val scope = rememberCoroutineScope()
-    val playback = remember { AtomicReference<PlaybackQueue?>() }
-    val pairing = remember {
+    val playback = remember { AtomicReference<DesktopPlaybackEngine?>() }
+    val repository = remember {
         PairingRepository(
             DesktopCredentials(), scope, HomeOnlyTunnels,
             stopPlayback = { connection -> playback.get()?.closeFor(connection) },
         )
     }
-    val state by pairing.state.collectAsState()
+    val actions = remember(repository) { PairingActions(repository, scope, "$APP_NAME Desktop") }
+    val back = remember { DesktopBack() }
+    val directory = remember { desktopDataDirectory() }
     Window(
-        title = "Enzign Audio",
+        title = APP_NAME,
         icon = icon,
         state = rememberWindowState(width = 960.dp, height = 680.dp),
         onCloseRequest = ::exitApplication,
+        onPreviewKeyEvent = { it.type == KeyEventType.KeyUp && it.key == Key.Escape && back.dispatch() },
     ) {
         window.minimumSize = Dimension(740, 530)
-        MaterialTheme(
-            colorScheme = darkColorScheme(
-                primary = Color(0xFF95F3C8),
-                onPrimary = Color(0xFF10352A),
-                surface = Color(0xFF101918),
-                surfaceVariant = Color(0xFF20302E),
-                onSurfaceVariant = Color(0xFFBBCAC5),
-                secondaryContainer = Color(0xFF244D41),
-                onSecondaryContainer = Color(0xFFB4FFDD),
-                outlineVariant = Color(0xFF334641),
-            ),
-        ) {
-            Surface(Modifier.fillMaxSize()) {
-                when (val session = state) {
-                    PairingState.Restoring -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    is PairingState.Unpaired -> PairScreen(pairing, session.reason)
-                    is PairingState.Connected -> key(session.connection) { Home(pairing, session.connection, playback) }
-                    // Home pairings are approved at once, and desktop cannot pair over tailcat yet.
-                    is PairingState.AwaitingApproval -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        val snackbar = remember { SnackbarHostState() }
+        DesktopScreenEffects(window, directory, back, notice = { message -> scope.launch { snackbar.showSnackbar(message) } }) {
+            ArchiveTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    Box {
+                        DesktopSession(actions, playback)
+                        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
         }
@@ -80,80 +113,86 @@ fun main() = application {
 internal fun Wordmark() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Image(icon, null, Modifier.size(44.dp))
-        Text("Enzign Audio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(APP_NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun Home(
-    pairing: PairingRepository,
-    connection: DeviceConnection,
-    playback: AtomicReference<PlaybackQueue?>,
-) {
-    val queue = remember { PlaybackQueue(connection) }
-    DisposableEffect(queue) {
-        playback.set(queue)
-        onDispose {
-            playback.compareAndSet(queue, null)
-            queue.close()
-        }
-    }
-    LaunchedEffect(queue) { platformControls(queue) }
-    val household = remember(connection) { Household(connection.profiles, connection.devices) }
-    val saved by pairing.saved.collectAsState()
-    val snapshot by household.snapshot.collectAsState()
-    val isAdmin = saved.active?.role == ProfileRole.admin
-    var adding by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
-    var managing by remember { mutableStateOf(false) }
-
-    LaunchedEffect(more, managing, adding, isAdmin) {
-        if (more && !managing && !adding) {
-            pairing.refreshActiveProfile()
-            while (isActive && isAdmin) {
-                householdRequest { household.refreshDevices() }
-                delay(5_000)
-            }
-        }
-    }
-    if (adding) {
-        PairScreen(pairing, null, onBack = { adding = false })
-        return
-    }
-    if (managing && isAdmin) {
-        HouseholdScreen(
-            household,
-            onClose = { managing = false },
-            shareInvite = { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(it), null) },
-            shareLabel = "Copy link",
-        )
-        return
-    }
-
-    Column {
-        Row(Modifier.fillMaxWidth().padding(24.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Wordmark()
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { more = !more }) { Text("More") }
-        }
-        HorizontalDivider()
-        Box(Modifier.weight(1f)) {
-            if (more) {
-                Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
-                    DesktopProfilePicker(pairing, onAdd = { adding = true })
-                    if (isAdmin) {
-                        TextButton(onClick = { managing = true }) {
-                            Text("Household")
-                            if (snapshot.pendingCount > 0) {
-                                Badge(Modifier.padding(start = 8.dp)) { Text(snapshot.pendingCount.toString()) }
-                            }
-                        }
-                    }
-                }
+private fun DesktopSession(actions: PairingActions, playback: AtomicReference<DesktopPlaybackEngine?>) {
+    val state by actions.state.collectAsState()
+    val saved by actions.saved.collectAsState()
+    var connecting by remember(saved.activeId) { mutableStateOf(false) }
+    var adding by remember(saved.activeId) { mutableStateOf(false) }
+    val add = { adding = true }
+    when (val session = state) {
+        PairingState.Restoring -> PairingPanel(busy = true)
+        is PairingState.Unpaired -> {
+            val progress by actions.progress.collectAsState()
+            if (saved.records.isEmpty() && !connecting && session.reason != LostConnection.STORAGE) {
+                WelcomeScreen(
+                    onConnect = { connecting = true },
+                    notice = session.reason?.message,
+                    spotify = null,
+                    appleMusic = null,
+                    desktop = true,
+                )
             } else {
-                Library(connection, queue, Modifier.fillMaxSize())
+                val back = if (saved.records.isEmpty() && session.reason != LostConnection.STORAGE) {
+                    { connecting = false }
+                } else {
+                    null
+                }
+                BackHandler(back != null && !progress.busy) { back?.invoke() }
+                PairScreen(actions, session.reason, onBack = back)
             }
         }
-        PlayerBar(queue)
+        is PairingState.Connected -> key(session.connection) {
+            ConnectedLibrary(session.connection, actions, playback, add)
+            if (adding) {
+                val progress by actions.progress.collectAsState()
+                Surface(Modifier.fillMaxSize()) {
+                    BackHandler { if (!progress.busy) adding = false }
+                    PairScreen(actions, null, onBack = { adding = false }, adding = true)
+                }
+            }
+        }
+        is PairingState.AwaitingApproval -> ApprovalScreen(session.fingerprint, { actions.cancelPending(session.connection) }) {
+            ProfilePicker(actions, null, add)
+        }
+    }
+}
+
+@Composable
+private fun ConnectedLibrary(
+    connection: DeviceConnection,
+    actions: PairingActions,
+    playback: AtomicReference<DesktopPlaybackEngine?>,
+    add: () -> Unit,
+) {
+    val preferencesFor = LocalPreferences.current
+    val engine = remember(connection) { DesktopPlaybackEngine(connection, preferencesFor("shelf-" + connection.libraryKey)) }
+    DisposableEffect(engine) {
+        playback.set(engine)
+        onDispose {
+            playback.compareAndSet(engine, null)
+            engine.close()
+        }
+    }
+    LaunchedEffect(engine) { platformControls(engine) }
+    LaunchedEffect(engine) {
+        while (isActive) {
+            engine.progressUploader.flush()
+            delay(5000)
+        }
+    }
+    val invite = remember {
+        InviteSharing(
+            share = { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(it), null) },
+            label = "Copy link",
+        )
+    }
+    val menu = rememberProfileMenu(connection, actions, null, invite, add)
+    WithLibraryArtwork(connection.library, ::decodeDesktopCover) {
+        LibraryScreen(connection, menu, PlaybackSession(engine), engine.sleep, wideNavigation = true)
     }
 }

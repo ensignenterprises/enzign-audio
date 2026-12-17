@@ -1,7 +1,7 @@
 package com.ensignenterprises.audio.controls
 
 import com.ensignenterprises.audio.playback.NowPlaying
-import com.ensignenterprises.audio.playback.PlaybackQueue
+import com.ensignenterprises.audio.playback.DesktopPlaybackEngine
 import kotlinx.coroutines.CancellationException
 import com.sun.jna.Platform
 import com.sun.jna.platform.win32.User32
@@ -14,7 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 
-internal suspend fun platformControls(queue: PlaybackQueue) {
+internal suspend fun platformControls(queue: DesktopPlaybackEngine) {
     try {
         if (Platform.isWindows()) {
             // RegisterHotKey and the message queue belong to the same OS thread.
@@ -33,9 +33,9 @@ internal suspend fun platformControls(queue: PlaybackQueue) {
 
 internal val NowPlaying.claimWindowsKeys get() = active && !paused
 
-private suspend fun windowsKeys(queue: PlaybackQueue) {
+private suspend fun windowsKeys(queue: DesktopPlaybackEngine) {
     val user = User32.INSTANCE
-    val keys = mapOf(0xB0 to queue::next, 0xB1 to queue::previous, 0xB2 to queue::stop, 0xB3 to { queue.toggle() })
+    val keys = mapOf(0xB0 to queue::seekToNextMediaItem, 0xB1 to queue::seekToPreviousMediaItem, 0xB2 to queue::stop, 0xB3 to { queue.togglePlayback() })
     val message = MSG()
     queue.state.collect { state ->
         if (state.claimWindowsKeys) {

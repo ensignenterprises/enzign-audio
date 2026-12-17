@@ -85,20 +85,21 @@ internal fun InviteScreen(
         }
     }
 
-    fun newCode() = perform {
-        val requestedHome = homeOnly
-        val watcher = InviteArrival(profile.id, household.refreshDevices())
-        val result = household.invite(profile, requestedHome, minutes)
-        now = Instant.now()
-        if (!requestedHome && result.homeOnly == true) {
-            homeOnly = true
-            awayAvailable = false
+    fun newCode() =
+        perform {
+            val requestedHome = homeOnly
+            val watcher = InviteArrival(profile.id, household.refreshDevices())
+            val result = household.invite(profile, requestedHome, minutes)
+            now = Instant.now()
+            if (!requestedHome && result.homeOnly == true) {
+                homeOnly = true
+                awayAvailable = false
+            }
+            arrival = null
+            baseline = watcher
+            issuedMinutes = if (homeOnly) 5 else minutes
+            invite = result
         }
-        arrival = null
-        baseline = watcher
-        issuedMinutes = if (homeOnly) 5 else minutes
-        invite = result
-    }
 
     LaunchedEffect(profile.id) { newCode() }
     LaunchedEffect(Unit) {
@@ -161,11 +162,15 @@ internal fun InviteScreen(
                 Text("Paired")
             }
         } else {
-            val current = invite?.takeIf {
-                (it.homeOnly == true) == homeOnly && (homeOnly || issuedMinutes == minutes)
+            val current =
+                invite?.takeIf {
+                    (it.homeOnly == true) == homeOnly && (homeOnly || issuedMinutes == minutes)
+                }
+            if (current != null) {
+                InviteQr(current.link)
+            } else if (busy) {
+                CircularProgressIndicator()
             }
-            if (current != null) InviteQr(current.link)
-            else if (busy) CircularProgressIndicator()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     homeOnly,
@@ -214,8 +219,11 @@ internal fun InviteScreen(
 internal fun inviteCountdown(seconds: Long): String {
     val minutes = seconds / 60
     val remainder = (seconds % 60).toString().padStart(2, '0')
-    return if (minutes < 60) "${minutes.toString().padStart(2, '0')}:$remainder"
-    else "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}:$remainder"
+    return if (minutes < 60) {
+        "${minutes.toString().padStart(2, '0')}:$remainder"
+    } else {
+        "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}:$remainder"
+    }
 }
 
 @Composable

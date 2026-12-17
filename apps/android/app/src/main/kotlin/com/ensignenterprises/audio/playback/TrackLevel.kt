@@ -4,11 +4,8 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import kotlin.math.pow
 
 private const val GAIN = "com.ensignenterprises.audio.gainDb"
-private const val MIN_GAIN = -24.0
-private const val DECIBEL_DIVISOR = 20.0
 
 internal fun musicExtras(
     albumId: String?,
@@ -21,14 +18,6 @@ internal fun musicExtras(
     }
 }
 
-internal fun trackMultiplier(gain: Double): Float =
-    if (gain.isFinite()) {
-        10.0.pow(gain.coerceIn(MIN_GAIN, 0.0) / DECIBEL_DIVISOR).toFloat()
-    } else {
-        1f
-    }
-
-/** Attenuate the app's audio only. Retain controller volume changes, including mute. */
 internal class TrackLevel(
     private val player: Player,
 ) : Player.Listener {

@@ -14,6 +14,7 @@ import com.ensignenterprises.audio.MainActivity
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.pairing.PairingState
+import com.ensignenterprises.audio.platform.AndroidPreferences
 import com.ensignenterprises.audio.progress.ProgressUploader
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -104,7 +105,7 @@ class PlaybackService : MediaSessionService() {
     private fun createPlayer(paired: DeviceConnection?): ExoPlayer {
         playerForUnpaired = paired == null
         val engine = playbackEngine(this, paired)
-        val preferences = paired?.let { getSharedPreferences("shelf-" + it.libraryKey, 0) }
+        val preferences = paired?.let { AndroidPreferences(getSharedPreferences("shelf-" + it.libraryKey, 0)) }
         val upload = paired?.let { ProgressUploader(it.progress, requireNotNull(preferences)) }
         uploader = upload
         positions = preferences?.let(::BookPositions)

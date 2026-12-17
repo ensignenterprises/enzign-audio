@@ -23,10 +23,7 @@ kotlin {
         kotlin.srcDirs(
             "../../shared/kotlin/src/main/kotlin",
             "../android/app/src/generated/kotlin",
-            "../android/app/src/main/kotlin/com/ensignenterprises/audio/connection",
         )
-        // The tailcat bridge is built for Android only (ADR 0015).
-        kotlin.exclude("**/TailcatTunnels.kt")
     }
     sourceSets.test {
         kotlin.srcDir("../android/app/src/test/kotlin/com/ensignenterprises/audio/connection")
