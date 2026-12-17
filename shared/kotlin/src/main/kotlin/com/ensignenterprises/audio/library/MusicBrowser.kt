@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -31,7 +30,6 @@ import com.ensignenterprises.audio.api.models.LibrarySong
 import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.PairedOrigin
-import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import com.ensignenterprises.audio.playback.playSpokenTracks
 import com.ensignenterprises.audio.playback.playTracks
@@ -105,8 +103,8 @@ internal fun MusicList(
     val roots = remember(songs) { songs.subfolders(emptyList()) }
     val label = folderLabel(roots, folder, spoken)
     var tracks by remember { mutableStateOf(emptyList<LibraryTrack>()) }
-    var ready by remember(songs, folder, filter, sort) { mutableStateOf(false) }
-    LaunchedEffect(songs, folder, filter, sort) {
+    var ready by remember(songs, folder, filter, sort, spoken, complete) { mutableStateOf(false) }
+    LaunchedEffect(songs, folder, filter, sort, spoken, complete) {
         if (songs.lostFolder(folder, complete)) {
             folder = emptyList()
             return@LaunchedEffect
@@ -129,12 +127,7 @@ internal fun MusicList(
     val canPlay = ready && enabled
     FolderToolbar(
         browse = { browse = true }.takeIf { complete },
-        play =
-            if (complete && canPlay && tracks.isNotEmpty()) {
-                { shuffle -> play(if (shuffle && !spoken) tracks.indices.random() else 0, shuffle) }
-            } else {
-                null
-            },
+        play = folderPlayAction(complete && canPlay, tracks.indices, spoken, play),
         sortMenu = { if (!spoken) SortMenu(sort) { sort = it } },
     )
     if (browse) {
@@ -148,6 +141,16 @@ internal fun MusicList(
         val playbackReady = canPlay && (!spoken || complete)
         FolderResults(tracks, filter, spoken, label, { index: Int -> play(index, false) }.takeIf { playbackReady })
     }
+}
+
+private fun folderPlayAction(
+    enabled: Boolean,
+    indices: IntRange,
+    spoken: Boolean,
+    play: (Int, Boolean) -> Unit,
+): ((Boolean) -> Unit)? {
+    if (!enabled || indices.isEmpty()) return null
+    return { shuffle -> play(if (shuffle && !spoken) indices.random() else 0, shuffle) }
 }
 
 private fun List<LibrarySong>.lostFolder(
@@ -219,55 +222,6 @@ private fun SongRows(
             )
         }
     }
-}
-
-private fun folderLabel(
-    roots: List<String>,
-    path: List<String>,
-    spoken: Boolean,
-): String {
-    val kind = if (spoken) "Stories" else "Music"
-    if (path.isEmpty()) return if (spoken) "All stories" else "All music"
-    val root =
-        when {
-            path.first() !in roots -> "Folder unavailable"
-            roots.size == 1 -> kind
-            else -> "$kind ${roots.indexOf(path.first()) + 1}"
-        }
-    return (listOf(root) + path.drop(1)).joinToString(" / ")
-}
-
-@Composable
-private fun FolderPicker(
-    songs: List<LibrarySong>,
-    initial: List<String>,
-    spoken: Boolean,
-    dismiss: () -> Unit,
-    select: (List<String>) -> Unit,
-) {
-    var path by remember { mutableStateOf(initial) }
-    val roots = remember(songs) { songs.subfolders(emptyList()) }
-    val children = remember(songs, path) { songs.subfolders(path) }
-    val up = { path = path.dropLast(1) }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(folderLabel(roots, path, spoken)) },
-        text = {
-            BackHandler(path.isNotEmpty(), up)
-            LazyColumn {
-                if (path.isNotEmpty()) item { TextButton(onClick = up) { Text("Up one level") } }
-                items(children) { name ->
-                    val label = if (path.isEmpty()) folderLabel(roots, listOf(name), spoken) else name
-                    LibraryRow(label, null, "›", { path = path + name })
-                }
-                if (children.isEmpty()) item { Text("No subfolders") }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { select(path) }) { Text(if (spoken) "Show parts" else "Show tracks") }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-    )
 }
 
 @Composable

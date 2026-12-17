@@ -81,7 +81,8 @@ internal fun PlaybackEngine.playBook(
 ) {
     require(index in detail.parts.indices)
     val book = detail.book
-    val entries = detail.parts.map { it.bookEntry(server, book.id, book.title, book.author ?: book.artist ?: it.artist) }
+    val author = book.author ?: book.artist
+    val entries = detail.parts.map { it.bookEntry(server, book.id, book.title, author ?: it.artist) }
     loadQueue(QueueStart(entries, index, positionMs.coerceAtLeast(0), repeat = RepeatMode.OFF))
 }
 

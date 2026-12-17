@@ -32,7 +32,10 @@ class MusicSelectionTest {
             book: String,
             index: Int,
             folder: String,
-        ) = LibrarySong(track.copy(id = id, title = id, bookId = book, collection = "Tale"), "root", listOf(folder), index)
+        ): LibrarySong {
+            val audio = track.copy(id = id, title = id, bookId = book, collection = "Tale")
+            return LibrarySong(audio, "root", listOf(folder), partIndex = index)
+        }
         val parts =
             listOf(
                 part("Part 10", "one", 1, "Stories"),

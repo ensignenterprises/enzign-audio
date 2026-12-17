@@ -40,7 +40,10 @@ internal class ListeningHistory(
     fun position(
         entry: ShelfEntry,
         previousIds: List<String>,
-    ): BookPosition? = (listOf(entry.id) + previousIds).mapNotNull(preferences::devicePosition).maxByOrNull { it.updatedAtMs }
+    ): BookPosition? {
+        val ids = listOf(entry.id) + previousIds
+        return ids.mapNotNull(preferences::devicePosition).maxByOrNull { it.updatedAtMs }
+    }
 
     private fun save(
         name: String,
