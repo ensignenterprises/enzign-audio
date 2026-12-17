@@ -118,7 +118,7 @@ Before the switch:
 - [x] Android Stories groups books by author, narrator and series in numeric order
 - [x] Browse these spoken groups on iOS
 - [x] Browse these spoken groups on desktop
-- [x] Group spoken audio in a folder into one story with ordered parts and shared listening state on Android, desktop and iOS
+- [x] Show story folders like albums, with ordered stories, individual listening positions and continuous playback on Android, desktop and iOS
 - [x] Search the tracks or parts in album, artist and story details on Android, desktop and iOS
 - [x] Open album, artist, story and author details from Now Playing on Android, desktop and iOS
 - [x] Browse, play and shuffle music and story folders on Android, desktop and iOS

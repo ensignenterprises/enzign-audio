@@ -44,8 +44,7 @@ and the reasons in [decisions/](decisions/).
     tenth creates `playlists` and `playlist_items`. The eleventh creates
     `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
     and approves every existing device. The thirteenth adds saved playback
-    queues, the fourteenth adds spoken bookmarks, and the fifteenth groups
-    spoken folders and records older book IDs as aliases.
+    queues, and the fourteenth adds spoken bookmarks.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -123,8 +122,10 @@ and the reasons in [decisions/](decisions/).
     A missing part leaves its notes intact. Deleting the profile removes them.
     Each profile also has one saved queue under `/api/v1/me/queue`. PUT
     replaces it with up to 500 track IDs in playback order, the current
-    index and offset, repeat mode, speed and optional book ID. GET resolves
-    fresh media URLs and chapters. A missing track makes the saved queue
+    index and offset, repeat mode, speed, and whether playback tracks book
+    progress. Spoken queues for a single book also carry its book ID. Older
+    snapshots use the presence of a book ID to determine playback mode.
+    GET resolves fresh media URLs and chapters. A missing track makes the saved queue
     unavailable until it returns or the listener saves a new queue.
     A position belongs to a track or a book. A spoken position is a part of
     the book (`trackId`) and an offset within it. Each save carries the time
@@ -523,20 +524,25 @@ with the same album tag in one folder form one album even when their track
 artists differ; `CD1` or `Disc 2` subfolders count as their parent folder. Such
 an album shows "Various Artists" when its tracks name more than one artist.
 Tracks without an album tag group by folder.
-Spoken files in the same immediate folder below a spoken root form one story.
-An M4B directly inside the configured root remains a standalone book. Other
-spoken files directly in the root share a book. Subfolders form their own
-books. Parts sort by disc and track tags when available, with natural filename
-order as a fallback, so Part 2 plays before Part 10. Chapter times are
-relative to the file.
+Each M4B file is a separate story, including inside a subfolder. Other
+spoken files in the same immediate folder form one book with multiple
+playable parts. Spoken files sort by disc and track tags, with natural
+filename order as the fallback, so Part 2 plays before Part 10. The same
+order determines a multipart book's title and credits from its first file.
+Chapter times are relative to the file.
 
-Migration 15 preserves track IDs and reuses the existing folder book ID when
-available. If the folder had only separate M4B books, it reuses one of their
-IDs. Old IDs resolve to the merged story. Each profile keeps its latest
-position and most recent play, its earliest favorite timestamp, its bookmark
-notes and offsets, and its saved queue. A completed standalone part that
-joins a multipart story stays available to resume. The pre-upgrade database
-snapshot restores the original IDs and profile data.
+When a folder below a spoken root has two or more playable books, each
+book summary carries the folder name and location. The Stories shelf shows
+one card for the folder. Opening it loads the folder's separate books in
+playback order from `GET /api/v1/library/story-folders/{rootId}`. Each row
+shows its own listening state. Continue picks the most recently played
+unfinished story, then the first unfinished story after the last finished
+one, then the first story. Selecting a story resumes its saved file and
+offset. When it ends, playback advances to the next story and saves
+completion for the story that just ended. Favorites and bookmarks still
+refer to each book ID. Continue Listening shows the folder name alongside
+the part title. The detail screen loads the profile's positions in batches
+using the `bookIds` filter on `GET /api/v1/me/progress`.
 
 Albums, artists and books have paged lists. Album and book details include
 their ordered files and opaque IDs that persist across rescans. The apps can
