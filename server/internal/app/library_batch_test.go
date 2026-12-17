@@ -37,7 +37,7 @@ func TestArtistDetailSearchAndSpokenFolderListing(t *testing.T) {
 	h.do(token, http.MethodGet, "/library/music?kind=spoken&limit=1", "", http.StatusOK, &spoken)
 	if len(spoken.Items) != 1 || spoken.NextAfter == nil || spoken.Items[0].Track.Id != "part-1" ||
 		spoken.Items[0].Track.BookId == nil || *spoken.Items[0].Track.BookId != "book-1" ||
-		len(spoken.Items[0].Folders) != 1 || spoken.Items[0].Folders[0] != "b" || spoken.Items[0].FileOrder == nil {
+		len(spoken.Items[0].Folders) != 1 || spoken.Items[0].Folders[0] != "b" || spoken.Items[0].PartIndex == nil || *spoken.Items[0].PartIndex != 0 {
 		t.Fatalf("spoken folder page: %+v", spoken)
 	}
 	h.do(token, http.MethodGet, "/library/music?kind=unknown", "", http.StatusBadRequest, nil)

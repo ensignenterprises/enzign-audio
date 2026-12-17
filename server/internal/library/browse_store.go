@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"database/sql"
-	"slices"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 )
@@ -63,15 +62,21 @@ func (s store) book(ctx context.Context, id string) (apigen.LibraryBookDetail, e
 	if err != nil {
 		return apigen.LibraryBookDetail{}, catalogError(err)
 	}
-	parts, err := queryRows(ctx, tx, readSong, listedColumns+`, root_id, relative_path FROM library_tracks t
-        WHERE book_id = ? AND invalid_media = 0 ORDER BY `+partOrder, book.Id)
+	parts, err := queryRows(ctx, tx, readListedTrack, listedTracks+` WHERE book_id = ? AND invalid_media = 0`, book.Id)
 	if err != nil {
 		return apigen.LibraryBookDetail{}, err
 	}
-	slices.SortStableFunc(parts, compareSpokenParts)
-	tracks := make([]apigen.LibraryTrack, 0, len(parts))
+	order, err := orderedSpoken(ctx, tx, []string{book.Id})
+	if err != nil {
+		return apigen.LibraryBookDetail{}, err
+	}
+	byID := make(map[string]apigen.LibraryTrack, len(parts))
 	for _, part := range parts {
-		tracks = append(tracks, part.Track)
+		byID[part.Id] = part
+	}
+	tracks := make([]apigen.LibraryTrack, 0, len(parts))
+	for _, id := range order[book.Id] {
+		tracks = append(tracks, byID[id])
 	}
 	previous, err := queryRows(ctx, tx, func(row scanner) (id string, err error) {
 		err = row.Scan(&id)
@@ -103,12 +108,6 @@ func (s store) search(ctx context.Context, query string, p page) ([]apigen.Libra
 	}, `SELECT t.id, t.title, t.artist, t.collection, t.album_id, t.book_id FROM library_search
 		JOIN library_tracks t ON t.row_id = library_search.rowid WHERE library_search MATCH ?
 		ORDER BY rank, t.title COLLATE NOCASE, t.id LIMIT ? OFFSET ?`, query, p.limit+1, p.offset)
-}
-
-func (s store) folderAudio(ctx context.Context, p page, after string, spoken bool) ([]apigen.LibrarySong, error) {
-	return queryRows(ctx, s.db, readSong, listedColumns+`, root_id, relative_path
-        FROM library_tracks t WHERE (book_id IS NOT NULL) = ? AND invalid_media = 0
-        AND id > ? ORDER BY id LIMIT ?`, spoken, after, p.limit+1)
 }
 
 func (s store) artistTracks(ctx context.Context, id, query string, p page) (apigen.LibraryArtistTracksPage, error) {

@@ -1859,33 +1859,33 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LibrarySong/folders`.
             public var folders: [Swift.String]
-            /// Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
+            /// Zero-based playback order within the story. Omitted for music.
             ///
-            /// - Remark: Generated from `#/components/schemas/LibrarySong/fileOrder`.
-            public var fileOrder: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/partIndex`.
+            public var partIndex: Swift.Int?
             /// Creates a new `LibrarySong`.
             ///
             /// - Parameters:
             ///   - track:
             ///   - rootId: Opaque ID of the library root.
             ///   - folders: Folder names below the root, outermost first. Excludes the root path and filename.
-            ///   - fileOrder: Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
+            ///   - partIndex: Zero-based playback order within the story. Omitted for music.
             public init(
                 track: Components.Schemas.LibraryTrack,
                 rootId: Swift.String,
                 folders: [Swift.String],
-                fileOrder: Swift.String? = nil
+                partIndex: Swift.Int? = nil
             ) {
                 self.track = track
                 self.rootId = rootId
                 self.folders = folders
-                self.fileOrder = fileOrder
+                self.partIndex = partIndex
             }
             public enum CodingKeys: String, CodingKey {
                 case track
                 case rootId
                 case folders
-                case fileOrder
+                case partIndex
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryTrack`.

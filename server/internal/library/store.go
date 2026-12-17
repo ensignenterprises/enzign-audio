@@ -274,21 +274,19 @@ func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
 }
 
 func (s store) trackOrder(ctx context.Context) (albums, books map[string][]string, err error) {
-	type entry struct{ id, album, book string }
+	type entry struct{ id, album string }
 	rows, err := queryRows(ctx, s.db, func(row scanner) (e entry, err error) {
-		err = row.Scan(&e.id, &e.album, &e.book)
+		err = row.Scan(&e.id, &e.album)
 		return e, err
-	}, `SELECT id, coalesce(album_id, ''), coalesce(book_id, '') FROM library_tracks
-		WHERE invalid_media = 0 AND (album_id IS NOT NULL OR book_id IS NOT NULL) ORDER BY `+partOrder)
-	albums, books = map[string][]string{}, map[string][]string{}
-	for _, e := range rows {
-		if e.album != "" {
-			albums[e.album] = append(albums[e.album], e.id)
-		}
-		if e.book != "" {
-			books[e.book] = append(books[e.book], e.id)
-		}
+	}, `SELECT id, album_id FROM library_tracks WHERE invalid_media = 0 AND album_id IS NOT NULL ORDER BY `+partOrder)
+	if err != nil {
+		return nil, nil, err
 	}
+	albums = map[string][]string{}
+	for _, e := range rows {
+		albums[e.album] = append(albums[e.album], e.id)
+	}
+	books, err = orderedSpoken(ctx, s.db, nil)
 	return albums, books, err
 }
 

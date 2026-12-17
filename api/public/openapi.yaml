@@ -1853,9 +1853,10 @@ components:
           description: Folder names below the root, outermost first. Excludes the root path and filename.
           type: array
           items: {type: string}
-        fileOrder:
-          description: Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
-          type: string
+        partIndex:
+          description: Zero-based playback order within the story. Omitted for music.
+          type: integer
+          minimum: 0
     LibraryTrack:
       type: object
       required: [id, title, durationMs, codec, hasCover, chapters, mediaUrl]

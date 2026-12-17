@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"encoding/json"
-	"path"
 	"strings"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
@@ -56,7 +55,6 @@ func readSong(row scanner) (song apigen.LibrarySong, err error) {
 	var relative string
 	song.Track, err = readTrackColumns(row, &song.RootId, &relative)
 	song.Folders = musicFolders(relative)
-	song.FileOrder = new(naturalFileOrder(path.Base(relative)))
 	return song, err
 }
 

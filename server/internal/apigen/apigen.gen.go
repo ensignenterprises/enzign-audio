@@ -556,11 +556,11 @@ type LibrarySearchPage struct {
 
 // LibrarySong defines model for LibrarySong.
 type LibrarySong struct {
-	// FileOrder Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
-	FileOrder *string `json:"fileOrder,omitempty"`
-
 	// Folders Folder names below the root, outermost first. Excludes the root path and filename.
 	Folders []string `json:"folders"`
+
+	// PartIndex Zero-based playback order within the story. Omitted for music.
+	PartIndex *int `json:"partIndex,omitempty"`
 
 	// RootId Opaque ID of the library root.
 	RootId string       `json:"rootId"`

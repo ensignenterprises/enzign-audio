@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-
-	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 )
 
 // Text bytes are hex encoded. An ASCII digit run compares first by its
@@ -32,7 +30,12 @@ func naturalFileOrder(name string) string {
 	return key.String()
 }
 
-func compareSpokenParts(a, b apigen.LibrarySong) int {
+type spokenPart struct {
+	id, book, fileOrder string
+	disc, track         *int
+}
+
+func compareSpokenParts(a, b spokenPart) int {
 	number := func(tag *int, fallback int) int {
 		if tag == nil {
 			return fallback
@@ -40,9 +43,9 @@ func compareSpokenParts(a, b apigen.LibrarySong) int {
 		return *tag
 	}
 	return cmp.Or(
-		cmp.Compare(number(a.Track.DiscNumber, 1), number(b.Track.DiscNumber, 1)),
-		cmp.Compare(number(a.Track.TrackNumber, math.MaxInt), number(b.Track.TrackNumber, math.MaxInt)),
-		cmp.Compare(*a.FileOrder, *b.FileOrder),
-		cmp.Compare(a.Track.Id, b.Track.Id),
+		cmp.Compare(number(a.disc, 1), number(b.disc, 1)),
+		cmp.Compare(number(a.track, math.MaxInt), number(b.track, math.MaxInt)),
+		cmp.Compare(a.fileOrder, b.fileOrder),
+		cmp.Compare(a.id, b.id),
 	)
 }

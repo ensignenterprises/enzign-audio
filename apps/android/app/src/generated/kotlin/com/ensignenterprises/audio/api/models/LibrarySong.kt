@@ -32,7 +32,7 @@ import com.squareup.moshi.JsonClass
  * @param track
  * @param rootId Opaque ID of the library root.
  * @param folders Folder names below the root, outermost first. Excludes the root path and filename.
- * @param fileOrder Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
+ * @param partIndex Zero-based playback order within the story. Omitted for music.
  */
 
 
@@ -49,9 +49,9 @@ data class LibrarySong (
     @Json(name = "folders")
     val folders: kotlin.collections.List<kotlin.String>,
 
-    /* Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder. */
-    @Json(name = "fileOrder")
-    val fileOrder: kotlin.String? = null
+    /* Zero-based playback order within the story. Omitted for music. */
+    @Json(name = "partIndex")
+    val partIndex: kotlin.Int? = null
 
 ) {
 
