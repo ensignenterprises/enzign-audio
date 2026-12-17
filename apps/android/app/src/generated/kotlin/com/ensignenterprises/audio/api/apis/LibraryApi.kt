@@ -10,6 +10,7 @@ import com.squareup.moshi.Json
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryAlbumPage
 import com.ensignenterprises.audio.api.models.LibraryArtistPage
+import com.ensignenterprises.audio.api.models.LibraryArtistTracksPage
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryBookPage
 import com.ensignenterprises.audio.api.models.LibraryMusicPage
@@ -149,6 +150,26 @@ interface LibraryApi {
     suspend fun listLibraryAlbums(@Query("limit") limit: kotlin.Int? = 50, @Query("offset") offset: kotlin.Int? = 0): LibraryAlbumPage
 
     /**
+     * GET library/artists/{artistId}/tracks
+     * List tracks credited to a music artist on the track or album
+     *
+     * Responses:
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 200: The artist and one page of matching tracks.
+     *  - 400: RFC 9457 problem details.
+     *  - 404: RFC 9457 problem details.
+     *  - 500: RFC 9457 problem details.
+     *
+     * @param artistId
+     * @param limit  (optional, default to 50)
+     * @param offset  (optional, default to 0)
+     * @param q Filter titles and credits by indexed word prefixes. (optional)
+     * @return [LibraryArtistTracksPage]
+     */
+    @GET("library/artists/{artistId}/tracks")
+    suspend fun listLibraryArtistTracks(@Path("artistId") artistId: kotlin.String, @Query("limit") limit: kotlin.Int? = 50, @Query("offset") offset: kotlin.Int? = 0, @Query("q") q: kotlin.String? = null): LibraryArtistTracksPage
+
+    /**
      * GET library/artists
      * List music artists in name order
      *
@@ -182,22 +203,32 @@ interface LibraryApi {
     @GET("library/books")
     suspend fun listLibraryBooks(@Query("limit") limit: kotlin.Int? = 50, @Query("offset") offset: kotlin.Int? = 0): LibraryBookPage
 
+
+    /**
+    * enum for parameter kind
+    */
+    enum class KindListLibraryMusic(val value: kotlin.String) {
+        @Json(name = "music") music("music"),
+        @Json(name = "spoken") spoken("spoken")
+    }
+
     /**
      * GET library/music
-     * List playable music tracks with their folder names in stable track ID order
+     * List indexed audio with folder names in stable track ID order
      *
      * Responses:
      *  - 401: The LAN HTTPS request did not provide a valid device credential.
-     *  - 200: A page of music. Spoken parts are listed under books.
+     *  - 200: A page of audio from the selected kind of library root.
      *  - 400: RFC 9457 problem details.
      *  - 500: RFC 9457 problem details.
      *
      * @param limit  (optional, default to 50)
      * @param after Resume after this track ID. (optional)
+     * @param kind Select music or spoken audio. (optional, default to Kind.music)
      * @return [LibraryMusicPage]
      */
     @GET("library/music")
-    suspend fun listLibraryMusic(@Query("limit") limit: kotlin.Int? = 50, @Query("after") after: kotlin.String? = null): LibraryMusicPage
+    suspend fun listLibraryMusic(@Query("limit") limit: kotlin.Int? = 50, @Query("after") after: kotlin.String? = null, @Query("kind") kind: KindListLibraryMusic? = KindListLibraryMusic.music): LibraryMusicPage
 
     /**
      * GET library/roots

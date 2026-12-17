@@ -31,6 +31,7 @@ const (
 	errAdminRequired   serviceError = "Starting a scan requires an admin"
 	errAdminOnly       serviceError = "Managing library folders requires an admin"
 	errScanUnavailable serviceError = "Library scanner is shutting down"
+	errInvalidKind     serviceError = "Library kind must be music or spoken"
 	errInvalidPage     serviceError = "Limit must be between 1 and 100 and offset must be nonnegative"
 	errInvalidSearch   serviceError = "Search must contain a word and have at most 200 characters"
 	recentScanLimit                 = 16

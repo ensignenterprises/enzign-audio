@@ -173,7 +173,7 @@ func (s store) putBookmark(ctx context.Context, profile, book, id string, p apig
 
 func (s store) bookmarks(ctx context.Context, profile, book string) ([]apigen.SpokenBookmark, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, track_id, position_ms, label, note
-		FROM spoken_bookmarks WHERE profile_id=? AND book_id=? ORDER BY updated_at_ms DESC, id`, profile, book)
+		FROM spoken_bookmarks WHERE profile_id=?1 AND book_id=coalesce((SELECT book_id FROM library_book_aliases WHERE id=?2), ?2) ORDER BY updated_at_ms DESC, id`, profile, book)
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +191,6 @@ func (s store) bookmarks(ctx context.Context, profile, book string) ([]apigen.Sp
 }
 
 func (s store) deleteBookmark(ctx context.Context, profile, book, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM spoken_bookmarks WHERE profile_id=? AND book_id=? AND id=?`, profile, book, id)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM spoken_bookmarks WHERE profile_id=?1 AND book_id=coalesce((SELECT book_id FROM library_book_aliases WHERE id=?2), ?2) AND id=?3`, profile, book, id)
 	return err
 }

@@ -59,7 +59,7 @@ func (f indexedFile) collection(r root) collection {
 	artist := cmp.Or(f.Tags.AlbumArtist, f.Tags.Artist)
 	key := "folder:" + folder
 	if r.Kind == config.Spoken {
-		if isSingleBook(f.path) {
+		if folder == "." && isSingleBook(f.path) {
 			return collection{"file:" + f.path, f.title(), artist}
 		}
 		return collection{key, cmp.Or(f.Tags.Album, folderName), artist}

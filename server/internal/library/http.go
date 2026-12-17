@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
@@ -97,6 +98,28 @@ func (h *HTTPHandlers) ListLibraryArtists(ctx context.Context, req apigen.ListLi
 	return apigen.ListLibraryArtists200JSONResponse{Items: items, NextOffset: next}, err
 }
 
+// ListLibraryArtistTracks filters the artist's tracks before paging.
+func (h *HTTPHandlers) ListLibraryArtistTracks(ctx context.Context, req apigen.ListLibraryArtistTracksRequestObject) (apigen.ListLibraryArtistTracksResponseObject, error) {
+	p, err := newPage(req.Params.Limit, req.Params.Offset)
+	query := ""
+	if err == nil && req.Params.Q != nil && strings.TrimSpace(*req.Params.Q) != "" {
+		query, err = searchQuery(*req.Params.Q)
+	}
+	if err != nil {
+		return apigen.ListLibraryArtistTracks400ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err),
+		}, nil
+	}
+	result, err := h.svc.store.artistTracks(ctx, req.ArtistId, query, p)
+	if errors.Is(err, errNotFound) {
+		return apigen.ListLibraryArtistTracks404ApplicationProblemPlusJSONResponse(problem(http.StatusNotFound, err)), nil
+	}
+	for i := range result.Items {
+		result.Items[i].MediaUrl = h.mediaURL(result.Items[i].Id)
+	}
+	return apigen.ListLibraryArtistTracks200JSONResponse(result), err
+}
+
 // ListLibraryBooks returns one title-ordered page.
 func (h *HTTPHandlers) ListLibraryBooks(ctx context.Context, req apigen.ListLibraryBooksRequestObject) (apigen.ListLibraryBooksResponseObject, error) {
 	p, err := newPage(req.Params.Limit, req.Params.Offset)
@@ -183,9 +206,16 @@ func (h *HTTPHandlers) ListDuplicateCandidates(ctx context.Context, req apigen.L
 	return apigen.ListDuplicateCandidates200JSONResponse(report), nil
 }
 
-// ListLibraryMusic lists only indexed songs, never the files on the server.
+// ListLibraryMusic lists indexed audio and relative folder names.
 func (h *HTTPHandlers) ListLibraryMusic(ctx context.Context, req apigen.ListLibraryMusicRequestObject) (apigen.ListLibraryMusicResponseObject, error) {
 	p, err := newPage(req.Params.Limit, nil)
+	spoken := false
+	if req.Params.Kind != nil {
+		if !req.Params.Kind.Valid() {
+			err = errInvalidKind
+		}
+		spoken = *req.Params.Kind == apigen.ListLibraryMusicParamsKindSpoken
+	}
 	if err != nil {
 		return apigen.ListLibraryMusic400ApplicationProblemPlusJSONResponse{LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusBadRequest, err)}, nil
 	}
@@ -193,7 +223,7 @@ func (h *HTTPHandlers) ListLibraryMusic(ctx context.Context, req apigen.ListLibr
 	if req.Params.After != nil {
 		after = *req.Params.After
 	}
-	songs, err := h.svc.store.music(ctx, p, after)
+	songs, err := h.svc.store.folderAudio(ctx, p, after, spoken)
 	if err != nil {
 		return nil, err
 	}

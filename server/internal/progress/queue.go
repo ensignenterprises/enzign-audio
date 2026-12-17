@@ -22,15 +22,23 @@ func (s *Service) saveQueue(ctx context.Context, profile string, q apigen.QueueS
 			return errInvalidQueue
 		}
 	}
-	if _, err := s.resolveQueue(ctx, q); err != nil {
+	resolved, err := s.resolveQueue(ctx, q)
+	if err != nil {
 		return err
 	}
-	return s.store.saveQueue(ctx, profile, q)
+	return s.store.saveQueue(ctx, profile, resolved.Snapshot)
 }
 
 // Resolve all entries before the receiving player replaces its current queue.
 // Preserve duplicate tracks and refuse an incomplete queue after a rescan.
 func (s *Service) resolveQueue(ctx context.Context, q apigen.QueueSnapshot) (apigen.PlaybackQueue, error) {
+	if q.BookId != nil {
+		canonical, err := s.store.db.CanonicalBookID(ctx, *q.BookId)
+		if err != nil {
+			return apigen.PlaybackQueue{}, err
+		}
+		q.BookId = &canonical
+	}
 	items, err := s.catalog.Items(ctx, nil, nil, q.TrackIds)
 	if err != nil {
 		return apigen.PlaybackQueue{}, err

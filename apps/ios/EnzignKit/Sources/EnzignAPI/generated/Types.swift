@@ -112,7 +112,7 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
     /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
     func getLibraryCover(_ input: Operations.GetLibraryCover.Input) async throws -> Operations.GetLibraryCover.Output
-    /// List playable music tracks with their folder names in stable track ID order
+    /// List indexed audio with folder names in stable track ID order
     ///
     /// - Remark: HTTP `GET /library/music`.
     /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
@@ -132,6 +132,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/artists`.
     /// - Remark: Generated from `#/paths//library/artists/get(listLibraryArtists)`.
     func listLibraryArtists(_ input: Operations.ListLibraryArtists.Input) async throws -> Operations.ListLibraryArtists.Output
+    /// List tracks credited to a music artist on the track or album
+    ///
+    /// - Remark: HTTP `GET /library/artists/{artistId}/tracks`.
+    /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)`.
+    func listLibraryArtistTracks(_ input: Operations.ListLibraryArtistTracks.Input) async throws -> Operations.ListLibraryArtistTracks.Output
     /// List audiobooks and stories in title order
     ///
     /// - Remark: HTTP `GET /library/books`.
@@ -604,7 +609,7 @@ extension APIProtocol {
             headers: headers
         ))
     }
-    /// List playable music tracks with their folder names in stable track ID order
+    /// List indexed audio with folder names in stable track ID order
     ///
     /// - Remark: HTTP `GET /library/music`.
     /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
@@ -652,6 +657,21 @@ extension APIProtocol {
         headers: Operations.ListLibraryArtists.Input.Headers = .init()
     ) async throws -> Operations.ListLibraryArtists.Output {
         try await listLibraryArtists(Operations.ListLibraryArtists.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// List tracks credited to a music artist on the track or album
+    ///
+    /// - Remark: HTTP `GET /library/artists/{artistId}/tracks`.
+    /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)`.
+    public func listLibraryArtistTracks(
+        path: Operations.ListLibraryArtistTracks.Input.Path,
+        query: Operations.ListLibraryArtistTracks.Input.Query = .init(),
+        headers: Operations.ListLibraryArtistTracks.Input.Headers = .init()
+    ) async throws -> Operations.ListLibraryArtistTracks.Output {
+        try await listLibraryArtistTracks(Operations.ListLibraryArtistTracks.Input(
+            path: path,
             query: query,
             headers: headers
         ))

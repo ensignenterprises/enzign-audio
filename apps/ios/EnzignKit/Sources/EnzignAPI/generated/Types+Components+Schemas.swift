@@ -1718,6 +1718,35 @@ extension Components {
                 case name
             }
         }
+        /// - Remark: Generated from `#/components/schemas/LibraryArtistTracksPage`.
+        public struct LibraryArtistTracksPage: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/LibraryArtistTracksPage/artist`.
+            public var artist: Components.Schemas.LibraryArtist
+            /// - Remark: Generated from `#/components/schemas/LibraryArtistTracksPage/items`.
+            public var items: [Components.Schemas.LibraryTrack]
+            /// - Remark: Generated from `#/components/schemas/LibraryArtistTracksPage/nextOffset`.
+            public var nextOffset: Swift.Int?
+            /// Creates a new `LibraryArtistTracksPage`.
+            ///
+            /// - Parameters:
+            ///   - artist:
+            ///   - items:
+            ///   - nextOffset:
+            public init(
+                artist: Components.Schemas.LibraryArtist,
+                items: [Components.Schemas.LibraryTrack],
+                nextOffset: Swift.Int? = nil
+            ) {
+                self.artist = artist
+                self.items = items
+                self.nextOffset = nextOffset
+            }
+            public enum CodingKeys: String, CodingKey {
+                case artist
+                case items
+                case nextOffset
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/LibraryBook`.
         public struct LibraryBook: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/LibraryBook/id`.
@@ -1822,33 +1851,41 @@ extension Components {
         public struct LibrarySong: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/LibrarySong/track`.
             public var track: Components.Schemas.LibraryTrack
-            /// Opaque ID of the music root.
+            /// Opaque ID of the library root.
             ///
             /// - Remark: Generated from `#/components/schemas/LibrarySong/rootId`.
             public var rootId: Swift.String
-            /// Folder names below the music root, outermost first. Excludes the root path and filename.
+            /// Folder names below the root, outermost first. Excludes the root path and filename.
             ///
             /// - Remark: Generated from `#/components/schemas/LibrarySong/folders`.
             public var folders: [Swift.String]
+            /// Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/fileOrder`.
+            public var fileOrder: Swift.String?
             /// Creates a new `LibrarySong`.
             ///
             /// - Parameters:
             ///   - track:
-            ///   - rootId: Opaque ID of the music root.
-            ///   - folders: Folder names below the music root, outermost first. Excludes the root path and filename.
+            ///   - rootId: Opaque ID of the library root.
+            ///   - folders: Folder names below the root, outermost first. Excludes the root path and filename.
+            ///   - fileOrder: Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
             public init(
                 track: Components.Schemas.LibraryTrack,
                 rootId: Swift.String,
-                folders: [Swift.String]
+                folders: [Swift.String],
+                fileOrder: Swift.String? = nil
             ) {
                 self.track = track
                 self.rootId = rootId
                 self.folders = folders
+                self.fileOrder = fileOrder
             }
             public enum CodingKeys: String, CodingKey {
                 case track
                 case rootId
                 case folders
+                case fileOrder
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryTrack`.
@@ -1865,6 +1902,10 @@ extension Components {
             public var title: Swift.String
             /// - Remark: Generated from `#/components/schemas/LibraryTrack/artist`.
             public var artist: Swift.String?
+            /// Library ID of the displayed music artist
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryTrack/artistId`.
+            public var artistId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/LibraryTrack/discNumber`.
             public var discNumber: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/LibraryTrack/trackNumber`.
@@ -1900,6 +1941,7 @@ extension Components {
             ///   - mediaUrl: Server-relative GET and HEAD URL for playing this audio.
             ///   - title:
             ///   - artist:
+            ///   - artistId: Library ID of the displayed music artist
             ///   - discNumber:
             ///   - trackNumber:
             ///   - durationMs:
@@ -1915,6 +1957,7 @@ extension Components {
                 mediaUrl: Swift.String,
                 title: Swift.String,
                 artist: Swift.String? = nil,
+                artistId: Swift.String? = nil,
                 discNumber: Swift.Int? = nil,
                 trackNumber: Swift.Int? = nil,
                 durationMs: Components.Schemas.LibraryDuration,
@@ -1930,6 +1973,7 @@ extension Components {
                 self.mediaUrl = mediaUrl
                 self.title = title
                 self.artist = artist
+                self.artistId = artistId
                 self.discNumber = discNumber
                 self.trackNumber = trackNumber
                 self.durationMs = durationMs
@@ -1946,6 +1990,7 @@ extension Components {
                 case mediaUrl
                 case title
                 case artist
+                case artistId
                 case discNumber
                 case trackNumber
                 case durationMs
@@ -2016,21 +2061,29 @@ extension Components {
             public var book: Components.Schemas.LibraryBook
             /// - Remark: Generated from `#/components/schemas/LibraryBookDetail/parts`.
             public var parts: [Components.Schemas.LibraryTrack]
+            /// Older book IDs merged into this book. Clients can use these to recover device-local positions.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryBookDetail/previousIds`.
+            public var previousIds: [Swift.String]?
             /// Creates a new `LibraryBookDetail`.
             ///
             /// - Parameters:
             ///   - book:
             ///   - parts:
+            ///   - previousIds: Older book IDs merged into this book. Clients can use these to recover device-local positions.
             public init(
                 book: Components.Schemas.LibraryBook,
-                parts: [Components.Schemas.LibraryTrack]
+                parts: [Components.Schemas.LibraryTrack],
+                previousIds: [Swift.String]? = nil
             ) {
                 self.book = book
                 self.parts = parts
+                self.previousIds = previousIds
             }
             public enum CodingKeys: String, CodingKey {
                 case book
                 case parts
+                case previousIds
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibrarySearchHit`.

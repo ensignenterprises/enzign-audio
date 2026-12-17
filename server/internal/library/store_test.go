@@ -36,7 +36,7 @@ func TestStoreCatalogGroupsAndMetadata(t *testing.T) {
 	}
 	part := indexedFile{path: "One Book/two.mp3", Result: probe.Result{Tags: probe.Tags{Title: "Second Part", Track: 2}}}
 	bookFiles := []indexedFile{part, {path: "One Book/ten.mp3", Result: probe.Result{Tags: probe.Tags{Title: "First Part", Track: 1}}},
-		{path: "One Book/other.m4b", Result: probe.Result{Tags: probe.Tags{Title: "Own Book"}, Chapters: []probe.Chapter{
+		{path: "other.m4b", Result: probe.Result{Tags: probe.Tags{Title: "Own Book"}, Chapters: []probe.Chapter{
 			{Title: "Next", Start: time.Second, End: 2 * time.Second}, {Title: "Opening", End: time.Second},
 		}}}}
 	bookChanges := make([]fileChange, 0, len(bookFiles))

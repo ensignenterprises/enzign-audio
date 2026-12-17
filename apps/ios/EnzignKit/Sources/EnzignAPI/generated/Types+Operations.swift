@@ -2517,7 +2517,7 @@ public enum Operations {
             }
         }
     }
-    /// List playable music tracks with their folder names in stable track ID order
+    /// List indexed audio with folder names in stable track ID order
     ///
     /// - Remark: HTTP `GET /library/music`.
     /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
@@ -2532,17 +2532,29 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/library/music/GET/query/after`.
                 public var after: Swift.String?
+                /// - Remark: Generated from `#/paths/library/music/GET/query/kind`.
+                @frozen public enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case music = "music"
+                    case spoken = "spoken"
+                }
+                /// Select music or spoken audio.
+                ///
+                /// - Remark: Generated from `#/paths/library/music/GET/query/kind`.
+                public var kind: Operations.ListLibraryMusic.Input.Query.KindPayload?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - limit:
                 ///   - after: Resume after this track ID.
+                ///   - kind: Select music or spoken audio.
                 public init(
                     limit: Components.Parameters.LibraryLimit? = nil,
-                    after: Swift.String? = nil
+                    after: Swift.String? = nil,
+                    kind: Operations.ListLibraryMusic.Input.Query.KindPayload? = nil
                 ) {
                     self.limit = limit
                     self.after = after
+                    self.kind = kind
                 }
             }
             public var query: Operations.ListLibraryMusic.Input.Query
@@ -2623,7 +2635,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// A page of music. Spoken parts are listed under books.
+            /// A page of audio from the selected kind of library root.
             ///
             /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)/responses/200`.
             ///
@@ -3295,6 +3307,262 @@ public enum Operations {
             /// RFC 9457 problem details.
             ///
             /// - Remark: Generated from `#/paths//library/artists/get(listLibraryArtists)/responses/500`.
+            ///
+            /// HTTP response code: `500 internalServerError`.
+            case internalServerError(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.internalServerError`.
+            ///
+            /// - Throws: An error if `self` is not `.internalServerError`.
+            /// - SeeAlso: `.internalServerError`.
+            public var internalServerError: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .internalServerError(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case applicationProblemJson
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/problem+json":
+                    self = .applicationProblemJson
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .applicationProblemJson:
+                    return "application/problem+json"
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .applicationProblemJson,
+                    .json
+                ]
+            }
+        }
+    }
+    /// List tracks credited to a music artist on the track or album
+    ///
+    /// - Remark: HTTP `GET /library/artists/{artistId}/tracks`.
+    /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)`.
+    public enum ListLibraryArtistTracks {
+        public static let id: Swift.String = "listLibraryArtistTracks"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/path/artistId`.
+                public var artistId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - artistId:
+                public init(artistId: Swift.String) {
+                    self.artistId = artistId
+                }
+            }
+            public var path: Operations.ListLibraryArtistTracks.Input.Path
+            /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/query/limit`.
+                public var limit: Components.Parameters.LibraryLimit?
+                /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/query/offset`.
+                public var offset: Components.Parameters.LibraryOffset?
+                /// Filter titles and credits by indexed word prefixes.
+                ///
+                /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/query/q`.
+                public var q: Swift.String?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - limit:
+                ///   - offset:
+                ///   - q: Filter titles and credits by indexed word prefixes.
+                public init(
+                    limit: Components.Parameters.LibraryLimit? = nil,
+                    offset: Components.Parameters.LibraryOffset? = nil,
+                    q: Swift.String? = nil
+                ) {
+                    self.limit = limit
+                    self.offset = offset
+                    self.q = q
+                }
+            }
+            public var query: Operations.ListLibraryArtistTracks.Input.Query
+            /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListLibraryArtistTracks.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListLibraryArtistTracks.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.ListLibraryArtistTracks.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - query:
+            ///   - headers:
+            public init(
+                path: Operations.ListLibraryArtistTracks.Input.Path,
+                query: Operations.ListLibraryArtistTracks.Input.Query = .init(),
+                headers: Operations.ListLibraryArtistTracks.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            /// The LAN HTTPS request did not provide a valid device credential.
+            ///
+            /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.LANUnauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Components.Responses.LANUnauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/library/artists/{artistId}/tracks/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.LibraryArtistTracksPage)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.LibraryArtistTracksPage {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ListLibraryArtistTracks.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ListLibraryArtistTracks.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The artist and one page of matching tracks.
+            ///
+            /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ListLibraryArtistTracks.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.ListLibraryArtistTracks.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)/responses/500`.
             ///
             /// HTTP response code: `500 internalServerError`.
             case internalServerError(Components.Responses.LibraryProblem)

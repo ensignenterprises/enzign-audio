@@ -79,16 +79,16 @@ func (e FavoriteKind) Valid() bool {
 
 // Defines values for LibraryKind.
 const (
-	Music  LibraryKind = "music"
-	Spoken LibraryKind = "spoken"
+	LibraryKindMusic  LibraryKind = "music"
+	LibraryKindSpoken LibraryKind = "spoken"
 )
 
 // Valid indicates whether the value is a known member of the LibraryKind enum.
 func (e LibraryKind) Valid() bool {
 	switch e {
-	case Music:
+	case LibraryKindMusic:
 		return true
-	case Spoken:
+	case LibraryKindSpoken:
 		return true
 	default:
 		return false
@@ -191,6 +191,24 @@ func (e GetLibraryCoverParamsKind) Valid() bool {
 	case GetLibraryCoverParamsKindBook:
 		return true
 	case GetLibraryCoverParamsKindTrack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListLibraryMusicParamsKind.
+const (
+	ListLibraryMusicParamsKindMusic  ListLibraryMusicParamsKind = "music"
+	ListLibraryMusicParamsKindSpoken ListLibraryMusicParamsKind = "spoken"
+)
+
+// Valid indicates whether the value is a known member of the ListLibraryMusicParamsKind enum.
+func (e ListLibraryMusicParamsKind) Valid() bool {
+	switch e {
+	case ListLibraryMusicParamsKindMusic:
+		return true
+	case ListLibraryMusicParamsKindSpoken:
 		return true
 	default:
 		return false
@@ -362,6 +380,13 @@ type LibraryArtistPage struct {
 	NextOffset *LibraryNextOffset `json:"nextOffset,omitempty"`
 }
 
+// LibraryArtistTracksPage defines model for LibraryArtistTracksPage.
+type LibraryArtistTracksPage struct {
+	Artist     LibraryArtist  `json:"artist"`
+	Items      []LibraryTrack `json:"items"`
+	NextOffset *int           `json:"nextOffset,omitempty"`
+}
+
 // LibraryBook defines model for LibraryBook.
 type LibraryBook struct {
 	Artist *string `json:"artist,omitempty"`
@@ -388,6 +413,9 @@ type LibraryBook struct {
 type LibraryBookDetail struct {
 	Book  LibraryBook    `json:"book"`
 	Parts []LibraryTrack `json:"parts"`
+
+	// PreviousIds Older book IDs merged into this book. Clients can use these to recover device-local positions.
+	PreviousIds *[]string `json:"previousIds,omitempty"`
 }
 
 // LibraryBookPage defines model for LibraryBookPage.
@@ -528,10 +556,13 @@ type LibrarySearchPage struct {
 
 // LibrarySong defines model for LibrarySong.
 type LibrarySong struct {
-	// Folders Folder names below the music root, outermost first. Excludes the root path and filename.
+	// FileOrder Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
+	FileOrder *string `json:"fileOrder,omitempty"`
+
+	// Folders Folder names below the root, outermost first. Excludes the root path and filename.
 	Folders []string `json:"folders"`
 
-	// RootId Opaque ID of the music root.
+	// RootId Opaque ID of the library root.
 	RootId string       `json:"rootId"`
 	Track  LibraryTrack `json:"track"`
 }
@@ -550,6 +581,9 @@ type LibraryTrack struct {
 	// AlbumId Set with collection for music.
 	AlbumId *string `json:"albumId,omitempty"`
 	Artist  *string `json:"artist,omitempty"`
+
+	// ArtistId Library ID of the displayed music artist
+	ArtistId *string `json:"artistId,omitempty"`
 
 	// BookId Set with collection for spoken audio.
 	BookId   *string          `json:"bookId,omitempty"`
@@ -957,6 +991,15 @@ type ListLibraryArtistsParams struct {
 	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListLibraryArtistTracksParams defines parameters for ListLibraryArtistTracks.
+type ListLibraryArtistTracksParams struct {
+	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Q Filter titles and credits by indexed word prefixes.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
 // ListLibraryBooksParams defines parameters for ListLibraryBooks.
 type ListLibraryBooksParams struct {
 	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
@@ -984,7 +1027,13 @@ type ListLibraryMusicParams struct {
 
 	// After Resume after this track ID.
 	After *string `form:"after,omitempty" json:"after,omitempty"`
+
+	// Kind Select music or spoken audio.
+	Kind *ListLibraryMusicParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
 }
+
+// ListLibraryMusicParamsKind defines parameters for ListLibraryMusic.
+type ListLibraryMusicParamsKind string
 
 // StartLibraryScanParams defines parameters for StartLibraryScan.
 type StartLibraryScanParams struct {
@@ -1121,6 +1170,9 @@ type ServerInterface interface {
 	// ListLibraryArtists List music artists in name order
 	// (GET /library/artists)
 	ListLibraryArtists(w http.ResponseWriter, r *http.Request, params ListLibraryArtistsParams)
+	// ListLibraryArtistTracks List tracks credited to a music artist on the track or album
+	// (GET /library/artists/{artistId}/tracks)
+	ListLibraryArtistTracks(w http.ResponseWriter, r *http.Request, artistId string, params ListLibraryArtistTracksParams)
 	// ListLibraryBooks List audiobooks and stories in title order
 	// (GET /library/books)
 	ListLibraryBooks(w http.ResponseWriter, r *http.Request, params ListLibraryBooksParams)
@@ -1136,7 +1188,7 @@ type ServerInterface interface {
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(w http.ResponseWriter, r *http.Request, params BrowseServerFoldersParams)
-	// ListLibraryMusic List playable music tracks with their folder names in stable track ID order
+	// ListLibraryMusic List indexed audio with folder names in stable track ID order
 	// (GET /library/music)
 	ListLibraryMusic(w http.ResponseWriter, r *http.Request, params ListLibraryMusicParams)
 	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
@@ -1548,6 +1600,74 @@ func (siw *ServerInterfaceWrapper) ListLibraryArtists(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListLibraryArtistTracks operation middleware
+func (siw *ServerInterfaceWrapper) ListLibraryArtistTracks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artistId" -------------
+	var artistId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artistId", r.PathValue("artistId"), &artistId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artistId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLibraryArtistTracksParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLibraryArtistTracks(w, r, artistId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListLibraryBooks operation middleware
 func (siw *ServerInterfaceWrapper) ListLibraryBooks(w http.ResponseWriter, r *http.Request) {
 
@@ -1765,6 +1885,19 @@ func (siw *ServerInterfaceWrapper) ListLibraryMusic(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
 		}
 		return
 	}
@@ -3052,6 +3185,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums", wrapper.ListLibraryAlbums)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums/{albumId}", wrapper.GetLibraryAlbum)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/artists", wrapper.ListLibraryArtists)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/artists/{artistId}/tracks", wrapper.ListLibraryArtistTracks)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books", wrapper.ListLibraryBooks)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books/{bookId}", wrapper.GetLibraryBook)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/search", wrapper.SearchLibrary)
@@ -3918,6 +4052,98 @@ func (response ListLibraryArtists401ApplicationProblemPlusJSONResponse) VisitLis
 type ListLibraryArtists500ApplicationProblemPlusJSONResponse Problem
 
 func (response ListLibraryArtists500ApplicationProblemPlusJSONResponse) VisitListLibraryArtistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryArtistTracksRequestObject struct {
+	ArtistId string `json:"artistId"`
+	Params   ListLibraryArtistTracksParams
+}
+
+type ListLibraryArtistTracksResponseObject interface {
+	VisitListLibraryArtistTracksResponse(w http.ResponseWriter) error
+}
+
+type ListLibraryArtistTracks200JSONResponse LibraryArtistTracksPage
+
+func (response ListLibraryArtistTracks200JSONResponse) VisitListLibraryArtistTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryArtistTracks400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryArtistTracks400ApplicationProblemPlusJSONResponse) VisitListLibraryArtistTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryArtistTracks401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraryArtistTracks401ApplicationProblemPlusJSONResponse) VisitListLibraryArtistTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryArtistTracks404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListLibraryArtistTracks404ApplicationProblemPlusJSONResponse) VisitListLibraryArtistTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraryArtistTracks500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListLibraryArtistTracks500ApplicationProblemPlusJSONResponse) VisitListLibraryArtistTracksResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -7919,6 +8145,9 @@ type StrictServerInterface interface {
 	// ListLibraryArtists List music artists in name order
 	// (GET /library/artists)
 	ListLibraryArtists(ctx context.Context, request ListLibraryArtistsRequestObject) (ListLibraryArtistsResponseObject, error)
+	// ListLibraryArtistTracks List tracks credited to a music artist on the track or album
+	// (GET /library/artists/{artistId}/tracks)
+	ListLibraryArtistTracks(ctx context.Context, request ListLibraryArtistTracksRequestObject) (ListLibraryArtistTracksResponseObject, error)
 	// ListLibraryBooks List audiobooks and stories in title order
 	// (GET /library/books)
 	ListLibraryBooks(ctx context.Context, request ListLibraryBooksRequestObject) (ListLibraryBooksResponseObject, error)
@@ -7934,7 +8163,7 @@ type StrictServerInterface interface {
 	// BrowseServerFolders Browse folders on the server
 	// (GET /library/folders)
 	BrowseServerFolders(ctx context.Context, request BrowseServerFoldersRequestObject) (BrowseServerFoldersResponseObject, error)
-	// ListLibraryMusic List playable music tracks with their folder names in stable track ID order
+	// ListLibraryMusic List indexed audio with folder names in stable track ID order
 	// (GET /library/music)
 	ListLibraryMusic(ctx context.Context, request ListLibraryMusicRequestObject) (ListLibraryMusicResponseObject, error)
 	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
@@ -8356,6 +8585,33 @@ func (sh *strictHandler) ListLibraryArtists(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListLibraryArtistsResponseObject); ok {
 		if err := validResponse.VisitListLibraryArtistsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListLibraryArtistTracks operation middleware
+func (sh *strictHandler) ListLibraryArtistTracks(w http.ResponseWriter, r *http.Request, artistId string, params ListLibraryArtistTracksParams) {
+	var request ListLibraryArtistTracksRequestObject
+
+	request.ArtistId = artistId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListLibraryArtistTracks(ctx, request.(ListLibraryArtistTracksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLibraryArtistTracks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListLibraryArtistTracksResponseObject); ok {
+		if err := validResponse.VisitListLibraryArtistTracksResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

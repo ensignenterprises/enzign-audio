@@ -303,14 +303,15 @@ paths:
     get:
       operationId: listLibraryMusic
       tags: [library]
-      summary: List playable music tracks with their folder names in stable track ID order
+      summary: List indexed audio with folder names in stable track ID order
       parameters:
         - $ref: "#/components/parameters/LibraryLimit"
         - {in: query, name: after, description: Resume after this track ID., schema: {type: string}}
+        - {in: query, name: kind, description: Select music or spoken audio., schema: {type: string, enum: [music, spoken], default: music}}
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
-          description: A page of music. Spoken parts are listed under books.
+          description: A page of audio from the selected kind of library root.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryMusicPage"}
@@ -368,6 +369,26 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryArtistPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/artists/{artistId}/tracks:
+    get:
+      operationId: listLibraryArtistTracks
+      tags: [library]
+      summary: List tracks credited to a music artist on the track or album
+      parameters:
+        - {in: path, name: artistId, required: true, schema: {type: string}}
+        - $ref: "#/components/parameters/LibraryLimit"
+        - $ref: "#/components/parameters/LibraryOffset"
+        - {in: query, name: q, description: Filter titles and credits by indexed word prefixes., schema: {type: string, maxLength: 200}}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The artist and one page of matching tracks.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryArtistTracksPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/books:
     get:
@@ -1791,6 +1812,15 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
+    LibraryArtistTracksPage:
+      type: object
+      required: [artist, items]
+      properties:
+        artist: {$ref: "#/components/schemas/LibraryArtist"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryTrack"}
+        nextOffset: {type: integer, minimum: 0}
     LibraryBook:
       type: object
       required: [id, title, partCount, durationMs, hasCover]
@@ -1818,11 +1848,14 @@ components:
       required: [track, rootId, folders]
       properties:
         track: {$ref: "#/components/schemas/LibraryTrack"}
-        rootId: {type: string, description: Opaque ID of the music root.}
+        rootId: {type: string, description: Opaque ID of the library root.}
         folders:
-          description: Folder names below the music root, outermost first. Excludes the root path and filename.
+          description: Folder names below the root, outermost first. Excludes the root path and filename.
           type: array
           items: {type: string}
+        fileOrder:
+          description: Opaque ASCII sort key for natural filename order. Compare lexicographically within a folder.
+          type: string
     LibraryTrack:
       type: object
       required: [id, title, durationMs, codec, hasCover, chapters, mediaUrl]
@@ -1835,6 +1868,7 @@ components:
           description: Server-relative GET and HEAD URL for playing this audio.
         title: {type: string}
         artist: {type: string}
+        artistId: {type: string, description: Library ID of the displayed music artist, when credited.}
         discNumber: {type: integer, minimum: 1}
         trackNumber: {type: integer, minimum: 1}
         durationMs: {$ref: "#/components/schemas/LibraryDuration"}
@@ -1877,6 +1911,10 @@ components:
         parts:
           type: array
           items: {$ref: "#/components/schemas/LibraryTrack"}
+        previousIds:
+          description: Older book IDs merged into this book. Clients can use these to recover device-local positions.
+          type: array
+          items: {type: string}
     LibrarySearchHit:
       type: object
       required: [id, title, collection, mediaUrl]

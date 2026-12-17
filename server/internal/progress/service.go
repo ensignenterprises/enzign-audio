@@ -127,20 +127,36 @@ func (s *Service) Save(ctx context.Context, profileID string, kind Kind, itemID 
 		return Progress{}, ErrNotInLibrary
 	}
 	if kind == Book {
-		if _, ok := items.Books[itemID]; !ok || track.BookId == nil || *track.BookId != itemID {
+		book, ok := items.Books[itemID]
+		if !ok || track.BookId == nil || *track.BookId != book.Id {
 			return Progress{}, ErrNotInLibrary
 		}
+		itemID = book.Id
 	}
 	return s.store.save(ctx, profileID, kind, itemID, u)
 }
 
 // Get returns the stored position in one item.
 func (s *Service) Get(ctx context.Context, profileID string, kind Kind, itemID string) (Progress, error) {
+	if kind == Book {
+		canonical, err := s.store.db.CanonicalBookID(ctx, itemID)
+		if err != nil {
+			return Progress{}, err
+		}
+		itemID = canonical
+	}
 	return s.store.get(ctx, profileID, kind, itemID)
 }
 
 // Delete forgets the position in one item.
 func (s *Service) Delete(ctx context.Context, profileID string, kind Kind, itemID string) error {
+	if kind == Book {
+		canonical, err := s.store.db.CanonicalBookID(ctx, itemID)
+		if err != nil {
+			return err
+		}
+		itemID = canonical
+	}
 	return s.store.delete(ctx, profileID, kind, itemID)
 }
 
@@ -186,9 +202,12 @@ func (s *Service) MarkPlayed(ctx context.Context, profileID string, kind Kind, i
 	}
 	_, track := items.Tracks[itemID]
 	_, album := items.Albums[itemID]
-	_, book := items.Books[itemID]
-	if !track && !album && !book {
+	book, isBook := items.Books[itemID]
+	if !track && !album && !isBook {
 		return ErrNotInLibrary
+	}
+	if isBook {
+		itemID = book.Id
 	}
 	return s.store.markPlayed(ctx, profileID, kind, itemID, at)
 }
@@ -221,11 +240,12 @@ func (s *Service) saveBookmark(ctx context.Context, profile, book, id string, p 
 		return err
 	}
 	t := items.Tracks[p.TrackId]
-	if _, ok := items.Books[book]; !ok || t.BookId == nil || *t.BookId != book {
+	canonical, ok := items.Books[book]
+	if !ok || t.BookId == nil || *t.BookId != canonical.Id {
 		return ErrNotInLibrary
 	}
 	if t.DurationMs > 0 && p.PositionMs > t.DurationMs {
 		return errBookmark
 	}
-	return s.store.putBookmark(ctx, profile, book, id, *p, s.now())
+	return s.store.putBookmark(ctx, profile, canonical.Id, id, *p, s.now())
 }

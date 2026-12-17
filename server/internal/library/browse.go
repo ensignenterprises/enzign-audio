@@ -1,13 +1,11 @@
 package library
 
 import (
-	"encoding/json"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
-	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -68,18 +66,9 @@ func readBook(row scanner) (book apigen.LibraryBook, err error) {
 	return book, err
 }
 
-func readTrack(row scanner) (track apigen.LibraryTrack, err error) {
-	var data string
-	if err := row.Scan(&track.Id, &track.Title, &track.Artist, &track.DiscNumber, &track.TrackNumber,
-		&track.DurationMs, &track.Codec, &track.HasCover, &data, &track.GainDb); err != nil {
-		return track, err
-	}
-	var chapters []probe.Chapter
-	if err := json.Unmarshal([]byte(data), &chapters); err != nil {
-		return track, err
-	}
-	track.Chapters = publicChapters(chapters)
-	return track, nil
+func readArtist(row scanner) (artist apigen.LibraryArtist, err error) {
+	err = row.Scan(&artist.Id, &artist.Name)
+	return artist, err
 }
 
 type scanner interface{ Scan(...any) error }
