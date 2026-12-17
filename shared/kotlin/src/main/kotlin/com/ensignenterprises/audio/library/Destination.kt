@@ -13,8 +13,9 @@ internal enum class Destination(
     HOME("Library"),
     ALBUMS("Albums"),
     STORIES("Stories"),
-    RECENT("Recents"),
+    SONGS("Songs"),
     MORE("More"),
+    RECENT("Recents"),
     SEARCH("Search"),
     ARTISTS("Artists"),
     TRACKS("Tracks and folders"),
@@ -29,6 +30,7 @@ internal enum class Destination(
 
 private val morePages =
     setOf(
+        Destination.RECENT,
         Destination.ARTISTS,
         Destination.TRACKS,
         Destination.STORY_FOLDERS,

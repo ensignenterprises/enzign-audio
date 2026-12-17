@@ -41,8 +41,9 @@ import kotlinx.coroutines.withContext
 internal fun FolderAudioBrowser(
     connection: DeviceConnection,
     player: PlaybackEngine?,
-    spoken: Boolean = false,
+    page: Destination = Destination.TRACKS,
 ) {
+    val spoken = page == Destination.STORY_FOLDERS
     var songs by remember(connection) { mutableStateOf<List<LibrarySong>>(emptyList()) }
     var attempt by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
@@ -59,7 +60,7 @@ internal fun FolderAudioBrowser(
         if (!complete && !failed) LibraryLoading(Modifier.fillMaxWidth())
         if (failed) LibraryMessage(LibraryText.LIBRARY_UNAVAILABLE, { attempt++ })
         if (songs.isNotEmpty() || complete) {
-            MusicList(songs, player != null, complete, spoken) { tracks, index, shuffle ->
+            MusicList(songs, player != null, complete, page) { tracks, index, shuffle ->
                 if (spoken) {
                     player?.playSpokenTracks(tracks, index, shuffle)
                 } else {
@@ -92,9 +93,11 @@ internal fun MusicList(
     songs: List<LibrarySong>,
     enabled: Boolean,
     complete: Boolean,
-    spoken: Boolean = false,
+    page: Destination = Destination.TRACKS,
     start: (List<LibraryTrack>, Int, Boolean) -> Unit,
 ) {
+    val spoken = page == Destination.STORY_FOLDERS
+    val songsOnly = page == Destination.SONGS
     var folder by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var filter by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(MusicSort.TITLE) }
@@ -124,8 +127,9 @@ internal fun MusicList(
         }
     }
     FolderSearch(filter, spoken) { filter = it }
-    val canPlay = ready && enabled
+    val canPlay = ready && enabled && (!songsOnly || complete)
     FolderToolbar(
+        songsOnly = songsOnly,
         browse = { browse = true }.takeIf { complete },
         play = folderPlayAction(complete && canPlay, tracks.indices, spoken, play),
         sortMenu = { if (!spoken) SortMenu(sort) { sort = it } },
@@ -175,15 +179,20 @@ private fun FolderSearch(
 
 @Composable
 private fun FolderToolbar(
+    songsOnly: Boolean,
     browse: (() -> Unit)?,
     play: ((Boolean) -> Unit)?,
     sortMenu: @Composable () -> Unit,
 ) {
     Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton(onClick = { browse?.invoke() }, enabled = browse != null) { Text("Folders") }
+        if (!songsOnly) TextButton(onClick = { browse?.invoke() }, enabled = browse != null) { Text("Folders") }
         sortMenu()
-        TextButton(onClick = { play?.invoke(false) }, enabled = play != null) { Text("Play folder") }
-        TextButton(onClick = { play?.invoke(true) }, enabled = play != null) { Text("Shuffle") }
+        TextButton(onClick = { play?.invoke(false) }, enabled = play != null) {
+            Text(if (songsOnly) "Play all" else "Play folder")
+        }
+        TextButton(onClick = { play?.invoke(true) }, enabled = play != null) {
+            Text(if (songsOnly) "Shuffle all" else "Shuffle")
+        }
     }
 }
 

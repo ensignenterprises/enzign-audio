@@ -33,6 +33,7 @@ internal fun MoreScreen(
 ) {
     val sections =
         buildMap {
+            put(Destination.RECENT, ArchiveIcons.recent)
             put(Destination.TRACKS, Icons.AutoMirrored.Filled.List)
             put(Destination.ARTISTS, Icons.Default.Person)
             put(Destination.SEARCH, Icons.Default.Search)

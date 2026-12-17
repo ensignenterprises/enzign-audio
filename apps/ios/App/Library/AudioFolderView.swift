@@ -11,8 +11,9 @@ struct AudioFolderView: View {
     @State private var loading = true
     @State private var failed = false
     let spoken: Bool
+    var songsOnly = false
 
-    private var title: String { spoken ? "Story folders" : "Tracks and folders" }
+    private var title: String { spoken ? "Story folders" : songsOnly ? "Songs" : "Tracks and folders" }
     private var kind: String { spoken ? "Stories" : "Music" }
     private var roots: [String] { AudioFolder([]).children(in: songs) }
 
@@ -34,7 +35,7 @@ struct AudioFolderView: View {
             } else if failed {
                 RetryRow(message: "Couldn’t load the folders.") { Task { await load() } }.listRowBackground(Theme.background)
             } else {
-                let children = folder.children(in: songs)
+                let children = songsOnly ? [] : folder.children(in: songs)
                 ForEach(children, id: \.self) { child in
                     Button {
                         path.append(child)
@@ -70,14 +71,14 @@ struct AudioFolderView: View {
     private func folderActions(_ tracks: [LibraryTrack], stories: [[LibraryTrack]]) -> some View {
         if !tracks.isEmpty {
             HStack {
-                Button { play(tracks, at: 0) } label: { Label("Play folder", systemImage: "play.fill") }
+                Button { play(tracks, at: 0) } label: { Label(songsOnly ? "Play all" : "Play folder", systemImage: "play.fill") }
                 Button {
                     if spoken {
                         playback.playSpokenFolder(stories.shuffled().flatMap { $0 }, at: 0)
                     } else {
                         playback.playTracks(tracks, at: Int.random(in: tracks.indices), shuffle: true)
                     }
-                } label: { Label("Shuffle", systemImage: "shuffle") }
+                } label: { Label(songsOnly ? "Shuffle all" : "Shuffle", systemImage: "shuffle") }
             }
             .buttonStyle(.bordered)
             .listRowBackground(Theme.background)

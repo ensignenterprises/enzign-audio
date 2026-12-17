@@ -21,8 +21,8 @@ internal val libraryTabs =
     mapOf(
         Destination.HOME to ArchiveIcons.library,
         Destination.ALBUMS to ArchiveIcons.albums,
+        Destination.SONGS to ArchiveIcons.music,
         Destination.STORIES to ArchiveIcons.stories,
-        Destination.RECENT to ArchiveIcons.recent,
         Destination.MORE to ArchiveIcons.more,
     )
 

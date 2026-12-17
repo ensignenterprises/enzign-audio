@@ -124,6 +124,7 @@ Before the switch:
 - [x] Browse, play and shuffle music and story folders on Android, desktop and iOS
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
 - [x] Sort dated story titles and filenames chronologically on the shelf and in playback
+- [x] Songs tab, library shuffle and Shuffle this artist from the player and artist page on all apps
 - [x] Display measured audio levels in the expanded music player on Android, desktop and iOS
 - [x] iOS: repeat, queue editing, sleep timer and saved queue handoff
 - [x] Desktop: repeat, queue editing, sleep timer and saved queue handoff

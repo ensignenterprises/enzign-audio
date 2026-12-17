@@ -166,8 +166,8 @@ private fun LibraryPage(
                 handoff = { if (player != null) QueueHandoff(connection.progress, player) },
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
-        Destination.TRACKS, Destination.STORY_FOLDERS ->
-            FolderAudioBrowser(connection, player, spoken = nav.page == Destination.STORY_FOLDERS)
+        Destination.SONGS, Destination.TRACKS, Destination.STORY_FOLDERS ->
+            FolderAudioBrowser(connection, player, nav.page)
         Destination.ARTISTS -> Artists(connection) { nav.open("artist/${it.id}", it.name) }
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
         Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC -> Unit

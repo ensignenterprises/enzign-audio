@@ -135,7 +135,10 @@ private fun ExpandedPlayback(
         ) {
             PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect))
             PlaybackTitle(progress, cues.getOrNull(activeCue), onOpen)
-            if (library != null && !progress.isBook) TrackVisualizer(library, progress)
+            if (library != null && !progress.isBook) {
+                TrackVisualizer(library, progress)
+                progress.item?.artistId?.let { ArtistShuffle(library, player, it, progress.item?.id) }
+            }
             PlaybackSeekBar(player, progress)
             PlaybackTransport(player, progress, cues, activeCue, timer)
             if (progress.failed) PlaybackError()
