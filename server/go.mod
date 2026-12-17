@@ -16,7 +16,7 @@ require (
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.64.0
 	rsc.io/qr v0.2.0
 	tailscale.com v1.107.0-pre
 )
