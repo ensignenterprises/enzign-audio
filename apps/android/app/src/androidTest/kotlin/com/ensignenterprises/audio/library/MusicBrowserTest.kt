@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.ensignenterprises.audio.api.models.LibrarySong
 import com.ensignenterprises.audio.api.models.LibraryTrack
+import com.ensignenterprises.audio.platform.AndroidScreenEffects
 import com.ensignenterprises.audio.theme.AppearanceSetting
 import com.ensignenterprises.audio.theme.ArchiveTheme
 import org.junit.Assert.assertEquals
@@ -32,14 +33,16 @@ class MusicBrowserTest {
             )
         var played = emptyList<String>()
         rule.setContent {
-            ArchiveTheme {
-                Surface {
-                    Column {
-                        AppearanceSetting()
-                        MusicList(songs, true, true) { queue, index, shuffle ->
-                            assertEquals(true, shuffle)
-                            assertEquals(0, index)
-                            played = queue.map { it.id }
+            AndroidScreenEffects {
+                ArchiveTheme {
+                    Surface {
+                        Column {
+                            AppearanceSetting()
+                            MusicList(songs, true, true) { queue, index, shuffle ->
+                                assertEquals(true, shuffle)
+                                assertEquals(0, index)
+                                played = queue.map { it.id }
+                            }
                         }
                     }
                 }
