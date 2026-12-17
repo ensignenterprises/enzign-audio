@@ -31,7 +31,7 @@ import com.squareup.moshi.JsonClass
 
 /**
  * @param folder
- * @param stories
+ * @param stories Books in folder playback order.
  */
 
 
@@ -40,6 +40,7 @@ data class LibraryStoryFolderDetail (
     @Json(name = "folder")
     val folder: LibraryStoryFolder,
 
+    /* Books in folder playback order. */
     @Json(name = "stories")
     val stories: kotlin.collections.List<LibraryBookDetail>
 

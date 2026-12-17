@@ -2,11 +2,22 @@ package com.ensignenterprises.audio.platform
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 
 internal class AndroidPreferences(
     private val source: SharedPreferences,
 ) : ShelfPreferences {
     override val keys: Set<String> get() = source.all.keys
+
+    override val changes = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(Unit) }
+        source.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
+        awaitClose { source.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.buffer(Channel.CONFLATED)
 
     override fun getString(
         key: String,

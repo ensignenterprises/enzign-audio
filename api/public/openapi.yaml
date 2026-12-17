@@ -1879,6 +1879,7 @@ components:
       properties:
         folder: {$ref: "#/components/schemas/LibraryStoryFolder"}
         stories:
+          description: Books in folder playback order.
           type: array
           items: {$ref: "#/components/schemas/LibraryBookDetail"}
     LibraryMusicPage:
@@ -1901,6 +1902,10 @@ components:
           items: {type: string}
         partIndex:
           description: Zero-based playback order within the story. Omitted for music.
+          type: integer
+          minimum: 0
+        folderStoryIndex:
+          description: Zero-based story playback order within its immediate folder. Omitted for music.
           type: integer
           minimum: 0
     LibraryTrack:

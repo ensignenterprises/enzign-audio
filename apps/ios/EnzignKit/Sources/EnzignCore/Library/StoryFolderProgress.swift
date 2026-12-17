@@ -1,3 +1,4 @@
+import EnzignAPI
 import Foundation
 
 /** Positions in folder playback order, with nil for a story that hasn't been played. */
@@ -17,5 +18,15 @@ public func storyCards(_ entries: [ShelfEntry]) -> [ShelfEntry] {
         let key = "\(folder.rootId)/\(folder.path)"
         guard seen.insert(key).inserted else { return nil }
         return ShelfEntry(id: key, title: folder.name, artist: nil, isBook: true, folder: folder, folderCard: true)
+    }
+}
+
+extension Components.Schemas.LibraryBookDetail {
+    public func matchesStoryDetail(_ query: String) -> Bool {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty ||
+            [book.title, book.author, book.artist, book.narrator].compactMap { $0 }
+                .contains { $0.localizedCaseInsensitiveContains(term) } ||
+            parts.contains { $0.matchesLibraryDetail(term) }
     }
 }

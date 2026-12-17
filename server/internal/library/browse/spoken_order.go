@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -48,4 +49,13 @@ func compareSpokenParts(a, b spokenPart) int {
 		cmp.Compare(a.fileOrder, b.fileOrder),
 		cmp.Compare(a.id, b.id),
 	)
+}
+
+func orderSpokenParts(parts []spokenPart) map[string][]string {
+	slices.SortFunc(parts, compareSpokenParts)
+	order := make(map[string][]string)
+	for _, part := range parts {
+		order[part.book] = append(order[part.book], part.id)
+	}
+	return order
 }

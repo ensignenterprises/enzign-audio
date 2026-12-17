@@ -33,6 +33,7 @@ import com.squareup.moshi.JsonClass
  * @param rootId Opaque ID of the library root.
  * @param folders Folder names below the root, outermost first. Excludes the root path and filename.
  * @param partIndex Zero-based playback order within the story. Omitted for music.
+ * @param folderStoryIndex Zero-based story playback order within its immediate folder. Omitted for music.
  */
 
 
@@ -51,7 +52,11 @@ data class LibrarySong (
 
     /* Zero-based playback order within the story. Omitted for music. */
     @Json(name = "partIndex")
-    val partIndex: kotlin.Int? = null
+    val partIndex: kotlin.Int? = null,
+
+    /* Zero-based story playback order within its immediate folder. Omitted for music. */
+    @Json(name = "folderStoryIndex")
+    val folderStoryIndex: kotlin.Int? = null
 
 ) {
 

@@ -16,6 +16,7 @@ public struct QueueItem: Equatable, Sendable, Identifiable {
     /** Set for a book's parts, so positions save per book. */
     public let bookId: String?
     public let chapters: [Chapter]
+    var storyResume: StoryResume?
 
     public struct Chapter: Equatable, Sendable {
         public let title: String

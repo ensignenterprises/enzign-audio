@@ -61,6 +61,8 @@ internal fun List<LibrarySong>.selectSpoken(folder: List<String>): List<LibraryT
         .sortedWith(
             compareBy<LibrarySong> { it.rootId }
                 .thenBy { it.folders.joinToString("/").lowercase() }
+                .thenBy { it.folders.joinToString("/") }
+                .thenBy { it.folderStoryIndex ?: Int.MAX_VALUE }
                 .thenBy {
                     it.track.collection
                         .orEmpty()

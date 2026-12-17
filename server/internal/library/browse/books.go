@@ -137,6 +137,7 @@ func annotateSpokenSongs(ctx context.Context, q db.Querier, songs []apigen.Libra
 	if err != nil {
 		return nil, err
 	}
+	folderIndices := make(map[storyLocation]map[string]int)
 	partIndices := make(map[string]int, len(songs))
 	for _, tracks := range order {
 		for index, id := range tracks {
@@ -144,7 +145,24 @@ func annotateSpokenSongs(ctx context.Context, q db.Querier, songs []apigen.Libra
 		}
 	}
 	for i := range songs {
-		book := books[*songs[i].Track.BookId].book
+		indexed := books[*songs[i].Track.BookId]
+		loc := indexed.location
+		indices, ok := folderIndices[loc]
+		if !ok {
+			folderBooks, err := readFolderBooks(ctx, q, loc)
+			if err != nil {
+				return nil, err
+			}
+			indices = make(map[string]int, len(folderBooks))
+			for index, book := range orderedFolderBooks(folderBooks) {
+				indices[book.book.Id] = index
+			}
+			folderIndices[loc] = indices
+		}
+		if index, ok := indices[indexed.book.Id]; ok {
+			songs[i].FolderStoryIndex = new(index)
+		}
+		book := indexed.book
 		songs[i].Track.Collection = &book.Title
 		if book.Author != nil {
 			songs[i].Track.Artist = book.Author

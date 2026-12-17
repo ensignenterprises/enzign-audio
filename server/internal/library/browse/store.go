@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
-	"path"
 	"slices"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
@@ -209,6 +208,13 @@ func (s Store) CoverSource(ctx context.Context, kind apigen.GetLibraryCoverParam
 const booksInFolder = ` AND t.root_id = ?1 AND t.relative_path >= ?2 || '/'
 	AND t.relative_path < ?2 || '0' AND instr(substr(t.relative_path, length(?2) + 2), '/') = 0`
 
+func readFolderBooks(ctx context.Context, q db.Querier, loc storyLocation) (map[string]*indexedBook, error) {
+	if loc.folder == "." {
+		return readBooks(ctx, q, ` AND t.root_id = ? AND instr(t.relative_path, '/') = 0`, loc.rootID)
+	}
+	return readBooks(ctx, q, booksInFolder, loc.rootID, loc.folder)
+}
+
 // readBooks uses the same first file for display metadata as playback.
 func readBooks(ctx context.Context, q db.Querier, filter string, args ...any) (map[string]*indexedBook, error) {
 	rows, err := q.QueryContext(ctx, `SELECT t.book_id, t.id, t.root_id, t.relative_path, t.disc_number, t.track_number,
@@ -336,7 +342,8 @@ func (s Store) StoryFolder(ctx context.Context, rootID, folder string) (apigen.L
 		return apigen.LibraryStoryFolderDetail{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	books, err := readBooks(ctx, tx, booksInFolder, rootID, folder)
+	loc := storyLocation{rootID, folder}
+	books, err := readFolderBooks(ctx, tx, loc)
 	if err != nil {
 		return apigen.LibraryStoryFolderDetail{}, err
 	}
@@ -355,7 +362,7 @@ func (s Store) StoryFolder(ctx context.Context, rootID, folder string) (apigen.L
 	if err := addBookCredits(ctx, tx, ordered); err != nil {
 		return apigen.LibraryStoryFolderDetail{}, err
 	}
-	return storyFolderDetail(storyLocation{rootID, folder}, ordered, parts), nil
+	return storyFolderDetail(loc, ordered, parts), nil
 }
 
 func bookParts(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]apigen.LibraryTrack, error) {
@@ -380,19 +387,9 @@ func orderedSpoken(ctx context.Context, q db.Querier, bookIDs []string) (map[str
 		query += ` AND book_id IN (SELECT value FROM json_each(?))`
 		args = append(args, jsonIDs(bookIDs))
 	}
-	parts, err := db.QueryRows(ctx, q, func(row db.Scanner) (part spokenPart, err error) {
-		var rel string
-		err = row.Scan(&part.id, &part.book, &rel, &part.disc, &part.track)
-		part.fileOrder = naturalFileOrder(path.Base(rel))
-		return
-	}, query, args...)
+	parts, err := db.QueryRows(ctx, q, readSpokenPart, query, args...)
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(parts, compareSpokenParts)
-	order := make(map[string][]string)
-	for _, part := range parts {
-		order[part.book] = append(order[part.book], part.id)
-	}
-	return order, nil
+	return orderSpokenParts(parts), nil
 }

@@ -1884,13 +1884,15 @@ extension Components {
         public struct LibraryStoryFolderDetail: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/LibraryStoryFolderDetail/folder`.
             public var folder: Components.Schemas.LibraryStoryFolder
+            /// Books in folder playback order.
+            ///
             /// - Remark: Generated from `#/components/schemas/LibraryStoryFolderDetail/stories`.
             public var stories: [Components.Schemas.LibraryBookDetail]
             /// Creates a new `LibraryStoryFolderDetail`.
             ///
             /// - Parameters:
             ///   - folder:
-            ///   - stories:
+            ///   - stories: Books in folder playback order.
             public init(
                 folder: Components.Schemas.LibraryStoryFolder,
                 stories: [Components.Schemas.LibraryBookDetail]
@@ -1942,6 +1944,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LibrarySong/partIndex`.
             public var partIndex: Swift.Int?
+            /// Zero-based story playback order within its immediate folder. Omitted for music.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibrarySong/folderStoryIndex`.
+            public var folderStoryIndex: Swift.Int?
             /// Creates a new `LibrarySong`.
             ///
             /// - Parameters:
@@ -1949,22 +1955,26 @@ extension Components {
             ///   - rootId: Opaque ID of the library root.
             ///   - folders: Folder names below the root, outermost first. Excludes the root path and filename.
             ///   - partIndex: Zero-based playback order within the story. Omitted for music.
+            ///   - folderStoryIndex: Zero-based story playback order within its immediate folder. Omitted for music.
             public init(
                 track: Components.Schemas.LibraryTrack,
                 rootId: Swift.String,
                 folders: [Swift.String],
-                partIndex: Swift.Int? = nil
+                partIndex: Swift.Int? = nil,
+                folderStoryIndex: Swift.Int? = nil
             ) {
                 self.track = track
                 self.rootId = rootId
                 self.folders = folders
                 self.partIndex = partIndex
+                self.folderStoryIndex = folderStoryIndex
             }
             public enum CodingKeys: String, CodingKey {
                 case track
                 case rootId
                 case folders
                 case partIndex
+                case folderStoryIndex
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryTrack`.

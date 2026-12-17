@@ -69,6 +69,12 @@ func TestStoryFolderAndIndependentProgressThroughTheGeneratedRouter(t *testing.T
 		folder.Stories[1].Book.Id != "book-2" || folder.Stories[1].Parts[0].MediaUrl == "" {
 		t.Fatalf("story folder: %+v", folder)
 	}
+	var audio apigen.LibraryMusicPage
+	h.do(token, http.MethodGet, "/library/music?kind=spoken&after=part-1&limit=1", "", http.StatusOK, &audio)
+	if len(audio.Items) != 1 || audio.Items[0].Track.Id != "part-10" ||
+		audio.Items[0].FolderStoryIndex == nil || *audio.Items[0].FolderStoryIndex != 1 {
+		t.Fatalf("ordered spoken folder page: %+v", audio)
+	}
 	h.do(token, http.MethodGet, "/library/story-folders/root-1?folder=.", "", http.StatusNotFound, nil)
 	h.do(token, http.MethodPut, "/me/progress/book/book-1", `{"trackId":"part-2","positionMs":42}`, http.StatusOK, nil)
 	h.do(token, http.MethodPut, "/me/progress/book/book-2", `{"trackId":"part-10","positionMs":99,"finished":true}`, http.StatusOK, nil)

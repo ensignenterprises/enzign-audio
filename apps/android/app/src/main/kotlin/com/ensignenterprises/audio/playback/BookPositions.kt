@@ -11,6 +11,7 @@ internal const val BOOK_ID = "com.ensignenterprises.audio.bookId"
 // Owned by the media service so closing the library doesn't stop recording progress.
 internal class BookPositions(
     private val preferences: ShelfPreferences,
+    private val player: Player,
 ) : Player.Listener {
     private var rate = 1f
 
@@ -51,6 +52,12 @@ internal class BookPositions(
                     finished = true,
                 ),
             )
+            val resume = newPosition.mediaItem?.storyResume(fromBook = book)
+            if (resume != null && (resume.partOffset != 0 || resume.positionMs != newPosition.positionMs)) {
+                // ExoPlayer updates its current position immediately when the seek is issued.
+                // Apply it before onEvents (or the periodic saver) can record this story.
+                player.seekTo(newPosition.mediaItemIndex + resume.partOffset, resume.positionMs)
+            }
         }
     }
 

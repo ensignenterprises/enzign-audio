@@ -86,3 +86,41 @@ func TestM4BBooksStaySeparateAndFolderUsesTaggedThenNaturalOrder(t *testing.T) {
 		t.Fatalf("folder book order = %v", titles)
 	}
 }
+
+func TestFolderAudioIncludesStoryOrderAcrossPages(t *testing.T) {
+	ctx := t.Context()
+	s := store{db: testDatabase(t)}
+	roots, err := s.configure(ctx, []config.LibraryRoot{{Path: t.TempDir(), Kind: config.Spoken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changes []fileChange
+	for _, file := range []indexedFile{
+		{path: "Tale/Part 10.m4b"},
+		{path: "Tale/Part 2.m4b"},
+		{path: "Tale/Prologue.m4b", Result: probe.Result{Tags: probe.Tags{Track: 1}}},
+		{path: "Tale/Disc Two.m4b", Result: probe.Result{Tags: probe.Tags{Disc: 2, Track: 1}}},
+		{path: "Tale/Nested/Part 1.m4b"},
+		{path: "Root 10.m4b"},
+		{path: "Root 2.m4b"},
+	} {
+		changes = append(changes, fileChange{file: file})
+	}
+	if err := s.applyBatch(ctx, roots[0], 1, changes); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"Prologue": 0, "Part 2": 1, "Part 10": 2, "Disc Two": 3, "Part 1": 0, "Root 2": 0, "Root 10": 1}
+	var after string
+	for range len(want) {
+		page, err := s.browse().FolderAudio(ctx, 1, after, true)
+		if err != nil || len(page) == 0 {
+			t.Fatalf("folder page after %q: %+v, %v", after, page, err)
+		}
+		song := page[0]
+		index, ok := want[song.Track.Title]
+		if !ok || song.FolderStoryIndex == nil || *song.FolderStoryIndex != index {
+			t.Fatalf("%s: folder index = %v, want %d", song.Track.Title, song.FolderStoryIndex, index)
+		}
+		after = song.Track.Id
+	}
+}

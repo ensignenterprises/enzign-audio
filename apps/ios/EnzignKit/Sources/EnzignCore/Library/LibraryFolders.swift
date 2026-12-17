@@ -28,12 +28,13 @@ public struct AudioFolder {
     /** One ordered array per story, so shuffling can keep its parts together. */
     public func stories(in songs: [LibrarySong]) -> [[LibraryTrack]] {
         let ordered = songs.filter(contains).sorted {
-            let a = $0.track
-            let b = $1.track
-            return ($0.rootId, $0.folders.joined(separator: "/").lowercased(), a.collection?.lowercased() ?? "",
-                    $0.partIndex ?? Int.max, a.id)
-                < ($1.rootId, $1.folders.joined(separator: "/").lowercased(), b.collection?.lowercased() ?? "",
-                   $1.partIndex ?? Int.max, b.id)
+            let a = $0.folders.joined(separator: "/")
+            let b = $1.folders.joined(separator: "/")
+            let folderA = ($0.rootId, a.lowercased(), a)
+            let folderB = ($1.rootId, b.lowercased(), b)
+            if folderA != folderB { return folderA < folderB }
+            return ($0.folderStoryIndex ?? Int.max, $0.track.collection?.lowercased() ?? "", $0.partIndex ?? Int.max, $0.track.id)
+                < ($1.folderStoryIndex ?? Int.max, $1.track.collection?.lowercased() ?? "", $1.partIndex ?? Int.max, $1.track.id)
         }
         var ids: [String] = []
         var grouped: [String: [LibraryTrack]] = [:]

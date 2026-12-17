@@ -22,6 +22,28 @@ final class LibraryBrowsingTests: XCTestCase {
         XCTAssertEqual(AudioFolder([]).stories(in: songs).map { $0.map(\.title) }, [["Part 2", "Part 10"], ["Other"]])
     }
 
+    func testSpokenFolderUsesServerStoryOrderAcrossBooks() {
+        func song(_ title: String, book: String, story: Int, part: Int = 0) -> LibrarySong {
+            LibrarySong(
+                track: LibraryTrack(
+                    id: title, mediaUrl: "/media/test", title: title, durationMs: 1000,
+                    codec: "aac", hasCover: false, chapters: [], collection: book, bookId: book
+                ),
+                rootId: "root", folders: ["Tale"], partIndex: part, folderStoryIndex: story
+            )
+        }
+        let songs = [
+            song("Part 10", book: "Part 10", story: 2),
+            song("Opening, file 2", book: "Prologue", story: 0, part: 1),
+            song("Part 2", book: "Part 2", story: 1),
+            song("Opening, file 1", book: "Prologue", story: 0),
+        ]
+        XCTAssertEqual(
+            AudioFolder(["root", "Tale"]).stories(in: songs).map { $0.map(\.title) },
+            [["Opening, file 1", "Opening, file 2"], ["Part 2"], ["Part 10"]]
+        )
+    }
+
     func testStoryGroupsUseCreditsAndNumericSeriesOrder() {
         let books = [
             ShelfEntry(id: "3", title: "Conclusion", artist: "Writer", isBook: true, series: "Tale", seriesIndex: 10),

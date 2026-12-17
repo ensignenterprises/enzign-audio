@@ -535,13 +535,14 @@ When a folder below a spoken root has two or more playable books, each
 book summary carries the folder name and location. The Stories shelf shows
 one card for the folder. Opening it loads the folder's separate books in
 playback order from `GET /api/v1/library/story-folders/{rootId}`. Each row
-shows its own listening state. Continue picks the most recently played
-unfinished story, then the first unfinished story after the last finished
-one, then the first story. Selecting a story resumes its saved file and
-offset. When it ends, playback advances to the next story and saves
-completion for the story that just ended. Favorites and bookmarks still
-refer to each book ID. Continue Listening shows the folder name alongside
-the part title. The detail screen loads the profile's positions in batches
+updates from local saves while the screen is open. Detail search matches story
+titles, credits and chapters. Continue uses the whole folder and picks the
+most recently played unfinished story, then the first unfinished story after
+the last finished one, then the first story. Selecting a story resumes its
+saved file and offset. When it ends, playback saves completion for that story
+and resumes the next story at its saved file and offset if it is unfinished.
+Favorites and bookmarks refer to each book ID. Continue Listening shows the
+folder name alongside the part title. The detail screen loads positions in batches
 using the `bookIds` filter on `GET /api/v1/me/progress`.
 
 Albums, artists and books have paged lists. Album and book details include
@@ -570,13 +571,15 @@ The command times out after 30 minutes. Discard partial output if it exits
 with an error. If the catalog changes during paging, run it again.
 
 `GET /api/v1/library/music` pages through indexed audio by track ID.
-The default is music. Set `kind=spoken` for parts with their order within the
-story. Pass `nextAfter` as `after` to continue even if earlier rows disappear.
+The default is music. Set `kind=spoken` for each part's order within its
+story and each story's order within its immediate folder. Pass `nextAfter`
+as `after` to continue even if earlier rows disappear.
 Members can browse relative folder names beneath each opaque root ID. This
 reads the index only. Admin controls for choosing server folders stay separate.
 All apps have More → Tracks and folders for music and Stories → Folders for
 spoken audio. Folder play includes descendants. Music shuffle uses the
-filtered selection, and spoken shuffle keeps each story's parts in order.
+filtered selection and starts with the first item in the shuffled order.
+Spoken shuffle keeps each story's parts in order.
 Android and desktop show an initial page of music while loading the rest and
 offer sorting by title, artist, album or duration. Android and desktop
 album pages also offer Shuffle. Queue handoff supports up to 500 tracks.

@@ -574,6 +574,9 @@ type LibrarySearchPage struct {
 
 // LibrarySong defines model for LibrarySong.
 type LibrarySong struct {
+	// FolderStoryIndex Zero-based story playback order within its immediate folder. Omitted for music.
+	FolderStoryIndex *int `json:"folderStoryIndex,omitempty"`
+
 	// Folders Folder names below the root, outermost first. Excludes the root path and filename.
 	Folders []string `json:"folders"`
 
@@ -599,7 +602,9 @@ type LibraryStoryFolder struct {
 // LibraryStoryFolderDetail defines model for LibraryStoryFolderDetail.
 type LibraryStoryFolderDetail struct {
 	// Folder A folder below a spoken root containing at least two playable books.
-	Folder  LibraryStoryFolder  `json:"folder"`
+	Folder LibraryStoryFolder `json:"folder"`
+
+	// Stories Books in folder playback order.
 	Stories []LibraryBookDetail `json:"stories"`
 }
 

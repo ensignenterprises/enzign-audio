@@ -6,7 +6,6 @@ import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.api.models.PlaybackQueue
 import com.ensignenterprises.audio.api.models.QueueSnapshot
 import com.ensignenterprises.audio.connection.PairedOrigin
-import com.ensignenterprises.audio.progress.BookPosition
 import okhttp3.HttpUrl
 
 internal data class QueueEntry(
@@ -14,6 +13,7 @@ internal data class QueueEntry(
     val item: PlaybackItem,
     val url: HttpUrl,
     val albumArtist: String? = null,
+    val storyResume: StoryResume? = null,
 )
 
 internal data class QueueStart(
@@ -107,33 +107,7 @@ internal fun PlaybackEngine.playSpokenTracks(
     loadQueue(QueueStart(entries, if (shuffle) 0 else index, positionMs = 0, repeat = RepeatMode.OFF))
 }
 
-internal fun PlaybackEngine.playStoryFolder(
-    stories: List<LibraryBookDetail>,
-    selected: Int,
-    resume: BookPosition?,
-) {
-    val story = stories[selected]
-    val entries =
-        stories.flatMap { detail ->
-            val book = detail.book
-            detail.parts.map { part ->
-                part.bookEntry(PairedOrigin, book.id, book.title, book.author ?: book.artist ?: part.artist)
-            }
-        }
-    val part = story.parts.indexOfFirst { it.id == resume?.partId }
-    val index = stories.take(selected).sumOf { it.parts.size } + part.coerceAtLeast(0)
-    val position =
-        if (part >= 0 && resume != null) {
-            val duration = story.parts[part].durationMs
-            resume.positionMs.coerceIn(0, if (duration > 0) duration else Long.MAX_VALUE)
-        } else {
-            0
-        }
-    val rate = resume?.rate?.coerceIn(MIN_RATE, MAX_RATE)
-    loadQueue(QueueStart(entries, index, position, repeat = RepeatMode.OFF, speed = rate))
-}
-
-private fun LibraryTrack.bookEntry(
+internal fun LibraryTrack.bookEntry(
     server: PairedOrigin,
     book: String,
     collection: String?,
@@ -197,4 +171,9 @@ internal fun PlaybackEngine.resumeQueue(queue: PlaybackQueue) {
             QueueSnapshot.RepeatMode.off -> RepeatMode.OFF
         }
     loadQueue(QueueStart(entries, q.index, q.positionMs, repeat = repeat, speed = q.playbackRate))
+}
+
+internal fun IntRange.shuffleFrom(index: Int): List<Int> {
+    if (index !in this) return shuffled()
+    return listOf(index) + (this - index).shuffled()
 }

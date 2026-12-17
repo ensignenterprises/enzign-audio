@@ -4,6 +4,7 @@ package browse
 import (
 	"cmp"
 	"encoding/json"
+	"path"
 	"slices"
 	"strings"
 
@@ -79,4 +80,11 @@ func publicChapters(chapters []probe.Chapter) []apigen.LibraryChapter {
 	}
 	slices.SortStableFunc(result, func(a, b apigen.LibraryChapter) int { return cmp.Compare(a.StartMs, b.StartMs) })
 	return result
+}
+
+func readSpokenPart(row db.Scanner) (part spokenPart, err error) {
+	var relative string
+	err = row.Scan(&part.id, &part.book, &relative, &part.disc, &part.track)
+	part.fileOrder = naturalFileOrder(path.Base(relative))
+	return
 }

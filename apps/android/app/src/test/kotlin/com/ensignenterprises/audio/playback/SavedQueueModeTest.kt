@@ -46,7 +46,8 @@ class SavedQueueModeTest {
                 LibraryBookDetail(LibraryBook("second", "Second story", 1, 1000, false), listOf(second)),
             )
         val source = RecordingPlayer()
-        source.playStoryFolder(stories, 1, BookPosition("second", "next", 250, 500, rate = 1.2f))
+        val saved = BookPosition("second", "next", 250, 500, rate = 1.2f)
+        source.loadQueue(storyFolderQueue(stories, 1, mapOf(saved.bookId to saved)))
         val snapshot = source.snapshotQueue()
         val target = RecordingPlayer()
         target.resumeQueue(PlaybackQueue(snapshot, listOf(spoken, second)))

@@ -1,3 +1,4 @@
+import EnzignAPI
 import EnzignCore
 import Foundation
 import XCTest
@@ -14,6 +15,36 @@ final class StoryFolderProgressTests: XCTestCase {
         XCTAssertEqual(nextStoryIndex([finished]), 0)
         XCTAssertEqual(nextStoryIndex([nil, nil]), 0)
         XCTAssertNil(nextStoryIndex([]))
+    }
+
+    func testEnteringTheNextStoryResumesItsSavedFileAndOffset() {
+        let stories = [story("first", ["one"]), story("next", ["two", "three"]), story("finished", ["four"])]
+        let positions = [
+            "next": BookPosition(bookId: "next", partId: "three", positionMs: 1_800_000, updatedAt: .distantPast, rate: 1.25),
+            "finished": BookPosition(bookId: "finished", partId: "four", positionMs: 1_800_000, updatedAt: .distantPast, finished: true),
+        ]
+        var queue = PlaybackQueue.storyFolder(stories, start: 0, positions: positions).queue
+        XCTAssertTrue(queue.advance())
+        XCTAssertEqual(queue.resumeStory(enteringFrom: "first"), 1_800_000)
+        XCTAssertEqual(queue.item.id, "three")
+        XCTAssertEqual(queue.resumeStory(enteringFrom: "next"), 0)
+        XCTAssertTrue(queue.advance())
+        XCTAssertEqual(queue.resumeStory(enteringFrom: "next"), 0)
+        XCTAssertEqual(queue.item.id, "four")
+
+        let selected = PlaybackQueue.storyFolder(stories, start: 1, positions: positions)
+        XCTAssertEqual(selected.queue.item.id, "three")
+        XCTAssertEqual(selected.positionMs, 1_800_000)
+        XCTAssertEqual(selected.rate, 1.25)
+    }
+
+    func testStorySearchKeepsPlaybackIndexAndFolderContinuation() {
+        let stories = [story("First", ["one"]), story("Second", ["two"]), story("Third", ["Moonlit Shore"])]
+        let matches = stories.enumerated().filter { $0.element.matchesStoryDetail(" MOONLIT ") }
+        XCTAssertEqual(matches.map(\.offset), [2])
+        let selected = PlaybackQueue.storyFolder(stories, start: matches[0].offset, positions: [:])
+        XCTAssertEqual(selected.queue.item.chapters.first?.title, "Moonlit Shore")
+        XCTAssertEqual(nextStoryIndex([position("First", time: 1), nil, nil]), 0)
     }
 
     func testStoriesInTheSameFolderShareOneCard() {
@@ -39,6 +70,18 @@ final class StoryFolderProgressTests: XCTestCase {
         XCTAssertTrue(playlistItem.chapters.isEmpty)
         XCTAssertEqual(storyItem.bookId, "story")
         XCTAssertEqual(storyItem.chapters.count, 1)
+    }
+
+    private func story(_ id: String, _ parts: [String]) -> Components.Schemas.LibraryBookDetail {
+        .init(
+            book: .init(id: id, title: id, partCount: parts.count, durationMs: 3_600_000, hasCover: false),
+            parts: parts.map { part in
+                LibraryTrack(
+                    id: part, mediaUrl: "/media/test", title: "File", durationMs: 3_600_000,
+                    codec: "aac", hasCover: false, chapters: [.init(title: part, startMs: 0, endMs: 1000)]
+                )
+            }
+        )
     }
 
     private func position(_ id: String, time: TimeInterval, finished: Bool = false) -> BookPosition {

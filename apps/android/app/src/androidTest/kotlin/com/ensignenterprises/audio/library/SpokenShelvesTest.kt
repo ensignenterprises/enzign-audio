@@ -19,7 +19,7 @@ class SpokenShelvesTest {
         val book = ShelfEntry("one", "First book", "Author", true, 1, "Reader One", "Trilogy", 1.0)
         val page = ShelfPage(listOf(book), false, false, false) {}
         var opened: ShelfEntry? = null
-        rule.setContent { MaterialTheme { SpokenShelves(page, { opened = it }) {} } }
+        rule.setContent { MaterialTheme { SpokenShelves(page, { opened = it }, browseFolders = {}) {} } }
         rule.onNodeWithText("Authors").performClick()
         rule.onNodeWithText("Author").performClick()
         rule.onNodeWithText("First book").assertIsDisplayed()

@@ -10,6 +10,7 @@ struct StoryFolderDetailView: View {
     @State private var remote: [String: ServerProgress] = [:]
     @State private var loading = true
     @State private var failed = false
+    @State private var query = ""
 
     var body: some View {
         List {
@@ -27,7 +28,11 @@ struct StoryFolderDetailView: View {
                     .buttonStyle(.borderedProminent)
                     .listRowBackground(Theme.background)
                 }
-                ForEach(Array(stories.enumerated()), id: \.element.book.id) { index, story in
+                let visible = stories.enumerated().filter { $0.element.matchesStoryDetail(query) }
+                if visible.isEmpty {
+                    Text("No matching stories").foregroundStyle(Theme.muted).listRowBackground(Theme.background)
+                }
+                ForEach(visible, id: \.element.book.id) { index, story in
                     Button { play(stories, at: index) } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
@@ -48,6 +53,7 @@ struct StoryFolderDetailView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .navigationTitle(folder.name)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search stories and chapters")
         .task(id: folder) { await load() }
         .refreshable { await load() }
     }
@@ -64,8 +70,8 @@ struct StoryFolderDetailView: View {
 
     private func play(_ stories: [LibraryBookDetail], at index: Int) {
         let book = stories[index].book
-        let latest = latestPosition(local: playback.savedPosition(book: book.id), server: remote[book.id])
-        playback.playStoryFolder(stories, at: index, resume: latest?.finished == true ? nil : latest)
+        let positions = progress(for: stories).compactMap { $0 }
+        playback.playStoryFolder(stories, at: index, positions: Dictionary(uniqueKeysWithValues: positions.map { ($0.bookId, $0) }))
         session.listened(ShelfEntry(book))
     }
 

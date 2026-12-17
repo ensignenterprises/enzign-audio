@@ -3,7 +3,7 @@ package com.ensignenterprises.audio.library
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -23,11 +24,9 @@ import com.ensignenterprises.audio.api.models.LibraryStoryFolderDetail
 import com.ensignenterprises.audio.api.models.Progress
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.playback.PlaybackEngine
-import com.ensignenterprises.audio.playback.playStoryFolder
+import com.ensignenterprises.audio.playback.storyFolderQueue
 import com.ensignenterprises.audio.progress.BookPosition
 import com.ensignenterprises.audio.progress.latestPosition
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Suppress("LongParameterList")
@@ -60,33 +59,36 @@ internal fun StoryFolderDetail(
         LibraryMessage("Couldn’t load the story folder.", { attempt++ })
         return
     }
-    val activity = remember(player) { player?.progress?.map { it.item to it.showPlay }?.distinctUntilChanged() }
-    val playback = activity?.collectAsState(initial = null)?.value
-    val positions =
-        remember(stories, positionsById, listening, playback) {
-            stories.map { story ->
-                latestPosition(listening.history.position(story.book.id), positionsById[story.book.id])
-            }
-        }
+    val ids = remember(stories) { stories.map { it.book.id } }
+    val history = listening.history
+    val saved by remember(history, ids) { history.observePositions(ids) }
+        .collectAsState(initial = remember(history, ids) { history.positions(ids) })
+    val positions = remember(ids, positionsById, saved) { ids.map { latestPosition(saved[it], positionsById[it]) } }
+    var query by rememberSaveable(connection.libraryKey, rootId, path) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    StoryFolderParts(stories, positions, player != null) { index ->
+    StoryFolderParts(stories, positions, query, { query = it }, player != null) { index ->
         if (player != null) {
-            val book = stories[index].book
-            val latest = latestPosition(listening.history.position(book.id), positionsById[book.id])
-            player.playStoryFolder(stories, index, latest?.takeUnless { it.finished })
-            scope.launch { listening.server.listened(book.entry()) }
+            val local = history.positions(ids)
+            val latest = ids.mapNotNull { id -> latestPosition(local[id], positionsById[id]) }.associateBy { it.bookId }
+            player.loadQueue(storyFolderQueue(stories, index, latest))
+            scope.launch { listening.server.listened(stories[index].book.entry()) }
         }
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun StoryFolderParts(
     stories: List<LibraryBookDetail>,
     positions: List<BookPosition?>,
+    query: String,
+    updateQuery: (String) -> Unit,
     playbackAvailable: Boolean,
     play: (Int) -> Unit,
 ) {
+    val visible = remember(stories, query) { stories.matchingStories(query) }
     LazyColumn {
+        item { DetailSearch(query, updateQuery, "Search stories and chapters") }
         nextStoryIndex(positions)?.let { index ->
             item {
                 Button(
@@ -96,7 +98,10 @@ private fun StoryFolderParts(
                 ) { Text("Continue: ${stories[index].book.title}") }
             }
         }
-        itemsIndexed(stories, key = { _, story -> story.book.id }) { index, story ->
+        if (visible.isEmpty()) {
+            item { Text("No matching stories", Modifier.padding(20.dp)) }
+        }
+        items(visible, key = { it.value.book.id }) { (index, story) ->
             val status =
                 when (positions[index]?.finished) {
                     true -> "Finished"

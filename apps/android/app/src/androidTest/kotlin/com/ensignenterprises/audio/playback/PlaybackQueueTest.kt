@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.playback
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.FlagSet
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -18,6 +19,8 @@ import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.api.models.PlaybackQueue
 import com.ensignenterprises.audio.connection.PairedOrigin
 import com.ensignenterprises.audio.platform.AndroidPreferences
+import com.ensignenterprises.audio.progress.BookPosition
+import com.ensignenterprises.audio.progress.devicePosition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -152,13 +155,62 @@ class PlaybackQueueTest {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val prefs = context.getSharedPreferences("test-book-positions", 0)
             prefs.edit().clear().apply()
-            val positions = BookPositions(AndroidPreferences(prefs))
+            val positions = BookPositions(AndroidPreferences(prefs), player)
             val book = LibraryBookDetail(LibraryBook("work", "Test", 1, 40000L, false), listOf(track("part", "One")))
             Media3Engine(player).playBook(book, 0, server)
             player.seekTo(12_000)
             positions.detach(player)
             assertEquals("part", prefs.getString("part/book/work", null))
             assertEquals(12_000L, prefs.getLong("position/book/work", 0))
+        }
+
+    @Test
+    fun automaticStoryTransitionSeeksBeforeSavingTheDestination() =
+        withPlayer { player ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val preferences = AndroidPreferences(context.getSharedPreferences("test-story-transition", 0))
+            val positions = BookPositions(preferences, player)
+            val first = LibraryBookDetail(LibraryBook("first", "First", 1, 40_000, false), listOf(track("one", "One")))
+            val nextParts = listOf(track("two", "Two"), track("three", "Three"))
+            val next = LibraryBookDetail(LibraryBook("next", "Next", 2, 80_000, false), nextParts)
+            val stories = listOf(first, next)
+            val saved = BookPosition("next", "three", 30_000, 100)
+            Media3Engine(player).loadQueue(storyFolderQueue(stories, 0, mapOf("next" to saved)))
+
+            player.seekTo(1, 0)
+            val unset = C.INDEX_UNSET
+            val before = Player.PositionInfo(null, 0, player.items[0], null, 0, 40_000, 40_000, unset, unset)
+            val after = Player.PositionInfo(null, 1, player.items[1], null, 1, 0, 0, unset, unset)
+            positions.onPositionDiscontinuity(before, after, Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+            val events = Player.Events(FlagSet.Builder().add(Player.EVENT_POSITION_DISCONTINUITY).build())
+            positions.onEvents(player, events)
+
+            assertTrue(requireNotNull(preferences.devicePosition("first")).finished)
+            val resumed = requireNotNull(preferences.devicePosition("next"))
+            assertEquals("three", resumed.partId)
+            assertEquals(30_000L, resumed.positionMs)
+        }
+
+    @Test
+    fun freshShufflePlaysTheChosenTrackAndEveryOtherTrackWithRepeatOff() =
+        withPlayer { player ->
+            val tracks = listOf("a", "b", "c", "d").map { track(it, it) }
+            Media3Engine(player).playTracks(tracks, 2, server, shuffle = true)
+            assertEquals(0, player.currentMediaItemIndex)
+            val played =
+                buildList {
+                    add(player.currentMediaItem?.mediaId)
+                    repeat(tracks.size - 1) {
+                        assertTrue(player.hasNextMediaItem())
+                        player.seekToNextMediaItem()
+                        add(player.currentMediaItem?.mediaId)
+                    }
+                }
+            assertFalse(player.hasNextMediaItem())
+            assertEquals("c", played.first())
+            assertEquals(tracks.size, played.size)
+            assertEquals(tracks.map { it.id }.toSet(), played.toSet())
+            assertEquals(Player.REPEAT_MODE_OFF, player.repeatMode)
         }
 
     @Test
