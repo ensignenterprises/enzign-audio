@@ -63,12 +63,15 @@ func TestProgressAndRecents(t *testing.T) {
 	// Recents keep the latest play per item, newest first.
 	h.do(one, http.MethodPut, "/me/recents/album/album-1", `{"playedAt":"2026-01-01T10:00:00Z"}`, http.StatusNoContent, nil)
 	h.do(one, http.MethodPut, "/me/recents/book/book-1", `{"playedAt":"2026-01-01T11:00:00Z"}`, http.StatusNoContent, nil)
+	// An empty update, as the Android app sends, records the server's time.
+	h.do(one, http.MethodPut, "/me/recents/book/book-1", `{}`, http.StatusNoContent, nil)
 	h.do(one, http.MethodPut, "/me/recents/album/album-1", "", http.StatusNoContent, nil)
 	h.do(one, http.MethodPut, "/me/recents/album/missing", "", http.StatusNotFound, nil)
 	var recents apigen.RecentList
 	h.do(one, http.MethodGet, "/me/recents", "", http.StatusOK, &recents)
 	if len(recents.Items) != 2 || recents.Items[0].Id != "album-1" || recents.Items[0].Album == nil ||
-		recents.Items[1].Book == nil || time.Since(recents.Items[0].PlayedAt) > time.Minute {
+		recents.Items[1].Book == nil || time.Since(recents.Items[0].PlayedAt) > time.Minute ||
+		time.Since(recents.Items[1].PlayedAt) > time.Minute {
 		t.Fatalf("recents = %+v", recents.Items)
 	}
 	h.do(two, http.MethodGet, "/me/recents", "", http.StatusOK, &recents)
