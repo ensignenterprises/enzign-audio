@@ -14,6 +14,7 @@ final class SpotifyRemote: NSObject, SPTAppRemoteDelegate {
     private var controlling = false
     private var generation = 0
     var willPlay: () -> Void = {}
+    var ended: (SpotifyProblem?) -> Void = { _ in }
 
     init(config: SpotifyConfig, auth: SpotifyAuth) {
         self.auth = auth
@@ -35,9 +36,19 @@ final class SpotifyRemote: NSObject, SPTAppRemoteDelegate {
         }
         disconnect()
         request = Task { [weak self, auth] in
-            let token = try? await auth.accessToken()
+            let token: String
+            do {
+                token = try await auth.accessToken()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                if let reason = error as? SpotifyProblem, reason == .expired || reason == .signedOut {
+                    self.ended(reason == .expired ? reason : nil)
+                } else {
+                    self.fallback()
+                }
+                return
+            }
             guard let self, !Task.isCancelled else { return }
-            guard let token else { fallback(); return }
             let remote = SPTAppRemote(configuration: configuration, logLevel: .none)
             connection = remote
             remote.delegate = self
@@ -52,6 +63,11 @@ final class SpotifyRemote: NSObject, SPTAppRemoteDelegate {
         cancelRequest()
         if controlling { connection?.playerAPI?.pause(nil) }
         controlling = false
+    }
+
+    func background() {
+        cancelRequest()
+        disconnect()
     }
 
     func signOut() {
@@ -109,6 +125,7 @@ final class SpotifyRemote: NSObject, SPTAppRemoteDelegate {
 @MainActor
 final class SpotifyRemote {
     var willPlay: () -> Void = {}
+    var ended: (SpotifyProblem?) -> Void = { _ in }
     init(config: SpotifyConfig, auth: SpotifyAuth) {}
     func play(_ item: SpotifyItem) {
         willPlay()
@@ -116,5 +133,6 @@ final class SpotifyRemote {
     }
     func pause() {}
     func signOut() {}
+    func background() {}
 }
 #endif

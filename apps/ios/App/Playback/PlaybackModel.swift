@@ -139,6 +139,7 @@ final class PlaybackModel {
             buffering = true
             return
         }
+        queue?.beginPlayback()
         willPlay()
         audio.activate(spoken: isBook)
         player.playImmediately(atRate: rate)
@@ -341,7 +342,7 @@ final class PlaybackModel {
         guard item === player.currentItem else { return }
         let sleeping = sleep.atEnd
         if sleeping { sleep.cancel() }
-        if var queue, queue.advance(repeating: repeatMode, automatic: true) {
+        if var queue, queue.advance(repeating: repeatMode, automatic: true, sleeping: sleeping) {
             if self.queue?.item.bookId != queue.item.bookId {
                 savePosition(force: true, finished: true)
             }
@@ -356,7 +357,8 @@ final class PlaybackModel {
 
     /** Saves the book position every few seconds while playing, and at once on changes. */
     private func savePosition(force: Bool, finished: Bool = false) {
-        guard let item = queue?.item, let book = item.bookId, let positions, finished || !bookFinished else { return }
+        guard let item = queue?.item, let book = queue?.progressBookId,
+              let positions, finished || !bookFinished else { return }
         guard force || Date().timeIntervalSince(lastSaved) >= 5 else { return }
         lastSaved = Date()
         positions.save(BookPosition(

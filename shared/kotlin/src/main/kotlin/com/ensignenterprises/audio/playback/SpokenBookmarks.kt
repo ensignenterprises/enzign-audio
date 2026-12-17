@@ -77,9 +77,9 @@ internal fun BookmarkDialog(
         ConfirmRemoval(mark, { deleting = null }) {
             deleting = null
             scope.launch {
-                val remaining = api.removeBookmark(book, mark, entries.orEmpty())
-                if (remaining != null) entries = remaining
-                error = if (remaining == null) "Couldn’t remove bookmark." else null
+                val removed = loadLibrary { api.deleteSpokenBookmark(book, mark.id) } != null
+                if (removed) entries = entries.orEmpty().filterNot { it.id == mark.id }
+                error = if (removed) null else "Couldn’t remove bookmark."
             }
         }
         return
@@ -107,16 +107,6 @@ internal fun BookmarkDialog(
         dismissButton = { TextButton(onClick = dismiss) { Text("Close") } },
     )
 }
-
-private suspend fun ProgressApi.removeBookmark(
-    book: String,
-    mark: SpokenBookmark,
-    entries: List<SpokenBookmark>,
-): List<SpokenBookmark>? =
-    loadLibrary {
-        deleteSpokenBookmark(book, mark.id)
-        entries.filterNot { it.id == mark.id }
-    }
 
 private fun PlaybackProgress.newBookmark(book: String): SpokenBookmark? {
     val track = item?.takeIf { it.bookId == book } ?: return null

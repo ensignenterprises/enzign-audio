@@ -69,6 +69,11 @@ public struct PlaybackQueue: Equatable, Sendable {
     public private(set) var current: Int
     public private(set) var shuffled: Bool
     private var order: [Int]
+    // An end-of-chapter timer may preload the next story. Until it starts,
+    // neither pausing nor leaving the player should write that story's progress.
+    private var heldForSleep = false
+    public var progressBookId: String? { heldForSleep ? nil : item.bookId }
+    public mutating func beginPlayback() { heldForSleep = false }
 
     public init(items: [QueueItem], start: Int, shuffle: Bool = false, seed: UInt64 = .random(in: .min ... .max)) {
         precondition(items.indices.contains(start))
@@ -184,11 +189,12 @@ public typealias QueueRepeat = Components.Schemas.QueueSnapshot.RepeatModePayloa
 
 extension PlaybackQueue {
     /** A manual skip ignores repeat-one. Repeat-all wraps in the displayed order. */
-    public mutating func advance(repeating mode: QueueRepeat, automatic: Bool) -> Bool {
-        if automatic && mode == .one { return true }
-        if advance() { return true }
-        guard mode == .all else { return false }
-        current = order[0]
+    public mutating func advance(repeating mode: QueueRepeat, automatic: Bool, sleeping: Bool = false) -> Bool {
+        if !(automatic && mode == .one), !advance() {
+            guard mode == .all else { return false }
+            current = order[0]
+        }
+        heldForSleep = sleeping
         return true
     }
 

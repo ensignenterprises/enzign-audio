@@ -33,6 +33,7 @@ final class SpotifyModel {
         auth = SpotifyAuth(config: config, http: http, store: KeychainSpotifyStore())
         remote = SpotifyRemote(config: config, auth: auth)
         library = SpotifyLibrary(auth: auth, http: http)
+        remote.ended = { [weak self] in self?.ended($0) }
     }
 
     /** The model for the client ID this build was made with, or nil when Spotify is off. */

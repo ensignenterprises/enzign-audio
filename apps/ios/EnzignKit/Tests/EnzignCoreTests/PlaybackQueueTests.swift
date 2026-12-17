@@ -49,6 +49,19 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertEqual(q.current, 1)
     }
 
+    func testSleepCannotOverwriteTheNextBooksPosition() {
+        let items = ["first", "second"].map {
+            QueueItem(track: track($0, book: $0), artist: nil, collection: nil, bookId: $0)
+        }
+        var q = PlaybackQueue(items: items, start: 0)
+        XCTAssertEqual(q.progressBookId, "first")
+        XCTAssertTrue(q.advance(repeating: .off, automatic: true, sleeping: true))
+        XCTAssertEqual(q.item.bookId, "second")
+        XCTAssertNil(q.progressBookId)
+        q.beginPlayback()
+        XCTAssertEqual(q.progressBookId, "second")
+    }
+
     func testHandoffInPlayOrder() throws {
         var q = queue(shuffle: true)
         XCTAssertTrue(q.advance())
