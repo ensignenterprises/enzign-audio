@@ -337,7 +337,7 @@ Android and desktop compile the same feature folders in
 `apps/android/app/src/generated/kotlin`. Their Gradle projects include the shared
 directory directly. It contains welcome, library and search, artist and story
 shelves, tracks and folders, favorites, playlists, recent plays, continue
-listening, artwork, theme, the player, the local text reader, and profile and
+listening, artwork, theme, the player, the local reader, and profile and
 Household screens. It also holds the pairing repository, routing and listening
 state. Shared labels and icons are Kotlin strings and Compose vectors.
 
@@ -366,7 +366,7 @@ reads through JNA stream callbacks over the paired HTTPS client, which
 validates partial responses on byte seeks. No listening port is opened.
 Linux publishes MPRIS playback state and metadata on the session bus. Windows
 registers available media keys while playing and releases them on pause or
-stop. Desktop imports UTF-8 books through a native file dialog, with copies,
+stop. Desktop imports TXT, EPUB and PDF books through a native file dialog, with copies,
 reading positions and typography settings stored locally in the app's data
 directory.
 
@@ -396,7 +396,7 @@ The app matches Android's features: QR scanning or a pasted (or opened)
 `enzign-audio://pair` link, owner approval for tailcat pairings, shelves of
 albums and stories, artists, search, recents and continue listening,
 favorites, playlists, an admin's library folders with first-run setup, and
-the local text reader. More opens a picker for up to eight saved profiles.
+the local reader. More opens a picker for up to eight saved profiles.
 Each pairing has its own device-only Keychain item, readable after the first
 unlock. Existing single pairings carry over with their saved book positions
 and setup settings. A small local index keeps profile names, roles, server
@@ -684,11 +684,36 @@ stalled writes after 30 seconds and interrupts transfers on revocation.
 A short read aborts the response. The generated Android client streams
 the download so a large book need not fit in memory.
 
-Stories also opens a local text reader. Android's local document picker copies
-UTF-8 plain text into a private SQLite database excluded from backups. The app
-accepts up to 100 books of at most 1 MiB each. The shelf, chapter positions
-and typography settings belong to the device and survive re-pairing. Removing
-a book deletes the imported copy and its position, leaving the source intact.
+Admins can upload a TXT, EPUB or PDF with `POST /api/v1/ebooks`. The folder
+must be writable and support hard links. Publishing a complete file never
+replaces an existing name. The default Compose install leaves sharing off.
+To enable it, make a dedicated directory available inside the container
+and set `ENZIGN_AUDIO_EBOOK_DIR` to its absolute container path.
+
+To share the current ready books from a Local Audio export, run
+`enzign-audio import-ebooks -from /path/local-audio.zip -ebook-dir /path/books`.
+Every paired profile can then read the restored text. Existing files are
+skipped, so an interrupted import can be retried. Keep the original archive
+for earlier revisions, voices, audio and personal history.
+
+The welcome screen and Stories open the device shelf. A local import saves
+extracted text on the device, with its position, highlights and notes.
+Removing a copy leaves the original alone. Android keeps the shelf in a
+private SQLite database excluded from backups. Each shelf holds 100 books.
+Readers accept up to 1 MiB of UTF-8 text, including text extracted from an
+unprotected EPUB or selectable PDF of up to 32 MiB. They reflow text and
+do not render embedded media or run scripts. Scans need OCR elsewhere.
+
+Paired readers open shared books in memory. GET and PUT on
+`/api/v1/me/ebooks/{ebookId}` load and save chapter, block, percentage and
+up to 100 annotated highlights per profile and file version. Migration 15
+adds this state. A stale revision returns 409. Reopen the book to reload.
+PDF text extraction can split paragraphs differently on different devices.
+
+Read aloud follows each passage with a highlight. Android uses installed
+offline text-to-speech voices, iOS uses system speech and Windows uses
+System.Speech. Linux calls a separately installed `espeak-ng` process over
+standard input. Voice availability and quality depend on the device.
 
 Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same client and
@@ -1003,8 +1028,8 @@ Tailcat uses Tailscale's public relays by default. It refuses to start if
 `TS_DEBUG_ADDR` would log secret addresses, `TS_DEBUG_USE_DERP_ADDR` would
 override the relay, or `TS_DEBUG_USE_DERP_HTTP` would disable relay TLS.
 The in-process relay tests run entirely on loopback. HTTP
-request bodies are capped at 64 KiB, and each listener allows 30 seconds to
-read a request.
+request bodies are capped at 64 KiB except for ebook reading state (1 MiB)
+and book uploads (32 MiB). Each listener allows 30 seconds to read a request.
 
 ### Self-hosted relay
 

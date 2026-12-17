@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.reader
 
+import com.ensignenterprises.audio.api.models.EbookMark
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -29,6 +30,7 @@ internal data class ReaderBook(
     val title: String,
     val position: ReaderPosition,
     val lastOpened: Long,
+    val marks: List<EbookMark> = emptyList(),
 )
 
 internal data class ReaderDocument(
@@ -99,7 +101,7 @@ internal fun readerTitle(name: String): String =
     name
         .filterNot(Char::isISOControl)
         .trim()
-        .replace(Regex("\\.txt$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\.(txt|pdf|epub)$", RegexOption.IGNORE_CASE), "")
         .take(MAX_TITLE_LENGTH)
         .trim()
         .ifBlank { "Untitled" }

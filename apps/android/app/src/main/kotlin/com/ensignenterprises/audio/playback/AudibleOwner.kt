@@ -16,6 +16,7 @@ internal enum class AudibleSource {
 
     /** Apple's MusicKit player, inside this app. */
     APPLE_MUSIC,
+    READER,
 }
 
 /** The latest claim on the speaker. [serial] grows with every claim, so a repeated claim still reaches listeners. */

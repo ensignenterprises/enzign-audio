@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.reader
 
+import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.platform.writePrivateFile
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -28,7 +29,7 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
         }
 
     override suspend fun import(name: String, input: InputStream) = readWrite {
-        val text = readBookText(input)
+        val text = importText(name, input, ::pdfText)
         val books = listBooks()
         if (books.size >= MAX_READER_BOOKS) throw ReaderImportException.LibraryFull()
         val id = maxOf(lastId, books.maxOfOrNull { it.id } ?: 0, System.currentTimeMillis()) + 1
@@ -44,6 +45,11 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
     override suspend fun savePosition(id: Long, position: ReaderPosition, opened: Long) = readWrite {
         val book = readBook(id)
         if (book != null && book.lastOpened <= opened) writeBook(book.copy(position = position, lastOpened = opened))
+    }
+
+    override suspend fun saveMarks(id: Long, marks: List<EbookMark>) = readWrite {
+        val book = readBook(id)
+        if (book != null) writeBook(book.copy(marks = marks))
     }
 
     override suspend fun remove(id: Long) {

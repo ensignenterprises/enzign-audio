@@ -19,16 +19,22 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.platform.BackHandler
+import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
+@Suppress("LongMethod")
 internal fun ReaderLibrary(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    api: EbooksApi? = null,
+    owner: Boolean = false,
+    player: PlaybackEngine? = null,
 ) {
     val platform = LocalReader.current
     val scope = rememberCoroutineScope()
@@ -37,8 +43,10 @@ internal fun ReaderLibrary(
     val shelfState = rememberSaveableStateHolder()
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isReading by rememberSaveable { mutableStateOf(false) }
+    var shared by remember { mutableStateOf(false) }
     val importBook =
         platform.rememberImport(
+            consume = platform.storage::import,
             onImport = { source -> scope.launch { state.changeLibrary("Couldn’t import this file") { source() } } },
             onUnavailable = { state.error = "The system file picker is unavailable." },
         )
@@ -58,12 +66,15 @@ internal fun ReaderLibrary(
     Surface(modifier.fillMaxSize(), color = ReaderColors.Background, contentColor = ReaderColors.Ivory) {
         Box {
             val selected = selectedId
-            if (selected == null) {
+            if (shared && api != null) {
+                SharedShelf(api, owner, state, player) { shared = false }
+            } else if (selected == null) {
                 shelfState.SaveableStateProvider("shelf") {
                     ReaderShelf(
                         books = state.books,
                         busy = state.busy,
                         onOpen = { selectedId = it },
+                        onShared = if (api != null) ({ shared = true }) else null,
                         onImport = importBook,
                         onRetry = { scope.launch { state.load() } },
                         onBack = onBack,
@@ -73,6 +84,7 @@ internal fun ReaderLibrary(
                 key(selected) {
                     ReaderSelection(
                         state = state,
+                        player = player,
                         id = selected,
                         reading = isReading,
                         onRead = { isReading = true },
@@ -86,8 +98,10 @@ internal fun ReaderLibrary(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun ReaderSelection(
     state: ReaderLibraryState,
+    player: PlaybackEngine?,
     id: Long,
     reading: Boolean,
     onRead: () -> Unit,
@@ -108,6 +122,14 @@ private fun ReaderSelection(
             val opened = remember { System.currentTimeMillis() }
             ReaderPage(
                 document = openBook,
+                player = player,
+                onMarks = { marks ->
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        withContext(NonCancellable) {
+                            state.changeLibrary("Couldn’t save highlights") { saveMarks(id, marks) }
+                        }
+                    }
+                },
                 settings = state.settings,
                 onSettings = { settings ->
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {

@@ -40,6 +40,8 @@ dependencies {
     implementation("net.java.dev.jna:jna-platform:5.19.1")
     implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2")
     implementation(libs.retrofit)
+    implementation("org.jsoup:jsoup:1.22.1")
+    implementation("org.apache.pdfbox:pdfbox:3.0.7")
     implementation(libs.retrofit.moshi)
     implementation(libs.retrofit.scalars)
     implementation(libs.moshi.kotlin)

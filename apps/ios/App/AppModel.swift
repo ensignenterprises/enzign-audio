@@ -9,6 +9,7 @@ import UIKit
 final class AppModel {
     let pairing: PairingModel
     let playback: PlaybackModel
+    let narrator = ReaderNarrator()
     /** Streaming services this build has keys for (ADR 0017); nil hides them. */
     let spotify = SpotifyModel.fromBundle()
     let appleMusic: AppleMusicModel?
@@ -35,9 +36,14 @@ final class AppModel {
         }
         pairing.restore()
         // Only one player is audible: each pauses the other as it starts.
+        let narrator = self.narrator
+        playback.willPlay = { [weak appleMusic, weak narrator] in
+            narrator?.stop()
+            appleMusic?.pauseForOtherPlayback()
+        }
         if let appleMusic {
-            playback.willPlay = { [weak appleMusic] in appleMusic?.pauseForOtherPlayback() }
-            appleMusic.pauseOtherPlayback = { [weak playback] in
+            appleMusic.pauseOtherPlayback = { [weak playback, weak narrator] in
+                narrator?.stop()
                 if playback?.isPlaying == true { playback?.pause() }
             }
         }

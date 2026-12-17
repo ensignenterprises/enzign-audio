@@ -54,11 +54,12 @@ public final class ReaderStore: @unchecked Sendable {
         }
     }
 
-    public func savePosition(_ position: ReaderPosition, book id: UUID) throws {
+    public func savePosition(_ position: ReaderPosition, book id: UUID, marks: [ReaderMark]? = nil) throws {
         try lock.withLock {
             var index = try read()
             guard let at = index.books.firstIndex(where: { $0.id == id }) else { return }
             index.books[at].position = position
+            if let marks { index.books[at].marks = marks }
             try write(index)
         }
     }

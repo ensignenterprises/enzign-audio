@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.connection
 
 import com.ensignenterprises.audio.api.apis.DevicesApi
+import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.api.apis.FavoritesApi
 import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.PlaylistsApi
@@ -31,6 +32,7 @@ internal class DeviceConnection(
             .joinToString("") { "%02x".format(it) }
     val client get() = routes.client
     val library: LibraryApi by lazy { server.api(client).createService(LibraryApi::class.java) }
+    val ebooks: EbooksApi by lazy { server.api(client).createService(EbooksApi::class.java) }
     val favorites: FavoritesApi by lazy { server.api(client).createService(FavoritesApi::class.java) }
     val playlists: PlaylistsApi by lazy { server.api(client).createService(PlaylistsApi::class.java) }
     val progress: ProgressApi by lazy { server.api(client).createService(ProgressApi::class.java) }

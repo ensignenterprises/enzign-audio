@@ -17,6 +17,9 @@ struct ProfilePicker: View {
             if let error = error ?? app.pairingError {
                 Text(error).foregroundStyle(Theme.error)
             }
+            if app.session == nil {
+                NavigationLink { ReaderShelfView() } label: { Label("Read on this device", systemImage: "book") }
+            }
             ForEach(app.pairing.entries) { entry in
                 Button {
                     Task { await select(entry) }

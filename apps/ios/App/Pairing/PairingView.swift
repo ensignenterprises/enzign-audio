@@ -9,6 +9,7 @@ struct PairingView: View {
     var adding = false
     var onPaired: () -> Void = {}
     @State private var scanning = false
+    @State private var reader = false
     @State private var cameraDenied = false
     @State private var streaming: StreamingPage?
     @State private var storageError: String?
@@ -34,6 +35,10 @@ struct PairingView: View {
                 .labelStyle(.titleAndIcon)
                 .tint(Theme.surfaceVariant)
 
+                if !adding {
+                    Button("Read on this device", systemImage: "book") { reader = true }
+                }
+
                 // Streaming accounts work without a server (ADR 0017).
                 if !adding, app.spotify != nil {
                     Button("Your Spotify library") { streaming = .spotify }.foregroundStyle(Theme.gold)
@@ -50,6 +55,12 @@ struct PairingView: View {
                     }
                     .foregroundStyle(Theme.muted)
                 }
+            }
+        }
+        .sheet(isPresented: $reader) {
+            NavigationStack {
+                ReaderShelfView()
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { reader = false } } }
             }
         }
         .sheet(item: $streaming) { page in

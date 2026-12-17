@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.reader
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.ensignenterprises.audio.api.models.EbookMark
 import java.io.InputStream
 
 internal interface ReaderStorage {
@@ -20,6 +21,11 @@ internal interface ReaderStorage {
         opened: Long,
     )
 
+    suspend fun saveMarks(
+        id: Long,
+        marks: List<EbookMark>,
+    )
+
     suspend fun remove(id: Long)
 
     suspend fun settings(): ReaderSettings
@@ -30,9 +36,12 @@ internal interface ReaderStorage {
 internal interface ReaderPlatform {
     val storage: ReaderStorage
 
+    fun narrator(): Narrator
+
     @Composable
     fun rememberImport(
         onImport: (suspend () -> Unit) -> Unit,
+        consume: suspend (String, java.io.InputStream) -> Unit,
         onUnavailable: () -> Unit,
     ): () -> Unit
 }

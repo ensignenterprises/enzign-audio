@@ -1,38 +1,74 @@
+import AVFoundation
 import EnzignCore
 import SwiftUI
 
-/** Reads one chapter at a time and remembers the place on this device. */
 struct ReaderPageView: View {
     let model: ReaderModel
-    let bookId: UUID
-    @State private var document: ReaderDocument?
-    @State private var position = ReaderPosition()
-    @State private var visible: Set<Int> = []
+    let source: ReaderOrigin
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var session = ReaderSession()
+    @State private var top: Int?
     @State private var showContents = false
     @State private var showAppearance = false
+    @State private var edit: Annotation?
+    private let ink = Color(red: 0.22, green: 0.16, blue: 0.12)
+
+    private struct Annotation: Identifiable {
+        let id = UUID()
+        let mark: ReaderMark
+        let existing: Bool
+    }
+
+    private var narrator: ReaderNarrator { app.narrator }
+    private var position: ReaderPosition { session.position }
 
     var body: some View {
-        Group {
-            if let document, document.chapters.indices.contains(position.chapter) {
+        VStack(spacing: 0) {
+            if let failure = session.failure {
+                Text(failure).foregroundStyle(ink).padding()
+                if !session.conflict {
+                    Button("Try again") {
+                        if session.document == nil { Task { await open() } } else { session.save() }
+                    }.foregroundStyle(ink)
+                }
+            }
+            if let document = session.document, document.chapters.indices.contains(position.chapter) {
                 chapter(document)
-            } else if document != nil {
-                Text("This book is empty.").foregroundStyle(Theme.muted)
-            } else {
-                ProgressView()
+                controls(document)
+            } else if session.failure == nil {
+                ProgressView().tint(ink)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.94, green: 0.89, blue: 0.80))
-        .navigationTitle(document?.book.title ?? "")
+        .navigationTitle(session.document?.book.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button { showContents = true } label: { Image(systemName: "list.bullet").accessibilityLabel("Contents") }
-            Button { showAppearance = true } label: { Image(systemName: "textformat.size").accessibilityLabel("Text size") }
+            Button("Contents and highlights", systemImage: "list.bullet") { showContents = true }
+            Button("Text and voice", systemImage: "textformat.size") { showAppearance = true }
         }
         .sheet(isPresented: $showContents) { contents }
         .sheet(isPresented: $showAppearance) { appearance }
-        .onAppear(perform: open)
-        .onDisappear(perform: save)
+        .sheet(item: $edit) { annotation in
+            AnnotationEditor(mark: annotation.mark, existing: annotation.existing, session: session)
+        }
+        .task { await open() }
+        .task(id: position) {
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            session.save()
+        }
+        .onChange(of: narrator.position) {
+            guard let at = narrator.position else { return }
+            session.move(chapter: at.chapter, block: at.block)
+            top = at.block
+        }
+        .onChange(of: scenePhase) { if scenePhase != .active { session.save() } }
+        .onDisappear {
+            narrator.stop()
+            session.save()
+            model.load()
+        }
     }
 
     private var font: Font {
@@ -41,57 +77,119 @@ struct ReaderPageView: View {
     }
 
     private func chapter(_ document: ReaderDocument) -> some View {
-        let current = document.chapters[position.chapter]
-        let ink = Color(red: 0.22, green: 0.16, blue: 0.12)
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    Text(current.title).font(Theme.serif(28)).foregroundStyle(ink).padding(.bottom, 8)
-                    ForEach(Array(current.blocks.enumerated()), id: \.offset) { index, block in
-                        Text(block.isEmpty ? " " : block)
-                            .font(font)
-                            .foregroundStyle(ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(index)
-                            .onAppear { visible.insert(index) }
-                            .onDisappear { visible.remove(index) }
-                    }
-                    HStack {
-                        if position.chapter > 0 {
-                            Button("Previous chapter") { go(to: position.chapter - 1, in: document) }
-                        }
-                        Spacer()
-                        if position.chapter + 1 < document.chapters.count {
-                            Button("Next chapter") { go(to: position.chapter + 1, in: document) }
-                        }
-                    }
-                    .padding(.vertical, 24)
+        let chapter = position.chapter
+        let current = document.chapters[chapter]
+        return ScrollView {
+            Text(current.title).font(Theme.serif(28)).foregroundStyle(ink).padding(.top, 24)
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ForEach(current.blocks.indices, id: \.self) { index in
+                    paragraph(current.blocks[index], index: index)
                 }
-                .padding(24)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
             }
-            .onAppear { proxy.scrollTo(position.block, anchor: .top) }
-            .onChange(of: position.chapter) { proxy.scrollTo(0, anchor: .top) }
-            .onChange(of: visible) {
-                guard let top = visible.min() else { return }
-                position.block = top
-                position.percent = document.percentage(chapter: position.chapter, block: top)
+            .scrollTargetLayout()
+            HStack {
+                if chapter > 0 {
+                    Button("Previous chapter") { go(chapter - 1) }
+                }
+                Spacer()
+                if chapter + 1 < document.chapters.count {
+                    Button("Next chapter") { go(chapter + 1) }
+                } else {
+                    Button("Mark finished") {
+                        narrator.stop()
+                        session.move(chapter: chapter, block: max(0, current.blocks.count - 1))
+                        session.save()
+                    }.disabled(position.percent == 100)
+                }
+            }
+            .foregroundStyle(ink)
+            .padding(.vertical, 24)
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: 720)
+        .scrollPosition(id: $top, anchor: .top)
+        .id(chapter)
+        .onChange(of: top) {
+            if let top, narrator.position == nil, current.blocks.indices.contains(top) {
+                session.move(chapter: chapter, block: top)
             }
         }
     }
 
+    private func paragraph(_ block: String, index: Int) -> some View {
+        let mark = session.mark(at: index)
+        let speaking = narrator.position?.chapter == position.chapter && narrator.position?.block == index
+        return Text(block.isEmpty ? " " : block)
+            .font(font)
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(speaking ? Color.cyan.opacity(0.3) : mark != nil ? Color.yellow.opacity(0.5) : .clear)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard !block.isEmpty else { return }
+                narrator.stop()
+                edit = Annotation(mark: mark ?? ReaderMark(chapter: position.chapter, item: index + 1, note: ""),
+                                  existing: mark != nil)
+            }
+            .accessibilityHint("Tap to highlight or add a note")
+    }
+
+    private func controls(_ document: ReaderDocument) -> some View {
+        HStack {
+            Button(narrator.position == nil ? "Read aloud" : "Stop",
+                   systemImage: narrator.position == nil ? "speaker.wave.2" : "stop.fill") {
+                if narrator.position != nil {
+                    narrator.stop()
+                } else {
+                    app.playback.pause()
+                    app.appleMusic?.pauseForOtherPlayback()
+                    narrator.start(document, at: position)
+                }
+            }
+            .disabled(narrator.voices.isEmpty)
+            Spacer()
+            Text("\(position.percent)%").monospacedDigit()
+            Button("Voice") { showAppearance = true }
+        }
+        .padding().foregroundStyle(ink)
+    }
+
     private var contents: some View {
         NavigationStack {
-            List(Array((document?.chapters ?? []).enumerated()), id: \.offset) { index, chapter in
-                Button {
-                    if let document { go(to: index, in: document) }
-                    showContents = false
-                } label: {
-                    HStack {
-                        Text(chapter.title)
-                        Spacer()
-                        if index == position.chapter { Image(systemName: "bookmark.fill").foregroundStyle(Theme.gold) }
+            List {
+                if let document = session.document {
+                    Section("Highlights") {
+                        if session.marks.isEmpty { Text("Tap a paragraph to highlight it or add a note.") }
+                        ForEach(session.marks, id: \.self) { mark in
+                            if document.chapters.indices.contains(mark.chapter), mark.item > 0,
+                               document.chapters[mark.chapter].blocks.indices.contains(mark.item - 1) {
+                                Button { go(mark.chapter, block: mark.item - 1) } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(document.chapters[mark.chapter].blocks[mark.item - 1]).lineLimit(2)
+                                        if !mark.note.isEmpty { Text(mark.note).foregroundStyle(.secondary) }
+                                    }
+                                }
+                            } else {
+                                VStack(alignment: .leading) {
+                                    Text("Passage unavailable on this device")
+                                    if !mark.note.isEmpty { Text(mark.note) }
+                                    Button("Remove highlight", role: .destructive) {
+                                        session.annotate(mark, remove: true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Section("Chapters") {
+                        ForEach(document.chapters.indices, id: \.self) { index in
+                            Button { go(index) } label: {
+                                HStack {
+                                    Text(document.chapters[index].title)
+                                    Spacer()
+                                    if index == position.chapter { Image(systemName: "bookmark.fill") }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -102,7 +200,8 @@ struct ReaderPageView: View {
     }
 
     private var appearance: some View {
-        NavigationStack {
+        @Bindable var speaker = narrator
+        return NavigationStack {
             Form {
                 Picker("Font", selection: Binding(
                     get: { model.settings.font },
@@ -121,26 +220,72 @@ struct ReaderPageView: View {
                     Text("Large").tag(ReaderTextSize.large)
                     Text("Extra large").tag(ReaderTextSize.extraLarge)
                 }
+                Section("Installed voices") {
+                    Picker("Narrator", selection: $speaker.voiceID) {
+                        ForEach(narrator.voices, id: \.identifier) { voice in
+                            Text("\(voice.name) · \(voice.language)").tag(voice.identifier)
+                        }
+                    }.pickerStyle(.navigationLink)
+                    Text("Download more voices in iOS Accessibility settings. Reading uses this device only.")
+                        .font(.footnote)
+                }
             }
-            .navigationTitle("Text")
+            .navigationTitle("Text and voice")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { narrator.refreshVoices() }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 
-    private func open() {
-        guard document == nil else { return }
-        document = try? model.store.document(bookId)
-        if let saved = document?.book.position { position = saved }
+    private func open() async {
+        narrator.refreshVoices()
+        await session.open(source, model: model)
+        top = position.block
     }
 
-    private func go(to chapter: Int, in document: ReaderDocument) {
-        position = document.select(chapter: chapter, from: position)
-        save()
+    private func go(_ chapter: Int, block: Int = 0) {
+        narrator.stop()
+        session.move(chapter: chapter, block: block)
+        top = block
+        showContents = false
+        session.save()
     }
+}
 
-    private func save() {
-        try? model.store.savePosition(position, book: bookId)
-        model.load()
+private struct AnnotationEditor: View {
+    let mark: ReaderMark
+    let existing: Bool
+    let session: ReaderSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var note = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Optional note", text: $note, axis: .vertical).lineLimit(3...8)
+                Text("\(note.unicodeScalars.count) / 512").font(.caption)
+                if existing {
+                    Button("Remove highlight", role: .destructive) {
+                        session.annotate(mark, remove: true)
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("Highlight")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        var updated = mark
+                        updated.note = note
+                        session.annotate(updated)
+                        dismiss()
+                    }.disabled(note.unicodeScalars.count > 512)
+                }
+            }
+        }
+        .onAppear { note = mark.note }
+        .presentationDetents([.medium, .large])
     }
 }

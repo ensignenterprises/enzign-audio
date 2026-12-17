@@ -1,4 +1,7 @@
+import EnzignAPI
 import Foundation
+
+public typealias ReaderMark = Components.Schemas.EbookMark
 
 public let maxReaderBookBytes = 1024 * 1024
 public let maxReaderBooks = 100
@@ -28,6 +31,7 @@ public struct ReaderBook: Codable, Equatable, Sendable, Identifiable {
     public let title: String
     public var position: ReaderPosition
     public var lastOpened: Date
+    public var marks: [ReaderMark]?
 }
 
 public struct ReaderDocument: Equatable, Sendable {
@@ -39,12 +43,38 @@ public struct ReaderDocument: Equatable, Sendable {
         self.chapters = chapters
     }
 
+    public init(sharedTitle: String, data: Data, reading: Components.Schemas.EbookReading) throws {
+        let chapters = readerChapters(try readBookText(data))
+        guard !chapters.isEmpty else { throw ReaderImportError.invalidText }
+        let chapter = min(max(reading.chapter, 0), chapters.count - 1)
+        let block = min(max(reading.item, 1) - 1, max(0, chapters[chapter].blocks.count - 1))
+        let position = ReaderPosition(chapter: chapter, block: block, percent: reading.percent)
+        self.init(book: ReaderBook(id: UUID(), title: sharedTitle, position: position,
+                                   lastOpened: Date(), marks: reading.marks), chapters: chapters)
+    }
+
+    /** A read-along step skips blank lines and continues into the next chapter. */
+    public func spokenPosition(startingAt start: ReaderPosition) -> ReaderPosition? {
+        guard chapters.indices.contains(start.chapter) else { return nil }
+        for chapter in start.chapter..<chapters.count {
+            let first = chapter == start.chapter ? max(0, start.block) : 0
+            let blocks = chapters[chapter].blocks
+            if first >= blocks.count { continue }
+            if let block = blocks[first...].firstIndex(where: isNotBlank) {
+                return ReaderPosition(chapter: chapter, block: block, percent: percentage(chapter: chapter, block: block))
+            }
+        }
+        return nil
+    }
+
     /** How far through the book [block] of [chapter] is, from 0 to 100. */
     public func percentage(chapter: Int, block: Int) -> Int {
         var starts = [0]
         for item in chapters { starts.append(starts.last! + item.blocks.count + 1) }
-        guard let total = starts.last, total > 0, starts.indices.contains(chapter) else { return 0 }
-        return min(100, (starts[chapter] + block) * 100 / total)
+        guard let total = starts.last, total > 0, chapters.indices.contains(chapter) else { return 0 }
+        let last = max(0, chapters[chapter].blocks.count - 1)
+        if chapter == chapters.count - 1 && block >= last { return 100 }
+        return min(99, (starts[chapter] + block + 1) * 100 / total)
     }
 
     /** The position at the start of chapter [index], or [current] if it is already there. */
@@ -101,7 +131,9 @@ public func readBookText(_ data: Data) throws -> String {
 public func readerTitle(_ name: String) -> String {
     var title = String(name.unicodeScalars.filter { $0.properties.generalCategory != .control })
         .trimmingCharacters(in: .whitespacesAndNewlines)
-    if title.lowercased().hasSuffix(".txt") { title.removeLast(4) }
+    if let suffix = [".txt", ".epub", ".pdf"].first(where: { title.lowercased().hasSuffix($0) }) {
+        title.removeLast(suffix.count)
+    }
     title = String(title.prefix(maxTitleLength)).trimmingCharacters(in: .whitespacesAndNewlines)
     return title.isEmpty ? "Untitled" : title
 }
@@ -156,7 +188,7 @@ private func trimmingTrailingBlank(_ blocks: [String]) -> [String] {
 /** Splits a long line into blocks at a space near the limit, never inside a character. */
 private func appendBlocks(_ line: String, to body: inout [String]) {
     var rest = Substring(line)
-    while rest.count > maxBlockLength {
+    while rest.prefix(maxBlockLength + 1).count > maxBlockLength {
         let limit = rest.index(rest.startIndex, offsetBy: maxBlockLength)
         let head = rest[..<limit]
         var end = limit
