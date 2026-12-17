@@ -37,6 +37,7 @@ import com.squareup.moshi.JsonClass
  * @param hasCover
  * @param chapters
  * @param artist
+ * @param artistId Library ID of the displayed music artist
  * @param discNumber
  * @param trackNumber
  * @param collection Title of the album or book. Set where tracks are listed outside it, as in favorites.
@@ -74,6 +75,10 @@ data class LibraryTrack (
 
     @Json(name = "artist")
     val artist: kotlin.String? = null,
+
+    /* Library ID of the displayed music artist */
+    @Json(name = "artistId")
+    val artistId: kotlin.String? = null,
 
     @Json(name = "discNumber")
     val discNumber: kotlin.Int? = null,

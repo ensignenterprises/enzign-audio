@@ -15,6 +15,7 @@ internal data class PlaybackItem(
     val bookId: String? = null,
     val chapters: List<PlaybackChapter> = emptyList(),
     val music: Boolean = bookId == null,
+    val artistId: String? = null,
 )
 
 internal data class PlaybackChapter(

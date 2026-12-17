@@ -23,6 +23,7 @@ final class PlaybackModel {
     private(set) var durationMs: Int64 = 0
     private(set) var rate: Float = 1
     var showPlayer = false
+    private var positionRevision = 0
     /** Runs just before this player becomes audible, so another player (Apple Music) can pause. */
     @ObservationIgnored var willPlay: () -> Void = {}
 
@@ -32,7 +33,8 @@ final class PlaybackModel {
     @ObservationIgnored private var positions: PositionLog?
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     @ObservationIgnored private var flushAgain = false
-    @ObservationIgnored private var pendingStartMs: Int64 = 0
+    @ObservationIgnored private var pendingStartMs: Int64?
+    @ObservationIgnored private var playAfterStart = false
     @ObservationIgnored private var lastSaved = Date.distantPast
     /** Set when a book plays to its end, so later saves don't mark it unfinished. */
     @ObservationIgnored private var bookFinished = false
@@ -70,6 +72,7 @@ final class PlaybackModel {
         loader?.close()
         self.connection = connection
         self.positions = positions
+        positionRevision &+= 1
         loader = connection.map { MediaLoader(routes: $0.routes) }
         flushPositions()
     }
@@ -83,15 +86,20 @@ final class PlaybackModel {
         positions?.position(book: book)
     }
 
+    func savedPositions(books: [String]) -> [String: BookPosition] {
+        _ = positionRevision
+        return positions?.positions(books: books) ?? [:]
+    }
+
     func playAlbum(_ detail: LibraryAlbumDetail, at index: Int) {
-        let items = detail.tracks.map { QueueItem(track: $0, artist: detail.album.artist, collection: detail.album.title) }
+        let items = detail.tracks.map { QueueItem(track: $0, artist: detail.album.artist, collection: detail.album.title, albumId: detail.album.id) }
         rate = 1
         start(PlaybackQueue(items: items, start: index), at: 0)
     }
 
     func playBook(_ detail: LibraryBookDetail, at index: Int, positionMs: Int64 = 0) {
         let items = detail.parts.map {
-            QueueItem(track: $0, artist: detail.book.artist, collection: detail.book.title, bookId: detail.book.id)
+            QueueItem(track: $0, artist: detail.book.author ?? detail.book.artist, collection: detail.book.title, bookId: detail.book.id)
         }
         if let saved = savedPosition(book: detail.book.id) { rate = Float(saved.rate) }
         start(PlaybackQueue(items: items, start: index), at: positionMs)
@@ -105,6 +113,17 @@ final class PlaybackModel {
         start(PlaybackQueue(items: items, start: index, shuffle: shuffle), at: 0)
     }
 
+    func playSpokenFolder(_ tracks: [LibraryTrack], at index: Int) {
+        guard tracks.indices.contains(index) else { return }
+        let items = tracks.map { QueueItem(track: $0, artist: nil, collection: nil, bookId: $0.bookId) }
+        start(PlaybackQueue(items: items, start: index), at: 0)
+    }
+
+    func playStoryFolder(_ stories: [LibraryBookDetail], at selected: Int, positions: [String: BookPosition]) {
+        let entry = PlaybackQueue.storyFolder(stories, start: selected, positions: positions)
+        start(entry.queue, at: entry.positionMs, rate: entry.rate)
+    }
+
     func togglePlay() {
         isPlaying ? pause() : resume()
     }
@@ -112,6 +131,12 @@ final class PlaybackModel {
     func resume() {
         guard queue != nil else { return }
         if player.currentItem == nil || failed { load(at: positionMs) }
+        if pendingStartMs != nil {
+            playAfterStart = true
+            isPlaying = true
+            buffering = true
+            return
+        }
         willPlay()
         audio.activate(spoken: isBook)
         player.playImmediately(atRate: rate)
@@ -119,6 +144,9 @@ final class PlaybackModel {
 
     func pause() {
         audio.cancelResume()
+        playAfterStart = false
+        isPlaying = false
+        buffering = false
         player.pause()
         savePosition(force: true)
     }
@@ -127,7 +155,10 @@ final class PlaybackModel {
         savePosition(force: true)
         player.replaceCurrentItem(with: nil)
         queue = nil
+        pendingStartMs = nil
+        playAfterStart = false
         isPlaying = false
+        buffering = false
         positionMs = 0
         durationMs = 0
         controls.clear()
@@ -135,9 +166,8 @@ final class PlaybackModel {
 
     func next() {
         guard var queue, queue.advance() else { return }
-        self.queue = queue
-        load(at: 0)
-        resume()
+        savePosition(force: true)
+        move(to: queue)
     }
 
     func previous() {
@@ -146,8 +176,15 @@ final class PlaybackModel {
             seek(to: 0)
             return
         }
-        self.queue = queue
-        load(at: 0)
+        savePosition(force: true)
+        move(to: queue)
+    }
+
+    private func move(to destination: PlaybackQueue) {
+        var destination = destination
+        let start = destination.resumeStory(enteringFrom: queue?.item.bookId)
+        queue = destination
+        load(at: start)
         resume()
     }
 
@@ -155,7 +192,12 @@ final class PlaybackModel {
         bookFinished = false
         let target = max(0, min(milliseconds, durationMs > 0 ? durationMs : milliseconds))
         positionMs = target
-        player.seek(to: CMTime(value: target, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+        if pendingStartMs != nil {
+            pendingStartMs = target
+            if let item = player.currentItem, item.status == .readyToPlay { seekToStart(of: item) }
+        } else {
+            player.seek(to: CMTime(value: target, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         controls.update(self)
         savePosition(force: true)
     }
@@ -188,8 +230,9 @@ final class PlaybackModel {
         queue?.setShuffle(on)
     }
 
-    private func start(_ newQueue: PlaybackQueue, at milliseconds: Int64) {
+    private func start(_ newQueue: PlaybackQueue, at milliseconds: Int64, rate newRate: Float? = nil) {
         savePosition(force: true)
+        if let newRate { rate = newRate }
         queue = newQueue
         load(at: milliseconds)
         resume()
@@ -206,42 +249,57 @@ final class PlaybackModel {
         bookFinished = false
         positionMs = milliseconds
         durationMs = item.durationMs
-        pendingStartMs = milliseconds
+        pendingStartMs = milliseconds > 0 ? milliseconds : nil
+        playAfterStart = false
         let asset = AVURLAsset(url: url)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.audioTimePitchAlgorithm = .timeDomain
         itemObserver = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
             let status = item.status
-            Task { @MainActor in self?.itemStatusChanged(status) }
+            let id = ObjectIdentifier(item)
+            Task { @MainActor in self?.itemStatusChanged(status, itemID: id) }
         }
         player.replaceCurrentItem(with: playerItem)
         controls.update(self)
     }
 
-    private func itemStatusChanged(_ status: AVPlayerItem.Status) {
+    private func itemStatusChanged(_ status: AVPlayerItem.Status, itemID: ObjectIdentifier) {
+        guard let item = player.currentItem, ObjectIdentifier(item) == itemID else { return }
         switch status {
         case .readyToPlay:
-            if pendingStartMs > 0 {
-                player.seek(to: CMTime(value: pendingStartMs, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
-                pendingStartMs = 0
-            }
+            seekToStart(of: item)
         case .failed:
             failed = true
             isPlaying = false
+            buffering = false
         default:
             break
         }
     }
 
+    private func seekToStart(of item: AVPlayerItem) {
+        guard let start = pendingStartMs else { return }
+        let id = ObjectIdentifier(item)
+        player.seek(to: CMTime(value: start, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] completed in
+            Task { @MainActor in
+                guard completed, let self, let item = self.player.currentItem, ObjectIdentifier(item) == id,
+                      self.pendingStartMs == start else { return }
+                self.pendingStartMs = nil
+                if self.playAfterStart { self.resume() }
+            }
+        }
+    }
+
     private func statusChanged(_ status: AVPlayer.TimeControlStatus) {
+        guard pendingStartMs == nil else { return }
         isPlaying = status != .paused
         buffering = status == .waitingToPlayAtSpecifiedRate
         controls.update(self)
     }
 
     private func tick() {
-        guard let item = player.currentItem, pendingStartMs == 0 else { return }
+        guard let item = player.currentItem, pendingStartMs == nil else { return }
         let time = player.currentTime()
         if time.isNumeric { positionMs = Int64(time.seconds * 1000) }
         if item.duration.isNumeric, item.duration.seconds > 0 { durationMs = Int64(item.duration.seconds * 1000) }
@@ -251,9 +309,10 @@ final class PlaybackModel {
     private func itemEnded(_ item: AnyObject?) {
         guard item === player.currentItem else { return }
         if var queue, queue.advance() {
-            self.queue = queue
-            load(at: 0)
-            resume()
+            if self.queue?.item.bookId != queue.item.bookId {
+                savePosition(force: true, finished: true)
+            }
+            move(to: queue)
         } else {
             savePosition(force: true, finished: true)
             bookFinished = true
@@ -271,6 +330,7 @@ final class PlaybackModel {
             bookId: book, partId: item.id, positionMs: positionMs, updatedAt: Date(),
             rate: Double(rate), finished: finished
         ))
+        positionRevision &+= 1
         flushPositions()
     }
 

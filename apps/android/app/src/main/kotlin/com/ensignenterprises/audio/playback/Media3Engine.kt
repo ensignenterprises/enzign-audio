@@ -68,9 +68,19 @@ internal class Media3Engine(
         positionMs: Long,
     ) = player.seekTo(index, positionMs)
 
-    override fun seekToNextMediaItem() = player.seekToNextMediaItem()
+    override fun seekToNextMediaItem() = skip(player.nextMediaItemIndex, player::seekToNextMediaItem)
 
-    override fun seekToPreviousMediaItem() = player.seekToPreviousMediaItem()
+    override fun seekToPreviousMediaItem() = skip(player.previousMediaItemIndex, player::seekToPreviousMediaItem)
+
+    private fun skip(index: Int, default: () -> Unit) {
+        if (index == C.INDEX_UNSET || !player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)) {
+            default()
+            return
+        }
+        val book = player.currentMediaItem?.mediaMetadata?.extras?.getString(BOOK_ID)
+        val resume = player.getMediaItemAt(index).storyResume(fromBook = book)
+        if (resume == null) default() else player.seekTo(index + resume.partOffset, resume.positionMs)
+    }
 
     override fun setPlaybackSpeed(speed: Float) = player.setPlaybackSpeed(speed)
 
@@ -88,12 +98,14 @@ internal class Media3Engine(
     }
 
     override fun loadQueue(queue: QueueStart) {
-        val items = queue.entries.map(QueueEntry::media3Item)
+        val indices = queue.entries.indices
+        val order = if (queue.shuffle) indices.shuffleFrom(queue.index) else indices.toList()
+        val items = order.map { queue.entries[it].media3Item() }
         val canSetSpeed = player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
         queue.speed?.takeIf { canSetSpeed && it != player.playbackParameters.speed }?.let(::setPlaybackSpeed)
-        if (player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) setShuffle(queue.shuffle)
+        if (player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) setShuffle(false)
         if (player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)) queue.repeat?.let(::setRepeat)
-        player.setMediaItems(items, queue.index, queue.positionMs ?: C.TIME_UNSET)
+        player.setMediaItems(items, if (queue.shuffle) 0 else queue.index, queue.positionMs ?: C.TIME_UNSET)
         player.prepare()
         player.play()
     }

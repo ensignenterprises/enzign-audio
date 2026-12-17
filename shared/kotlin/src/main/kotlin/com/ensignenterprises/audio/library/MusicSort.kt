@@ -55,3 +55,21 @@ internal fun List<LibrarySong>.selectMusic(
         }
     return tracks.sortedWith(order.thenBy { it.title.lowercase() }.thenBy { it.id }).toList()
 }
+
+internal fun List<LibrarySong>.selectSpoken(folder: List<String>): List<LibraryTrack> =
+    filter { it.inFolder(folder) }
+        .sortedWith(
+            compareBy<LibrarySong> { it.rootId }
+                .thenBy { it.folders.joinToString("/").lowercase() }
+                .thenBy { it.folders.joinToString("/") }
+                .thenBy { it.folderStoryIndex ?: Int.MAX_VALUE }
+                .thenBy {
+                    it.track.collection
+                        .orEmpty()
+                        .lowercase()
+                }.thenBy { it.partIndex ?: Int.MAX_VALUE }
+                .thenBy { it.track.id },
+        ).groupBy { it.track.bookId }
+        .values
+        .flatten()
+        .map { it.track }

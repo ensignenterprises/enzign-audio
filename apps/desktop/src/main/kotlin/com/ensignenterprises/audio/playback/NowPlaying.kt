@@ -25,6 +25,12 @@ internal data class NowPlaying(
         return order.getOrNull(next) ?: if (repeat == RepeatMode.ALL) order[next.mod(order.size)] else null
     }
 
+    fun endsBook(): Boolean {
+        val book = entry?.item?.bookId ?: return false
+        val next = nextIndex(1, automatic = true)
+        return next == null || entries[next].item.bookId != book
+    }
+
     fun withEntries(items: List<QueueEntry>, selected: Int): NowPlaying =
         copy(entries = items, index = selected, order = items.indices.toList(), shuffle = false)
 

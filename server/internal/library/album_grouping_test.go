@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 )
 
@@ -50,7 +51,7 @@ func TestFolderAlbumWithDifferentArtistsStaysTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	albums, err := storage.albums(ctx, page{limit: 10})
+	albums, err := storage.browse().Albums(ctx, 10, 0)
 	if err != nil || len(albums) != 5 {
 		t.Fatalf("albums = %+v, %v", albums, err)
 	}
@@ -59,10 +60,10 @@ func TestFolderAlbumWithDifferentArtistsStaysTogether(t *testing.T) {
 		counts[album.TrackCount]++
 		switch album.TrackCount {
 		case 4:
-			if album.Title != "Shared Mixtape" || album.Artist == nil || *album.Artist != variousArtists {
+			if album.Title != "Shared Mixtape" || album.Artist == nil || *album.Artist != "Various Artists" {
 				t.Fatalf("compilation = %+v", album)
 			}
-			detail, err := storage.album(ctx, album.Id)
+			detail, err := storage.browse().Album(ctx, album.Id)
 			if err != nil || len(detail.Tracks) != 4 || detail.Tracks[0].Title != "Opening" || detail.Tracks[3].Title != "Closing" {
 				t.Fatalf("compilation tracks = %+v, %v", detail, err)
 			}
@@ -109,7 +110,7 @@ func TestFlaggedTracksRegroupOnIncrementalScan(t *testing.T) {
 	ctx := t.Context()
 	trackIDs := func() []string {
 		t.Helper()
-		ids, err := queryRows(ctx, database, func(row scanner) (id string, err error) {
+		ids, err := db.QueryRows(ctx, database, func(row db.Scanner) (id string, err error) {
 			return id, row.Scan(&id)
 		}, `SELECT id FROM library_tracks ORDER BY relative_path`)
 		if err != nil || len(ids) != 3 {
@@ -148,8 +149,8 @@ func TestFlaggedTracksRegroupOnIncrementalScan(t *testing.T) {
 	if probes.Load() != 3 {
 		t.Fatalf("re-read %d flagged tracks, want 3", probes.Load())
 	}
-	albums, err := svc.store.albums(ctx, page{limit: 10})
-	if err != nil || len(albums) != 1 || albums[0].TrackCount != 3 || albums[0].Artist == nil || *albums[0].Artist != variousArtists {
+	albums, err := svc.store.browse().Albums(ctx, 10, 0)
+	if err != nil || len(albums) != 1 || albums[0].TrackCount != 3 || albums[0].Artist == nil || *albums[0].Artist != "Various Artists" {
 		t.Fatalf("albums after regroup = %+v, %v", albums, err)
 	}
 	if after := trackIDs(); !slices.Equal(before, after) {

@@ -1,8 +1,13 @@
 package com.ensignenterprises.audio.playback
 
+import com.ensignenterprises.audio.library.ListeningHistory
+import com.ensignenterprises.audio.library.nextStoryIndex
 import com.ensignenterprises.audio.platform.DesktopPreferences
 import com.ensignenterprises.audio.progress.BookPosition
 import com.ensignenterprises.audio.progress.savePosition
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,6 +28,28 @@ class BookProgressTest {
         assertTrue(preferences.holdsPosition(saved.copy(updatedAtMs = 9_000)))
         assertFalse(preferences.holdsPosition(saved.copy(positionMs = 600_500)))
         assertFalse(preferences.holdsPosition(saved.copy(partId = "part-3")))
+    }
+
+    @Test
+    fun periodicSaveChangesContinueWithoutAPlaybackTransition() = runBlocking {
+        val preferences = DesktopPreferences(folder.root.toPath().resolve("preferences.properties"))
+        val history = ListeningHistory(preferences)
+        val ids = listOf("part-1", "part-2", "part-3")
+        val latest = history.observePositions(ids)
+        preferences.savePosition(BookPosition("part-1", "file-1", 60_000, 1_000))
+        val initial = latest.first()
+        assertEquals(0, nextStoryIndex(ids.map { initial[it] }))
+
+        val part3 = BookPosition("part-3", "file-3", 5_000, 2_000)
+        val updated = withTimeout(5_000) {
+            // Save after the screen's initial read, as the playback worker does during playback.
+            latest.first { positions ->
+                if ("part-3" !in positions) preferences.savePosition(part3)
+                "part-3" in positions
+            }
+        }
+        assertEquals(part3, updated["part-3"])
+        assertEquals(2, nextStoryIndex(ids.map { updated[it] }))
     }
 
     @Test

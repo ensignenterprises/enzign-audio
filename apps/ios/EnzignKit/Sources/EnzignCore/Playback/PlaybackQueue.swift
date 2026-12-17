@@ -8,22 +8,27 @@ public struct QueueItem: Equatable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let artist: String?
+    public let artistId: String?
+    public let albumId: String?
     public let collection: String?
     public let mediaPath: String
     public let durationMs: Int64
     /** Set for a book's parts, so positions save per book. */
     public let bookId: String?
     public let chapters: [Chapter]
+    var storyResume: StoryResume?
 
     public struct Chapter: Equatable, Sendable {
         public let title: String
         public let startMs: Int64
     }
 
-    public init(track: LibraryTrack, artist: String?, collection: String?, bookId: String? = nil) {
+    public init(track: LibraryTrack, artist: String?, collection: String?, bookId: String? = nil, albumId: String? = nil) {
         id = track.id
         title = track.title
-        self.artist = track.artist ?? artist
+        self.artist = bookId == nil ? track.artist ?? artist : artist ?? track.artist
+        artistId = track.artistId
+        self.albumId = albumId ?? track.albumId
         self.collection = collection ?? track.collection
         mediaPath = track.mediaUrl
         durationMs = Int64(track.durationMs)
@@ -45,6 +50,12 @@ public struct PlaybackCue: Equatable, Sendable {
     public let itemIndex: Int
     public let title: String
     public let positionMs: Int64
+
+    public init(itemIndex: Int, title: String, positionMs: Int64) {
+        self.itemIndex = itemIndex
+        self.title = title
+        self.positionMs = positionMs
+    }
 }
 
 /**

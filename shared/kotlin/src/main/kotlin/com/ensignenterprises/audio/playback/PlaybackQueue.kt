@@ -13,6 +13,7 @@ internal data class QueueEntry(
     val item: PlaybackItem,
     val url: HttpUrl,
     val albumArtist: String? = null,
+    val storyResume: StoryResume? = null,
 )
 
 internal data class QueueStart(
@@ -58,7 +59,11 @@ internal fun PlaybackEngine.playTracks(
 }
 
 private fun LibraryTrack.musicEntry(server: PairedOrigin): QueueEntry =
-    QueueEntry(this, PlaybackItem(id, title, artist, collection, albumId), server.mediaUrl(mediaUrl))
+    QueueEntry(
+        this,
+        PlaybackItem(id, title, artist, collection, albumId, artistId = artistId),
+        server.mediaUrl(mediaUrl),
+    )
 
 internal fun PlaybackEngine.enqueueMusic(
     track: LibraryTrack,
@@ -77,11 +82,32 @@ internal fun PlaybackEngine.playBook(
 ) {
     require(index in detail.parts.indices)
     val book = detail.book
-    val entries = detail.parts.map { it.bookEntry(server, book.id, book.title, it.artist ?: book.artist) }
+    val author = book.author ?: book.artist
+    val entries = detail.parts.map { it.bookEntry(server, book.id, book.title, author ?: it.artist) }
     loadQueue(QueueStart(entries, index, positionMs.coerceAtLeast(0), repeat = RepeatMode.OFF))
 }
 
-private fun LibraryTrack.bookEntry(
+internal fun PlaybackEngine.playSpokenTracks(
+    tracks: List<LibraryTrack>,
+    index: Int,
+    shuffle: Boolean,
+) {
+    require(index in tracks.indices)
+    val ordered =
+        if (shuffle) {
+            tracks
+                .groupBy { it.bookId }
+                .values
+                .shuffled()
+                .flatten()
+        } else {
+            tracks
+        }
+    val entries = ordered.map { it.bookEntry(PairedOrigin, requireNotNull(it.bookId), it.collection, it.artist) }
+    loadQueue(QueueStart(entries, if (shuffle) 0 else index, positionMs = 0, repeat = RepeatMode.OFF))
+}
+
+internal fun LibraryTrack.bookEntry(
     server: PairedOrigin,
     book: String,
     collection: String?,
@@ -118,7 +144,8 @@ internal fun PlaybackEngine.snapshotQueue(): QueueSnapshot {
         positionMs = state.positionMs,
         playbackRate = state.speed,
         repeatMode = mode,
-        bookId = state.item?.bookId,
+        bookId = state.item?.bookId?.takeIf { book -> state.timeline.items.all { it.bookId == book } },
+        mode = if (state.isBook) QueueSnapshot.Mode.spoken else QueueSnapshot.Mode.standard,
     )
 }
 
@@ -127,13 +154,14 @@ internal fun PlaybackEngine.resumeQueue(queue: PlaybackQueue) {
     require(q.index in queue.tracks.indices && q.trackIds == queue.tracks.map { it.id })
     require(q.playbackRate in MIN_RATE..MAX_RATE && q.positionMs >= 0)
     val book = q.bookId
+    val spoken = q.mode?.let { it == QueueSnapshot.Mode.spoken } ?: (book != null)
     val entries =
         queue.tracks.map { track ->
-            if (book == null) {
-                track.musicEntry(PairedOrigin)
+            require(book == null || track.bookId == book)
+            if (spoken) {
+                track.bookEntry(PairedOrigin, requireNotNull(track.bookId), track.collection, track.artist)
             } else {
-                require(track.bookId == book)
-                track.bookEntry(PairedOrigin, book, track.collection, track.artist)
+                track.musicEntry(PairedOrigin)
             }
         }
     val repeat =
@@ -143,4 +171,9 @@ internal fun PlaybackEngine.resumeQueue(queue: PlaybackQueue) {
             QueueSnapshot.RepeatMode.off -> RepeatMode.OFF
         }
     loadQueue(QueueStart(entries, q.index, q.positionMs, repeat = repeat, speed = q.playbackRate))
+}
+
+internal fun IntRange.shuffleFrom(index: Int): List<Int> {
+    if (index !in this) return shuffled()
+    return listOf(index) + (this - index).shuffled()
 }

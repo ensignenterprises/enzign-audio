@@ -18,6 +18,7 @@ internal enum class Destination(
     SEARCH("Search"),
     ARTISTS("Artists"),
     TRACKS("Tracks and folders"),
+    STORY_FOLDERS("Story folders"),
     FAVORITES("Favorites"),
     FOLDERS("Library folders"),
     PLAYLISTS("Playlists"),
@@ -30,6 +31,7 @@ private val morePages =
     setOf(
         Destination.ARTISTS,
         Destination.TRACKS,
+        Destination.STORY_FOLDERS,
         Destination.FAVORITES,
         Destination.FOLDERS,
         Destination.PLAYLISTS,
@@ -43,28 +45,44 @@ internal class LibraryNavigation(
     search: MutableState<String>,
     selection: MutableState<String?>,
     heading: MutableState<String>,
+    history: MutableState<List<String>>,
 ) {
     var page by current
     private var previous by last
     var query by search
     var selected by selection
     var title by heading
+    private var details by history
     val showBack get() = selected != null || page > Destination.MORE
 
     fun navigate(next: Destination) {
         if (page != next) previous = page
         selected = null
+        details = emptyList()
         page = next
     }
 
-    fun open(entry: ShelfEntry) {
-        selected = entry.key
-        title = entry.title
+    fun open(entry: ShelfEntry) = open(entry.key, entry.title)
+
+    fun open(
+        key: String,
+        label: String,
+    ) {
+        val current = selected
+        if (current == key) return
+        if (current != null) details = details + listOf(current, title)
+        selected = key
+        title = label
     }
 
     fun back() {
         when {
-            selected != null -> selected = null
+            selected != null -> {
+                selected = details.getOrNull(details.size - 2)
+                title = details.lastOrNull().orEmpty()
+                details = details.dropLast(2)
+            }
+            page == Destination.STORY_FOLDERS -> page = Destination.STORIES
             page == Destination.READER || page == Destination.SEARCH -> page = previous
             page in morePages -> page = Destination.MORE
             else -> page = Destination.HOME
@@ -85,4 +103,5 @@ internal fun rememberNavigation() =
         rememberSaveable { mutableStateOf("") },
         rememberSaveable { mutableStateOf<String?>(null) },
         rememberSaveable { mutableStateOf("") },
+        rememberSaveable { mutableStateOf(emptyList()) },
     )

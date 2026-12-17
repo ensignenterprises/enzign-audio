@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.playback
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +49,7 @@ internal fun FullPlayer(
     cues: List<PlaybackCue>,
     timer: SleepControl,
     api: ProgressApi? = null,
+    onOpen: ((String, String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
@@ -64,7 +67,7 @@ internal fun FullPlayer(
                 if (queueOpen) {
                     PlayerQueue(player, progress, cues, activeCue)
                 } else {
-                    ExpandedPlayback(player, progress, cues, activeCue, timer)
+                    ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen)
                 }
             }
         }
@@ -86,7 +89,7 @@ private fun PlayerHeader(
             Icon(Icons.Filled.KeyboardArrowDown, if (queueOpen) "Close queue" else "Minimize player")
         }
         val queueTitle = if (progress.isBook) "Chapters" else "Queue"
-        val title = if (queueOpen) queueTitle else progress.coverTitle.takeUnless { progress.isBook }.orEmpty()
+        val title = if (queueOpen) queueTitle else ""
         Text(
             title,
             Modifier.weight(1f),
@@ -104,12 +107,14 @@ private fun PlayerHeader(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun ExpandedPlayback(
     player: PlaybackEngine,
     progress: PlaybackProgress,
     cues: List<PlaybackCue>,
     activeCue: Int,
     timer: SleepControl,
+    onOpen: ((String, String) -> Unit)?,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val coverHeight = (maxHeight * COVER_HEIGHT_FRACTION).coerceIn(140.dp, 420.dp)
@@ -126,7 +131,7 @@ private fun ExpandedPlayback(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect))
-            PlaybackTitle(progress, cues.getOrNull(activeCue))
+            PlaybackTitle(progress, cues.getOrNull(activeCue), onOpen)
             PlaybackSeekBar(player, progress)
             PlaybackTransport(player, progress, cues, activeCue, timer)
             if (progress.failed) PlaybackError()
@@ -138,25 +143,25 @@ private fun ExpandedPlayback(
 private fun PlaybackTitle(
     progress: PlaybackProgress,
     chapter: PlaybackCue?,
+    onOpen: ((String, String) -> Unit)?,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            if (progress.isBook) progress.coverTitle else progress.title,
-            style = MaterialTheme.typography.headlineMedium,
-            fontFamily = FontFamily.Serif,
-            textAlign = TextAlign.Center,
-        )
-        val artist = progress.artist
-        if (artist != null) {
-            Text(
-                artist,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+        val item = progress.item
+        val book = item?.bookId
+        val album = item?.albumId
+        val artist = item?.artistId
+        val title = if (book == null) progress.title else progress.coverTitle
+        PlayerCredit(title, book?.let { "book/$it" }, onOpen, heading = true)
+        progress.artist?.let {
+            PlayerCredit(it, book?.let { id -> "author-for/$id" } ?: artist?.let { id -> "artist/$id" }, onOpen)
+        }
+        if (book == null) {
+            item?.collection?.let {
+                PlayerCredit(it, album?.let { id -> "album/$id" }, onOpen)
+            }
         }
         if (progress.isBook && chapter != null && chapter.title != progress.coverTitle) {
             Text(
@@ -167,6 +172,30 @@ private fun PlaybackTitle(
             )
         }
     }
+}
+
+@Composable
+private fun PlayerCredit(
+    label: String,
+    key: String?,
+    open: ((String, String) -> Unit)?,
+    heading: Boolean = false,
+) {
+    val linked = key != null && open != null
+    val modifier =
+        if (key != null && open != null) {
+            Modifier.clickable(role = Role.Button) { open(key, label) }
+        } else {
+            Modifier
+        }
+    Text(
+        label,
+        modifier.padding(vertical = 4.dp),
+        color = if (linked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        style = if (heading) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.bodyMedium,
+        fontFamily = if (heading) FontFamily.Serif else null,
+        textAlign = TextAlign.Center,
+    )
 }
 
 @Composable

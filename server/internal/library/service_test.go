@@ -147,7 +147,7 @@ func TestIncrementalScanUpdatesAndRemovesFiles(t *testing.T) {
 	}
 	search := func(query string) []apigen.LibrarySearchHit {
 		t.Helper()
-		hits, err := svc.store.search(t.Context(), query, page{limit: 50})
+		hits, err := svc.store.browse().Search(t.Context(), query, 50, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -202,7 +202,7 @@ func TestUnavailableRootPreservesIndexedTracks(t *testing.T) {
 	if scan.State != apigen.Failed || scan.FailedRoots != 1 || scan.UnavailableRoots == nil || *scan.UnavailableRoots != 1 || scan.Removed != 0 {
 		t.Fatalf("unavailable root scan: %+v", scan)
 	}
-	books, err := svc.store.books(t.Context(), page{limit: 10})
+	books, err := svc.store.browse().Books(t.Context(), 10, 0)
 	if err != nil || len(books) != 1 || books[0].PartCount != 1 {
 		t.Fatalf("books = %+v, %v", books, err)
 	}

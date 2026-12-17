@@ -12,8 +12,13 @@ struct CollectionDetailView: View {
     @State private var serverPosition: ServerProgress?
     @State private var loading = true
     @State private var adding: String?
+    @State private var query = ""
 
     private var tracks: [LibraryTrack] { book?.parts ?? album?.tracks ?? [] }
+
+    private var currentEntry: ShelfEntry {
+        book.map { ShelfEntry($0.book) } ?? album.map { ShelfEntry($0.album) } ?? entry
+    }
 
     var body: some View {
         List {
@@ -23,7 +28,11 @@ struct CollectionDetailView: View {
             } else if album == nil, book == nil {
                 RetryRow(message: "Couldn’t load the tracks.") { Task { await load() } }.listRowBackground(Theme.background)
             }
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+            let visible = tracks.enumerated().filter { $0.element.matchesLibraryDetail(query) }
+            if tracks.count > 0, visible.isEmpty {
+                Text("No matching tracks").foregroundStyle(Theme.muted).listRowBackground(Theme.background)
+            }
+            ForEach(visible, id: \.element.id) { index, track in
                 trackRow(track, index: index)
                 if entry.isBook {
                     ForEach(track.chapters.sorted { $0.startMs < $1.startMs }, id: \.startMs) { chapter in
@@ -42,7 +51,9 @@ struct CollectionDetailView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .navigationTitle(entry.title)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: entry.isBook ? "Search parts and chapters" : "Search tracks")
+        .navigationTitle(currentEntry.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .sheet(item: Binding(get: { adding.map(TrackRef.init) }, set: { adding = $0?.id })) { ref in
@@ -53,12 +64,12 @@ struct CollectionDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
-                CoverArt(title: entry.title, book: entry.isBook)
+                CoverArt(title: currentEntry.title, book: entry.isBook)
                     .frame(width: 114, height: entry.isBook ? 114 / bookRatio : 114)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(entry.title).font(Theme.serif(23)).foregroundStyle(Theme.ivory)
-                    if let artist = entry.artist { Text(artist).foregroundStyle(Theme.muted) }
-                    FavoriteButton(kind: entry.kind, id: entry.itemId)
+                    Text(currentEntry.title).font(Theme.serif(23)).foregroundStyle(Theme.ivory)
+                    if let artist = currentEntry.artist { Text(artist).foregroundStyle(Theme.muted) }
+                    FavoriteButton(kind: currentEntry.kind, id: currentEntry.itemId)
                 }
             }
             if !tracks.isEmpty {
@@ -109,7 +120,10 @@ struct CollectionDetailView: View {
     /** The newer of this device's and the server's place in the book. */
     private var resumePosition: BookPosition? {
         guard entry.isBook else { return nil }
-        return newerPosition(local: playback.savedPosition(book: entry.itemId), server: serverPosition)
+        return newerPosition(
+            local: playback.savedPosition(book: currentEntry.itemId),
+            server: serverPosition
+        )
     }
 
     private func play(_ index: Int, at milliseconds: Int64) {
@@ -118,7 +132,7 @@ struct CollectionDetailView: View {
         } else if let album {
             playback.playAlbum(album, at: index)
         }
-        session.listened(entry)
+        session.listened(currentEntry)
     }
 
     private func load() async {
@@ -126,7 +140,9 @@ struct CollectionDetailView: View {
         defer { loading = false }
         if entry.isBook {
             book = try? await session.client.getLibraryBook(path: .init(bookId: entry.itemId)).ok.body.json
-            serverPosition = try? await session.client.getProgress(path: .init(kind: .book, itemId: entry.itemId)).ok.body.json
+            if let book {
+                serverPosition = try? await session.client.getProgress(path: .init(kind: .book, itemId: book.book.id)).ok.body.json
+            }
         } else {
             album = try? await session.client.getLibraryAlbum(path: .init(albumId: entry.itemId)).ok.body.json
         }

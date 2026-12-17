@@ -3,6 +3,8 @@ package com.ensignenterprises.audio.playback
 import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.connection.PairedOrigin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -26,5 +28,17 @@ class QueueNavigationTest {
         val state = NowPlaying(entries, repeat = RepeatMode.ONE)
         assertEquals(0, state.nextIndex(1, automatic = true))
         assertEquals(1, state.nextIndex(1))
+    }
+
+    @Test
+    fun naturalEndFinishesTheBookWhenTheFolderQueueContinues() {
+        val stories = entries.mapIndexed { i, entry ->
+            entry.copy(item = entry.item.copy(bookId = if (i < 2) "one" else "two", music = false))
+        }
+        val state = NowPlaying(stories)
+        assertFalse(state.endsBook())
+        assertTrue(state.copy(index = 1).endsBook())
+        assertTrue(state.copy(index = 2).endsBook())
+        assertFalse(state.copy(index = 1, repeat = RepeatMode.ONE).endsBook())
     }
 }

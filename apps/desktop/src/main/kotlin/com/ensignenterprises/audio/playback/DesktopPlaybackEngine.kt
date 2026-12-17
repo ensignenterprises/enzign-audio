@@ -43,7 +43,7 @@ internal class DesktopPlaybackEngine(
         val polled = native?.poll()
         val positions = if (polled?.ready == true) polled else polled?.copy(position = current.progress.position)
         if (positions?.ended == true) {
-            bookProgress.save(current, finished = current.nextIndex(1, automatic = true) == null)
+            bookProgress.save(current, finished = current.endsBook())
             advance(sleep.atTrackEnd())
         } else if (positions != null) {
             val priorSeeks = current.progress.seeks
@@ -63,7 +63,8 @@ internal class DesktopPlaybackEngine(
         val state = current
         val next = state.nextIndex(1, automatic = true)
         if (next != null) {
-            start(state.copy(index = next), paused = pauseAtBoundary)
+            val resume = state.entries.storyResume(state.index, next)
+            start(state.copy(index = next + (resume?.partOffset ?: 0)), resume?.positionMs ?: 0, paused = pauseAtBoundary)
         } else {
             release()
             current = state.copy(progress = state.progress.copy(ended = true, ready = false))
@@ -108,7 +109,8 @@ internal class DesktopPlaybackEngine(
 
     private fun skip(direction: Int) {
         val next = current.nextIndex(direction) ?: return
-        select(next, 0)
+        val resume = current.entries.storyResume(current.index, next)
+        select(next + (resume?.partOffset ?: 0), resume?.positionMs ?: 0)
     }
 
     fun stop() = submit {
@@ -259,6 +261,3 @@ internal class DesktopPlaybackEngine(
         worker.shutdown()
     }
 }
-
-private fun IntRange.shuffleFrom(index: Int): List<Int> =
-    if (index in this) listOf(index) + (this - index).shuffled() else shuffled()

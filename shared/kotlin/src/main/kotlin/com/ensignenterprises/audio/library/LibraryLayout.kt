@@ -26,7 +26,12 @@ internal val libraryTabs =
         Destination.MORE to ArchiveIcons.more,
     )
 
-internal fun Destination.selectedTab(): Destination = if (this in libraryTabs) this else Destination.MORE
+internal fun Destination.selectedTab(): Destination =
+    when {
+        this == Destination.STORY_FOLDERS -> Destination.STORIES
+        this in libraryTabs -> this
+        else -> Destination.MORE
+    }
 
 @Composable
 internal fun LibraryLayout(

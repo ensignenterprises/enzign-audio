@@ -1,5 +1,7 @@
 package com.ensignenterprises.audio.platform
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -9,6 +11,9 @@ internal class DesktopPreferences(private val file: Path) : ShelfPreferences {
     private var values = Properties().apply {
         if (Files.exists(file)) Files.newBufferedReader(file).use(::load)
     }
+
+    private val revision = MutableStateFlow(0L)
+    override val changes = revision.map { Unit }
 
     override val keys: Set<String> @Synchronized get() = values.stringPropertyNames()
 
@@ -37,6 +42,7 @@ internal class DesktopPreferences(private val file: Path) : ShelfPreferences {
             log.log(System.Logger.Level.WARNING, "Could not save preferences", error)
         }
         this.values = next
+        revision.value++
     }
 }
 

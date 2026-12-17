@@ -34,6 +34,7 @@ import com.ensignenterprises.audio.library.ShelfEntry
 import com.ensignenterprises.audio.library.ShelfFooter
 import com.ensignenterprises.audio.library.ShelfPage
 import com.ensignenterprises.audio.library.shelfRows
+import com.ensignenterprises.audio.library.storyCards
 import com.ensignenterprises.audio.progress.ServerListening
 
 @Composable
@@ -93,7 +94,7 @@ internal fun HomeShelf(
         item { SectionTitle(Destination.ALBUMS, navigate) }
         item { if (albums.entries.isEmpty()) ShelfFooter(albums) else CoverStrip(albums.entries, open) }
         item { SectionTitle(Destination.STORIES, navigate) }
-        item { if (books.entries.isEmpty()) ShelfFooter(books) else CoverStrip(books.entries, open) }
+        item { if (books.entries.isEmpty()) ShelfFooter(books) else CoverStrip(books.entries.storyCards(), open) }
         item { ReaderLink { navigate(Destination.READER) } }
         if (recents.size > 1) {
             item { SectionTitle(Destination.RECENT, navigate) }

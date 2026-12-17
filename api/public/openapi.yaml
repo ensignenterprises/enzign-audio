@@ -303,14 +303,15 @@ paths:
     get:
       operationId: listLibraryMusic
       tags: [library]
-      summary: List playable music tracks with their folder names in stable track ID order
+      summary: List indexed audio with folder names in stable track ID order
       parameters:
         - $ref: "#/components/parameters/LibraryLimit"
         - {in: query, name: after, description: Resume after this track ID., schema: {type: string}}
+        - {in: query, name: kind, description: Select music or spoken audio., schema: {type: string, enum: [music, spoken], default: music}}
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
-          description: A page of music. Spoken parts are listed under books.
+          description: A page of audio from the selected kind of library root.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryMusicPage"}
@@ -369,6 +370,26 @@ paths:
               schema: {$ref: "#/components/schemas/LibraryArtistPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/artists/{artistId}/tracks:
+    get:
+      operationId: listLibraryArtistTracks
+      tags: [library]
+      summary: List tracks credited to a music artist on the track or album
+      parameters:
+        - {in: path, name: artistId, required: true, schema: {type: string}}
+        - $ref: "#/components/parameters/LibraryLimit"
+        - $ref: "#/components/parameters/LibraryOffset"
+        - {in: query, name: q, description: Filter titles and credits by indexed word prefixes., schema: {type: string, maxLength: 200}}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The artist and one page of matching tracks.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryArtistTracksPage"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/books:
     get:
       operationId: listLibraryBooks
@@ -403,6 +424,23 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryBookDetail"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/story-folders/{rootId}:
+    get:
+      operationId: getLibraryStoryFolder
+      tags: [library]
+      summary: Get the stories directly in a folder, in playback order
+      parameters:
+        - {in: path, name: rootId, required: true, schema: {type: string}}
+        - {in: query, name: folder, required: true, description: Relative folder path from a book summary., schema: {type: string, minLength: 1}}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The folder and its separate books, including each book's playable files.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryStoryFolderDetail"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/search:
@@ -1043,6 +1081,14 @@ paths:
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: bookIds
+          in: query
+          description: Only return positions for these books, with no embedded catalog details.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 100
+            items: {type: string, minLength: 1, maxLength: 128}
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
@@ -1538,6 +1584,10 @@ components:
         playbackRate: {type: number, format: float, minimum: 0.25, maximum: 4}
         repeatMode: {type: string, enum: ["off", "all", "one"]}
         bookId: {type: string, minLength: 1, maxLength: 128}
+        mode:
+          type: string
+          enum: [standard, spoken]
+          description: Whether to track book progress. If omitted, bookId denotes spoken playback.
     PlaybackQueue:
       type: object
       required: [snapshot, tracks]
@@ -1791,6 +1841,15 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
+    LibraryArtistTracksPage:
+      type: object
+      required: [artist, items]
+      properties:
+        artist: {$ref: "#/components/schemas/LibraryArtist"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/LibraryTrack"}
+        nextOffset: {type: integer, minimum: 0}
     LibraryBook:
       type: object
       required: [id, title, partCount, durationMs, hasCover]
@@ -1805,6 +1864,24 @@ components:
         narrator: {type: string, description: Narrator named in the spoken audio tags.}
         series: {type: string}
         seriesIndex: {type: number, format: double, description: Numeric series position including fractional entries.}
+        folder: {$ref: "#/components/schemas/LibraryStoryFolder"}
+    LibraryStoryFolder:
+      type: object
+      description: A folder below a spoken root containing at least two playable books.
+      required: [rootId, path, name]
+      properties:
+        rootId: {type: string, description: Opaque ID of the library root.}
+        path: {type: string, description: Relative folder path below the root, with slash separators.}
+        name: {type: string}
+    LibraryStoryFolderDetail:
+      type: object
+      required: [folder, stories]
+      properties:
+        folder: {$ref: "#/components/schemas/LibraryStoryFolder"}
+        stories:
+          description: Books in folder playback order.
+          type: array
+          items: {$ref: "#/components/schemas/LibraryBookDetail"}
     LibraryMusicPage:
       type: object
       required: [items]
@@ -1818,11 +1895,19 @@ components:
       required: [track, rootId, folders]
       properties:
         track: {$ref: "#/components/schemas/LibraryTrack"}
-        rootId: {type: string, description: Opaque ID of the music root.}
+        rootId: {type: string, description: Opaque ID of the library root.}
         folders:
-          description: Folder names below the music root, outermost first. Excludes the root path and filename.
+          description: Folder names below the root, outermost first. Excludes the root path and filename.
           type: array
           items: {type: string}
+        partIndex:
+          description: Zero-based playback order within the story. Omitted for music.
+          type: integer
+          minimum: 0
+        folderStoryIndex:
+          description: Zero-based story playback order within its immediate folder. Omitted for music.
+          type: integer
+          minimum: 0
     LibraryTrack:
       type: object
       required: [id, title, durationMs, codec, hasCover, chapters, mediaUrl]
@@ -1835,6 +1920,7 @@ components:
           description: Server-relative GET and HEAD URL for playing this audio.
         title: {type: string}
         artist: {type: string}
+        artistId: {type: string, description: Library ID of the displayed music artist, when credited.}
         discNumber: {type: integer, minimum: 1}
         trackNumber: {type: integer, minimum: 1}
         durationMs: {$ref: "#/components/schemas/LibraryDuration"}

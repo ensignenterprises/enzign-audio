@@ -37,6 +37,7 @@ internal fun NowPlayingBar(
     player: PlaybackEngine,
     api: ProgressApi,
     timer: SleepControl,
+    open: (String, String) -> Unit,
 ) {
     val progress by player.progress.collectAsState()
     var expanded by rememberSaveable(player) { mutableStateOf(false) }
@@ -91,7 +92,10 @@ internal fun NowPlayingBar(
     }
 
     if (expanded) {
-        FullPlayer(player, progress, cues, timer, api, onDismiss = { expanded = false })
+        FullPlayer(player, progress, cues, timer, api, onOpen = { key, label ->
+            expanded = false
+            open(key, label)
+        }, onDismiss = { expanded = false })
     }
 }
 

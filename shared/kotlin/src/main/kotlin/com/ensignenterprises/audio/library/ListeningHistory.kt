@@ -9,6 +9,8 @@ import com.ensignenterprises.audio.progress.devicePosition
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonWriter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import okio.Buffer
 import java.io.IOException
 
@@ -37,7 +39,16 @@ internal class ListeningHistory(
     }
 
     /** Where this phone last was in a book, if anywhere. */
-    fun position(entry: ShelfEntry): BookPosition? = preferences.devicePosition(entry.id)
+    fun position(bookId: String): BookPosition? = preferences.devicePosition(bookId)
+
+    fun positions(bookIds: List<String>): Map<String, BookPosition> =
+        preferences.read {
+            buildMap {
+                for (id in bookIds) devicePosition(id)?.let { put(id, it) }
+            }
+        }
+
+    fun observePositions(bookIds: List<String>) = preferences.changes.map { positions(bookIds) }.distinctUntilChanged()
 
     private fun save(
         name: String,

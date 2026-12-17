@@ -112,7 +112,7 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
     /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
     func getLibraryCover(_ input: Operations.GetLibraryCover.Input) async throws -> Operations.GetLibraryCover.Output
-    /// List playable music tracks with their folder names in stable track ID order
+    /// List indexed audio with folder names in stable track ID order
     ///
     /// - Remark: HTTP `GET /library/music`.
     /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
@@ -132,6 +132,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/artists`.
     /// - Remark: Generated from `#/paths//library/artists/get(listLibraryArtists)`.
     func listLibraryArtists(_ input: Operations.ListLibraryArtists.Input) async throws -> Operations.ListLibraryArtists.Output
+    /// List tracks credited to a music artist on the track or album
+    ///
+    /// - Remark: HTTP `GET /library/artists/{artistId}/tracks`.
+    /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)`.
+    func listLibraryArtistTracks(_ input: Operations.ListLibraryArtistTracks.Input) async throws -> Operations.ListLibraryArtistTracks.Output
     /// List audiobooks and stories in title order
     ///
     /// - Remark: HTTP `GET /library/books`.
@@ -142,6 +147,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/books/{bookId}`.
     /// - Remark: Generated from `#/paths//library/books/{bookId}/get(getLibraryBook)`.
     func getLibraryBook(_ input: Operations.GetLibraryBook.Input) async throws -> Operations.GetLibraryBook.Output
+    /// Get the stories directly in a folder, in playback order
+    ///
+    /// - Remark: HTTP `GET /library/story-folders/{rootId}`.
+    /// - Remark: Generated from `#/paths//library/story-folders/{rootId}/get(getLibraryStoryFolder)`.
+    func getLibraryStoryFolder(_ input: Operations.GetLibraryStoryFolder.Input) async throws -> Operations.GetLibraryStoryFolder.Output
     /// Search tracks and book parts by title, artist or collection
     ///
     /// Every word is matched as a case-insensitive prefix. Results are sorted by relevance, then title.
@@ -604,7 +614,7 @@ extension APIProtocol {
             headers: headers
         ))
     }
-    /// List playable music tracks with their folder names in stable track ID order
+    /// List indexed audio with folder names in stable track ID order
     ///
     /// - Remark: HTTP `GET /library/music`.
     /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)`.
@@ -656,6 +666,21 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// List tracks credited to a music artist on the track or album
+    ///
+    /// - Remark: HTTP `GET /library/artists/{artistId}/tracks`.
+    /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)`.
+    public func listLibraryArtistTracks(
+        path: Operations.ListLibraryArtistTracks.Input.Path,
+        query: Operations.ListLibraryArtistTracks.Input.Query = .init(),
+        headers: Operations.ListLibraryArtistTracks.Input.Headers = .init()
+    ) async throws -> Operations.ListLibraryArtistTracks.Output {
+        try await listLibraryArtistTracks(Operations.ListLibraryArtistTracks.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
     /// List audiobooks and stories in title order
     ///
     /// - Remark: HTTP `GET /library/books`.
@@ -679,6 +704,21 @@ extension APIProtocol {
     ) async throws -> Operations.GetLibraryBook.Output {
         try await getLibraryBook(Operations.GetLibraryBook.Input(
             path: path,
+            headers: headers
+        ))
+    }
+    /// Get the stories directly in a folder, in playback order
+    ///
+    /// - Remark: HTTP `GET /library/story-folders/{rootId}`.
+    /// - Remark: Generated from `#/paths//library/story-folders/{rootId}/get(getLibraryStoryFolder)`.
+    public func getLibraryStoryFolder(
+        path: Operations.GetLibraryStoryFolder.Input.Path,
+        query: Operations.GetLibraryStoryFolder.Input.Query,
+        headers: Operations.GetLibraryStoryFolder.Input.Headers = .init()
+    ) async throws -> Operations.GetLibraryStoryFolder.Output {
+        try await getLibraryStoryFolder(Operations.GetLibraryStoryFolder.Input(
+            path: path,
+            query: query,
             headers: headers
         ))
     }

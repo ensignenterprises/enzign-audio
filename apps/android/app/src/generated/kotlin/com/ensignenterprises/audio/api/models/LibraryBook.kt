@@ -23,6 +23,7 @@
 
 package com.ensignenterprises.audio.api.models
 
+import com.ensignenterprises.audio.api.models.LibraryStoryFolder
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -38,6 +39,7 @@ import com.squareup.moshi.JsonClass
  * @param narrator Narrator named in the spoken audio tags.
  * @param series
  * @param seriesIndex Numeric series position including fractional entries.
+ * @param folder
  */
 
 
@@ -75,7 +77,10 @@ data class LibraryBook (
 
     /* Numeric series position including fractional entries. */
     @Json(name = "seriesIndex")
-    val seriesIndex: kotlin.Double? = null
+    val seriesIndex: kotlin.Double? = null,
+
+    @Json(name = "folder")
+    val folder: LibraryStoryFolder? = null
 
 ) {
 

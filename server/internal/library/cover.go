@@ -27,6 +27,11 @@ type coverSource struct {
 	embedded bool
 }
 
+func (s store) coverSource(ctx context.Context, kind apigen.GetLibraryCoverParamsKind, id string) (coverSource, error) {
+	track, embedded, err := s.browse().CoverSource(ctx, kind, id)
+	return coverSource{id: track, embedded: embedded}, err
+}
+
 type coverService struct {
 	catalog *Service
 	ffmpeg  string

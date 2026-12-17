@@ -10,10 +10,12 @@ private const val GAIN = "com.ensignenterprises.audio.gainDb"
 internal fun musicExtras(
     albumId: String?,
     gain: Double?,
+    artistId: String? = null,
 ): Bundle? {
-    if (albumId == null && gain == null) return null
+    if (albumId == null && gain == null && artistId == null) return null
     return Bundle().apply {
         if (albumId != null) putString(ALBUM_ID, albumId)
+        if (artistId != null) putString(ARTIST_ID, artistId)
         if (gain != null && gain.isFinite()) putDouble(GAIN, gain)
     }
 }

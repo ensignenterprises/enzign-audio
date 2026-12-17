@@ -1,10 +1,14 @@
 package com.ensignenterprises.audio.platform
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.flow.Flow
 
 /** Small, private settings and listening records. An update commits all of its keys together. */
 internal interface ShelfPreferences {
     val keys: Set<String>
+
+    /** Emits when collection starts and after updates from any writer to this store. */
+    val changes: Flow<Unit>
 
     fun <T> read(block: ShelfPreferences.() -> T): T = block()
 

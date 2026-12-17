@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.library
 
 import com.ensignenterprises.audio.api.models.LibraryAlbum
 import com.ensignenterprises.audio.api.models.LibraryBook
+import com.ensignenterprises.audio.api.models.LibraryStoryFolder
 
 internal data class ShelfEntry(
     val id: String,
@@ -12,8 +13,16 @@ internal data class ShelfEntry(
     val narrator: String? = null,
     val series: String? = null,
     val seriesIndex: Double? = null,
+    val folder: LibraryStoryFolder? = null,
+    val folderCard: Boolean = false,
 ) {
-    val key get() = if (book) "book/$id" else "album/$id"
+    val key
+        get() =
+            when {
+                folderCard -> "story-folder/$id"
+                book -> "book/$id"
+                else -> "album/$id"
+            }
 }
 
 internal fun LibraryAlbum.entry() = ShelfEntry(id, title, artist, false, trackCount)
@@ -28,6 +37,25 @@ internal fun LibraryBook.entry() =
         narrator = narrator,
         series = series,
         seriesIndex = seriesIndex,
+        folder = folder,
     )
 
 internal fun List<ShelfEntry>.promote(entry: ShelfEntry) = listOf(entry) + filterNot { it.key == entry.key }
+
+internal fun List<ShelfEntry>.storyCards(): List<ShelfEntry> =
+    map { entry ->
+        val folder = entry.folder ?: return@map entry
+        ShelfEntry(
+            id = "${folder.rootId}/${folder.path}",
+            title = folder.name,
+            artist = null,
+            book = true,
+            folderCard = true,
+        )
+    }.distinctBy(ShelfEntry::key)
+
+internal fun LibraryBook.continueEntry(): ShelfEntry {
+    val entry = entry()
+    val folder = folder ?: return entry
+    return entry.copy(artist = listOfNotNull(folder.name, entry.artist).distinct().joinToString(" · "))
+}

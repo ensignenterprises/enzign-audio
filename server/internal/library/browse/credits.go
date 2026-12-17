@@ -1,4 +1,4 @@
-package library
+package browse
 
 import (
 	"encoding/json"
@@ -50,4 +50,12 @@ func spokenCredits(book *apigen.LibraryBook, raw string) {
 	if index, err := strconv.ParseFloat(value, 64); err == nil && index >= 0 && !math.IsInf(index, 0) {
 		book.SeriesIndex = &index
 	}
+}
+
+func optional[T comparable](value T) *T {
+	var zero T
+	if value == zero {
+		return nil
+	}
+	return &value
 }

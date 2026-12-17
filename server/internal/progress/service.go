@@ -146,10 +146,10 @@ func (s *Service) Delete(ctx context.Context, profileID string, kind Kind, itemI
 
 // List returns positions, most recently updated first. With unfinished,
 // only visible, unfinished positions are listed.
-func (s *Service) List(ctx context.Context, profileID string, unfinished bool, limit int) ([]Progress, Items, error) {
-	list, err := s.store.list(ctx, profileID, unfinished, limit)
-	if err != nil {
-		return nil, Items{}, err
+func (s *Service) List(ctx context.Context, profileID string, unfinished bool, limit int, bookIDs []string) ([]Progress, Items, error) {
+	list, err := s.store.list(ctx, profileID, unfinished, limit, bookIDs)
+	if err != nil || bookIDs != nil {
+		return list, Items{}, err
 	}
 	var books, tracks []string
 	for _, p := range list {

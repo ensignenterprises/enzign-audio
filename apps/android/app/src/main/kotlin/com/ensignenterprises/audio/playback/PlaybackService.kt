@@ -108,7 +108,7 @@ class PlaybackService : MediaSessionService() {
         val preferences = paired?.let { AndroidPreferences(getSharedPreferences("shelf-" + it.libraryKey, 0)) }
         val upload = paired?.let { ProgressUploader(it.progress, requireNotNull(preferences)) }
         uploader = upload
-        positions = preferences?.let(::BookPositions)
+        positions = preferences?.let { BookPositions(it, engine) }
         positions?.let(engine::addListener)
         engine.addListener(LibraryClaim(audible))
         engine.addListener(TrackLevel(engine))

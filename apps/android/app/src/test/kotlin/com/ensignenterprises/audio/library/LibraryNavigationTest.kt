@@ -15,6 +15,7 @@ class LibraryNavigationTest {
             mutableStateOf(""),
             mutableStateOf(null),
             mutableStateOf(""),
+            mutableStateOf(emptyList()),
         )
 
     @Test
@@ -50,6 +51,20 @@ class LibraryNavigationTest {
         assertEquals(true, nav.showBack)
         nav.back()
         assertEquals(Destination.MORE, nav.page)
+    }
+
+    @Test
+    fun playerDetailsAndStoryFoldersReturnToTheirSource() {
+        nav.navigate(Destination.STORIES)
+        nav.open("author-for/1", "Elin Ward")
+        nav.open(book)
+        nav.back()
+        assertEquals("author-for/1", nav.selected)
+        assertEquals("Elin Ward", nav.title)
+        nav.back()
+        nav.navigate(Destination.STORY_FOLDERS)
+        nav.back()
+        assertEquals(Destination.STORIES, nav.page)
     }
 
     @Test

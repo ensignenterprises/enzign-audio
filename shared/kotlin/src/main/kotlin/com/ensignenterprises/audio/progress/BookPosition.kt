@@ -36,11 +36,8 @@ private fun ShelfPreferences.savedPosition(book: String): BookPosition? {
     )
 }
 
-/**
- * Picks where to resume a book: the newer of this phone's and the server's
- * position, or nowhere if the newer one finished the book.
- */
-internal fun newerPosition(
+/** The newest recorded position, including completed books. */
+internal fun latestPosition(
     local: BookPosition?,
     server: Progress?,
 ): BookPosition? {
@@ -55,15 +52,17 @@ internal fun newerPosition(
                 it.finishedAt != null,
             )
         }
-    val newer =
-        when {
-            remote == null -> local
-            local == null -> remote
-            local.updatedAtMs > remote.updatedAtMs -> local
-            else -> remote
-        }
-    return newer?.takeUnless { it.finished }
+    return when {
+        remote == null -> local
+        local != null && local.updatedAtMs > remote.updatedAtMs -> local
+        else -> remote
+    }
 }
+
+internal fun newerPosition(
+    local: BookPosition?,
+    server: Progress?,
+): BookPosition? = latestPosition(local, server)?.takeUnless { it.finished }
 
 internal const val PART_PREFIX = "part/book/"
 internal const val POSITION_PREFIX = "position/book/"

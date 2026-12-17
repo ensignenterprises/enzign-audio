@@ -202,7 +202,7 @@ func TestScanCommitsAndPublishesProgressBeforeRootFinishes(t *testing.T) {
 	if progress.State != apigen.Running || progress.Added != scanBatchSize {
 		t.Fatalf("progress before last batch = %+v", progress)
 	}
-	albums, err := svc.store.albums(t.Context(), page{limit: 10})
+	albums, err := svc.store.browse().Albums(t.Context(), 10, 0)
 	if err != nil || len(albums) != 1 || albums[0].TrackCount != scanBatchSize {
 		t.Fatalf("catalog during scan = %+v, %v", albums, err)
 	}
@@ -228,7 +228,7 @@ func libraryHit(t *testing.T, svc *Service, input string) apigen.LibrarySearchHi
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := svc.store.search(t.Context(), query, page{limit: 10})
+	got, err := svc.store.browse().Search(t.Context(), query, 10, 0)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("search %q = %+v, %v", input, got, err)
 	}
@@ -278,7 +278,7 @@ func TestNonRegularReplacementPrunesTrack(t *testing.T) {
 			if scan.State != apigen.Completed || scan.Removed != 1 || scan.Discovered == nil || *scan.Discovered != 1 || len(scan.SuspectRoots) != 0 {
 				t.Fatalf("replacement scan = %+v", scan)
 			}
-			albums, err := svc.store.albums(t.Context(), page{limit: 10})
+			albums, err := svc.store.browse().Albums(t.Context(), 10, 0)
 			if err != nil || len(albums) != 1 || albums[0].TrackCount != 1 {
 				t.Fatalf("albums after pruning = %+v, %v", albums, err)
 			}

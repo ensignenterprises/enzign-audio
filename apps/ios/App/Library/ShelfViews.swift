@@ -58,12 +58,13 @@ struct ShelfRow: View {
 /** A paginated list of a shelf, loading more as the end comes into view. */
 struct ShelfList: View {
     let shelf: Shelf
+    var grouped = false
     var header: AnyView?
 
     var body: some View {
         List {
             if let header { header.listRowBackground(Theme.background).listRowInsets(EdgeInsets()) }
-            ForEach(shelf.entries) { ShelfRow(entry: $0) }
+            ForEach(grouped ? storyCards(shelf.entries) : shelf.entries) { ShelfRow(entry: $0) }
             ShelfFooter(shelf: shelf)
         }
         .listStyle(.plain)
@@ -83,7 +84,7 @@ struct ShelfFooter: View {
             } else if shelf.next != nil {
                 ProgressView()
                     .frame(maxWidth: .infinity)
-                    .task { await shelf.loadMore() }
+                    .task(id: shelf.next) { await shelf.loadMore() }
             } else if shelf.entries.isEmpty {
                 Text("Nothing here yet.").foregroundStyle(Theme.muted).frame(maxWidth: .infinity).padding()
             }

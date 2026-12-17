@@ -24,6 +24,7 @@ struct MoreView: View {
 
             Section {
                 NavigationLink(value: LibraryRoute.artists) { Label("Artists", systemImage: "music.mic") }
+                NavigationLink(value: LibraryRoute.audioFolders(false)) { Label("Tracks and folders", systemImage: "folder") }
                 NavigationLink(value: LibraryRoute.search("")) { Label("Search", systemImage: "magnifyingglass") }
                 NavigationLink(value: LibraryRoute.favorites) { Label("Favorites", systemImage: "heart") }
                 NavigationLink(value: LibraryRoute.playlists) { Label("Playlists", systemImage: "music.note.list") }
@@ -64,7 +65,7 @@ struct MoreView: View {
     }
 }
 
-/** Every artist, opening a search for their name. */
+/** Every artist, opening their credited tracks. */
 struct ArtistsView: View {
     @Environment(LibrarySession.self) private var session
 
@@ -73,7 +74,7 @@ struct ArtistsView: View {
             let page = try await session.client.listLibraryArtists(query: .init(limit: 50, offset: offset)).ok.body.json
             return Page(items: page.items, next: page.nextOffset)
         } row: { artist in
-            NavigationLink(value: LibraryRoute.search(artist.name)) { Text(artist.name) }
+            NavigationLink(value: LibraryRoute.artist(artist.id, artist.name)) { Text(artist.name) }
         }
         .navigationTitle("Artists")
     }
@@ -137,7 +138,7 @@ struct PagedList<Item: Sendable, Row: View>: View {
                 if failed {
                     RetryRow(message: "Couldn’t load the library.") { Task { await load() } }
                 } else if next != nil {
-                    ProgressView().frame(maxWidth: .infinity).task { await load() }
+                    ProgressView().frame(maxWidth: .infinity).task(id: next) { await load() }
                 } else if items.isEmpty {
                     Text("No results").foregroundStyle(Theme.muted)
                 }

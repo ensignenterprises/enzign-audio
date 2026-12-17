@@ -8,6 +8,12 @@ enum LibraryRoute: Hashable {
     case stories
     case recents
     case artists
+    case artist(String, String)
+    case collection(ShelfEntry)
+    case storyGroups(StoryCredit)
+    case storyGroup(StoryCredit, String, String)
+    case storyAuthor(String, String)
+    case audioFolders(Bool)
     case favorites
     case playlists
     case playlist(String, String)
@@ -18,10 +24,17 @@ enum LibraryRoute: Hashable {
     case appleMusic
 }
 
+private enum LibraryTab: Hashable {
+    case library, albums, stories, recents, more
+}
+
 /** The paired library: five tabs, with the now-playing bar above them. */
 struct LibraryView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PlaybackModel.self) private var playback
+    @State private var selectedTab: LibraryTab = .library
+    @State private var paths: [LibraryTab: NavigationPath] = [:]
+    @State private var playerDestination: LibraryRoute?
 
     var body: some View {
         @Bindable var playback = playback
@@ -29,35 +42,55 @@ struct LibraryView: View {
             if session.setupOpen, session.folders.access.isOwner {
                 LibrarySetupView()
             } else {
-                TabView {
-                    tab("Library", "books.vertical") { HomeView() }
-                    tab("Albums", "square.stack") { AlbumsView() }
-                    tab("Stories", "book") { StoriesView() }
-                    tab("Recents", "clock") { RecentsView() }
-                    tab("More", "ellipsis.circle") { MoreView() }
+                TabView(selection: $selectedTab) {
+                    tab(.library, "Library", "books.vertical") { HomeView() }
+                    tab(.albums, "Albums", "square.stack") { AlbumsView() }
+                    tab(.stories, "Stories", "book") { StoriesView() }
+                    tab(.recents, "Recents", "clock") { RecentsView() }
+                    tab(.more, "More", "ellipsis.circle") { MoreView() }
                 }
             }
         }
         .task { await session.start() }
         .onChange(of: session.folders.changes) { Task { await session.libraryChanged() } }
-        .sheet(isPresented: $playback.showPlayer) { FullPlayerView() }
+        .sheet(isPresented: $playback.showPlayer, onDismiss: openPlayerDestination) {
+            FullPlayerView(open: { route in
+                playerDestination = route
+                playback.showPlayer = false
+            })
+        }
     }
 
-    private func tab<Content: View>(_ title: String, _ image: String, @ViewBuilder content: () -> Content) -> some View {
-        NavigationStack {
+    private func openPlayerDestination() {
+        guard let route = playerDestination else { return }
+        playerDestination = nil
+        paths[selectedTab, default: NavigationPath()].append(route)
+    }
+
+    private func tab<Content: View>(
+        _ tab: LibraryTab, _ title: String, _ image: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        NavigationStack(path: Binding(get: { paths[tab] ?? NavigationPath() }, set: { paths[tab] = $0 })) {
             content()
                 .libraryDestinations()
                 .background(Theme.background)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { NowPlayingBar() }
         .tabItem { Label(title, systemImage: image) }
+        .tag(tab)
     }
 }
 
 extension View {
     /** Where shelves, rows and the More list navigate to. */
     func libraryDestinations() -> some View {
-        navigationDestination(for: ShelfEntry.self) { CollectionDetailView(entry: $0) }
+        navigationDestination(for: ShelfEntry.self) { entry in
+            if entry.folderCard, let folder = entry.folder {
+                StoryFolderDetailView(folder: folder)
+            } else {
+                CollectionDetailView(entry: entry)
+            }
+        }
             .navigationDestination(for: LibraryRoute.self) { route in
                 switch route {
                 case let .search(query): SearchView(initial: query)
@@ -65,6 +98,12 @@ extension View {
                 case .stories: StoriesView()
                 case .recents: RecentsView()
                 case .artists: ArtistsView()
+                case let .artist(id, name): ArtistDetailView(artistId: id, name: name)
+                case let .collection(entry): CollectionDetailView(entry: entry)
+                case let .storyGroups(credit): StoryGroupsView(credit: credit)
+                case let .storyGroup(credit, id, name): StoryGroupView(credit: credit, id: id, name: name)
+                case let .storyAuthor(bookId, name): StoryAuthorView(bookId: bookId, name: name)
+                case let .audioFolders(spoken): AudioFolderView(spoken: spoken)
                 case .favorites: FavoritesView()
                 case .playlists: PlaylistsView()
                 case let .playlist(id, name): PlaylistDetailView(id: id, name: name)
@@ -114,7 +153,7 @@ struct HomeView: View {
                 SectionLink(title: "Albums", route: .albums)
                 shelf(session.albums)
                 SectionLink(title: "Stories", route: .stories)
-                shelf(session.books)
+                shelf(session.books, grouped: true)
                 NavigationLink(value: LibraryRoute.reader) {
                     Label("Reader", systemImage: "text.book.closed")
                         .frame(maxWidth: .infinity, minHeight: 56)
@@ -136,11 +175,11 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func shelf(_ shelf: Shelf) -> some View {
+    private func shelf(_ shelf: Shelf, grouped: Bool = false) -> some View {
         if shelf.entries.isEmpty {
             ShelfFooter(shelf: shelf).padding(.horizontal, 20)
         } else {
-            CoverStrip(entries: shelf.entries)
+            CoverStrip(entries: grouped ? storyCards(shelf.entries) : shelf.entries)
         }
     }
 }
@@ -180,10 +219,17 @@ struct StoriesView: View {
     var body: some View {
         ShelfList(
             shelf: session.books,
+            grouped: true,
             header: AnyView(
-                NavigationLink(value: LibraryRoute.reader) {
-                    Label("Reader", systemImage: "text.book.closed").padding(20)
+                VStack(alignment: .leading, spacing: 16) {
+                    NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }
+                    NavigationLink(value: LibraryRoute.audioFolders(true)) { Label("Story folders", systemImage: "folder") }
+                    ForEach(StoryCredit.allCases, id: \.self) { credit in
+                        NavigationLink(value: LibraryRoute.storyGroups(credit)) { Text(credit.rawValue) }
+                    }
                 }
+                .buttonStyle(.plain)
+                .padding(20)
             )
         )
         .navigationTitle("Stories")
