@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
@@ -53,7 +54,6 @@ internal fun SpokenShelves(
     LoadSpokenGroups(page)
     val groups = remember(group, page.entries) { group.shelves(page.entries) }
     val name = selected
-    val complete = page.complete
     key(group, name) {
         var query by rememberSaveable { mutableStateOf("") }
         LazyColumn {
@@ -71,7 +71,7 @@ internal fun SpokenShelves(
                         { selected = credit },
                     )
                 }
-                if (groups.isEmpty() && complete) {
+                if (groups.isEmpty() && page.complete) {
                     item { Text("No matching tags in this library.", Modifier.padding(20.dp)) }
                 }
             } else {
@@ -80,12 +80,10 @@ internal fun SpokenShelves(
                     Text(name, Modifier.padding(20.dp), style = MaterialTheme.typography.headlineSmall)
                     DetailSearch(query, { query = it }, "Search stories")
                 }
-                if (groups[name].isNullOrEmpty() && complete) {
+                if (groups[name].isNullOrEmpty() && page.complete) {
                     item { Text("No books in this group.", Modifier.padding(20.dp)) }
                 }
-                items(groups[name].orEmpty().filter { it.matchesGroup(query) }.storyCards(), key = { it.key }) { entry ->
-                    GroupStoryRow(entry, open)
-                }
+                storyGroupRows(groups[name].orEmpty(), query, open)
             }
             if (page.loading || page.failed) item { ShelfFooter(page) }
         }
@@ -153,7 +151,7 @@ internal fun StoryAuthorDetail(
             DetailSearch(query, { query = it }, "Search stories")
         }
         LazyColumn {
-            items(stories.filter { it.matchesGroup(query) }.storyCards(), key = { it.key }) { GroupStoryRow(it, open) }
+            storyGroupRows(stories, query, open)
             val shelfUnavailable = page.loading || page.failed
             if (loading || entry == null || shelfUnavailable) {
                 item {
@@ -173,6 +171,14 @@ private fun LoadSpokenGroups(page: ShelfPage) {
     LaunchedEffect(page.loading, page.more, page.failed, page.entries.size) {
         if (page.canFetch) page.fetch()
     }
+}
+
+private fun LazyListScope.storyGroupRows(
+    stories: List<ShelfEntry>,
+    query: String,
+    open: (ShelfEntry) -> Unit,
+) {
+    items(stories.filter { it.matchesGroup(query) }.storyCards(), key = { it.key }) { GroupStoryRow(it, open) }
 }
 
 private fun ShelfEntry.matchesGroup(query: String): Boolean =

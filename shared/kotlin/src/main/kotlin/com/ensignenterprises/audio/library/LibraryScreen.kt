@@ -114,7 +114,8 @@ private fun LibraryDetail(
     when (detail.substringBefore('/')) {
         "artist" -> ArtistDetail(connection, id, player)
         "author-for" -> StoryAuthorDetail(connection, id, books, open)
-        "story-folder" -> StoryFolderDetail(connection, id.substringBefore('/'), id.substringAfter('/'), player, listening)
+        "story-folder" ->
+            StoryFolderDetail(connection, id.substringBefore('/'), id.substringAfter('/'), player, listening)
         else -> CollectionDetail(detail, connection, player, listening)
     }
 }

@@ -18,11 +18,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.apis.ProgressApi
+import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryStoryFolderDetail
 import com.ensignenterprises.audio.api.models.Progress
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import com.ensignenterprises.audio.playback.playStoryFolder
+import com.ensignenterprises.audio.progress.BookPosition
 import com.ensignenterprises.audio.progress.latestPosition
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -67,7 +69,7 @@ internal fun StoryFolderDetail(
             }
         }
     val scope = rememberCoroutineScope()
-    val play = { index: Int ->
+    StoryFolderParts(stories, positions, player != null) { index ->
         if (player != null) {
             val book = stories[index].book
             val latest = latestPosition(listening.history.position(book.id), positionsById[book.id])
@@ -75,12 +77,21 @@ internal fun StoryFolderDetail(
             scope.launch { listening.server.listened(book.entry()) }
         }
     }
+}
+
+@Composable
+private fun StoryFolderParts(
+    stories: List<LibraryBookDetail>,
+    positions: List<BookPosition?>,
+    playbackAvailable: Boolean,
+    play: (Int) -> Unit,
+) {
     LazyColumn {
         nextStoryIndex(positions)?.let { index ->
             item {
                 Button(
                     onClick = { play(index) },
-                    enabled = player != null,
+                    enabled = playbackAvailable,
                     modifier = Modifier.padding(20.dp),
                 ) { Text("Continue: ${stories[index].book.title}") }
             }
@@ -92,7 +103,13 @@ internal fun StoryFolderDetail(
                     false -> "In progress"
                     null -> "Not started"
                 }
-            LibraryRow(story.book.title, story.book.author ?: story.book.artist, status, { play(index) }, enabled = player != null)
+            LibraryRow(
+                story.book.title,
+                story.book.author ?: story.book.artist,
+                status,
+                { play(index) },
+                enabled = playbackAvailable,
+            )
         }
     }
 }

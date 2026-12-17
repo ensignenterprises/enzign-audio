@@ -13,6 +13,7 @@ class StoryFolderProgressTest {
         val latest = BookPosition("latest", "track2", 80, 1000)
         val finished = BookPosition("finished", "track3", 100, 1500, finished = true)
         assertEquals(2, nextStoryIndex(listOf(null, earlier, latest, finished)))
+        assertEquals(0, nextStoryIndex(listOf(latest, null, earlier, finished)))
         assertEquals(2, nextStoryIndex(listOf(null, finished, null)))
         assertEquals(0, nextStoryIndex(listOf(null, finished)))
         assertEquals(0, nextStoryIndex(listOf(finished)))
@@ -31,6 +32,9 @@ class StoryFolderProgressTest {
                 ShelfEntry("part10", "Part 10", null, true, folder = tale),
                 ShelfEntry("unrelated", "Other Part", null, true, folder = anotherRoot),
             )
-        assertEquals(listOf("story-folder/root/Tale", "book/standalone", "story-folder/other/Tale"), entries.storyCards().map { it.key })
+        assertEquals(
+            listOf("story-folder/root/Tale", "book/standalone", "story-folder/other/Tale"),
+            entries.storyCards().map { it.key },
+        )
     }
 }

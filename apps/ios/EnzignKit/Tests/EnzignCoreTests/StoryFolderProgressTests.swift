@@ -8,6 +8,7 @@ final class StoryFolderProgressTests: XCTestCase {
         let later = position("later", time: 2)
         let finished = position("finished", time: 3, finished: true)
         XCTAssertEqual(nextStoryIndex([nil, earlier, later, finished]), 2)
+        XCTAssertEqual(nextStoryIndex([later, nil, earlier, finished]), 0)
         XCTAssertEqual(nextStoryIndex([nil, finished, nil]), 2)
         XCTAssertEqual(nextStoryIndex([nil, finished]), 0)
         XCTAssertEqual(nextStoryIndex([finished]), 0)

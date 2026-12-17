@@ -116,13 +116,21 @@ internal fun PlaybackEngine.playStoryFolder(
     val entries =
         stories.flatMap { detail ->
             val book = detail.book
-            detail.parts.map { it.bookEntry(PairedOrigin, book.id, book.title, book.author ?: book.artist ?: it.artist) }
+            detail.parts.map { part ->
+                part.bookEntry(PairedOrigin, book.id, book.title, book.author ?: book.artist ?: part.artist)
+            }
         }
     val part = story.parts.indexOfFirst { it.id == resume?.partId }
     val index = stories.take(selected).sumOf { it.parts.size } + part.coerceAtLeast(0)
-    val duration = story.parts.getOrNull(part)?.durationMs?.takeIf { it > 0 } ?: Long.MAX_VALUE
-    val position = if (part >= 0 && resume != null) resume.positionMs.coerceIn(0, duration) else 0
-    loadQueue(QueueStart(entries, index, position, repeat = RepeatMode.OFF, speed = resume?.rate?.coerceIn(MIN_RATE, MAX_RATE)))
+    val position =
+        if (part >= 0 && resume != null) {
+            val duration = story.parts[part].durationMs
+            resume.positionMs.coerceIn(0, if (duration > 0) duration else Long.MAX_VALUE)
+        } else {
+            0
+        }
+    val rate = resume?.rate?.coerceIn(MIN_RATE, MAX_RATE)
+    loadQueue(QueueStart(entries, index, position, repeat = RepeatMode.OFF, speed = rate))
 }
 
 private fun LibraryTrack.bookEntry(
