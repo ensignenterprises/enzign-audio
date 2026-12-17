@@ -43,7 +43,7 @@ internal class DesktopPlaybackEngine(
         val polled = native?.poll()
         val positions = if (polled?.ready == true) polled else polled?.copy(position = current.progress.position)
         if (positions?.ended == true) {
-            bookProgress.save(current, finished = current.nextIndex(1, automatic = true) == null)
+            bookProgress.save(current, finished = current.endsBook())
             advance(sleep.atTrackEnd())
         } else if (positions != null) {
             val priorSeeks = current.progress.seeks

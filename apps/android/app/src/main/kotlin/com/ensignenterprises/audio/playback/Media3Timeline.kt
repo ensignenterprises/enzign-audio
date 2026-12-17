@@ -35,6 +35,7 @@ private fun MediaItem.playbackItem(): PlaybackItem {
         artist = mediaMetadata.artist?.toString(),
         collection = mediaMetadata.albumTitle?.toString(),
         albumId = artwork?.getString(ALBUM_ID),
+        artistId = artwork?.getString(ARTIST_ID),
         bookId = artwork?.getString(BOOK_ID),
         chapters = chapters,
         music = mediaMetadata.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC,

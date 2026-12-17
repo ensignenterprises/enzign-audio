@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +78,7 @@ internal fun CollectionDetail(
             val key = id.substringAfter('/')
             if (id.startsWith("book/")) {
                 book = loadLibrary { connection.library.getLibraryBook(key) }
-                remote = loadLibrary { connection.progress.getProgress(ProgressKind.book, key) }
+                book?.let { remote = loadLibrary { connection.progress.getProgress(ProgressKind.book, it.book.id) } }
             } else {
                 album = loadLibrary { connection.library.getLibraryAlbum(key) }
             }
@@ -101,7 +102,9 @@ internal fun CollectionDetail(
                         }
                     }
                 }
-                val resume = { if (entry.book) newerPosition(listening.history.position(entry), remote) else null }
+                val resume = {
+                    book?.let { newerPosition(listening.history.position(entry, it.previousIds.orEmpty()), remote) }
+                }
                 val favorites = listening.favorites
                 TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, play)
             }
@@ -127,6 +130,11 @@ private fun TrackList(
     adding?.let { AddToPlaylistDialog(playlists, it) { adding = null } }
     val kind = if (entry.book) FavoriteKind.book else FavoriteKind.album
     val favorite = favorites.contains(kind, entry.id)
+    var query by rememberSaveable { mutableStateOf("") }
+    val visible =
+        remember(tracks, query) {
+            tracks.withIndex().filter { (_, track) -> track.matchesDetail(query) }
+        }
     val savedPart = resume()?.partId
     val index = tracks.indexOfFirst { it.id == savedPart }
     LazyColumn {
@@ -151,7 +159,9 @@ private fun TrackList(
                 }
             }
         }
-        itemsIndexed(tracks, key = { _, track -> track.id }) { i, track ->
+        item { DetailSearch(query, { query = it }, if (entry.book) "Search parts and chapters" else "Search tracks") }
+        if (visible.isEmpty() && query.isNotBlank()) item { Text("No matching tracks", Modifier.padding(20.dp)) }
+        itemsIndexed(visible, key = { _, entry -> entry.value.id }) { _, (i, track) ->
             LibraryRow(
                 track.title,
                 track.artist,

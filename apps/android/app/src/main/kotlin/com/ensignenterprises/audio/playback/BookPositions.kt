@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.playback
 
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import com.ensignenterprises.audio.platform.ShelfPreferences
 import com.ensignenterprises.audio.progress.BookPosition
@@ -11,6 +12,12 @@ internal const val BOOK_ID = "com.ensignenterprises.audio.bookId"
 internal class BookPositions(
     private val preferences: ShelfPreferences,
 ) : Player.Listener {
+    private var rate = 1f
+
+    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+        rate = playbackParameters.speed
+    }
+
     override fun onEvents(
         player: Player,
         events: Player.Events,
@@ -22,6 +29,28 @@ internal class BookPositions(
             )
         ) {
             save(player)
+        }
+    }
+
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int,
+    ) {
+        if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) return
+        val book = oldPosition.mediaItem?.mediaMetadata?.extras?.getString(BOOK_ID)
+        val nextBook = newPosition.mediaItem?.mediaMetadata?.extras?.getString(BOOK_ID)
+        if (book != null && book != nextBook) {
+            preferences.savePosition(
+                BookPosition(
+                    book,
+                    oldPosition.mediaItem?.mediaId.orEmpty(),
+                    oldPosition.positionMs.coerceAtLeast(0),
+                    System.currentTimeMillis(),
+                    rate,
+                    finished = true,
+                ),
+            )
         }
     }
 

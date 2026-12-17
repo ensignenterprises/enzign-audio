@@ -23,7 +23,7 @@ internal fun QueueEntry.media3Item(): MediaItem {
     if (book == null) {
         metadata
             .setAlbumArtist(albumArtist)
-            .setExtras(musicExtras(item.albumId, track.gainDb))
+            .setExtras(musicExtras(item.albumId, track.gainDb, item.artistId))
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
     } else {
         metadata
@@ -49,6 +49,7 @@ internal fun QueueEntry.media3Item(): MediaItem {
 }
 
 internal const val AAC_FORMAT = "mp4:aac"
+internal const val ARTIST_ID = "com.ensignenterprises.audio.artistId"
 internal const val ALBUM_ID = "com.ensignenterprises.audio.albumId"
 internal const val CHAPTER_STARTS = "com.ensignenterprises.audio.chapterStarts"
 internal const val CHAPTER_TITLES = "com.ensignenterprises.audio.chapterTitles"

@@ -26,6 +26,25 @@ class MusicSelectionTest {
     }
 
     @Test
+    fun storyFolderUsesServerOrderAndKeepsPartsTogether() {
+        fun part(
+            id: String,
+            book: String,
+            index: Int,
+            folder: String,
+        ) = LibrarySong(track.copy(id = id, title = id, bookId = book, collection = "Tale"), "root", listOf(folder), index)
+        val parts =
+            listOf(
+                part("Part 10", "one", 1, "Stories"),
+                part("Other", "two", 0, "Stories2"),
+                part("Part 2", "one", 0, "Stories"),
+            )
+        val inFolder = parts.selectSpoken(listOf("root", "Stories")).map { it.id }
+        assertEquals(listOf("Part 2", "Part 10"), inFolder)
+        assertEquals(listOf("Part 2", "Part 10", "Other"), parts.selectSpoken(emptyList()).map { it.id })
+    }
+
+    @Test
     fun selectionIncludesRootTracksAndFiltersAcrossFields() {
         fun ids(text: String) = songs.selectMusic(emptyList(), text, MusicSort.TITLE).map { it.id }
         assertEquals(listOf("3", "2", "1", "4"), ids(""))

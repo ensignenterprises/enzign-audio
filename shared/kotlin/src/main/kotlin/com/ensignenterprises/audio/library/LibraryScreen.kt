@@ -86,17 +86,35 @@ internal fun LibraryScreen(
             header = { LibraryHeader(nav) },
             player = {
                 if (playback.failed) LibraryMessage(LibraryText.PLAYBACK_UNAVAILABLE, retryPlayback)
-                if (player != null) NowPlayingBar(player, connection.progress, timer)
+                if (player != null) NowPlayingBar(player, connection.progress, timer, nav::open)
             },
         ) {
             if (detail != null) {
-                CollectionDetail(detail, connection, player, listening)
+                LibraryDetail(detail, connection, player, listening, books, nav::open)
             } else {
                 holder.SaveableStateProvider(page.name) {
                     LibraryPage(nav, albums, books, connection, listening, folders, player, streaming, profileMenu)
                 }
             }
         }
+    }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun LibraryDetail(
+    detail: String,
+    connection: DeviceConnection,
+    player: PlaybackEngine?,
+    listening: Listening,
+    books: ShelfPage,
+    open: (ShelfEntry) -> Unit,
+) {
+    val id = detail.substringAfter('/')
+    when (detail.substringBefore('/')) {
+        "artist" -> ArtistDetail(connection, id, player)
+        "author-for" -> StoryAuthorDetail(connection, id, books, open)
+        else -> CollectionDetail(detail, connection, player, listening)
     }
 }
 
@@ -116,7 +134,13 @@ private fun LibraryPage(
     when (nav.page) {
         Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
-        Destination.STORIES -> SpokenShelves(books, nav::open) { nav.navigate(Destination.READER) }
+        Destination.STORIES ->
+            SpokenShelves(
+                books,
+                nav::open,
+                browseFolders = { nav.navigate(Destination.STORY_FOLDERS) },
+                read = { nav.navigate(Destination.READER) },
+            )
         Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
@@ -134,8 +158,9 @@ private fun LibraryPage(
                 handoff = { if (player != null) QueueHandoff(connection.progress, player) },
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
-        Destination.TRACKS -> MusicBrowser(connection, player)
-        Destination.ARTISTS -> Artists(connection, nav::search)
+        Destination.TRACKS, Destination.STORY_FOLDERS ->
+            FolderAudioBrowser(connection, player, spoken = nav.page == Destination.STORY_FOLDERS)
+        Destination.ARTISTS -> Artists(connection) { nav.open("artist/${it.id}", it.name) }
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
         Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC -> Unit
     }

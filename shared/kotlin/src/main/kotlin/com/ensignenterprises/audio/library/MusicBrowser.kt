@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -34,25 +33,27 @@ import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.PairedOrigin
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.playback.PlaybackEngine
+import com.ensignenterprises.audio.playback.playSpokenTracks
 import com.ensignenterprises.audio.playback.playTracks
 import com.ensignenterprises.audio.playback.playbackTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun MusicBrowser(
+internal fun FolderAudioBrowser(
     connection: DeviceConnection,
     player: PlaybackEngine?,
+    spoken: Boolean = false,
 ) {
     var songs by remember(connection) { mutableStateOf<List<LibrarySong>>(emptyList()) }
     var attempt by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     var complete by remember { mutableStateOf(false) }
-    LaunchedEffect(connection, attempt) {
+    LaunchedEffect(connection, spoken, attempt) {
         failed = false
         complete = false
         songs = emptyList()
-        val loaded = loadLibrary { connection.library.musicPages { songs = it } }
+        val loaded = loadLibrary { connection.library.folderPages(spoken) { songs = it } }
         failed = loaded == null
         complete = loaded != null
     }
@@ -60,22 +61,30 @@ internal fun MusicBrowser(
         if (!complete && !failed) LibraryLoading(Modifier.fillMaxWidth())
         if (failed) LibraryMessage(LibraryText.LIBRARY_UNAVAILABLE, { attempt++ })
         if (songs.isNotEmpty() || complete) {
-            MusicList(songs, player != null, complete) { tracks, index, shuffle ->
-                player?.playTracks(tracks, index, PairedOrigin, shuffle)
+            MusicList(songs, player != null, complete, spoken) { tracks, index, shuffle ->
+                if (spoken) {
+                    player?.playSpokenTracks(tracks, index, shuffle)
+                } else {
+                    player?.playTracks(tracks, index, PairedOrigin, shuffle)
+                }
             }
         }
     }
 }
 
-private suspend fun LibraryApi.musicPages(publish: (List<LibrarySong>) -> Unit) {
+private suspend fun LibraryApi.folderPages(
+    spoken: Boolean,
+    publish: (List<LibrarySong>) -> Unit,
+) {
+    val kind = if (spoken) LibraryApi.KindListLibraryMusic.spoken else LibraryApi.KindListLibraryMusic.music
     val songs = linkedMapOf<String, LibrarySong>()
     var after: String? = null
     do {
-        val page = listLibraryMusic(limit = PAGE_SIZE, after = after)
-        page.items.forEach { songs[it.track.id] = it }
+        val page = listLibraryMusic(limit = PAGE_SIZE, after = after, kind = kind)
+        page.items.filter { (it.track.bookId != null) == spoken }.forEach { songs[it.track.id] = it }
         if (after == null || page.nextAfter == null) publish(songs.values.toList())
         val next = page.nextAfter ?: break
-        if (next.isEmpty() || next == after) throw java.io.IOException("Invalid music page")
+        if (next.isEmpty() || next == after) throw java.io.IOException("Invalid folder page")
         after = next
     } while (true)
 }
@@ -85,6 +94,7 @@ internal fun MusicList(
     songs: List<LibrarySong>,
     enabled: Boolean,
     complete: Boolean,
+    spoken: Boolean = false,
     start: (List<LibraryTrack>, Int, Boolean) -> Unit,
 ) {
     var folder by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -93,15 +103,18 @@ internal fun MusicList(
     var browse by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf(false) }
     val roots = remember(songs) { songs.subfolders(emptyList()) }
-    val label = folderLabel(roots, folder)
+    val label = folderLabel(roots, folder, spoken)
     var tracks by remember { mutableStateOf(emptyList<LibraryTrack>()) }
     var ready by remember(songs, folder, filter, sort) { mutableStateOf(false) }
     LaunchedEffect(songs, folder, filter, sort) {
-        if (complete && folder.isNotEmpty() && folder.first() !in roots) {
+        if (songs.lostFolder(folder, complete)) {
             folder = emptyList()
             return@LaunchedEffect
         }
-        tracks = withContext(Dispatchers.Default) { songs.selectMusic(folder, filter, sort) }
+        tracks =
+            withContext(Dispatchers.Default) {
+                if (spoken) songs.selectSpoken(folder) else songs.selectMusic(folder, filter, sort)
+            }
         ready = true
     }
     val play: (Int, Boolean) -> Unit = { index, shuffle ->
@@ -112,45 +125,91 @@ internal fun MusicList(
             invalid = true
         }
     }
-    OutlinedTextField(
-        value = filter,
-        onValueChange = { filter = it },
-        singleLine = true,
-        label = { Text("Title, artist, album or codec") },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    FolderSearch(filter, spoken) { filter = it }
+    val canPlay = ready && enabled
+    FolderToolbar(
+        browse = { browse = true }.takeIf { complete },
+        play =
+            if (complete && canPlay && tracks.isNotEmpty()) {
+                { shuffle -> play(if (shuffle && !spoken) tracks.indices.random() else 0, shuffle) }
+            } else {
+                null
+            },
+        sortMenu = { if (!spoken) SortMenu(sort) { sort = it } },
     )
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton(onClick = { browse = true }, enabled = complete) { Text("Folders") }
-        SortMenu(sort) { sort = it }
-        TextButton(
-            onClick = { play(tracks.indices.random(), true) },
-            enabled = complete && ready && tracks.isNotEmpty() && enabled,
-        ) {
-            Text("Shuffle")
-        }
-    }
     if (browse) {
-        FolderPicker(songs, roots, folder, { browse = false }) {
+        FolderPicker(songs, folder, spoken, { browse = false }) {
             folder = it
             browse = false
         }
     }
     if (invalid) Text(LibraryText.INVALID_MEDIA)
-    val count = if (tracks.size == 1) "1 track" else "${tracks.size} tracks"
-    Text("$label · $count", Modifier.padding(horizontal = 20.dp))
     key(folder, filter, sort) {
-        SongRows(tracks, enabled && ready) { play(it, false) }
+        val playbackReady = canPlay && (!spoken || complete)
+        FolderResults(tracks, filter, spoken, label, { index: Int -> play(index, false) }.takeIf { playbackReady })
+    }
+}
+
+private fun List<LibrarySong>.lostFolder(
+    folder: List<String>,
+    complete: Boolean,
+): Boolean = complete && folder.isNotEmpty() && none { it.inFolder(folder) }
+
+@Composable
+private fun FolderSearch(
+    filter: String,
+    spoken: Boolean,
+    edit: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = filter,
+        onValueChange = edit,
+        singleLine = true,
+        label = { Text(if (spoken) "Title, author or story" else "Title, artist, album or codec") },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    )
+}
+
+@Composable
+private fun FolderToolbar(
+    browse: (() -> Unit)?,
+    play: ((Boolean) -> Unit)?,
+    sortMenu: @Composable () -> Unit,
+) {
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        TextButton(onClick = { browse?.invoke() }, enabled = browse != null) { Text("Folders") }
+        sortMenu()
+        TextButton(onClick = { play?.invoke(false) }, enabled = play != null) { Text("Play folder") }
+        TextButton(onClick = { play?.invoke(true) }, enabled = play != null) { Text("Shuffle") }
     }
 }
 
 @Composable
-private fun SongRows(
+private fun FolderResults(
     tracks: List<LibraryTrack>,
+    filter: String,
+    spoken: Boolean,
+    label: String,
+    play: ((Int) -> Unit)?,
+) {
+    val rows =
+        remember(tracks, filter, spoken) {
+            tracks.withIndex().filter { !spoken || it.value.matchesDetail(filter) }
+        }
+    val unit = if (spoken) "part" else "track"
+    val count = if (rows.size == 1) "1 $unit" else "${rows.size} ${unit}s"
+    Text("$label · $count", Modifier.padding(horizontal = 20.dp))
+    SongRows(rows, play != null) { play?.invoke(it) }
+}
+
+@Composable
+private fun SongRows(
+    tracks: List<IndexedValue<LibraryTrack>>,
     enabled: Boolean,
     play: (Int) -> Unit,
 ) {
     LazyColumn {
-        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+        items(tracks, key = { it.value.id }) { (index, track) ->
             LibraryRow(
                 track.title,
                 listOfNotNull(track.artist, track.collection).joinToString(" · "),
@@ -165,13 +224,15 @@ private fun SongRows(
 private fun folderLabel(
     roots: List<String>,
     path: List<String>,
+    spoken: Boolean,
 ): String {
-    if (path.isEmpty()) return "All music"
+    val kind = if (spoken) "Stories" else "Music"
+    if (path.isEmpty()) return if (spoken) "All stories" else "All music"
     val root =
         when {
             path.first() !in roots -> "Folder unavailable"
-            roots.size == 1 -> "Music"
-            else -> "Music ${roots.indexOf(path.first()) + 1}"
+            roots.size == 1 -> kind
+            else -> "$kind ${roots.indexOf(path.first()) + 1}"
         }
     return (listOf(root) + path.drop(1)).joinToString(" / ")
 }
@@ -179,29 +240,32 @@ private fun folderLabel(
 @Composable
 private fun FolderPicker(
     songs: List<LibrarySong>,
-    roots: List<String>,
     initial: List<String>,
+    spoken: Boolean,
     dismiss: () -> Unit,
     select: (List<String>) -> Unit,
 ) {
     var path by remember { mutableStateOf(initial) }
+    val roots = remember(songs) { songs.subfolders(emptyList()) }
     val children = remember(songs, path) { songs.subfolders(path) }
     val up = { path = path.dropLast(1) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(folderLabel(roots, path)) },
+        title = { Text(folderLabel(roots, path, spoken)) },
         text = {
             BackHandler(path.isNotEmpty(), up)
             LazyColumn {
                 if (path.isNotEmpty()) item { TextButton(onClick = up) { Text("Up one level") } }
                 items(children) { name ->
-                    val label = if (path.isEmpty()) folderLabel(roots, listOf(name)) else name
+                    val label = if (path.isEmpty()) folderLabel(roots, listOf(name), spoken) else name
                     LibraryRow(label, null, "›", { path = path + name })
                 }
                 if (children.isEmpty()) item { Text("No subfolders") }
             }
         },
-        confirmButton = { TextButton(onClick = { select(path) }) { Text("Show tracks") } },
+        confirmButton = {
+            TextButton(onClick = { select(path) }) { Text(if (spoken) "Show parts" else "Show tracks") }
+        },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
     )
 }

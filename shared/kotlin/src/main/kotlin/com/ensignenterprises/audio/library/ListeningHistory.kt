@@ -37,7 +37,10 @@ internal class ListeningHistory(
     }
 
     /** Where this phone last was in a book, if anywhere. */
-    fun position(entry: ShelfEntry): BookPosition? = preferences.devicePosition(entry.id)
+    fun position(
+        entry: ShelfEntry,
+        previousIds: List<String>,
+    ): BookPosition? = (listOf(entry.id) + previousIds).mapNotNull(preferences::devicePosition).maxByOrNull { it.updatedAtMs }
 
     private fun save(
         name: String,

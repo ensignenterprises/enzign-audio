@@ -58,7 +58,11 @@ internal fun PlaybackEngine.playTracks(
 }
 
 private fun LibraryTrack.musicEntry(server: PairedOrigin): QueueEntry =
-    QueueEntry(this, PlaybackItem(id, title, artist, collection, albumId), server.mediaUrl(mediaUrl))
+    QueueEntry(
+        this,
+        PlaybackItem(id, title, artist, collection, albumId, artistId = artistId),
+        server.mediaUrl(mediaUrl),
+    )
 
 internal fun PlaybackEngine.enqueueMusic(
     track: LibraryTrack,
@@ -77,8 +81,28 @@ internal fun PlaybackEngine.playBook(
 ) {
     require(index in detail.parts.indices)
     val book = detail.book
-    val entries = detail.parts.map { it.bookEntry(server, book.id, book.title, it.artist ?: book.artist) }
+    val entries = detail.parts.map { it.bookEntry(server, book.id, book.title, book.author ?: book.artist ?: it.artist) }
     loadQueue(QueueStart(entries, index, positionMs.coerceAtLeast(0), repeat = RepeatMode.OFF))
+}
+
+internal fun PlaybackEngine.playSpokenTracks(
+    tracks: List<LibraryTrack>,
+    index: Int,
+    shuffle: Boolean,
+) {
+    require(index in tracks.indices)
+    val ordered =
+        if (shuffle) {
+            tracks
+                .groupBy { it.bookId }
+                .values
+                .shuffled()
+                .flatten()
+        } else {
+            tracks
+        }
+    val entries = ordered.map { it.bookEntry(PairedOrigin, requireNotNull(it.bookId), it.collection, it.artist) }
+    loadQueue(QueueStart(entries, if (shuffle) 0 else index, positionMs = 0, repeat = RepeatMode.OFF))
 }
 
 private fun LibraryTrack.bookEntry(
@@ -118,7 +142,7 @@ internal fun PlaybackEngine.snapshotQueue(): QueueSnapshot {
         positionMs = state.positionMs,
         playbackRate = state.speed,
         repeatMode = mode,
-        bookId = state.item?.bookId,
+        bookId = state.item?.bookId?.takeIf { book -> state.timeline.items.all { it.bookId == book } },
     )
 }
 
@@ -129,11 +153,12 @@ internal fun PlaybackEngine.resumeQueue(queue: PlaybackQueue) {
     val book = q.bookId
     val entries =
         queue.tracks.map { track ->
-            if (book == null) {
+            require(book == null || track.bookId == book)
+            val trackBook = track.bookId
+            if (trackBook == null) {
                 track.musicEntry(PairedOrigin)
             } else {
-                require(track.bookId == book)
-                track.bookEntry(PairedOrigin, book, track.collection, track.artist)
+                track.bookEntry(PairedOrigin, trackBook, track.collection, track.artist)
             }
         }
     val repeat =

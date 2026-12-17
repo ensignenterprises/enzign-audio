@@ -26,12 +26,12 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun Artists(
     connection: DeviceConnection,
-    search: (String) -> Unit,
+    open: (LibraryArtist) -> Unit,
 ) {
     PagedResults<LibraryArtist>(fetch = { offset ->
         connection.library.listLibraryArtists(offset = offset).let { it.items to it.nextOffset }
     }) { artist ->
-        LibraryRow(artist.name, null, "›", { search(artist.name) })
+        LibraryRow(artist.name, null, "›", { open(artist) })
     }
 }
 
@@ -67,11 +67,11 @@ internal fun Search(
     }
 }
 
-private const val MAX_QUERY = 200
-private const val SEARCH_DELAY = 300L
+internal const val MAX_QUERY = 200
+internal const val SEARCH_DELAY = 300L
 
 @Composable
-private fun <T> PagedResults(
+internal fun <T> PagedResults(
     fetch: suspend (Int) -> Pair<kotlin.collections.List<T>, Int?>,
     row: @Composable (T) -> Unit,
 ) {
