@@ -37,6 +37,8 @@ dependencies {
     val platform = if (windows) "windows" else "linux"
     implementation("org.jetbrains.compose.desktop:desktop-jvm-$platform-x64:${libs.versions.compose.desktop.get()}")
     implementation(libs.desktop.material3)
+    implementation(libs.desktop.icons)
+    implementation(libs.zxing)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
     implementation("net.java.dev.jna:jna-platform:5.19.1")
     implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2")

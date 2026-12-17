@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
@@ -43,8 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.R
-import com.ensignenterprises.audio.api.models.Me
-import com.ensignenterprises.audio.profile.PairedProfileRow
 import com.ensignenterprises.audio.progress.ServerListening
 import com.ensignenterprises.audio.theme.AppearanceSetting
 
@@ -261,9 +258,9 @@ internal fun SavedShelf(
 @Suppress("LongParameterList")
 internal fun MoreScreen(
     navigate: (Destination) -> Unit,
-    forget: () -> Unit,
     owner: Boolean,
-    me: Me?,
+    profile: @Composable () -> Unit,
+    household: @Composable () -> Unit,
     streaming: List<Destination> = emptyList(),
     handoff: @Composable () -> Unit = {},
 ) {
@@ -278,7 +275,8 @@ internal fun MoreScreen(
             if (owner) put(Destination.FOLDERS, Icons.Default.Settings)
         }
     LazyColumn {
-        item { PairedProfileRow(me) }
+        item { profile() }
+        item { household() }
         item { handoff() }
         item { AppearanceSetting() }
         sections.forEach { (tab, image) ->
@@ -303,12 +301,6 @@ internal fun MoreScreen(
                     Icon(painterResource(R.drawable.ic_welcome_music), null)
                     Text(page.label)
                 }
-            }
-        }
-        item {
-            TextButton(onClick = forget, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, null)
-                Text(stringResource(R.string.pair_again), Modifier.padding(start = 12.dp))
             }
         }
         item { PrivacyPolicyLink() }

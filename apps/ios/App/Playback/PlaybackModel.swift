@@ -30,6 +30,8 @@ final class PlaybackModel {
     @ObservationIgnored private var loader: MediaLoader?
     @ObservationIgnored private var connection: DeviceConnection?
     @ObservationIgnored private var positions: PositionLog?
+    @ObservationIgnored private var flushTask: Task<Void, Never>?
+    @ObservationIgnored private var flushAgain = false
     @ObservationIgnored private var pendingStartMs: Int64 = 0
     @ObservationIgnored private var lastSaved = Date.distantPast
     /** Set when a book plays to its end, so later saves don't mark it unfinished. */
@@ -61,10 +63,15 @@ final class PlaybackModel {
     func attach(_ connection: DeviceConnection?, positions: PositionLog?) {
         guard connection !== self.connection else { return }
         stop()
+        flushTask?.cancel()
+        flushTask = nil
+        flushAgain = false
+        showPlayer = false
         loader?.close()
         self.connection = connection
         self.positions = positions
         loader = connection.map { MediaLoader(routes: $0.routes) }
+        flushPositions()
     }
 
     var isBook: Bool { queue?.isBook ?? false }
@@ -267,13 +274,23 @@ final class PlaybackModel {
         flushPositions()
     }
 
-    private func flushPositions() {
+    func flushPositions() {
         guard let positions, let client = connection?.client else { return }
-        Task.detached {
+        guard flushTask == nil else {
+            flushAgain = true
+            return
+        }
+        flushTask = Task { [weak self] in
             await positions.flush { position in
                 _ = try await client.saveProgress(
                     path: .init(kind: .book, itemId: position.bookId), body: .json(position.update)
                 )
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.flushTask = nil
+            if self.flushAgain {
+                self.flushAgain = false
+                self.flushPositions()
             }
         }
     }

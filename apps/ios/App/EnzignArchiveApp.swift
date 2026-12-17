@@ -12,7 +12,6 @@ struct EnzignArchiveApp: App {
                 .environment(app.playback)
                 .preferredColorScheme(.dark)
                 .tint(Theme.gold)
-                .onOpenURL { app.open($0) }
         }
     }
 }
@@ -20,6 +19,10 @@ struct EnzignArchiveApp: App {
 /** Shows pairing, approval or the library, depending on the pairing state. */
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var invite: URL?
+    @State private var confirmInvite = false
+    @State private var inviteFailed = false
 
     var body: some View {
         Group {
@@ -27,7 +30,11 @@ struct RootView: View {
             case .restoring:
                 Panel(busy: true) { EmptyView() }
             case let .unpaired(reason):
-                PairingView(lost: reason)
+                if app.pairing.entries.isEmpty {
+                    PairingView(lost: reason)
+                } else {
+                    NavigationStack { ProfilePicker(lost: reason) }
+                }
             case let .awaitingApproval(_, fingerprint):
                 ApprovalView(fingerprint: fingerprint)
             case .connected:
@@ -43,5 +50,29 @@ struct RootView: View {
         .background(Theme.background.ignoresSafeArea())
         .onChange(of: app.pairing.connection.map(ObjectIdentifier.init)) { app.sync() }
         .onAppear { app.sync() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active, app.pairing.identity == nil { app.pairing.refreshIdentity() }
+        }
+        .onOpenURL { url in
+            guard url.scheme == "enzign-audio", url.host == "pair" else { return }
+            if app.pairing.entries.isEmpty {
+                Task { await app.pair(url.absoluteString) }
+            } else {
+                invite = url
+                confirmInvite = true
+            }
+        }
+        .alert("Add profile?", isPresented: $confirmInvite, presenting: invite) { url in
+            Button("Add profile") {
+                invite = nil
+                Task { inviteFailed = !(await app.pair(url.absoluteString)) }
+            }
+            Button("Cancel", role: .cancel) { invite = nil }
+        }
+        .alert("Couldn’t add profile", isPresented: $inviteFailed) {
+            Button("OK") { app.clearPairingError() }
+        } message: {
+            if let error = app.pairingError { Text(error) }
+        }
     }
 }

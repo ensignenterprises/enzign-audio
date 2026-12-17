@@ -19,15 +19,18 @@ import javax.crypto.spec.GCMParameterSpec
 internal class KeystoreCredentialStore(
     context: Context,
 ) : CredentialStore {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "paired-server"))
+    private val directory = context.noBackupFilesDir
+    private val indexFile = AtomicFile(File(directory, "saved-pairings.json"))
 
-    override fun read(): PairingRecord? {
-        val encrypted =
-            try {
-                file.readFully()
-            } catch (_: FileNotFoundException) {
-                return null
-            }
+    private fun recordFile(id: String): AtomicFile =
+        AtomicFile(File(directory, if (id == LEGACY_PAIRING_ID) "paired-server" else "paired-server-$id"))
+
+    override fun readIndex(): PairingIndex? = indexFile.readOrNull()?.decodeToString()?.let(::decodeIndex)
+
+    override fun writeIndex(index: PairingIndex) = indexFile.save(index.encodeIndex().encodeToByteArray())
+
+    override fun read(id: String): PairingRecord? {
+        val encrypted = recordFile(id).readOrNull() ?: return null
         if (encrypted.size <= IV_SIZE) throw IOException("Invalid pairing record")
         val params = GCMParameterSpec(GCM_TAG_BITS, encrypted, 0, IV_SIZE)
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -36,24 +39,39 @@ internal class KeystoreCredentialStore(
         return decodePairingRecord(plaintext.decodeToString())
     }
 
-    override fun write(record: PairingRecord) {
+    override fun write(
+        id: String,
+        record: PairingRecord,
+    ) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
         check(cipher.iv.size == IV_SIZE)
         val encrypted = cipher.iv + cipher.doFinal(record.encode().encodeToByteArray())
-        val output = file.startWrite()
-        var written = false
-        try {
-            output.write(encrypted)
-            written = true
-        } finally {
-            if (written) file.finishWrite(output) else file.failWrite(output)
-        }
-        // AtomicFile reports rename errors through the system log instead of throwing.
-        if (!file.readFully().contentEquals(encrypted)) throw IOException("Could not save pairing")
+        recordFile(id).save(encrypted)
     }
 
-    override fun clear() {
+    private fun AtomicFile.readOrNull(): ByteArray? =
+        try {
+            readFully()
+        } catch (_: FileNotFoundException) {
+            null
+        }
+
+    private fun AtomicFile.save(bytes: ByteArray) {
+        val output = startWrite()
+        var written = false
+        try {
+            output.write(bytes)
+            written = true
+        } finally {
+            if (written) finishWrite(output) else failWrite(output)
+        }
+        // AtomicFile reports rename errors through the system log instead of throwing.
+        if (!readFully().contentEquals(bytes)) throw IOException("Could not save pairing")
+    }
+
+    override fun clear(id: String) {
+        val file = recordFile(id)
         file.delete()
         if (file.baseFile.exists()) throw IOException("Could not clear pairing")
     }

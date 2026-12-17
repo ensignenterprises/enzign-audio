@@ -58,6 +58,8 @@
 	<string>Show and play your Apple Music playlists and albums in Enzign Archive.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing QR code your Enzign Archive server shows.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock saved admin profiles with Face ID.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Enzign Archive plays your library from your server on your home network.</string>
 	<key>UIBackgroundModes</key>

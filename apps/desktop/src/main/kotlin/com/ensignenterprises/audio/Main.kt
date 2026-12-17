@@ -14,14 +14,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.controls.platformControls
+import com.ensignenterprises.audio.household.Household
+import com.ensignenterprises.audio.household.HouseholdScreen
+import com.ensignenterprises.audio.household.householdRequest
+import com.ensignenterprises.audio.api.models.ProfileRole
 import com.ensignenterprises.audio.library.Library
 import com.ensignenterprises.audio.pairing.*
 import com.ensignenterprises.audio.playback.PlaybackQueue
 import com.ensignenterprises.audio.playback.PlayerBar
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.awt.Dimension
-import java.net.URI
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
 
 private val icon by lazy {
@@ -30,7 +36,13 @@ private val icon by lazy {
 
 fun main() = application {
     val scope = rememberCoroutineScope()
-    val pairing = remember { PairingRepository(DesktopCredentials(), scope, HomeOnlyTunnels) }
+    val playback = remember { AtomicReference<PlaybackQueue?>() }
+    val pairing = remember {
+        PairingRepository(
+            DesktopCredentials(), scope, HomeOnlyTunnels,
+            stopPlayback = { connection -> playback.get()?.closeFor(connection) },
+        )
+    }
     val state by pairing.state.collectAsState()
     Window(
         title = "Enzign Audio",
@@ -55,7 +67,7 @@ fun main() = application {
                 when (val session = state) {
                     PairingState.Restoring -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     is PairingState.Unpaired -> PairScreen(pairing, session.reason)
-                    is PairingState.Connected -> key(session.connection) { Home(pairing, session.connection) }
+                    is PairingState.Connected -> key(session.connection) { Home(pairing, session.connection, playback) }
                     // Home pairings are approved at once, and desktop cannot pair over tailcat yet.
                     is PairingState.AwaitingApproval -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
@@ -73,42 +85,75 @@ internal fun Wordmark() {
 }
 
 @Composable
-private fun Home(pairing: PairingRepository, connection: DeviceConnection) {
+private fun Home(
+    pairing: PairingRepository,
+    connection: DeviceConnection,
+    playback: AtomicReference<PlaybackQueue?>,
+) {
     val queue = remember { PlaybackQueue(connection) }
-    DisposableEffect(queue) { onDispose { queue.close() } }
+    DisposableEffect(queue) {
+        playback.set(queue)
+        onDispose {
+            playback.compareAndSet(queue, null)
+            queue.close()
+        }
+    }
     LaunchedEffect(queue) { platformControls(queue) }
-    val scope = rememberCoroutineScope()
-    var confirm by remember { mutableStateOf(false) }
+    val household = remember(connection) { Household(connection.profiles, connection.devices) }
+    val saved by pairing.saved.collectAsState()
+    val snapshot by household.snapshot.collectAsState()
+    val isAdmin = saved.active?.role == ProfileRole.admin
+    var adding by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var managing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(more, managing, adding, isAdmin) {
+        if (more && !managing && !adding) {
+            pairing.refreshActiveProfile()
+            while (isActive && isAdmin) {
+                householdRequest { household.refreshDevices() }
+                delay(5_000)
+            }
+        }
+    }
+    if (adding) {
+        PairScreen(pairing, null, onBack = { adding = false })
+        return
+    }
+    if (managing && isAdmin) {
+        HouseholdScreen(
+            household,
+            onClose = { managing = false },
+            shareInvite = { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(it), null) },
+            shareLabel = "Copy link",
+        )
+        return
+    }
+
     Column {
         Row(Modifier.fillMaxWidth().padding(24.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Wordmark()
             Spacer(Modifier.weight(1f))
-            Text(connection.record.lan?.let { URI(it.address).host }.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { confirm = true }) { Text("Disconnect") }
+            TextButton(onClick = { more = !more }) { Text("More") }
         }
         HorizontalDivider()
-        Library(connection, queue, Modifier.weight(1f))
-        PlayerBar(queue)
-    }
-    if (confirm) {
-        var failed by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Forget this server?") },
-            text = { Text(if (failed) "Couldn’t clear the saved connection. Unlock your keyring and retry."
-                else "Playback will stop. You’ll need a new link to reconnect. Revoke the device on your server to remove access.") },
-            confirmButton = {
-                Button(onClick = { scope.launch {
-                    try {
-                        pairing.forget(connection)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        failed = true
+        Box(Modifier.weight(1f)) {
+            if (more) {
+                Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
+                    DesktopProfilePicker(pairing, onAdd = { adding = true })
+                    if (isAdmin) {
+                        TextButton(onClick = { managing = true }) {
+                            Text("Household")
+                            if (snapshot.pendingCount > 0) {
+                                Badge(Modifier.padding(start = 8.dp)) { Text(snapshot.pendingCount.toString()) }
+                            }
+                        }
                     }
-                } }) { Text("Forget server") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
+                }
+            } else {
+                Library(connection, queue, Modifier.fillMaxSize())
+            }
+        }
+        PlayerBar(queue)
     }
 }

@@ -32,6 +32,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0016](0016-desktop-packages.md) | Native desktop previews for Windows and Linux | Accepted |
 | [0017](0017-streaming-sign-in-in-apps.md) | Sign in to Spotify and Apple Music from the apps | Accepted |
 | [0018](0018-ios-beta-releases.md) | Release iOS betas like Android betas | Accepted |
+| [0019](0019-profiles-on-one-device.md) | Several profiles on one device, and invites from the apps | Accepted |
 
 ## Template
 

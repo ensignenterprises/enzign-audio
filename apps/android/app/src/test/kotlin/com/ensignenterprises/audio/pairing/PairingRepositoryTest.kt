@@ -1,0 +1,241 @@
+package com.ensignenterprises.audio.pairing
+
+import com.ensignenterprises.audio.api.models.Profile
+import com.ensignenterprises.audio.api.models.ProfileRole
+import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.connection.FakeTunnels
+import com.ensignenterprises.audio.connection.NoTunnels
+import com.ensignenterprises.audio.connection.PairingRecord
+import com.ensignenterprises.audio.connection.PendingApproval
+import com.ensignenterprises.audio.connection.RemoteConnection
+import com.ensignenterprises.audio.connection.SyntheticHttpsServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Test
+import retrofit2.HttpException
+import java.time.OffsetDateTime
+import java.util.Base64
+
+class PairingRepositoryTest {
+    @Test
+    fun pairsTwoProfilesOnOneServerAndRevocationKeepsTheOtherRecord() =
+        runBlocking {
+            SyntheticHttpsServer().use { server ->
+                val store = MemoryCredentials()
+                val stopped = mutableListOf<DeviceConnection>()
+                val repository = readyRepository(store, stop = { stopped.add(it) })
+                server.enqueuePairingResponse()
+                repository.pair(server.qr(), "Test desktop")
+                val first = requireNotNull(repository.connection)
+                val firstId = requireNotNull(repository.saved.value.activeId)
+
+                server.enqueue(MockResponse().setResponseCode(400))
+                suspendFailure<HttpException> { repository.pair(server.qr(), "Test desktop") }
+                assertSame(first, repository.connection)
+                assertEquals(emptyList<DeviceConnection>(), stopped)
+
+                val secondCredential = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 21 })
+                server.enqueuePairingResponse(issuedCredential = secondCredential)
+                repository.pair(server.qr(), "Test desktop")
+                val second = requireNotNull(repository.connection)
+                val secondId = requireNotNull(repository.saved.value.activeId)
+                assertEquals(listOf(first), stopped)
+                assertNotEquals(first.libraryKey, second.libraryKey)
+                assertFalse(repository.saved.value.spansServers)
+
+                repository.switchTo(firstId)
+                assertEquals(listOf(first, second), stopped)
+                assertEquals(first.libraryKey, repository.connection?.libraryKey)
+                assertEquals(
+                    server.credential,
+                    repository.connection
+                        ?.record
+                        ?.lan
+                        ?.credential,
+                )
+
+                server.enqueue(MockResponse().setResponseCode(401))
+                suspendFailure<HttpException> { requireNotNull(repository.connection).library.listLibraryAlbums() }
+                await(repository) { it == PairingState.Unpaired(LostConnection.REVOKED) }
+                assertEquals(
+                    listOf(secondId),
+                    repository.saved.value.records
+                        .map(SavedPairing::id),
+                )
+                assertNull(repository.saved.value.activeId)
+                assertNull(store.read(firstId))
+
+                repository.switchTo(secondId)
+                assertEquals(second.libraryKey, repository.connection?.libraryKey)
+                repository.remove(secondId)
+                assertEquals(PairingIndex(), repository.saved.value)
+                assertNull(store.read(secondId))
+            }
+        }
+
+    @Test
+    fun migrationKeepsCredentialsAndTheExistingProgressScope() =
+        runBlocking {
+            SyntheticHttpsServer().use { server ->
+                val record = PairingRecord(lan = server.record)
+                val store = MemoryCredentials().also { it.write(LEGACY_PAIRING_ID, record) }
+                val legacyKey = DeviceConnection(record, NoTunnels) {}.use { it.libraryKey }
+
+                val migrated = readyRepository(store)
+                val id = requireNotNull(migrated.saved.value.activeId)
+                assertEquals(record, store.read(id))
+                assertEquals(legacyKey, migrated.connection?.libraryKey)
+                assertNull(store.read(LEGACY_PAIRING_ID))
+
+                val restored = readyRepository(store)
+                assertEquals(id, restored.saved.value.activeId)
+                assertEquals(legacyKey, restored.connection?.libraryKey)
+            }
+        }
+
+    @Test
+    fun refusesNinthPairingBeforeRedeeming() =
+        runBlocking {
+            SyntheticHttpsServer().use { server ->
+                val store = MemoryCredentials()
+                val repository = readyRepository(store)
+                repeat(MAX_SAVED_PAIRINGS) {
+                    server.enqueuePairingResponse()
+                    repository.pair(server.qr(), "Test phone")
+                }
+                val active = repository.connection
+                suspendFailure<PairingLimitReached> { repository.pair(server.qr(), "Test phone") }
+                assertEquals(MAX_SAVED_PAIRINGS, server.requestCount)
+                assertSame(active, repository.connection)
+            }
+        }
+
+    @Test
+    fun onlyTheActivePendingRecordCanPollOrExpire() =
+        runBlocking {
+            SyntheticHttpsServer().use { server ->
+                FakeTunnels().use { tunnels ->
+                    val store = MemoryCredentials()
+                    val pending =
+                        PairingRecord(
+                            remote = RemoteConnection("tcMAIN", "privkey:fixture"),
+                            pending = PendingApproval("ABCD-EFGH-IJKL-MNOP", 0L),
+                        )
+                    val entry = pending.savedPairing()
+                    val home = PairingRecord(lan = server.record)
+                    val other = home.savedPairing()
+                    store.write(entry.id, pending)
+                    store.write(other.id, home)
+                    store.writeIndex(PairingIndex(listOf(entry, other), other.id))
+                    var clock = 1L
+                    var polls = 0
+                    val polled = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    val repository =
+                        PairingRepository(
+                            store,
+                            this,
+                            tunnels,
+                            approvalPollMillis = 5_000,
+                            now = { clock },
+                            readProfile = {
+                                if (it.record.pending != null) {
+                                    polls++
+                                    polled.complete(Unit)
+                                }
+                                null
+                            },
+                        )
+                    await(repository) { it is PairingState.Connected }
+                    assertEquals(0, polls)
+                    repository.switchTo(entry.id)
+                    withTimeout(5_000) { polled.await() }
+                    repository.switchTo(other.id)
+                    clock += 24 * 60 * 60 * 1000L
+                    assertEquals(pending, store.read(entry.id))
+                    repository.switchTo(entry.id)
+                    assertEquals(1, polls)
+                    assertNull(store.read(entry.id))
+                    assertEquals(other.id, repository.saved.value.activeId)
+                }
+            }
+        }
+
+    @Test
+    fun promotedMemberCannotSwitchThroughStaleCacheWithoutScreenLock() =
+        runBlocking {
+            SyntheticHttpsServer().use { server ->
+                val store = MemoryCredentials()
+                val record = PairingRecord(lan = server.record)
+                val entry = record.savedPairing().copy(role = ProfileRole.member)
+                store.write(entry.id, record)
+                store.writeIndex(PairingIndex(listOf(entry)))
+                val repository =
+                    PairingRepository(store, this, NoTunnels, readProfile = {
+                        val createdAt = OffsetDateTime.parse("2026-01-01T00:00:00Z")
+                        Profile("fixture-profile", "Test Admin", ProfileRole.admin, createdAt)
+                    })
+                await(repository) { it is PairingState.Unpaired }
+                var prompts = 0
+                repository.switchTo(entry.id) {
+                    prompts++
+                    false
+                }
+                assertNull(repository.connection)
+                assertEquals(1, prompts)
+                repository.switchTo(entry.id) {
+                    prompts++
+                    true
+                }
+                assertEquals(entry.id, repository.saved.value.activeId)
+                assertEquals(
+                    ProfileRole.admin,
+                    repository.saved.value.active
+                        ?.role,
+                )
+                assertEquals(2, prompts)
+            }
+        }
+
+    @Test
+    fun unreachableMemberAsksForScreenLockInsteadOfFailing() =
+        runBlocking {
+            SyntheticHttpsServer().use { server ->
+                val store = MemoryCredentials()
+                val record = PairingRecord(lan = server.record)
+                val entry = record.savedPairing().copy(role = ProfileRole.member)
+                store.write(entry.id, record)
+                store.writeIndex(PairingIndex(listOf(entry)))
+                val repository =
+                    PairingRepository(store, this, NoTunnels, readProfile = { throw java.io.IOException("offline") })
+                await(repository) { it is PairingState.Unpaired }
+                var prompts = 0
+                repository.switchTo(entry.id) {
+                    prompts++
+                    true
+                }
+                assertEquals(1, prompts)
+                assertEquals(entry.id, repository.saved.value.activeId)
+            }
+        }
+
+    private suspend fun CoroutineScope.readyRepository(
+        store: MemoryCredentials,
+        stop: suspend (DeviceConnection) -> Unit = {},
+    ): PairingRepository =
+        PairingRepository(store, this, NoTunnels, stopPlayback = stop, readProfile = { null }).also {
+            await(it) { state -> state != PairingState.Restoring }
+        }
+
+    private suspend fun await(
+        repository: PairingRepository,
+        ready: (PairingState) -> Boolean,
+    ) = withTimeout(5_000) { repository.state.first(ready) }
+}

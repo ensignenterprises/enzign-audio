@@ -147,15 +147,16 @@ class HomePairingTest {
                 server.enqueuePairingResponse()
                 repository.pair(server.qr(), "Fixture Phone")
                 val connection = requireNotNull(repository.connection)
+                val id = requireNotNull(repository.saved.value.activeId)
 
                 store.failClear = true
-                actions.forget(connection)
-                withTimeout(5_000) { actions.progress.first { it.forgetFailed } }
+                actions.remove(id)
+                withTimeout(5_000) { actions.progress.first { it.error != null } }
                 assertSame(connection, repository.connection)
                 assertEquals(PairingRecord(lan = server.record), store.record)
 
                 store.failClear = false
-                actions.forget(connection)
+                actions.remove(id)
                 withTimeout(5_000) { repository.state.first { it is PairingState.Unpaired } }
                 assertNull(store.record)
             }
@@ -176,7 +177,7 @@ class HomePairingTest {
         store: MemoryCredentials,
         scope: CoroutineScope,
     ): PairingRepository =
-        PairingRepository(store, scope, NoTunnels).also { repository ->
+        PairingRepository(store, scope, NoTunnels, readProfile = { null }).also { repository ->
             withTimeout(5_000) { repository.state.first { it != PairingState.Restoring } }
         }
 }

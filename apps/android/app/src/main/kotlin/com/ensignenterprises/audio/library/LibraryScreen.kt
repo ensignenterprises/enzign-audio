@@ -13,23 +13,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,22 +42,20 @@ import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.rememberPlaybackController
 import com.ensignenterprises.audio.playlists.PlaylistsScreen
-import com.ensignenterprises.audio.profile.rememberPairedProfile
+import com.ensignenterprises.audio.profile.ProfileMenu
 import com.ensignenterprises.audio.reader.ReaderLibrary
 import com.ensignenterprises.audio.streaming.StreamingPages
 
 @Composable
 internal fun LibraryScreen(
     connection: DeviceConnection,
-    onForget: () -> Unit,
-    forgetFailed: Boolean,
+    profileMenu: ProfileMenu,
     streaming: StreamingPages = StreamingPages(),
 ) {
     val listening = rememberListening(connection)
     var attempt by remember { mutableIntStateOf(0) }
     val playback by rememberPlaybackController(attempt)
     val player = playback.controller
-    var confirm by remember { mutableStateOf(false) }
     val nav = rememberNavigation()
     val holder = rememberSaveableStateHolder()
     val page = nav.page
@@ -78,41 +72,39 @@ internal fun LibraryScreen(
         LibrarySetupScreen(connection.library, folders, setup::finish)
         return
     }
+    if (profileMenu.ShowHousehold()) return
     val fullscreen = fullScreenContent(page, streaming)
     if (fullscreen != null) {
         fullscreen(Modifier.safeDrawingPadding())
-        return
-    }
-    Scaffold(topBar = { LibraryHeader(nav) }, bottomBar = {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            if (playback.failed) LibraryMessage(R.string.playback_unavailable, { attempt++ })
-            if (forgetFailed) Text(stringResource(R.string.pairing_removal_failed), Modifier.padding(16.dp))
-            if (player != null) NowPlayingBar(player, connection.progress)
-            LibraryTabs(page, nav::navigate)
-        }
-    }) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            if (detail != null) {
-                CollectionDetail(detail, connection, player, listening)
-            } else {
-                holder.SaveableStateProvider(page.name) {
-                    LibraryPage(
-                        nav,
-                        albums,
-                        books,
-                        connection,
-                        listening,
-                        folders,
-                        player,
-                        streaming,
-                    ) {
-                        confirm = true
+    } else {
+        Scaffold(topBar = { LibraryHeader(nav) }, bottomBar = {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                if (playback.failed) LibraryMessage(R.string.playback_unavailable, { attempt++ })
+                if (player != null) NowPlayingBar(player, connection.progress)
+                LibraryTabs(page, nav::navigate)
+            }
+        }) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                if (detail != null) {
+                    CollectionDetail(detail, connection, player, listening)
+                } else {
+                    holder.SaveableStateProvider(page.name) {
+                        LibraryPage(
+                            nav,
+                            albums,
+                            books,
+                            connection,
+                            listening,
+                            folders,
+                            player,
+                            streaming,
+                            profileMenu,
+                        )
                     }
                 }
             }
         }
     }
-    if (confirm) ForgetDialog(onForget) { confirm = false }
 }
 
 private fun fullScreenContent(
@@ -137,7 +129,7 @@ private fun LibraryPage(
     folders: LibraryFolders,
     player: Player?,
     streaming: StreamingPages,
-    forget: () -> Unit,
+    profileMenu: ProfileMenu,
 ) {
     when (nav.page) {
         Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
@@ -149,13 +141,14 @@ private fun LibraryPage(
         Destination.MORE ->
             MoreScreen(
                 nav::navigate,
-                forget,
                 folders.isOwner,
-                rememberPairedProfile(connection).value,
-                listOfNotNull(
-                    Destination.SPOTIFY.takeIf { streaming.spotify != null },
-                    Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
-                ),
+                profile = { profileMenu.Picker() },
+                household = { profileMenu.HouseholdLink() },
+                streaming =
+                    listOfNotNull(
+                        Destination.SPOTIFY.takeIf { streaming.spotify != null },
+                        Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
+                    ),
                 handoff = { if (player != null) QueueHandoff(connection.progress, player) },
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
@@ -185,23 +178,4 @@ private fun LibraryHeader(nav: LibraryNavigation) {
             IconButton(onClick = { nav.search() }) { Icon(Icons.Default.Search, "Search") }
         }
     }
-}
-
-@Composable
-private fun ForgetDialog(
-    onForget: () -> Unit,
-    dismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.pair_again)) },
-        text = { Text(stringResource(R.string.pair_again_confirmation)) },
-        confirmButton = {
-            TextButton(onClick = {
-                dismiss()
-                onForget()
-            }) { Text(stringResource(R.string.pair_again)) }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) } },
-    )
 }

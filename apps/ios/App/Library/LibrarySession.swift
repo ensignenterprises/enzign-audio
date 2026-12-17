@@ -3,8 +3,6 @@ import EnzignCore
 import Foundation
 import Observation
 
-typealias Me = Components.Schemas.Me
-
 /** A paginated shelf of albums or books, loaded a page at a time. */
 @MainActor
 @Observable
@@ -54,7 +52,7 @@ final class LibrarySession {
     let favorites: FavoritesModel
     let folders: FoldersModel
     let playlists: PlaylistsModel
-    private(set) var me: Me?
+    let household: HouseholdModel
     private(set) var recent: [ShelfEntry] = []
     private(set) var continuing: [ShelfEntry] = []
     var setupOpen = false
@@ -77,22 +75,18 @@ final class LibrarySession {
         favorites = FavoritesModel(client: client)
         folders = FoldersModel(client: client)
         playlists = PlaylistsModel(client: client)
+        household = HouseholdModel(client: client)
     }
 
     /** Loads everything the home screen shows. */
     func start() async {
-        async let profile: Void = loadProfile()
         async let albumShelf: Void = albums.loadMore()
         async let bookShelf: Void = books.loadMore()
         async let listening: Void = refreshListening()
         async let liked: Void = favorites.refresh()
         async let roots: Void = folders.refresh()
-        _ = await (profile, albumShelf, bookShelf, listening, liked, roots)
+        _ = await (albumShelf, bookShelf, listening, liked, roots)
         if folders.access.setupNeeded, !setupDismissed { setupOpen = true }
-    }
-
-    func loadProfile() async {
-        me = try? await client.getMe().ok.body.json
     }
 
     func refreshListening() async {

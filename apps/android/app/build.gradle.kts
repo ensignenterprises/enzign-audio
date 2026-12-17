@@ -235,6 +235,8 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.scanner)
     implementation(libs.zxing)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment)
     implementation(libs.androidx.browser)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)

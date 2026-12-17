@@ -37,6 +37,7 @@ targets:
       # The tailcat bridge, built by gomobile into a static framework (ADR 0015).
       - framework: ../../out/ios/Transport.xcframework
         embed: false
+      - sdk: LocalAuthentication.framework
       - sdk: Security.framework
       - sdk: SystemConfiguration.framework
       - sdk: libresolv.tbd

@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.connection
 
+import com.ensignenterprises.audio.api.apis.DevicesApi
 import com.ensignenterprises.audio.api.apis.FavoritesApi
 import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.PlaylistsApi
@@ -13,10 +14,12 @@ import java.security.MessageDigest
  * library and media URLs and [client] for every request to them.
  */
 internal class DeviceConnection(
-    val record: PairingRecord,
+    record: PairingRecord,
     tunnels: Tunnels,
     unauthorized: (DeviceConnection) -> Unit,
 ) : Closeable {
+    var record = record
+        private set
     val server = PairedOrigin
     private val routes = ServerRoutes(record, tunnels) { unauthorized(this) }
 
@@ -32,6 +35,12 @@ internal class DeviceConnection(
     val playlists: PlaylistsApi by lazy { server.api(client).createService(PlaylistsApi::class.java) }
     val progress: ProgressApi by lazy { server.api(client).createService(ProgressApi::class.java) }
     val profiles: ProfilesApi by lazy { server.api(client).createService(ProfilesApi::class.java) }
+
+    val devices: DevicesApi by lazy { server.api(client).createService(DevicesApi::class.java) }
+
+    fun markApproved() {
+        record = record.copy(pending = null)
+    }
 
     /** The device changed networks, so the next request tries home first. */
     fun networkChanged() = routes.selector.networkChanged()

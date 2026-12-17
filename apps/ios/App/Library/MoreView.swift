@@ -1,35 +1,46 @@
 import EnzignCore
 import SwiftUI
 
-/** The profile, the less-used places and pairing again. */
+/** The profile and destinations in the More tab. */
 struct MoreView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibrarySession.self) private var session
-    @State private var confirmForget = false
+    @State private var picking = false
+
+    private var isAdmin: Bool { app.pairing.identity?.profile.role == .admin }
 
     var body: some View {
         List {
-            if let profile = session.me?.profile {
-                Label(
-                    profile.role == .admin ? "Paired as \(profile.displayName) (admin)" : "Paired as \(profile.displayName)",
-                    systemImage: "person.crop.circle"
+            Button {
+                app.clearPairingError()
+                picking = true
+            } label: {
+                ProfilePickerRow(
+                    name: app.pairing.activeEntry?.displayName ?? "Profiles", admin: isAdmin,
+                    trailingIcon: "arrow.left.arrow.right", trailingLabel: "Switch profile"
                 )
-                .foregroundStyle(Theme.muted)
             }
+            .foregroundStyle(.primary)
+
             Section {
                 NavigationLink(value: LibraryRoute.artists) { Label("Artists", systemImage: "music.mic") }
                 NavigationLink(value: LibraryRoute.search("")) { Label("Search", systemImage: "magnifyingglass") }
                 NavigationLink(value: LibraryRoute.favorites) { Label("Favorites", systemImage: "heart") }
                 NavigationLink(value: LibraryRoute.playlists) { Label("Playlists", systemImage: "music.note.list") }
-                // Only admins can change what the server indexes.
                 if session.folders.access.isOwner {
                     NavigationLink(value: LibraryRoute.folders) { Label("Library folders", systemImage: "folder") }
+                }
+                if isAdmin {
+                    NavigationLink(value: LibraryRoute.household) {
+                        Label("Household", systemImage: "person.2")
+                    }
+                    .badge(session.household.pendingCount)
+                    .accessibilityValue(session.household.pendingCount == 0 ? "" : "\(session.household.pendingCount) waiting")
                 }
                 NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }
             }
             ConnectionStatusView(routes: session.connection.routes)
             if app.spotify != nil || app.appleMusic != nil {
-                // Streaming accounts sign in on this device only (ADR 0017).
                 Section("Streaming") {
                     if app.spotify != nil {
                         NavigationLink(value: LibraryRoute.spotify) { Label("Spotify", systemImage: "music.note") }
@@ -39,23 +50,17 @@ struct MoreView: View {
                     }
                 }
             }
-            Section {
-                Button(role: .destructive) { confirmForget = true } label: {
-                    Label("Pair again", systemImage: "rectangle.portrait.and.arrow.right")
-                }
-                if let error = app.pairingError {
-                    Text(error).foregroundStyle(Theme.error)
-                }
-            }
         }
         .scrollContentBackground(.hidden)
         .navigationTitle("More")
-        .task { await session.folders.refreshIfUnavailable() }
-        .confirmationDialog("Pair again?", isPresented: $confirmForget, titleVisibility: .visible) {
-            Button("Pair again", role: .destructive) { app.forget() }
-        } message: {
-            Text("This device forgets the server. You’ll need a new code from the server to listen again.")
+        .task {
+            if app.pairing.identity == nil { app.pairing.refreshIdentity() }
+            await session.folders.refreshIfUnavailable()
         }
+        .task(id: isAdmin) {
+            if isAdmin { _ = try? await session.household.refreshDevices() }
+        }
+        .sheet(isPresented: $picking) { ProfilePickerSheet() }
     }
 }
 

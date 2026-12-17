@@ -7,6 +7,13 @@ import OpenAPIRuntime
 public struct ServerStatusError: Error, Equatable {
     public let status: Int
     public let detail: String?
+    public let problemType: String?
+
+    init(status: Int, detail: String?, problemType: String? = nil) {
+        self.status = status
+        self.detail = detail
+        self.problemType = problemType
+    }
 }
 
 /**
@@ -25,11 +32,14 @@ public struct StatusMiddleware: ClientMiddleware {
     ) async throws -> (HTTPResponse, HTTPBody?) {
         let (response, responseBody) = try await next(request, body, baseURL)
         guard response.status.kind != .successful else { return (response, responseBody) }
-        var detail: String?
+        var problem: Components.Schemas.Problem?
         if let responseBody, let data = try? await Data(collecting: responseBody, upTo: 64 * 1024) {
-            detail = (try? JSONDecoder().decode(Components.Schemas.Problem.self, from: data))?.detail
+            problem = try? JSONDecoder().decode(Components.Schemas.Problem.self, from: data)
         }
-        throw ServerStatusError(status: response.status.code, detail: detail?.isEmpty == false ? detail : nil)
+        let detail = problem?.detail
+        throw ServerStatusError(
+            status: response.status.code, detail: detail?.isEmpty == false ? detail : nil, problemType: problem?._type
+        )
     }
 }
 

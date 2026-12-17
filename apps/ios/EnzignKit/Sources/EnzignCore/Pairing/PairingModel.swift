@@ -1,3 +1,4 @@
+import EnzignAPI
 import Foundation
 import Observation
 import OpenAPIRuntime
@@ -5,7 +6,6 @@ import OpenAPIRuntime
 public enum PairingState {
     case restoring
     case unpaired(LostConnection?)
-    /** Paired over tailcat; the server's admin has not approved this device yet (ADR 0015). */
     case awaitingApproval(DeviceConnection, fingerprint: String)
     case connected(DeviceConnection)
 }
@@ -16,57 +16,75 @@ public enum LostConnection: Equatable, Sendable {
     case notApproved
 }
 
-/** Why a pairing attempt failed, for the pairing screen. */
 public enum PairingFailure: Error, Equatable {
     case invalidCode
     case rejected(String?)
-    /** The server's certificate doesn't match the code. */
     case certificate
     case unavailable
     case storage
+    case limit
+    case busy
+    case screenLockRequired
+    case authenticationFailed
+    case cancelled
 }
 
-/**
- * The device's pairing: restored from secure storage, made by redeeming a
- * code, and lost when the user forgets it or the server revokes it.
- */
+/** The device's screen lock, supplied by the app. */
+@MainActor
+public protocol AdminAuthenticating {
+    func authenticate() async throws(PairingFailure)
+}
+
+/** Saved pairings and the single connection that can use them. */
 @MainActor
 @Observable
 public final class PairingModel {
+    public static let limit = 8
     public private(set) var state: PairingState = .restoring
     public private(set) var busy = false
+    public private(set) var identity: Components.Schemas.Me?
+    public var entries: [SavedPairing] { index.entries }
+    public var activeID: UUID? { index.activeID }
+    public var activeEntry: SavedPairing? { entries.first { $0.id == activeID } }
 
-    private let store: CredentialStore
+    private var index = PairingIndex()
+    private let store: SavedPairings
     private let redeemer: Redeeming
-    private let connect: (PairingRecord, @escaping @Sendable () -> Void) -> DeviceConnection
+    private let authenticate: AdminAuthenticating
+    private let connect: (PairingRecord, UUID, @escaping @Sendable () -> Void) -> DeviceConnection
+    private let beforeDisconnect: () -> Void
     private let approvalPoll: TimeInterval
     private let now: () -> Date
-    private var approvalTask: Task<Void, Never>?
+    @ObservationIgnored private var approvalTask: Task<Void, Never>?
+    @ObservationIgnored private var identityTask: Task<Void, Never>?
+    private var storageLoaded = false
 
-    /** The server's pending window; a device not approved by then is dropped. */
     static let pendingLifetime: TimeInterval = 24 * 60 * 60
 
     public init(
-        store: CredentialStore,
+        credentials: CredentialStore,
+        settings: KeyValueStore,
         redeemer: Redeeming,
+        adminAuthentication: AdminAuthenticating,
         approvalPoll: TimeInterval = 5,
         now: @escaping () -> Date = Date.init,
-        connect: @escaping (PairingRecord, @escaping @Sendable () -> Void) -> DeviceConnection
+        beforeDisconnect: @escaping () -> Void = {},
+        connect: @escaping (PairingRecord, UUID, @escaping @Sendable () -> Void) -> DeviceConnection
     ) {
-        self.store = store
+        store = SavedPairings(credentials: credentials, settings: settings)
         self.redeemer = redeemer
+        authenticate = adminAuthentication
         self.approvalPoll = approvalPoll
         self.now = now
+        self.beforeDisconnect = beforeDisconnect
         self.connect = connect
     }
 
-    /** The approved connection, if any. */
     public var connection: DeviceConnection? {
         if case let .connected(connection) = state { return connection }
         return nil
     }
 
-    /** The saved connection, approved or not. */
     private var current: DeviceConnection? {
         switch state {
         case let .connected(connection), let .awaitingApproval(connection, _): connection
@@ -77,18 +95,29 @@ public final class PairingModel {
     public func restore() {
         guard case .restoring = state else { return }
         do {
-            if let record = try store.read() {
-                adopt(record)
-            } else {
-                state = .unpaired(nil)
+            var restored = try store.load()
+            // Defaults can be restored to a different device. Keychain records cannot.
+            restored.entries = restored.entries.filter { entry in
+                do { return try store.credentials.read(id: entry.id) != nil }
+                catch { return true }
             }
+            if !restored.entries.contains(where: { $0.id == restored.activeID }) { restored.activeID = nil }
+            try commit(restored)
+            storageLoaded = true
+            guard let id = activeID, let record = try store.credentials.read(id: id) else {
+                state = .unpaired(nil)
+                return
+            }
+            adopt(record, id: id)
         } catch {
             state = .unpaired(.storage)
         }
     }
 
     public func pair(_ text: String, deviceName: String) async throws(PairingFailure) {
-        guard !busy, current == nil else { return }
+        guard storageLoaded else { throw .storage }
+        guard !busy else { throw .busy }
+        guard entries.count < Self.limit else { throw .limit }
         let code: PairingCode
         do { code = try PairingCode.parse(text) } catch { throw .invalidCode }
         busy = true
@@ -99,86 +128,193 @@ public final class PairingModel {
         } catch {
             throw Self.failure(error)
         }
-        do { try store.write(record) } catch { throw .storage }
-        if current == nil { adopt(record) }
+        let saved = store.entry(for: record, among: entries)
+        var updated = index
+        updated.entries.append(saved)
+        do {
+            // Publish the new entry before its Keychain write. Restore discards
+            // missing items, or retains a completed item without switching.
+            try store.save(updated)
+            try store.credentials.write(record, id: saved.id)
+            updated.activeID = saved.id
+            try commit(updated)
+        } catch {
+            try? store.credentials.clear(id: saved.id)
+            try? store.save(index)
+            throw .storage
+        }
+        disconnect()
+        adopt(record, id: saved.id)
     }
 
-    public func forget() throws(PairingFailure) {
-        guard let connection = current else { return }
-        do { try store.clear() } catch { throw .storage }
-        drop(connection, reason: nil)
+    public func switchTo(_ id: UUID) async throws(PairingFailure) {
+        guard !busy else { throw .busy }
+        guard current == nil || activeID != id,
+              let entry = entries.first(where: { $0.id == id }) else { return }
+        busy = true
+        defer { busy = false }
+        let record: PairingRecord
+        do {
+            guard let saved = try store.credentials.read(id: id) else { throw PairingFailure.storage }
+            record = saved
+        } catch { throw .storage }
+        // A cached member role may be stale, so only the server's current answer skips
+        // the screen lock. Pending, offline or unknown pairings fail closed.
+        var verified: DeviceConnection?
+        if entry.role == .member, record.pending == nil {
+            let candidate = makeConnection(record, id: id)
+            if (try? await candidate.client.getMe().ok.body.json)?.profile.role == .member {
+                verified = candidate
+            } else {
+                candidate.close()
+            }
+        }
+        if verified == nil { try await authenticate.authenticate() }
+        guard entries.contains(where: { $0.id == id }) else {
+            verified?.close()
+            return
+        }
+        do {
+            var updated = index
+            updated.activeID = id
+            try commit(updated)
+        } catch {
+            verified?.close()
+            throw .storage
+        }
+        disconnect()
+        adopt(record, id: id, connection: verified)
     }
 
-    /** Clears a saved pairing that could not be read, so the user can pair again. */
-    public func forgetUnreadable() {
+    public func remove(_ id: UUID) throws(PairingFailure) {
+        guard !busy else { throw .busy }
+        do { try removeSaved(id, reason: nil) } catch { throw .storage }
+    }
+
+    /** Recovers from an unreadable legacy item or removes just the failed active record. */
+    public func forgetUnreadable() throws(PairingFailure) {
         guard case .unpaired(.storage) = state else { return }
-        try? store.clear()
-        state = .unpaired(nil)
+        if let activeID {
+            try remove(activeID)
+        } else {
+            do { _ = try store.load() } catch {
+                // An unreadable index may still reference other Keychain items.
+                guard !storageLoaded else { throw .storage }
+                do { try store.discardUnreadableLegacy() } catch { throw .storage }
+            }
+            state = .restoring
+            restore()
+            if case .unpaired(.storage) = state { throw .storage }
+        }
     }
 
     public func networkChanged() {
         current?.networkChanged()
+        if identity == nil, let connection, let activeID { refreshIdentity(connection, id: activeID) }
     }
 
-    private func adopt(_ record: PairingRecord) {
-        // Weak: the connection's routes hold this closure, so a strong reference would keep it alive.
-        let made = WeakConnection()
-        let connection = connect(record) { [weak self] in
-            Task { @MainActor in
-                guard let self, let revoked = made.value, self.current === revoked else { return }
-                self.lose(revoked, reason: .revoked)
-            }
+    public func refreshIdentity() {
+        if let connection, let activeID { refreshIdentity(connection, id: activeID) }
+    }
+
+    private func commit(_ updated: PairingIndex) throws {
+        try store.save(updated)
+        index = updated
+    }
+
+    private func makeConnection(_ record: PairingRecord, id: UUID) -> DeviceConnection {
+        connect(record, id) { [weak self] in
+            Task { @MainActor in self?.lose(id, reason: .revoked) }
         }
-        made.value = connection
-        guard let pending = record.pending else {
+    }
+
+    private func adopt(_ record: PairingRecord, id: UUID, connection existing: DeviceConnection? = nil) {
+        let connection = existing ?? makeConnection(record, id: id)
+        if let pending = record.pending {
+            state = .awaitingApproval(connection, fingerprint: pending.fingerprint)
+            approvalTask = Task { [weak self] in await self?.awaitApproval(connection, id: id, since: pending.since) }
+        } else {
             state = .connected(connection)
-            return
+            refreshIdentity(connection, id: id)
         }
-        state = .awaitingApproval(connection, fingerprint: pending.fingerprint)
-        approvalTask = Task { [weak self] in await self?.awaitApproval(connection, since: pending.since) }
     }
 
-    /**
-     * Polls, backing off, until the server answers as for an approved device.
-     * A 401 revokes through the connection. A dismissed or expired device gets
-     * no answer through the tunnel, so give up when the server's pending window ends.
-     */
-    private func awaitApproval(_ connection: DeviceConnection, since: Date) async {
+    private func refreshIdentity(_ connection: DeviceConnection, id: UUID) {
+        identityTask?.cancel()
+        identityTask = Task { [weak self] in
+            guard let me = try? await connection.client.getMe().ok.body.json,
+                  !Task.isCancelled, let self, self.connection === connection,
+                  let offset = self.entries.firstIndex(where: { $0.id == id }) else { return }
+            self.identity = me
+            var updated = self.index
+            updated.entries[offset].displayName = me.profile.displayName
+            updated.entries[offset].role = me.profile.role
+            if updated.entries[offset] != self.entries[offset] { try? self.commit(updated) }
+        }
+    }
+
+    private func awaitApproval(_ connection: DeviceConnection, id: UUID, since: Date) async {
         var pause = approvalPoll
-        while isWaiting(for: connection), !Task.isCancelled {
-            // Ask first: a device approved while the app was closed must not expire unasked.
-            let approved = (try? await connection.client.getHealth().ok) != nil
-            guard isWaiting(for: connection) else { return }
-            if !approved, now().timeIntervalSince(since) >= Self.pendingLifetime {
-                lose(connection, reason: .notApproved)
-                return
-            }
-            if approved {
-                // The server holds the approval; a failed save only means asking again after a restart.
-                try? store.write(connection.record.approving())
+        while current === connection, !Task.isCancelled {
+            // Check first: a device approved while the app was closed can still connect.
+            do {
+                _ = try await connection.client.getHealth().ok
+                guard current === connection, !Task.isCancelled else { return }
+                try? store.credentials.write(connection.record.approving(), id: id)
                 state = .connected(connection)
+                refreshIdentity(connection, id: id)
                 return
+            } catch {
+                guard current === connection, !Task.isCancelled else { return }
+                if error.serverStatus == 401 {
+                    lose(id, reason: .revoked)
+                    return
+                }
+                if now().timeIntervalSince(since) >= Self.pendingLifetime {
+                    lose(id, reason: .notApproved)
+                    return
+                }
             }
-            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
-            pause = min(pause * 2, approvalPoll * 12) // at most once a minute
+            try? await Task.sleep(for: .seconds(pause))
+            pause = min(pause * 2, approvalPoll * 12)
         }
     }
 
-    private func isWaiting(for connection: DeviceConnection) -> Bool {
-        if case let .awaitingApproval(waiting, _) = state { return waiting === connection }
-        return false
+    private func lose(_ id: UUID, reason: LostConnection) {
+        do { try removeSaved(id, reason: reason) } catch {
+            if activeID == id {
+                disconnect()
+                state = .unpaired(.storage)
+            }
+        }
     }
 
-    private func lose(_ connection: DeviceConnection, reason: LostConnection) {
-        let cleared = (try? store.clear()) != nil
-        drop(connection, reason: cleared ? reason : .storage)
+    private func removeSaved(_ id: UUID, reason: LostConnection?) throws {
+        guard entries.contains(where: { $0.id == id }) else { return }
+        var updated = index
+        updated.entries.removeAll { $0.id == id }
+        let wasActive = activeID == id
+        if wasActive { updated.activeID = nil }
+        try store.credentials.clear(id: id)
+        // Until a later launch confirms the index, the legacy item could migrate this pairing back.
+        if id == SavedPairings.migratedID { try store.credentials.clear(id: nil) }
+        try commit(updated)
+        if wasActive {
+            disconnect()
+            state = .unpaired(reason)
+        }
     }
 
-    private func drop(_ connection: DeviceConnection, reason: LostConnection?) {
+    private func disconnect() {
         approvalTask?.cancel()
         approvalTask = nil
-        connection.close()
-        state = .unpaired(reason)
+        identityTask?.cancel()
+        identityTask = nil
+        identity = nil
+        if let current {
+            beforeDisconnect()
+            current.close()
+        }
     }
 
     static func failure(_ error: Error) -> PairingFailure {
@@ -195,9 +331,4 @@ public final class PairingModel {
         .cancelled, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
         .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot,
     ]
-}
-
-/** Lets the revocation callback refer to its own connection without keeping it alive. */
-private final class WeakConnection: @unchecked Sendable {
-    weak var value: DeviceConnection?
 }

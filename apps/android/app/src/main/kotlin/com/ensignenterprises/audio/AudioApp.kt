@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -33,12 +34,17 @@ import com.ensignenterprises.audio.applemusic.AppleMusicScreen
 import com.ensignenterprises.audio.applemusic.AppleMusicServices
 import com.ensignenterprises.audio.library.LibraryScreen
 import com.ensignenterprises.audio.library.WithLibraryArtwork
+import com.ensignenterprises.audio.pairing.AdminUnlock
 import com.ensignenterprises.audio.pairing.ApprovalScreen
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingPanel
 import com.ensignenterprises.audio.pairing.PairingScreen
 import com.ensignenterprises.audio.pairing.PairingState
+import com.ensignenterprises.audio.pairing.PanelAction
 import com.ensignenterprises.audio.pairing.message
+import com.ensignenterprises.audio.profile.ProfilePicker
+import com.ensignenterprises.audio.profile.SavedProfileRows
+import com.ensignenterprises.audio.profile.rememberProfileMenu
 import com.ensignenterprises.audio.spotify.SpotifyScreen
 import com.ensignenterprises.audio.spotify.SpotifyServices
 import com.ensignenterprises.audio.streaming.StreamingAccount
@@ -53,6 +59,7 @@ internal fun AudioApp(
     actions: PairingActions,
     spotify: SpotifyServices,
     appleMusic: AppleMusicServices,
+    unlock: AdminUnlock,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -80,12 +87,11 @@ internal fun AudioApp(
         onPauseOrDispose { }
     }
 
-    // A saved pairing ends this visit to setup, even while approval is pending.
-    val hasPairing = state is PairingState.Connected || state is PairingState.AwaitingApproval
-    var connecting by rememberSaveable(hasPairing) { mutableStateOf(false) }
+    val saved by actions.saved.collectAsStateWithLifecycle()
+    val connecting = rememberSaveable(saved.activeId) { mutableStateOf(false) }
     val progress by actions.progress.collectAsStateWithLifecycle()
-    BackHandler(enabled = connecting && state is PairingState.Unpaired) {
-        if (leavesConnectOnBack(progress.busy)) connecting = false
+    BackHandler(enabled = connecting.value) {
+        if (leavesConnectOnBack(progress.busy)) connecting.value = false
     }
 
     ArchiveTheme {
@@ -93,9 +99,9 @@ internal fun AudioApp(
             when (val current = state) {
                 PairingState.Restoring -> PairingPanel(busy = true)
                 else ->
-                    if (showsWelcome(current, connecting)) {
+                    if (showsWelcome(current, connecting.value) && saved.records.isEmpty()) {
                         WelcomeScreen(
-                            onConnect = { connecting = true },
+                            onConnect = { connecting.value = true },
                             notice = (current as? PairingState.Unpaired)?.reason?.message?.let { stringResource(it) },
                             spotify = spotifyAccount,
                             appleMusic = appleMusicAccount,
@@ -107,7 +113,7 @@ internal fun AudioApp(
                             permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                         }
                     } else {
-                        ConnectedContent(current, actions, streaming)
+                        PairingContent(current, actions, unlock, streaming, connecting)
                     }
             }
         }
@@ -115,27 +121,34 @@ internal fun AudioApp(
 }
 
 @Composable
-private fun ConnectedContent(
+private fun PairingContent(
     state: PairingState,
     actions: PairingActions,
+    unlock: AdminUnlock,
     streaming: StreamingPages,
+    connecting: MutableState<Boolean>,
 ) {
-    when (state) {
-        PairingState.Restoring -> Unit
-        is PairingState.Unpaired -> PairingScreen(actions, state.reason)
-        is PairingState.AwaitingApproval ->
-            ApprovalScreen(state.fingerprint, onCancel = { actions.forget(state.connection) })
-        is PairingState.Connected ->
+    val saved by actions.saved.collectAsStateWithLifecycle()
+    val add = { connecting.value = true }
+    when {
+        connecting.value ->
+            PairingScreen(
+                actions,
+                (state as? PairingState.Unpaired)?.reason,
+                onBack = { connecting.value = false },
+            )
+        state is PairingState.Unpaired ->
+            PairingScreen(actions, state.reason) {
+                if (saved.records.isNotEmpty()) SavedProfileRows(actions, unlock, saved)
+            }
+        state is PairingState.AwaitingApproval ->
+            ApprovalScreen(state.fingerprint, onCancel = { actions.cancelPending(state.connection) }) {
+                ProfilePicker(actions, unlock, add)
+            }
+        state is PairingState.Connected ->
             key(state.connection) {
-                val progress by actions.progress.collectAsStateWithLifecycle()
-                WithLibraryArtwork(state.connection.library) {
-                    LibraryScreen(
-                        state.connection,
-                        onForget = { actions.forget(state.connection) },
-                        forgetFailed = progress.forgetFailed,
-                        streaming = streaming,
-                    )
-                }
+                val menu = rememberProfileMenu(state.connection, actions, unlock, add)
+                WithLibraryArtwork(state.connection.library) { LibraryScreen(state.connection, menu, streaming) }
             }
     }
 }
@@ -146,17 +159,18 @@ private fun LocalNetworkPanel(
     request: () -> Unit,
 ) {
     val context = LocalContext.current
+    val label = if (useSettings) R.string.open_app_settings else R.string.allow_local_network
     PairingPanel(
         message = stringResource(R.string.network_permission),
-        actionLabel = stringResource(if (useSettings) R.string.open_app_settings else R.string.allow_local_network),
-        action = {
-            if (useSettings) {
-                val app = Uri.fromParts("package", context.packageName, null)
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
-            } else {
-                request()
-            }
-        },
+        primary =
+            PanelAction(stringResource(label)) {
+                if (useSettings) {
+                    val app = Uri.fromParts("package", context.packageName, null)
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+                } else {
+                    request()
+                }
+            },
     )
 }
 

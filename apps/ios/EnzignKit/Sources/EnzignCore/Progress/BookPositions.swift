@@ -123,6 +123,7 @@ public final class PositionLog: @unchecked Sendable {
      */
     public func flush(_ send: (BookPosition) async throws -> Void) async {
         for position in pending() {
+            guard !Task.isCancelled else { return }
             do {
                 try await send(position)
                 markUploaded(position)

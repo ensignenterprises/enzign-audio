@@ -6,9 +6,12 @@ import SwiftUI
 struct PairingView: View {
     @Environment(AppModel.self) private var app
     let lost: LostConnection?
+    var adding = false
+    var onPaired: () -> Void = {}
     @State private var scanning = false
     @State private var cameraDenied = false
     @State private var streaming: StreamingPage?
+    @State private var storageError: String?
 
     var body: some View {
         Panel(message: message, busy: app.pairing.busy) {
@@ -26,22 +29,26 @@ struct PairingView: View {
                 // A friend away from home receives the invite as a link they can't scan.
                 PasteButton(payloadType: String.self) { strings in
                     guard let text = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
-                    Task { await app.pair(text) }
+                    Task { await pair(text) }
                 }
                 .labelStyle(.titleAndIcon)
                 .tint(Theme.surfaceVariant)
 
                 // Streaming accounts work without a server (ADR 0017).
-                if app.spotify != nil {
+                if !adding, app.spotify != nil {
                     Button("Your Spotify library") { streaming = .spotify }.foregroundStyle(Theme.gold)
                 }
-                if app.appleMusic != nil {
+                if !adding, app.appleMusic != nil {
                     Button("Your Apple Music library") { streaming = .appleMusic }.foregroundStyle(Theme.gold)
                 }
 
                 if case .storage = lost {
-                    Button("Forget the unreadable pairing") { app.pairing.forgetUnreadable() }
-                        .foregroundStyle(Theme.muted)
+                    Button("Forget the unreadable pairing") {
+                        do { try app.pairing.forgetUnreadable() }
+                        catch let failure as PairingFailure { storageError = AppModel.message(for: failure) }
+                        catch { storageError = AppModel.message(for: .storage) }
+                    }
+                    .foregroundStyle(Theme.muted)
                 }
             }
         }
@@ -51,7 +58,7 @@ struct PairingView: View {
         .sheet(isPresented: $scanning) {
             QRScannerSheet { code in
                 scanning = false
-                Task { await app.pair(code) }
+                Task { await pair(code) }
             }
         }
     }
@@ -59,12 +66,11 @@ struct PairingView: View {
     private var message: String {
         if cameraDenied { return "Allow camera access in Settings to scan the code, or paste an invite link." }
         if let error = app.pairingError { return error }
-        switch lost {
-        case .revoked: return "This device was removed from the server. Pair it again to keep listening."
-        case .storage: return "The saved pairing couldn’t be read. Pair this device again."
-        case .notApproved: return "The server’s admin didn’t approve this device in time. Ask for a new invite."
-        case nil: return "Scan the QR code your Enzign Archive server shows, or paste an invite link."
-        }
+        return storageError ?? lost?.message ?? "Scan a pairing QR code or paste an invite link."
+    }
+
+    private func pair(_ text: String) async {
+        if await app.pair(text) { onPaired() }
     }
 
     private func openScanner() async {
@@ -84,6 +90,7 @@ struct PairingView: View {
 struct ApprovalView: View {
     @Environment(AppModel.self) private var app
     let fingerprint: String
+    @State private var picking = false
 
     var body: some View {
         Panel(message: "Ask your server’s admin to approve this device. Check that they see the same code:") {
@@ -93,9 +100,20 @@ struct ApprovalView: View {
                     .foregroundStyle(Theme.ivory)
                     .textSelection(.enabled)
                 ProgressView().tint(Theme.ivory)
-                Button("Cancel pairing", role: .cancel) { app.forget() }
+                Button("Profiles", systemImage: "person.2") { picking = true }
                     .foregroundStyle(Theme.muted)
             }
+        }
+        .sheet(isPresented: $picking) { ProfilePickerSheet() }
+    }
+}
+
+extension LostConnection {
+    var message: String {
+        switch self {
+        case .revoked: "The server removed this pairing."
+        case .storage: "The saved pairing couldn’t be read."
+        case .notApproved: "Approval expired. Ask for a new invite."
         }
     }
 }
