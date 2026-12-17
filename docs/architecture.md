@@ -43,7 +43,9 @@ and the reasons in [decisions/](decisions/).
     came from server settings or an app. The ninth creates `favorites`. The
     tenth creates `playlists` and `playlist_items`. The eleventh creates
     `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
-    and approves every existing device.
+    and approves every existing device. The thirteenth adds saved playback
+    queues, the fourteenth adds spoken bookmarks, and the fifteenth groups
+    spoken folders and records older book IDs as aliases.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -111,10 +113,11 @@ and the reasons in [decisions/](decisions/).
     and shuffle the listed tracks themselves.
   - `internal/progress` keeps each profile's listening positions under
     `/api/v1/me/progress` and recently played items under `/api/v1/me/recents`.
-    The expanded spoken player on Android and desktop opens Bookmarks for the current book.
+    The expanded spoken player opens Bookmarks for the current book on
+    Android, desktop and iOS.
     Add here captures the part and offset before the listener types a label
     (up to 160 characters) and note (up to 4096). The profile can edit,
-    delete and revisit these positions from either app.
+    delete and revisit these positions from the apps.
     `GET /api/v1/me/bookmarks/{bookId}` lists the newest edits first.
     PUT and DELETE append a client-generated bookmark ID to that path.
     A missing part leaves its notes intact. Deleting the profile removes them.
@@ -520,15 +523,30 @@ with the same album tag in one folder form one album even when their track
 artists differ; `CD1` or `Disc 2` subfolders count as their parent folder. Such
 an album shows "Various Artists" when its tracks name more than one artist.
 Tracks without an album tag group by folder.
-When grouping rules change, a migration flags affected tracks so the next scan
-re-reads them; flagged tracks stay playable until then.
-Spoken files group by their immediate folder, with each M4B indexed as its
-own book. Tracks and parts sort by disc and track numbers, then by relative
-filename. Chapter times are relative to the file. Albums, artists and books
-have paged lists. Album and book details include their ordered files and
-opaque IDs that persist across rescans. Search matches word prefixes in
-NFC-normalized titles, artist names and collection titles. Ordinary library
-requests keep absolute paths, filenames and raw metadata private.
+Spoken files in the same immediate folder below a spoken root form one story.
+An M4B directly inside the configured root remains a standalone book. Other
+spoken files directly in the root share a book. Subfolders form their own
+books. Parts sort by disc and track tags when available, with natural filename
+order as a fallback, so Part 2 plays before Part 10. Chapter times are
+relative to the file.
+
+Migration 15 preserves track IDs and reuses the existing folder book ID when
+available. If the folder had only separate M4B books, it reuses one of their
+IDs. Old IDs resolve to the merged story. Each profile keeps its latest
+position and most recent play, its earliest favorite timestamp, its bookmark
+notes and offsets, and its saved queue. A completed standalone part that
+joins a multipart story stays available to resume. The pre-upgrade database
+snapshot restores the original IDs and profile data.
+
+Albums, artists and books have paged lists. Album and book details include
+their ordered files and opaque IDs that persist across rescans. The apps can
+filter those complete details by title and credits, including chapter titles
+for stories. Artist detail filters before paging with
+`GET /api/v1/library/artists/{artistId}/tracks`. Search matches word prefixes
+in NFC-normalized titles, artist names and collection titles. The full player
+links album and artist credits to their library details and spoken credits
+to the story and its author group. Ordinary library requests keep absolute
+paths, filenames and raw metadata private.
 
 After a scan finishes, run `enzign-audio duplicates -data-dir DIR` against
 the running server to check for possible copies. The command calls
@@ -545,26 +563,27 @@ the audio before acting. The report never changes or deletes files.
 The command times out after 30 minutes. Discard partial output if it exits
 with an error. If the catalog changes during paging, run it again.
 
-`GET /api/v1/library/music` pages through playable music by indexed track ID.
-Pass `nextAfter` as `after` to continue even if earlier rows disappear.
-Members can browse folder names beneath each opaque root ID. This reads
-the index only. Admin controls for choosing server folders stay separate.
-On Android and desktop, More → Tracks and folders loads pages of 100 songs, showing
-the first page while it loads the rest. It filters titles, artists, albums
-and codecs and sorts by title, artist, album or duration. The folder picker
-includes all descendants. Shuffle uses the entire filtered selection once
-loading finishes. Album pages also offer Shuffle. Handoff supports up to
-500 tracks, including when shuffling a selection.
+`GET /api/v1/library/music` pages through indexed audio by track ID.
+The default is music. Set `kind=spoken` for parts with their order within the
+story. Pass `nextAfter` as `after` to continue even if earlier rows disappear.
+Members can browse relative folder names beneath each opaque root ID. This
+reads the index only. Admin controls for choosing server folders stay separate.
+All apps have More → Tracks and folders for music and Stories → Folders for
+spoken audio. Folder play includes descendants. Music shuffle uses the
+filtered selection, and spoken shuffle keeps each story's parts in order.
+Android and desktop show an initial page of music while loading the rest and
+offer sorting by title, artist, album or duration. Android and desktop
+album pages also offer Shuffle. Queue handoff supports up to 500 tracks.
 
 Android and desktop follow the system light or dark theme by default. More → Warm
 theme saves the warm dark palette on this device across app restarts.
 
-The book list and detail API read credits from the first part's indexed
-tags. Author falls back to the collection artist. Narrator, Read By and
+The book list and detail API read credits from a representative part's
+indexed tags. Author falls back to the collection artist. Narrator, Read By and
 Performer supply the narrator. Series names and positions accept series,
 series-part, series-index and MP4 movement tags. Series are grouped by
-name and author. The Stories tab on Android and desktop loads the remaining pages for the
-Authors, Narrators and Series lists. Series positions sort numerically,
+name and author. The Stories tab loads the remaining pages for the Authors,
+Narrators and Series lists. Series positions sort numerically,
 including zero and fractional entries, with unnumbered books last.
 Books without a matching credit remain available under All.
 

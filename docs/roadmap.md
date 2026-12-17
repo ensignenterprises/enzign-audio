@@ -34,7 +34,7 @@ usable.
 - [x] Playlists per profile: create, rename, delete, add, remove, reorder; Android plays and shuffles them
 - [x] Progress and recents per profile on the server; Android continue listening and one-time move of device-only positions
 - [x] Spoken bookmarks per profile with part, offset, label and note on Android and the server
-- [ ] Spoken bookmarks on iOS
+- [x] Spoken bookmarks on iOS
 - [x] Spoken bookmarks on desktop
 - [x] Profile picker: several saved pairings per device, switching from More on Android, iOS and desktop, with screen lock for mobile admin profiles ([ADR 0019](decisions/0019-profiles-on-one-device.md))
 - [x] Household in the apps for admins: create, rename and delete profiles, invite by QR or shared link, approve, dismiss and revoke devices
@@ -116,8 +116,12 @@ Before the switch:
 - [x] Member profiles: API, admin commands and pairing per person
 - [x] Favorites, playlists, progress and recents stored per profile on the server
 - [x] Android Stories groups books by author, narrator and series in numeric order
-- [ ] Browse these spoken groups on iOS
+- [x] Browse these spoken groups on iOS
 - [x] Browse these spoken groups on desktop
+- [x] Group spoken audio in a folder into one story with ordered parts and shared listening state on Android, desktop and iOS
+- [x] Search the tracks or parts in album, artist and story details on Android, desktop and iOS
+- [x] Open album, artist, story and author details from Now Playing on Android, desktop and iOS
+- [x] Browse, play and shuffle music and story folders on Android, desktop and iOS
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
 - [ ] iOS: repeat, queue editing, sleep timer and saved queue handoff
 - [x] Desktop: repeat, queue editing, sleep timer and saved queue handoff
@@ -131,7 +135,8 @@ Before the switch:
 - [x] Track loudness levelling on desktop
 - [x] Android music browser: track list, filters, sorting, folder navigation and shuffle by library, album, playlist or folder
 - [x] Android system theme and optional warm palette
-- [ ] iOS: track and folder browser, filters, sorting, shuffle controls and theme choice
+- [x] iOS: music track and folder browser with search and shuffle
+- [ ] iOS: track browser sort options and theme choice
 - [x] Desktop: track and folder browser, filters, sorting, shuffle controls and theme choice
 - [x] Automatic incremental scans with a configurable server interval
 - [x] Server admin duplicate candidate report by byte size and duration
