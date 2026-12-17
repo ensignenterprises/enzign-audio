@@ -83,6 +83,9 @@ func generate(out string) error {
 		[]string{"-map_metadata", "1", "-map_chapters", "1", "-c:a", "aac", "-f", "ipod"}); err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(out, "Synthetic Reader.txt"), []byte("A synthetic book for the reader.\n"), 0o600); err != nil {
+		return err
+	}
 	return truncateAudio(out)
 }
 

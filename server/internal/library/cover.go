@@ -49,7 +49,7 @@ func (s *coverService) thumbnail(ctx context.Context, kind apigen.GetLibraryCove
 		return nil, errNotFound
 	}
 	defer func() { _ = audio.File.Close() }()
-	if source.embedded {
+	if source.embedded && s.ffmpeg != "" {
 		if data := s.embedded(ctx, audio.File.OSFile()); len(data) > 0 && audio.File.Unchanged() {
 			return data, nil
 		}

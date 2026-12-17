@@ -67,6 +67,10 @@ func (a *App) Close(ctx context.Context) error {
 
 // New builds the server's HTTP handler and starts background feature jobs.
 func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB, lanAddr netip.AddrPort) (*App, error) {
+	return newApp(ctx, cfg, log, database, lanAddr, probe.Prober{Path: cfg.FFprobe, FFmpeg: cfg.FFmpeg}, "")
+}
+
+func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB, lanAddr netip.AddrPort, prober library.Prober, embeddedRoot string) (*App, error) {
 	household := profiles.New(database)
 	if err := household.EnsureOwner(ctx, cfg.OwnerName); err != nil {
 		return nil, fmt.Errorf("initialize local admin profile: %w", err)
@@ -86,7 +90,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	}
 
 	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
-	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe, FFmpeg: cfg.FFmpeg}, cfg.LibraryWorkers, log)
+	catalog, err := library.New(ctx, database, cfg.LibraryRoots, prober, cfg.LibraryWorkers, log)
 	if err != nil {
 		return nil, err
 	}
@@ -94,8 +98,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	catalog.SetScanInterval(cfg.ScanInterval)
 
 	trackURL := func(id string) string { return media.TrackURL(APIBase, id) }
-	streaming := media.New(libraryTracks{catalog}, cfg.FFmpeg)
-	streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)
+	var streaming *media.Service
+	if embeddedRoot != "" {
+		catalog.RestrictFolderPicker(embeddedRoot)
+		streaming = media.NewDirect(libraryTracks{catalog})
+	} else {
+		streaming = media.New(libraryTracks{catalog}, cfg.FFmpeg)
+		streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)
+	}
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		ShelfHandlers:     ebooks.NewHandlers(ebooks.New(cfg.EbookDir)),
 		Handlers:          system.NewHandlers(sys),

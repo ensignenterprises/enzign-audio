@@ -8,6 +8,7 @@ tool (
 )
 
 require (
+	github.com/abema/go-mp4 v1.8.0
 	github.com/gofrs/flock v0.13.2
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/pressly/goose/v3 v3.30.2

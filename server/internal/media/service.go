@@ -75,6 +75,11 @@ func New(tracks TrackOpener, ffmpeg string) *Service {
 	}
 }
 
+// NewDirect serves original media without launching a transcoder.
+func NewDirect(tracks TrackOpener) *Service {
+	return &Service{tracks: tracks, writeTimeout: streamWriteTimeout}
+}
+
 func representation(source Source, formats *string) (contentType string, transcode bool, err error) {
 	container, contentType := mediaFormat(source.Container, source.Brand)
 	if formats == nil {

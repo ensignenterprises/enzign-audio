@@ -46,7 +46,8 @@ type Service struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	// places lists the folder browser's starting places.
-	places func() []place
+	places               func() []place
+	onlyConfiguredPlaces bool
 
 	// rootsMu guards roots and orders root removal against scan writes.
 	rootsMu sync.RWMutex
