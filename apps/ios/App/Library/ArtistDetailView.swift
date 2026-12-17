@@ -23,6 +23,7 @@ struct ArtistDetailView: View {
                 AudioFileLabel(track: track)
             }
             .buttonStyle(.plain)
+            .contextMenu { MusicQueueActions(track: track) }
         }
         .id(term)
         .navigationTitle(name)

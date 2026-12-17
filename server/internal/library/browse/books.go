@@ -28,14 +28,15 @@ type indexedBook struct {
 func scanBookPart(row db.Scanner, books map[string]*indexedBook) error {
 	var part spokenPart
 	var loc storyLocation
-	var relative, title string
+	var relative, trackTitle, title string
 	var artist *string
 	var duration int64
 	var cover, invalid bool
 	if err := row.Scan(&part.book, &part.id, &loc.rootID, &relative, &part.disc, &part.track,
-		&title, &artist, &duration, &cover, &invalid); err != nil {
+		&trackTitle, &title, &artist, &duration, &cover, &invalid); err != nil {
 		return err
 	}
+	part.date = storyDate(trackTitle, path.Base(relative), title)
 	part.fileOrder = naturalFileOrder(path.Base(relative))
 	b := books[part.book]
 	if b == nil {
@@ -82,7 +83,7 @@ func bookPage(books map[string]*indexedBook, limit, offset int) []*indexedBook {
 	}
 	items := slices.Collect(maps.Values(books))
 	slices.SortFunc(items, func(a, b *indexedBook) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.book.Title), strings.ToLower(b.book.Title)), cmp.Compare(a.book.Id, b.book.Id))
+		return cmp.Or(cmp.Compare(a.first.date, b.first.date), cmp.Compare(strings.ToLower(a.book.Title), strings.ToLower(b.book.Title)), cmp.Compare(a.book.Id, b.book.Id))
 	})
 	start := min(offset, len(items))
 	page := items[start:min(start+limit+1, len(items))]

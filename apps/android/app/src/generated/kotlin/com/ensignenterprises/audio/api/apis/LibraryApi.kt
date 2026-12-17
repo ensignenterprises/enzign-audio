@@ -22,6 +22,7 @@ import com.ensignenterprises.audio.api.models.LibrarySearchPage
 import com.ensignenterprises.audio.api.models.LibraryStoryFolderDetail
 import com.ensignenterprises.audio.api.models.Problem
 import com.ensignenterprises.audio.api.models.ServerFolderList
+import com.ensignenterprises.audio.api.models.TrackWaveform
 
 interface LibraryApi {
     /**
@@ -151,6 +152,25 @@ interface LibraryApi {
     suspend fun getLibraryStoryFolder(@Path("rootId") rootId: kotlin.String, @Query("folder") folder: kotlin.String): LibraryStoryFolderDetail
 
     /**
+     * GET library/tracks/{trackId}/waveform
+     * Read the audio levels of one minute of a library track
+     * Request a whole-minute boundary. The window includes two seconds of overlap on each side where available. No samples are returned past the end of the track. Only cataloged files are decoded.
+     * Responses:
+     *  - 200: RMS levels from the verified source.
+     *  - 400: RFC 9457 problem details.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 404: RFC 9457 problem details.
+     *  - 409: RFC 9457 problem details.
+     *  - 503: RFC 9457 problem details.
+     *
+     * @param trackId
+     * @param startMs
+     * @return [TrackWaveform]
+     */
+    @GET("library/tracks/{trackId}/waveform")
+    suspend fun getTrackWaveform(@Path("trackId") trackId: kotlin.String, @Query("startMs") startMs: kotlin.Long): TrackWaveform
+
+    /**
      * GET library/albums
      * List albums in title order
      *
@@ -206,7 +226,7 @@ interface LibraryApi {
 
     /**
      * GET library/books
-     * List audiobooks and stories in title order
+     * List audiobooks and stories by date, oldest first, then undated titles
      *
      * Responses:
      *  - 401: The LAN HTTPS request did not provide a valid device credential.

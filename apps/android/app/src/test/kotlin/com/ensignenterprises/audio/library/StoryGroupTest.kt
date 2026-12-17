@@ -5,6 +5,19 @@ import org.junit.Test
 
 class StoryGroupTest {
     @Test
+    fun keepServerDateOrderForUnnumberedStories() {
+        val first = ShelfEntry("a", "Z 12-31-2023", "Writer", true)
+        val books = listOf(first, first.copy(id = "b", title = "A 1-1-2024"))
+        assertEquals(
+            books,
+            StoryGroup.AUTHORS
+                .shelves(books)
+                .values
+                .single(),
+        )
+    }
+
+    @Test
     fun seriesUseNumericOrderAndKeepUnknownPositionsLast() {
         val first = ShelfEntry("a", "Z", "Writer", true, narrator = "Reader", series = "Story", seriesIndex = 0.0)
         val books =

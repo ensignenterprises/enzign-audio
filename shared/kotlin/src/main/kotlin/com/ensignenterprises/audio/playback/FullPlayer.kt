@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.theme.SystemBarContrast
 
@@ -49,6 +50,7 @@ internal fun FullPlayer(
     cues: List<PlaybackCue>,
     timer: SleepControl,
     api: ProgressApi? = null,
+    library: LibraryApi? = null,
     onOpen: ((String, String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -63,11 +65,11 @@ internal fun FullPlayer(
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 PlayerHeader(progress, queueOpen, back, onQueue = { queueOpen = true })
-                if (api != null && progress.isBook) BookmarkButton(api, player, progress)
+                if (api != null && progress.isBook) BookmarkButton(api, player, progress, library)
                 if (queueOpen) {
                     PlayerQueue(player, progress, cues, activeCue)
                 } else {
-                    ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen)
+                    ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen, library)
                 }
             }
         }
@@ -115,6 +117,7 @@ private fun ExpandedPlayback(
     activeCue: Int,
     timer: SleepControl,
     onOpen: ((String, String) -> Unit)?,
+    library: LibraryApi?,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val coverHeight = (maxHeight * COVER_HEIGHT_FRACTION).coerceIn(140.dp, 420.dp)
@@ -132,6 +135,7 @@ private fun ExpandedPlayback(
         ) {
             PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect))
             PlaybackTitle(progress, cues.getOrNull(activeCue), onOpen)
+            if (library != null && !progress.isBook) TrackVisualizer(library, progress)
             PlaybackSeekBar(player, progress)
             PlaybackTransport(player, progress, cues, activeCue, timer)
             if (progress.failed) PlaybackError()

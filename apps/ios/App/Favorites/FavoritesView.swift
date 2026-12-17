@@ -37,6 +37,7 @@ struct FavoritesView: View {
                                 FavoriteButton(kind: .track, id: track.id)
                             }
                         }
+                        .contextMenu { MusicQueueActions(track: track) }
                         .listRowBackground(Theme.background)
                     }
                 }

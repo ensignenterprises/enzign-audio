@@ -28,14 +28,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.ensignenterprises.audio.api.apis.ProgressApi
+import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.library.Cover
 import com.ensignenterprises.audio.library.LibraryText
 
 @Composable
 internal fun NowPlayingBar(
     player: PlaybackEngine,
-    api: ProgressApi,
+    connection: DeviceConnection,
     timer: SleepControl,
     open: (String, String) -> Unit,
 ) {
@@ -92,7 +92,7 @@ internal fun NowPlayingBar(
     }
 
     if (expanded) {
-        FullPlayer(player, progress, cues, timer, api, onOpen = { key, label ->
+        FullPlayer(player, progress, cues, timer, connection.progress, connection.library, onOpen = { key, label ->
             expanded = false
             open(key, label)
         }, onDismiss = { expanded = false })

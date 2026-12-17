@@ -18,6 +18,12 @@ struct ProfilePicker: View {
                 Text(error).foregroundStyle(Theme.error)
             }
             if app.session == nil {
+                if app.spotify != nil {
+                    NavigationLink { SpotifyView() } label: { Label("Spotify", systemImage: "music.note") }
+                }
+                if app.appleMusic != nil {
+                    NavigationLink { AppleMusicView() } label: { Label("Apple Music", systemImage: "music.quarternote.3") }
+                }
                 NavigationLink { ReaderShelfView() } label: { Label("Read on this device", systemImage: "book") }
             }
             ForEach(app.pairing.entries) { entry in

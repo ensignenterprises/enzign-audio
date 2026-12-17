@@ -16,7 +16,7 @@ public struct SpotifyConfig: Equatable, Sendable {
      * The fewest Web API scopes the library page needs: the user's playlists (private
      * and collaborative ones are hidden without the first two) and saved songs and albums.
      */
-    public static let scopes = ["playlist-read-private", "playlist-read-collaborative", "user-library-read"]
+    public static let scopes = ["playlist-read-private", "playlist-read-collaborative", "user-library-read", "app-remote-control"]
 
     public let clientId: String
 

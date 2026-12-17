@@ -40,6 +40,7 @@ struct MoreView: View {
                 }
                 NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }
             }
+            QueueHandoff()
             ConnectionStatusView(routes: session.connection.routes)
             if app.spotify != nil || app.appleMusic != nil {
                 Section("Streaming") {

@@ -18,9 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.api.models.SpokenBookmark
 import com.ensignenterprises.audio.api.models.SpokenPosition
+import com.ensignenterprises.audio.connection.PairedOrigin
 import com.ensignenterprises.audio.library.loadLibrary
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -30,12 +32,13 @@ internal fun BookmarkButton(
     api: ProgressApi,
     player: PlaybackEngine,
     progress: PlaybackProgress,
+    library: LibraryApi?,
 ) {
     val book = progress.item?.bookId ?: return
     var showing by remember(System.identityHashCode(api), book) { mutableStateOf(false) }
     TextButton(onClick = { showing = true }) { Text("Bookmarks") }
     if (showing) {
-        BookmarkDialog(api, book, player) { showing = false }
+        BookmarkDialog(api, book, player, library) { showing = false }
     }
 }
 
@@ -44,9 +47,11 @@ internal fun BookmarkDialog(
     api: ProgressApi,
     book: String,
     player: PlaybackEngine,
+    library: LibraryApi? = null,
     dismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    var jumping by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<SpokenBookmark>?>(null) }
     var edit by remember { mutableStateOf<SpokenBookmark?>(null) }
     var deleting by remember { mutableStateOf<SpokenBookmark?>(null) }
@@ -72,12 +77,9 @@ internal fun BookmarkDialog(
         ConfirmRemoval(mark, { deleting = null }) {
             deleting = null
             scope.launch {
-                if (loadLibrary { api.deleteSpokenBookmark(book, mark.id) } != null) {
-                    error = null
-                    entries = entries.orEmpty().filterNot { it.id == mark.id }
-                } else {
-                    error = "Couldn’t remove bookmark."
-                }
+                val remaining = api.removeBookmark(book, mark, entries.orEmpty())
+                if (remaining != null) entries = remaining
+                error = if (remaining == null) "Couldn’t remove bookmark." else null
             }
         }
         return
@@ -87,32 +89,51 @@ internal fun BookmarkDialog(
         title = { Text("Bookmarks") },
         text = {
             BookmarkRows(entries, error, { edit = it }, { deleting = it }) {
-                if (player.jumpToBookmark(it)) dismiss() else error = "Part unavailable in this queue."
+                if (!jumping) {
+                    jumping = true
+                    scope.launch {
+                        if (player.jumpToBookmark(book, it, library)) dismiss() else error = "Couldn’t open that part."
+                        jumping = false
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(enabled = entries != null, onClick = {
-                val state = player.currentProgress()
-                val track = state.item
-                if (track != null && track.bookId == book) {
-                    val at = SpokenPosition(track.id, state.positionMs, "", "")
-                    edit = SpokenBookmark(UUID.randomUUID().toString(), at)
-                } else {
-                    error = "Reopen the book to add a bookmark."
-                }
+                edit = player.currentProgress().newBookmark(book)
+                if (edit == null) error = "Reopen the book to add a bookmark."
             }) { Text("Add here") }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("Close") } },
     )
 }
 
-private fun PlaybackEngine.jumpToBookmark(at: SpokenPosition): Boolean {
+private suspend fun ProgressApi.removeBookmark(
+    book: String,
+    mark: SpokenBookmark,
+    entries: List<SpokenBookmark>,
+): List<SpokenBookmark>? =
+    loadLibrary {
+        deleteSpokenBookmark(book, mark.id)
+        entries.filterNot { it.id == mark.id }
+    }
+
+private fun PlaybackProgress.newBookmark(book: String): SpokenBookmark? {
+    val track = item?.takeIf { it.bookId == book } ?: return null
+    return SpokenBookmark(UUID.randomUUID().toString(), SpokenPosition(track.id, positionMs, "", ""))
+}
+
+internal suspend fun PlaybackEngine.jumpToBookmark(
+    book: String,
+    at: SpokenPosition,
+    library: LibraryApi?,
+): Boolean {
     val state = currentProgress()
-    val index = state.timeline.items.indexOfFirst { it.id == at.trackId }
-    if (index < 0) return false
+    val index = state.timeline.items.indexOfFirst { it.id == at.trackId && it.bookId == book }
+    if (index < 0) return state.item?.bookId == book && loadBookmarkPart(book, at, library)
     val same = index == state.itemIndex
     val command = if (same) PlaybackCommand.SEEK else PlaybackCommand.SEEK_ITEM
-    val enabled = command in state.commands
+    val enabled = state.item?.bookId == book && command in state.commands
     if (enabled) {
         if (same) seekTo(at.positionMs) else seekTo(index, at.positionMs)
     }
@@ -202,4 +223,16 @@ private fun BookmarkEditor(
         },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Cancel") } },
     )
+}
+
+private suspend fun PlaybackEngine.loadBookmarkPart(
+    book: String,
+    at: SpokenPosition,
+    library: LibraryApi?,
+): Boolean {
+    val detail = loadLibrary { library?.getLibraryBook(book) } ?: return false
+    val index = detail.parts.indexOfFirst { it.id == at.trackId && it.bookId == book }
+    val available = index >= 0 && detail.book.id == book && currentProgress().item?.bookId == book
+    if (available) playBook(detail, index, PairedOrigin, at.positionMs)
+    return available
 }

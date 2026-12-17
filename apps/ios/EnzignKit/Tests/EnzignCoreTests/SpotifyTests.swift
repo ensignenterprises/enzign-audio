@@ -73,7 +73,7 @@ final class SpotifyTests: XCTestCase {
         XCTAssertEqual(query["code_challenge_method"], "S256")
         XCTAssertEqual(query["code_challenge"], "c_h-a")
         XCTAssertEqual(query["state"], "s+1")
-        XCTAssertEqual(query["scope"], "playlist-read-private playlist-read-collaborative user-library-read")
+        XCTAssertEqual(query["scope"], "playlist-read-private playlist-read-collaborative user-library-read app-remote-control")
         XCTAssertNil(query["client_secret"])
         XCTAssertTrue(url.absoluteString.contains("state=s%2B1"))
     }

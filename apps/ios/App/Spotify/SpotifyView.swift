@@ -50,7 +50,7 @@ private struct SpotifyPage: View {
         VStack(spacing: 18) {
             Spacer()
             Text("Spotify").font(Theme.serif(34)).foregroundStyle(Theme.ivory)
-            Text(model.problem?.message ?? "Sign in to see your Spotify playlists, liked songs and albums. Songs play in the Spotify app.")
+            Text(model.problem?.message ?? "Sign in to see your Spotify playlists, liked songs and albums. Direct playback needs Premium and the Spotify app. Otherwise, items open in Spotify.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(model.problem == nil ? Theme.muted : Theme.error)
             if model.account == .signingIn {
@@ -123,10 +123,11 @@ private struct SpotifyShelfList: View {
 
 /** A playlist, song or album with Spotify's own title and uncropped artwork. Tapping opens it in Spotify. */
 private struct SpotifyRow: View {
+    @Environment(AppModel.self) private var app
     let item: SpotifyItem
 
     var body: some View {
-        Button { SpotifyLinks.open(item) } label: {
+        Button { app.spotify?.remote.play(item) } label: {
             HStack(spacing: 14) {
                 SpotifyArtwork(url: item.artwork)
                     .frame(width: 52, height: 52)

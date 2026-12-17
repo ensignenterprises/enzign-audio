@@ -23,8 +23,8 @@ public enum StoryCredit: String, CaseIterable, Hashable, Sendable {
         }
         return grouped.keys.sorted().map { key in
             let entries = (grouped[key] ?? []).sorted {
-                ($0.series?.lowercased() ?? "", $0.seriesIndex ?? .infinity, $0.title.lowercased(), $0.id) <
-                    ($1.series?.lowercased() ?? "", $1.seriesIndex ?? .infinity, $1.title.lowercased(), $1.id)
+                ($0.series?.lowercased() ?? "", $0.seriesIndex ?? .infinity) <
+                    ($1.series?.lowercased() ?? "", $1.seriesIndex ?? .infinity)
             }
             return StoryGroup(id: key, label: labels[key] ?? key, entries: entries)
         }

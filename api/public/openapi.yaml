@@ -456,7 +456,7 @@ paths:
     get:
       operationId: listLibraryBooks
       tags: [library]
-      summary: List audiobooks and stories in title order
+      summary: List audiobooks and stories by date, oldest first, then undated titles
       parameters:
         - $ref: "#/components/parameters/LibraryLimit"
         - $ref: "#/components/parameters/LibraryOffset"
@@ -527,6 +527,29 @@ paths:
               schema: {$ref: "#/components/schemas/LibrarySearchPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/tracks/{trackId}/waveform:
+    get:
+      operationId: getTrackWaveform
+      tags: [library]
+      summary: Read the audio levels of one minute of a library track
+      description: |
+        Request a whole-minute boundary. The window includes two seconds
+        of overlap on each side where available. No samples are returned
+        past the end of the track. Only cataloged files are decoded.
+      parameters:
+        - {in: path, name: trackId, required: true, schema: {type: string}}
+        - {in: query, name: startMs, required: true, schema: {type: integer, format: int64, minimum: 0, multipleOf: 60000}}
+      responses:
+        "200":
+          description: RMS levels from the verified source.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TrackWaveform"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "409": {$ref: "#/components/responses/LibraryProblem"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
   /library/prewarm/{trackId}:
     post:
       operationId: prewarmTrack
@@ -1988,6 +2011,17 @@ components:
           description: Zero-based story playback order within its immediate folder. Omitted for music.
           type: integer
           minimum: 0
+    TrackWaveform:
+      type: object
+      required: [startMs, intervalMs, levels]
+      properties:
+        startMs: {type: integer, format: int64, minimum: 0, description: Start of the first level including overlap.}
+        intervalMs: {type: integer, minimum: 50, maximum: 50}
+        levels:
+          type: array
+          description: Mono RMS amplitudes on a compressed scale from silence to full scale.
+          maxItems: 1280
+          items: {type: integer, minimum: 0, maximum: 255}
     LibraryTrack:
       type: object
       required: [id, title, durationMs, codec, hasCover, chapters, mediaUrl]

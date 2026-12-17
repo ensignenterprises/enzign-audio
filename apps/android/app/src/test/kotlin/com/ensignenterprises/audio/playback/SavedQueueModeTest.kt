@@ -1,17 +1,21 @@
 package com.ensignenterprises.audio.playback
 
+import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.models.LibraryBook
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.api.models.PlaybackQueue
 import com.ensignenterprises.audio.api.models.QueueSnapshot
+import com.ensignenterprises.audio.api.models.SpokenPosition
 import com.ensignenterprises.audio.connection.PairedOrigin
 import com.ensignenterprises.audio.progress.BookPosition
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 
 class SavedQueueModeTest {
     private val spoken = track("part", "book")
@@ -84,6 +88,30 @@ class SavedQueueModeTest {
                 ?.bookId,
         )
     }
+
+    @Test
+    fun bookmarkOutsidePartialQueueLoadsBookUnlessTheListenerSwitched() =
+        runBlocking {
+            val player = RecordingPlayer()
+            val book = LibraryBook("book", "Story", 2, 2000, false)
+            val detail = LibraryBookDetail(book, listOf(spoken, track("later", "book")))
+            val at = SpokenPosition("later", 250, "", "")
+            var switch = false
+            val api =
+                Proxy.newProxyInstance(LibraryApi::class.java.classLoader, arrayOf(LibraryApi::class.java)) { _, _, _ ->
+                    if (switch) player.playTracks(listOf(music), 0, PairedOrigin)
+                    detail
+                } as LibraryApi
+            val partial = detail.copy(parts = listOf(spoken))
+            player.playBook(partial, 0, PairedOrigin)
+            assertTrue(player.jumpToBookmark("book", at, api))
+            assertEquals("later", player.currentProgress().item?.id)
+            assertEquals(250L, player.currentProgress().positionMs)
+            player.playBook(partial, 0, PairedOrigin)
+            switch = true
+            assertEquals(false, player.jumpToBookmark("book", at, api))
+            assertEquals("song", player.currentProgress().item?.id)
+        }
 
     private fun track(
         id: String,

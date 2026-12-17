@@ -48,6 +48,7 @@ struct AudioFolderView: View {
                     if !spoken || track.matchesLibraryDetail(search) {
                         Button { play(tracks, at: index) } label: { AudioFileLabel(track: track) }
                             .buttonStyle(.plain)
+                            .contextMenu { if !spoken { MusicQueueActions(track: track) } }
                             .listRowBackground(Theme.background)
                     }
                 }

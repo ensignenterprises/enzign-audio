@@ -19,6 +19,9 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
     DEAD_CODE_STRIPPING: "YES"
 packages:
+  SpotifyiOS:
+    url: https://github.com/spotify/ios-sdk.git
+    revision: 0b3e54771738ad5e64f22c8e5e19ca76d6becc6c
   EnzignKit:
     path: EnzignKit
 targets:
@@ -30,6 +33,8 @@ targets:
         excludes:
           - "Resources/Info.plist"
     dependencies:
+      - package: SpotifyiOS
+        product: SpotifyiOS
       - package: EnzignKit
         product: EnzignAPI
       - package: EnzignKit

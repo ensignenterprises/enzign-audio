@@ -17,6 +17,7 @@ final class SpotifyModel {
         case signedIn
     }
 
+    let remote: SpotifyRemote
     private(set) var account: Account = .restoring
     private(set) var problem: SpotifyProblem?
     private(set) var shelves: [SpotifyShelf: SpotifyShelfModel] = [:]
@@ -30,6 +31,7 @@ final class SpotifyModel {
         let http = SpotifyURLSession()
         self.config = config
         auth = SpotifyAuth(config: config, http: http, store: KeychainSpotifyStore())
+        remote = SpotifyRemote(config: config, auth: auth)
         library = SpotifyLibrary(auth: auth, http: http)
     }
 
@@ -83,6 +85,7 @@ final class SpotifyModel {
 
     /** Forgets this device's tokens. Access stays granted on Spotify's side until the user removes it there. */
     func signOut() async {
+        remote.signOut()
         shelves = [:]
         account = .signedOut
         do { try await auth.signOut() } catch { problem = .storage }
@@ -91,6 +94,7 @@ final class SpotifyModel {
     /** Called when Spotify ended the sign-in while a page loaded. */
     fileprivate func ended(_ reason: SpotifyProblem?) {
         guard account == .signedIn else { return }
+        remote.signOut()
         shelves = [:]
         problem = reason
         account = .signedOut

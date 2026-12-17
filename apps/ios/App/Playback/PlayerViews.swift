@@ -86,22 +86,32 @@ struct FullPlayerView: View {
         if showQueue {
             QueueList()
         } else {
-            VStack(spacing: 24) {
-                Spacer(minLength: 8)
-                CoverArt(title: queue.item.collection ?? queue.item.title, book: playback.isBook)
-                    .aspectRatio(playback.isBook ? bookRatio : 1, contentMode: .fit)
-                    .frame(maxWidth: 360, maxHeight: 360)
-                VStack(spacing: 6) {
-                    Text(cueTitle(queue)).font(Theme.serif(24)).foregroundStyle(Theme.ivory).multilineTextAlignment(.center)
-                    playerCredits(queue.item)
-                    if playback.failed { Text("Couldn’t play this track.").foregroundStyle(Theme.error) }
+            GeometryReader { bounds in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        CoverArt(title: queue.item.collection ?? queue.item.title, book: playback.isBook)
+                            .aspectRatio(playback.isBook ? bookRatio : 1, contentMode: .fit)
+                            .frame(maxWidth: 360, maxHeight: min(360, max(100, bounds.size.height - 390)))
+                        VStack(spacing: 6) {
+                            Text(cueTitle(queue)).font(Theme.serif(24)).foregroundStyle(Theme.ivory).multilineTextAlignment(.center)
+                            playerCredits(queue.item)
+                            if playback.failed { Text("Couldn’t play this track.").foregroundStyle(Theme.error) }
+                        }
+                        if !playback.isBook {
+                            TrackVisualizer(track: queue.item.id).id(queue.item.id)
+                        }
+                        seekBar
+                        controls(queue)
+                        HStack(spacing: 20) {
+                            if playback.isBook { speed }
+                            SleepMenu()
+                            if playback.isBook { RepeatButton() }
+                        }
+                    }
+                    .padding(16)
+                    .frame(minHeight: bounds.size.height)
                 }
-                seekBar
-                controls(queue)
-                if playback.isBook { speed }
-                Spacer(minLength: 8)
             }
-            .padding(.horizontal, 28)
         }
     }
 
@@ -166,7 +176,7 @@ struct FullPlayerView: View {
     }
 
     private func controls(_ queue: PlaybackQueue) -> some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 10) {
             if playback.isBook {
                 control("gobackward.15", "Back 15 seconds") { playback.skip(seconds: -15) }
             } else {
@@ -179,11 +189,11 @@ struct FullPlayerView: View {
                     .foregroundStyle(Theme.gold)
                     .accessibilityLabel(playback.isPlaying ? "Pause" : "Play")
             }
-            control("forward.fill", "Next") { playback.next() }.disabled(!queue.hasNext)
+            control("forward.fill", "Next") { playback.next() }.disabled(!queue.hasNext && playback.repeatMode != .all)
             if playback.isBook {
                 control("goforward.30", "Forward 30 seconds") { playback.skip(seconds: 30) }
             } else {
-                Color.clear.frame(width: 28, height: 28)
+                RepeatButton()
             }
         }
         .foregroundStyle(Theme.ivory)
@@ -191,7 +201,7 @@ struct FullPlayerView: View {
 
     private func control(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: image).font(.title2).frame(width: 28, height: 28).accessibilityLabel(label)
+            Image(systemName: image).font(.title2).frame(width: 44, height: 44).accessibilityLabel(label)
         }
     }
 
@@ -229,6 +239,15 @@ private struct QueueList: View {
                             Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(Theme.muted)
                         }
                         Text(cue.title).foregroundStyle(Theme.ivory).lineLimit(2)
+                    }
+                }
+                .contextMenu {
+                    if !playback.isBook {
+                        Button("Move up") { playback.moveTrack(from: index, to: index - 1) }.disabled(index == 0)
+                        Button("Move down") { playback.moveTrack(from: index, to: index + 1) }.disabled(index + 1 == cues.count)
+                        if index != active {
+                            Button("Remove from queue", role: .destructive) { playback.removeTrack(at: index) }
+                        }
                     }
                 }
                 .listRowBackground(index == active ? Theme.surfaceVariant : Theme.background)
