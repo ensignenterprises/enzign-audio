@@ -7,6 +7,7 @@ allow:
   depOnAnyVendor: true
   deepScan: false   # flags passing handlers into generated code; import rules are what we enforce
 components:
+  embedded:  { in: embedded }
   main:      { in: cmd/** }
   app:       { in: internal/app }
   apigen:    { in: internal/apigen }
@@ -30,6 +31,8 @@ commonComponents:
   - platform
   - httpx
 deps:
+  embedded:
+    mayDependOn: [app, apigen]
   httpx:
     mayDependOn: [apigen]
   main:

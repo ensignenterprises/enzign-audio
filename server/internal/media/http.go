@@ -103,6 +103,10 @@ func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	if transcode {
+		if h.service.ffmpeg == "" {
+			writeMediaError(w, r, errNotAcceptable)
+			return
+		}
 		key := keyFor(id, source)
 		if cached, ok := h.service.cache.lookup(key, source); ok {
 			defer func() { _ = cached.File.Close() }()

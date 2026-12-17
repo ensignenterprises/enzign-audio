@@ -27,17 +27,25 @@ type lanEndpoint struct {
 // EnableLAN loads the server's TLS identity and sets the advertised address.
 // Call it before serving requests. The pin stays stable if the IP changes.
 func (s *Service) EnableLAN(ctx context.Context, addr netip.AddrPort) (*tls.Config, error) {
+	config, endpoint, err := s.lanIdentity(ctx, addr)
+	if err == nil {
+		s.lan = endpoint
+	}
+	return config, err
+}
+
+func (s *Service) lanIdentity(ctx context.Context, addr netip.AddrPort) (*tls.Config, lanEndpoint, error) {
 	k, err := s.store.lanKey(ctx)
 	if err != nil {
-		return nil, err
+		return nil, lanEndpoint{}, err
 	}
 	spki, err := x509.MarshalPKIXPublicKey(&k.PublicKey)
 	if err != nil {
-		return nil, err
+		return nil, lanEndpoint{}, err
 	}
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
-		return nil, err
+		return nil, lanEndpoint{}, err
 	}
 	now := time.Now()
 	leaf := &x509.Certificate{
@@ -51,10 +59,10 @@ func (s *Service) EnableLAN(ctx context.Context, addr netip.AddrPort) (*tls.Conf
 	}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, &k.PublicKey, k)
 	if err != nil {
-		return nil, err
+		return nil, lanEndpoint{}, err
 	}
 	pin := sha256.Sum256(spki)
-	s.lan = lanEndpoint{
+	endpoint := lanEndpoint{
 		address:     "https://" + addr.String(),
 		pin:         base64.RawURLEncoding.EncodeToString(pin[:]),
 		nonLoopback: !addr.Addr().IsLoopback(),
@@ -62,7 +70,7 @@ func (s *Service) EnableLAN(ctx context.Context, addr netip.AddrPort) (*tls.Conf
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS12,
 		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: k}},
-	}, nil
+	}, endpoint, nil
 }
 
 const credentialSize = 32
