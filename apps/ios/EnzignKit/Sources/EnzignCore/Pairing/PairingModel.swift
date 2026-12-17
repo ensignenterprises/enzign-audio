@@ -296,6 +296,8 @@ public final class PairingModel {
         let wasActive = activeID == id
         if wasActive { updated.activeID = nil }
         try store.credentials.clear(id: id)
+        // Until a later launch confirms the index, the legacy item could migrate this pairing back.
+        if id == SavedPairings.migratedID { try store.credentials.clear(id: nil) }
         try commit(updated)
         if wasActive {
             disconnect()

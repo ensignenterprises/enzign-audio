@@ -32,4 +32,26 @@ class ServerRoutesRevocationTest {
             assertEquals(1, revocations)
         }
     }
+
+    @Test
+    fun readingTheBodyAsAStringAlsoReportsRevocation() {
+        SyntheticHttpsServer().use { server ->
+            var revocations = 0
+            val routes = ServerRoutes(PairingRecord(lan = server.record), NoTunnels) { revocations++ }
+            server.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
+            val request = Request.Builder().url(PairedOrigin.mediaUrl("/api/v1/me")).build()
+
+            val body =
+                requireNotNull(
+                    routes.client
+                        .newCall(request)
+                        .execute()
+                        .body,
+                )
+            assertEquals("{}", body.string())
+
+            assertEquals(1, revocations)
+            routes.close()
+        }
+    }
 }

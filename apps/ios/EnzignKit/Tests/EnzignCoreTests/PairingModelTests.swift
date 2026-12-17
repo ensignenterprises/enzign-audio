@@ -378,6 +378,19 @@ final class PairingModelTests: XCTestCase {
         XCTAssertEqual(again.connection?.record, record)
     }
 
+    func testRemovedMigratedPairingStaysRemovedWhenTheIndexWasNotSaved() throws {
+        let store = MemoryStore()
+        store.legacy = try PairingRecord(lan: homeLAN())
+        let first = model(store: store, settings: MemoryKeyValues())
+        first.restore()
+        try first.remove(try XCTUnwrap(first.activeID))
+        // Defaults lost before they were flushed: the removed pairing must not migrate back.
+        let again = model(store: store, settings: MemoryKeyValues())
+        again.restore()
+        XCTAssertTrue(again.entries.isEmpty)
+        XCTAssertNil(again.connection)
+    }
+
     private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
         for _ in 0..<100 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(condition(), file: file, line: line)

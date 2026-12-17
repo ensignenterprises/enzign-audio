@@ -28,7 +28,7 @@ struct SavedPairings {
 
     private let indexKey = "saved-pairings"
     // Retrying an interrupted migration replaces the same item on this device.
-    private let migratedID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
+    static let migratedID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
 
     func load() throws -> PairingIndex {
         if let data = settings.data(forKey: indexKey) {
@@ -38,7 +38,7 @@ struct SavedPairings {
             return index
         }
         guard let legacy = try credentials.read(id: nil) else { return PairingIndex() }
-        let saved = entry(for: legacy, among: [], id: migratedID)
+        let saved = entry(for: legacy, among: [], id: Self.migratedID)
         try credentials.write(legacy, id: saved.id)
         for prefix in ["positions-", "setup-dismissed-"] {
             if let data = settings.data(forKey: prefix + legacy.legacyStorageKey) {

@@ -6,6 +6,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import java.io.Closeable
 import java.io.IOException
 import java.net.HttpURLConnection.HTTP_BAD_GATEWAY
@@ -107,14 +110,31 @@ internal class ServerRoutes(
 
         override fun contentLength() = delegate.contentLength()
 
-        override fun source() = delegate.source()
+        // string() and bytes() close only the source, so closing it must count too.
+        private val source by lazy {
+            object : ForwardingSource(delegate.source()) {
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        finished()
+                    }
+                }
+            }.buffer()
+        }
+
+        override fun source(): BufferedSource = source
 
         override fun close() {
             try {
                 delegate.close()
             } finally {
-                if (done.compareAndSet(false, true)) action()
+                finished()
             }
+        }
+
+        private fun finished() {
+            if (done.compareAndSet(false, true)) action()
         }
     }
 
