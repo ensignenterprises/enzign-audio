@@ -164,7 +164,8 @@ device tests) run once per batch, not once per change.
    unavailable. Open the PR ready for review and wait with one watcher, not a
    polling loop.
 5. **Fix only what failed.** Read the failing job's log, fix it, and run that
-   job's task locally (such as `mise run server:test`). Then push.
+   job's task locally (such as `mise run server:test`). Then push. CI skips
+   heavy steps when the job's inputs match a passing run.
 6. **Device, emulator and playtest passes run once per batch,** after CI is
    green, and only when the batch touches app UI, pairing or playback (`mise
    run android:device-tests`).
