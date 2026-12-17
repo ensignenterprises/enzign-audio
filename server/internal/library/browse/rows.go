@@ -83,8 +83,9 @@ func publicChapters(chapters []probe.Chapter) []apigen.LibraryChapter {
 }
 
 func readSpokenPart(row db.Scanner) (part spokenPart, err error) {
-	var relative string
-	err = row.Scan(&part.id, &part.book, &relative, &part.disc, &part.track)
+	var relative, title, collection string
+	err = row.Scan(&part.id, &part.book, &relative, &part.disc, &part.track, &title, &collection)
+	part.date = storyDate(title, path.Base(relative), collection)
 	part.fileOrder = naturalFileOrder(path.Base(relative))
 	return
 }

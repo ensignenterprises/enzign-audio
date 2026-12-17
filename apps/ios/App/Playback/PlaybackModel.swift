@@ -15,7 +15,9 @@ typealias LibraryBookDetail = Components.Schemas.LibraryBookDetail
 @MainActor
 @Observable
 final class PlaybackModel {
-    private(set) var queue: PlaybackQueue?
+    private(set) var queue: PlaybackQueue? { didSet { controls.update(self) } }
+    var repeatMode: QueueRepeat = .off { didSet { controls.update(self) } }
+    let sleep = PlayerSleep()
     private(set) var isPlaying = false
     private(set) var buffering = false
     private(set) var failed = false
@@ -137,6 +139,7 @@ final class PlaybackModel {
             buffering = true
             return
         }
+        queue?.beginPlayback()
         willPlay()
         audio.activate(spoken: isBook)
         player.playImmediately(atRate: rate)
@@ -152,6 +155,8 @@ final class PlaybackModel {
     }
 
     func stop() {
+        sleep.cancel()
+        repeatMode = .off
         savePosition(force: true)
         player.replaceCurrentItem(with: nil)
         queue = nil
@@ -165,7 +170,7 @@ final class PlaybackModel {
     }
 
     func next() {
-        guard var queue, queue.advance() else { return }
+        guard var queue, queue.advance(repeating: repeatMode, automatic: false) else { return }
         savePosition(force: true)
         move(to: queue)
     }
@@ -180,12 +185,12 @@ final class PlaybackModel {
         move(to: queue)
     }
 
-    private func move(to destination: PlaybackQueue) {
+    private func move(to destination: PlaybackQueue, autoplay: Bool = true) {
         var destination = destination
         let start = destination.resumeStory(enteringFrom: queue?.item.bookId)
         queue = destination
         load(at: start)
-        resume()
+        if autoplay { resume() } else { pause() }
     }
 
     func seek(to milliseconds: Int64) {
@@ -214,12 +219,13 @@ final class PlaybackModel {
     }
 
     func jump(to cue: PlaybackCue) {
-        guard var queue else { return }
+        guard var queue, queue.items.indices.contains(cue.itemIndex) else { return }
         if cue.itemIndex == queue.current {
             seek(to: cue.positionMs)
             resume()
             return
         }
+        savePosition(force: true)
         queue.jump(to: cue.itemIndex)
         self.queue = queue
         load(at: cue.positionMs)
@@ -230,8 +236,29 @@ final class PlaybackModel {
         queue?.setShuffle(on)
     }
 
+    func enqueue(_ track: LibraryTrack, next: Bool) {
+        if queue == nil { playTracks([track], at: 0) }
+        else { queue?.enqueue(track, next: next) }
+    }
+
+    func moveTrack(from: Int, to: Int) { queue?.move(from: from, to: to) }
+    func removeTrack(at index: Int) { queue?.remove(at: index) }
+
+    func snapshot(for source: DeviceConnection) -> Components.Schemas.QueueSnapshot? {
+        guard source === connection else { return nil }
+        return queue?.snapshot(at: positionMs, rate: rate, repeating: repeatMode)
+    }
+
+    func restore(_ saved: Components.Schemas.PlaybackQueue, from source: DeviceConnection) -> Bool {
+        guard source === connection, let restored = PlaybackQueue(saved: saved) else { return false }
+        start(restored, at: saved.snapshot.positionMs, rate: saved.snapshot.playbackRate)
+        repeatMode = saved.snapshot.repeatMode
+        return true
+    }
+
     private func start(_ newQueue: PlaybackQueue, at milliseconds: Int64, rate newRate: Float? = nil) {
         savePosition(force: true)
+        repeatMode = .off
         if let newRate { rate = newRate }
         queue = newQueue
         load(at: milliseconds)
@@ -245,6 +272,7 @@ final class PlaybackModel {
             failed = true
             return
         }
+        if sleep.atEnd { sleep.cancel() }
         failed = false
         bookFinished = false
         positionMs = milliseconds
@@ -303,16 +331,22 @@ final class PlaybackModel {
         let time = player.currentTime()
         if time.isNumeric { positionMs = Int64(time.seconds * 1000) }
         if item.duration.isNumeric, item.duration.seconds > 0 { durationMs = Int64(item.duration.seconds * 1000) }
-        if isPlaying { savePosition(force: false) }
+        if isPlaying, let boundary = sleep.chapterMs, positionMs >= boundary {
+            sleep.cancel()
+            pause()
+            seek(to: boundary)
+        } else if isPlaying { savePosition(force: false) }
     }
 
     private func itemEnded(_ item: AnyObject?) {
         guard item === player.currentItem else { return }
-        if var queue, queue.advance() {
+        let sleeping = sleep.atEnd
+        if sleeping { sleep.cancel() }
+        if var queue, queue.advance(repeating: repeatMode, automatic: true, sleeping: sleeping) {
             if self.queue?.item.bookId != queue.item.bookId {
                 savePosition(force: true, finished: true)
             }
-            move(to: queue)
+            move(to: queue, autoplay: !sleeping)
         } else {
             savePosition(force: true, finished: true)
             bookFinished = true
@@ -323,7 +357,8 @@ final class PlaybackModel {
 
     /** Saves the book position every few seconds while playing, and at once on changes. */
     private func savePosition(force: Bool, finished: Bool = false) {
-        guard let item = queue?.item, let book = item.bookId, let positions, finished || !bookFinished else { return }
+        guard let item = queue?.item, let book = queue?.progressBookId,
+              let positions, finished || !bookFinished else { return }
         guard force || Date().timeIntervalSince(lastSaved) >= 5 else { return }
         lastSaved = Date()
         positions.save(BookPosition(

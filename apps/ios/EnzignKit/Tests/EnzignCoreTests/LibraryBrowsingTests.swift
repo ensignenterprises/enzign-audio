@@ -44,6 +44,14 @@ final class LibraryBrowsingTests: XCTestCase {
         )
     }
 
+    func testStoryGroupsKeepServerDateOrder() {
+        let books = [
+            ShelfEntry(id: "1", title: "Z 12-31-2023", artist: "Writer", isBook: true),
+            ShelfEntry(id: "2", title: "A 1-1-2024", artist: "Writer", isBook: true),
+        ]
+        XCTAssertEqual(StoryCredit.authors.groups(books).first?.entries.map(\.itemId), ["1", "2"])
+    }
+
     func testStoryGroupsUseCreditsAndNumericSeriesOrder() {
         let books = [
             ShelfEntry(id: "3", title: "Conclusion", artist: "Writer", isBook: true, series: "Tale", seriesIndex: 10),

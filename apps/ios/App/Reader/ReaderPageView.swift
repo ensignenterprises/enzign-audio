@@ -142,6 +142,7 @@ struct ReaderPageView: View {
                     narrator.stop()
                 } else {
                     app.playback.pause()
+                    app.spotify?.remote.pause()
                     app.appleMusic?.pauseForOtherPlayback()
                     narrator.start(document, at: position)
                 }

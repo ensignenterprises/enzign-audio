@@ -20,8 +20,7 @@ internal fun StoryGroup.shelves(entries: List<ShelfEntry>): Map<String, List<She
     val order =
         compareBy<ShelfEntry> { it.series.orEmpty().lowercase() }
             .thenBy { it.seriesIndex ?: Double.POSITIVE_INFINITY }
-            .thenBy { it.title.lowercase() }
-            .thenBy { it.id }
+    // Stable ties preserve the server’s chronological story order.
     groups.values.forEach { it.sortWith(order) }
     return groups
 }

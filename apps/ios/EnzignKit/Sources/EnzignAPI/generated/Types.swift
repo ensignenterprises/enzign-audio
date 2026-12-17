@@ -156,7 +156,7 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/artists/{artistId}/tracks`.
     /// - Remark: Generated from `#/paths//library/artists/{artistId}/tracks/get(listLibraryArtistTracks)`.
     func listLibraryArtistTracks(_ input: Operations.ListLibraryArtistTracks.Input) async throws -> Operations.ListLibraryArtistTracks.Output
-    /// List audiobooks and stories in title order
+    /// List audiobooks and stories by date, oldest first, then undated titles
     ///
     /// - Remark: HTTP `GET /library/books`.
     /// - Remark: Generated from `#/paths//library/books/get(listLibraryBooks)`.
@@ -178,6 +178,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/search`.
     /// - Remark: Generated from `#/paths//library/search/get(searchLibrary)`.
     func searchLibrary(_ input: Operations.SearchLibrary.Input) async throws -> Operations.SearchLibrary.Output
+    /// Read the audio levels of one minute of a library track
+    ///
+    /// Request a whole-minute boundary. The window includes two seconds
+    /// of overlap on each side where available. No samples are returned
+    /// past the end of the track. Only cataloged files are decoded.
+    ///
+    ///
+    /// - Remark: HTTP `GET /library/tracks/{trackId}/waveform`.
+    /// - Remark: Generated from `#/paths//library/tracks/{trackId}/waveform/get(getTrackWaveform)`.
+    func getTrackWaveform(_ input: Operations.GetTrackWaveform.Input) async throws -> Operations.GetTrackWaveform.Output
     /// Request a cached AAC copy for the next ALAC or WMA track
     ///
     /// Best effort. The server may skip the request when disabled, already
@@ -747,7 +757,7 @@ extension APIProtocol {
             headers: headers
         ))
     }
-    /// List audiobooks and stories in title order
+    /// List audiobooks and stories by date, oldest first, then undated titles
     ///
     /// - Remark: HTTP `GET /library/books`.
     /// - Remark: Generated from `#/paths//library/books/get(listLibraryBooks)`.
@@ -799,6 +809,26 @@ extension APIProtocol {
         headers: Operations.SearchLibrary.Input.Headers = .init()
     ) async throws -> Operations.SearchLibrary.Output {
         try await searchLibrary(Operations.SearchLibrary.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Read the audio levels of one minute of a library track
+    ///
+    /// Request a whole-minute boundary. The window includes two seconds
+    /// of overlap on each side where available. No samples are returned
+    /// past the end of the track. Only cataloged files are decoded.
+    ///
+    ///
+    /// - Remark: HTTP `GET /library/tracks/{trackId}/waveform`.
+    /// - Remark: Generated from `#/paths//library/tracks/{trackId}/waveform/get(getTrackWaveform)`.
+    public func getTrackWaveform(
+        path: Operations.GetTrackWaveform.Input.Path,
+        query: Operations.GetTrackWaveform.Input.Query,
+        headers: Operations.GetTrackWaveform.Input.Headers = .init()
+    ) async throws -> Operations.GetTrackWaveform.Output {
+        try await getTrackWaveform(Operations.GetTrackWaveform.Input(
+            path: path,
             query: query,
             headers: headers
         ))

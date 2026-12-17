@@ -526,8 +526,13 @@ an album shows "Various Artists" when its tracks name more than one artist.
 Tracks without an album tag group by folder.
 Each M4B file is a separate story, including inside a subfolder. Other
 spoken files in the same immediate folder form one book with multiple
-playable parts. Spoken files sort by disc and track tags, with natural
-filename order as the fallback, so Part 2 plays before Part 10. The same
+playable parts. The server checks the track title, filename and collection
+title for a complete calendar date, in that order. It recognizes year-first
+and US month-first numeric dates such as 2023-12-31 and 1-2-2024, plus
+English month names such as April 2, 2024 and 2 Apr 2024. Dated stories
+and parts sort oldest first, before undated entries. For ties and undated
+entries, the shelf uses title order and playback uses disc and track tags,
+then natural filename order, so Part 2 plays before Part 10. The same
 order determines a multipart book's title and credits from its first file.
 Chapter times are relative to the file.
 
@@ -541,7 +546,8 @@ most recently played unfinished story, then the first unfinished story after
 the last finished one, then the first story. Selecting a story resumes its
 saved file and offset. When it ends, playback saves completion for that story
 and resumes the next story at its saved file and offset if it is unfinished.
-Favorites and bookmarks refer to each book ID. Continue Listening shows the
+Favorites and bookmarks refer to each book ID. If a bookmarked part is
+missing from a partial queue, the player loads the book to reach it. Continue Listening shows the
 folder name alongside the part title. The detail screen loads positions in batches
 using the `bookIds` filter on `GET /api/v1/me/progress`.
 
@@ -594,6 +600,7 @@ series-part, series-index and MP4 movement tags. Series are grouped by
 name and author. The Stories tab loads the remaining pages for the Authors,
 Narrators and Series lists. Series positions sort numerically,
 including zero and fractional entries, with unnumbered books last.
+Ties retain the server's date order.
 Books without a matching credit remain available under All.
 
 `POST /api/v1/library/scans` starts or joins a scan and returns HTTP 202 and
@@ -651,12 +658,21 @@ memory cache for the connected library and draws a tile when art is missing.
 It remembers up to 512 missing covers for a minute. Connection failures can
 retry on the next load.
 
-On Android and desktop, selecting a track queues its album in order at that track.
+The expanded music player on all three apps shows measured levels from
+`GET /api/v1/library/tracks/{trackId}/waveform`. The server checks the
+indexed file and uses one separate FFmpeg slot for up to 12 seconds.
+Each request covers a minute with two seconds of overlap on either side.
+The display interpolates 50 ms mono RMS levels against playback time.
+Unavailable analysis leaves playback alone. Streaming services never feed
+this display. The response is private and uncached.
+
+Selecting an album track queues its album in order at that track.
 Selecting an audiobook part queues the book. The full player offers a queue,
 chapter seeks, spoken playback speed and skip controls. Music can repeat one
-track or the whole queue. Use + on an album track to play it next or append
-it to a music queue. The queue menu moves or removes tracks. Reordering
-requires shuffle off. The engine can pause after 5, 10, 15, 30, 45 or 60
+track or the whole queue. Use + on an album track or long-press it on iOS
+to play it next or append it to a music queue. The queue menu moves or
+removes tracks. Android and desktop require shuffle off for reordering.
+On iOS an edit keeps the displayed order and turns shuffle off. The engine can pause after 5, 10, 15, 30, 45 or 60
 minutes or at the end of the current chapter or track. The app saves the
 last 40 selected collections, favorites and audiobook resume points in private
 preferences scoped to the pairing. These stay on the device.
@@ -719,7 +735,7 @@ Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same client and
 route as the library client, at home or through the tunnel. It owns the player and presents Android
 media controls during foreground playback, including when the screen
-locks. The live queue stays in memory. On Android and desktop, More → Save queue
+locks. The live queue stays in memory. On all apps, More → Save queue
 captures its current order, including shuffle. More → Resume saved queue
 starts that order with shuffle off on a device paired to the same profile.
 Saving leaves the source device playing. The sleep timer stays on its device.
@@ -815,7 +831,8 @@ it as "coming soon" (Android), and still builds.
 - **Sign-in.** OAuth 2.0 Authorization Code with PKCE (S256), in a Custom Tab
   on Android and an `ASWebAuthenticationSession` on iOS, asking only for
   `playlist-read-private`, `playlist-read-collaborative` and
-  `user-library-read`. A redirect is accepted only for the open sign-in: it
+  `user-library-read` for library access. iOS also requests
+  `app-remote-control` for Spotify playback. A redirect is accepted only for the open sign-in: it
   must match the redirect URI and carry that sign-in's random `state`.
   Returning to the app without a redirect cancels the sign-in. iOS registers
   no URL type for the callback scheme, so only the sign-in session receives it.
@@ -840,8 +857,10 @@ it as "coming soon" (Android), and still builds.
   that can't play on demand (Spotify Free), phones without the Spotify app,
   and failed connections get a message instead, and the item opens in
   Spotify. The page shows what Spotify is playing, with play and pause only.
-- **Playback on iOS.** Tapping an item opens it in the Spotify app, or on
-  open.spotify.com when the app isn't installed.
+- **Playback on iOS.** Tapping an item connects to the installed Spotify app
+  through the pinned Spotify iOS App Remote SDK with the device's OAuth token.
+  If control is unavailable, the item opens in Spotify or on open.spotify.com.
+  Existing users can sign out and back in to grant the new control scope.
 
 ### Apple Music
 
@@ -881,8 +900,8 @@ On Android, `playback/AudibleOwner.kt` records which component last claimed
 the speaker. The Media3 player claims it when asked to play, Spotify when it
 starts playing and MusicKit before it starts; each pauses when another claims
 it. While a streaming page is closed, Android's audio focus does the same job.
-On iOS, the app's own player pauses Apple Music before it starts, and Apple
-Music pauses it, including when Apple Music starts from the lock screen.
+On iOS the library player, reader, Apple Music and Spotify remote pause
+other playback when taking control. Spotify playback runs in Spotify.
 
 ## Pairing and remote access
 

@@ -218,7 +218,7 @@ func readFolderBooks(ctx context.Context, q db.Querier, loc storyLocation) (map[
 // readBooks uses the same first file for display metadata as playback.
 func readBooks(ctx context.Context, q db.Querier, filter string, args ...any) (map[string]*indexedBook, error) {
 	rows, err := q.QueryContext(ctx, `SELECT t.book_id, t.id, t.root_id, t.relative_path, t.disc_number, t.track_number,
-	    t.collection, t.collection_artist, t.duration_ms, t.has_cover, t.invalid_media
+	    t.title, t.collection, t.collection_artist, t.duration_ms, t.has_cover, t.invalid_media
 	    FROM library_tracks t WHERE t.book_id IS NOT NULL`+filter, args...)
 	if err != nil {
 		return nil, err
@@ -380,7 +380,7 @@ func bookParts(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]apig
 
 // Only return an ordinal to paired clients. The filename stays on the server.
 func orderedSpoken(ctx context.Context, q db.Querier, bookIDs []string) (map[string][]string, error) {
-	query := `SELECT id, book_id, relative_path, disc_number, track_number FROM library_tracks
+	query := `SELECT id, book_id, relative_path, disc_number, track_number, title, collection FROM library_tracks
         WHERE book_id IS NOT NULL AND invalid_media = 0`
 	var args []any
 	if bookIDs != nil {

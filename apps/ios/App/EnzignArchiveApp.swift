@@ -51,6 +51,7 @@ struct RootView: View {
         .onChange(of: app.pairing.connection.map(ObjectIdentifier.init)) { app.sync() }
         .onAppear { app.sync() }
         .onChange(of: scenePhase) {
+            if scenePhase == .background { app.spotify?.remote.background() }
             if scenePhase == .active, app.pairing.identity == nil { app.pairing.refreshIdentity() }
         }
         .onOpenURL { url in

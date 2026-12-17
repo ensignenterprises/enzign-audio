@@ -69,6 +69,11 @@ public struct PlaybackQueue: Equatable, Sendable {
     public private(set) var current: Int
     public private(set) var shuffled: Bool
     private var order: [Int]
+    // An end-of-chapter timer may preload the next story. Until it starts,
+    // neither pausing nor leaving the player should write that story's progress.
+    private var heldForSleep = false
+    public var progressBookId: String? { heldForSleep ? nil : item.bookId }
+    public mutating func beginPlayback() { heldForSleep = false }
 
     public init(items: [QueueItem], start: Int, shuffle: Bool = false, seed: UInt64 = .random(in: .min ... .max)) {
         precondition(items.indices.contains(start))
@@ -177,5 +182,77 @@ public enum MediaFormats {
         parts.queryItems = query
         // Commas and colons are safe in a query; keep the path readable in logs.
         return parts.string ?? mediaPath
+    }
+}
+
+public typealias QueueRepeat = Components.Schemas.QueueSnapshot.RepeatModePayload
+
+extension PlaybackQueue {
+    /** A manual skip ignores repeat-one. Repeat-all wraps in the displayed order. */
+    public mutating func advance(repeating mode: QueueRepeat, automatic: Bool, sleeping: Bool = false) -> Bool {
+        if !(automatic && mode == .one), !advance() {
+            guard mode == .all else { return false }
+            current = order[0]
+        }
+        heldForSleep = sleeping
+        return true
+    }
+
+    /** Commit manual edits in the displayed order, retaining duplicate occurrences by index. */
+    private mutating func commitOrder() {
+        let active = position
+        items = order.map { items[$0] }
+        order = Array(items.indices)
+        current = active
+        shuffled = false
+    }
+
+    public mutating func move(from source: Int, to destination: Int) {
+        guard !isBook, order.indices.contains(source), order.indices.contains(destination), source != destination else { return }
+        let index = order.remove(at: source)
+        order.insert(index, at: destination)
+        commitOrder()
+    }
+
+    public mutating func remove(at index: Int) {
+        guard !isBook, order.indices.contains(index), order[index] != current else { return }
+        order.remove(at: index)
+        commitOrder()
+    }
+
+    public mutating func enqueue(_ track: LibraryTrack, next: Bool) {
+        guard !isBook else { return }
+        let insertion = next ? position + 1 : order.count
+        order.insert(items.count, at: insertion)
+        items.append(QueueItem(track: track, artist: nil, collection: nil))
+        commitOrder()
+    }
+
+    public func nextChapter(after milliseconds: Int64) -> Int64? {
+        item.chapters.first { $0.startMs > milliseconds }?.startMs
+    }
+
+    public func snapshot(at milliseconds: Int64, rate: Float, repeating mode: QueueRepeat) -> Components.Schemas.QueueSnapshot? {
+        guard items.count <= 500, milliseconds >= 0, (0.25...4).contains(rate) else { return nil }
+        let book = item.bookId
+        return .init(
+            trackIds: order.map { items[$0].id }, index: position, positionMs: milliseconds,
+            playbackRate: rate, repeatMode: mode, bookId: items.allSatisfy { $0.bookId == book } ? book : nil,
+            mode: isBook ? .spoken : .standard
+        )
+    }
+
+    public init?(saved: Components.Schemas.PlaybackQueue) {
+        let state = saved.snapshot
+        let spoken = state.mode.map { $0 == .spoken } ?? (state.bookId != nil)
+        guard saved.tracks.indices.contains(state.index), saved.tracks.count <= 500,
+              saved.tracks.map(\.id) == state.trackIds, state.positionMs >= 0,
+              (0.25...4).contains(state.playbackRate),
+              saved.tracks.allSatisfy({ track in
+                  (!spoken || track.bookId != nil) && (state.bookId == nil || state.bookId == track.bookId)
+              }) else { return nil }
+        self.init(items: saved.tracks.map {
+            QueueItem(track: $0, artist: nil, collection: nil, bookId: spoken ? $0.bookId : nil)
+        }, start: state.index)
     }
 }

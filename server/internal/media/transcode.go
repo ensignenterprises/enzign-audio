@@ -81,6 +81,16 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 }
 
 func transcodeCommand(ctx context.Context, binary string, file *os.File, audioStream int, descriptor string) *exec.Cmd {
+	return decodeCommand(ctx, binary, file, audioStream, descriptor, nil, []string{
+		"-c:a", "aac", "-profile:a", "aac_low", "-ac", "2", "-b:a", "128k", "-threads:a", "1",
+		"-f", "mp4", "-movflags", "+empty_moov+default_base_moof",
+		"-frag_duration", "500000", "-flush_packets", "1", "pipe:1",
+	})
+}
+
+// decodeCommand restricts both playback and analysis to the selected stream
+// of the verified, inherited file. Neither operation reopens a library path.
+func decodeCommand(ctx context.Context, binary string, file *os.File, audioStream int, descriptor string, seek, output []string) *exec.Cmd {
 	input := []string{"-protocol_whitelist", "file", "-i", descriptor}
 	if descriptor == "" {
 		// FFmpeg's fd protocol reads the inherited file, with seeking. A
@@ -91,13 +101,12 @@ func transcodeCommand(ctx context.Context, binary string, file *os.File, audioSt
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-xerror",
 		"-format_whitelist", audioproc.StandaloneFormats, "-threads", "1",
 	}
+	args = append(args, seek...)
 	args = append(args, input...)
 	args = append(args,
 		"-map", "0:"+strconv.Itoa(audioStream), "-map_metadata", "-1", "-map_chapters", "-1",
-		"-c:a", "aac", "-profile:a", "aac_low", "-ac", "2", "-b:a", "128k", "-threads:a", "1",
-		"-f", "mp4", "-movflags", "+empty_moov+default_base_moof",
-		"-frag_duration", "500000", "-flush_packets", "1", "pipe:1",
 	)
+	args = append(args, output...)
 	cmd := audioproc.Command(ctx, binary, args...)
 	if descriptor == "" {
 		cmd.Stdin = file

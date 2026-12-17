@@ -54,7 +54,7 @@ final class NowPlayingControls {
         // Books skip by time; music moves between tracks.
         center.skipForwardCommand.isEnabled = playback.isBook
         center.skipBackwardCommand.isEnabled = playback.isBook
-        center.nextTrackCommand.isEnabled = queue.hasNext
+        center.nextTrackCommand.isEnabled = queue.hasNext || playback.repeatMode == .all
         center.previousTrackCommand.isEnabled = true
         let title = item.collection ?? item.title
         if artworkTitle != title {

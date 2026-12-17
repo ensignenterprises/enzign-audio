@@ -54,6 +54,7 @@ struct PlaylistDetailView: View {
                         }
                     }
                 }
+                .contextMenu { if let track = item.track { MusicQueueActions(track: track) } }
                 .disabled(item.track == nil)
                 .listRowBackground(Theme.background)
             }

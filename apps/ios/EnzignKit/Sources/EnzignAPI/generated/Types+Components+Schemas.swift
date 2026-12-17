@@ -2055,6 +2055,39 @@ extension Components {
                 case folderStoryIndex
             }
         }
+        /// - Remark: Generated from `#/components/schemas/TrackWaveform`.
+        public struct TrackWaveform: Codable, Hashable, Sendable {
+            /// Start of the first level including overlap.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrackWaveform/startMs`.
+            public var startMs: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/TrackWaveform/intervalMs`.
+            public var intervalMs: Swift.Int
+            /// Mono RMS amplitudes on a compressed scale from silence to full scale.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrackWaveform/levels`.
+            public var levels: [Swift.Int]
+            /// Creates a new `TrackWaveform`.
+            ///
+            /// - Parameters:
+            ///   - startMs: Start of the first level including overlap.
+            ///   - intervalMs:
+            ///   - levels: Mono RMS amplitudes on a compressed scale from silence to full scale.
+            public init(
+                startMs: Swift.Int64,
+                intervalMs: Swift.Int,
+                levels: [Swift.Int]
+            ) {
+                self.startMs = startMs
+                self.intervalMs = intervalMs
+                self.levels = levels
+            }
+            public enum CodingKeys: String, CodingKey {
+                case startMs
+                case intervalMs
+                case levels
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/LibraryTrack`.
         public struct LibraryTrack: Codable, Hashable, Sendable {
             /// Opaque track ID stable across scans at the same root and relative path.

@@ -57,11 +57,12 @@ type TrackOpener interface {
 
 // Service selects representations and limits concurrent transcoding.
 type Service struct {
-	cache        *audioCache
-	tracks       TrackOpener
-	ffmpeg       string
-	slots        chan struct{}
-	writeTimeout time.Duration
+	cache         *audioCache
+	tracks        TrackOpener
+	ffmpeg        string
+	slots         chan struct{}
+	waveformSlots chan struct{}
+	writeTimeout  time.Duration
 }
 
 // New constructs the media service with a limit of two live transcodes.
@@ -71,7 +72,8 @@ func New(tracks TrackOpener, ffmpeg string) *Service {
 	}
 	return &Service{
 		tracks: tracks, ffmpeg: ffmpeg, slots: make(chan struct{}, transcodeLimit),
-		writeTimeout: streamWriteTimeout,
+		waveformSlots: make(chan struct{}, 1),
+		writeTimeout:  streamWriteTimeout,
 	}
 }
 

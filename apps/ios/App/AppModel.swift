@@ -37,12 +37,20 @@ final class AppModel {
         pairing.restore()
         // Only one player is audible: each pauses the other as it starts.
         let narrator = self.narrator
-        playback.willPlay = { [weak appleMusic, weak narrator] in
+        let remote = spotify?.remote
+        remote?.willPlay = { [weak playback, weak appleMusic, weak narrator] in
+            narrator?.stop()
+            if playback?.isPlaying == true { playback?.pause() }
+            appleMusic?.pauseForOtherPlayback()
+        }
+        playback.willPlay = { [weak appleMusic, weak narrator, weak remote] in
+            remote?.pause()
             narrator?.stop()
             appleMusic?.pauseForOtherPlayback()
         }
         if let appleMusic {
-            appleMusic.pauseOtherPlayback = { [weak playback, weak narrator] in
+            appleMusic.pauseOtherPlayback = { [weak playback, weak narrator, weak remote] in
+                remote?.pause()
                 narrator?.stop()
                 if playback?.isPlaying == true { playback?.pause() }
             }

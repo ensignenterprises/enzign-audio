@@ -124,3 +124,49 @@ func TestFolderAudioIncludesStoryOrderAcrossPages(t *testing.T) {
 		after = song.Track.Id
 	}
 }
+
+func TestDatedStoriesAcrossPagesFoldersAndPlayback(t *testing.T) {
+	ctx := t.Context()
+	s := store{db: testDatabase(t)}
+	roots, err := s.configure(ctx, []config.LibraryRoot{{Path: t.TempDir(), Kind: config.Spoken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changes []fileChange
+	for _, file := range []indexedFile{
+		{path: "Talks/A 1-1-2024.m4b"},
+		{path: "Talks/Z December 31, 2023.m4b"},
+		{path: "Talks/B.m4b", Result: probe.Result{Tags: probe.Tags{Title: "Recorded 2022-5-6"}}},
+		{path: "Talks/Extra.m4b"},
+		{path: "Series/A 3-2-2024.mp3"},
+		{path: "Series/Z 12-30-2023.mp3"},
+	} {
+		changes = append(changes, fileChange{file: file})
+	}
+	if err := s.applyBatch(ctx, roots[0], 1, changes); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := s.browse().StoryFolder(ctx, roots[0].id, "Talks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, story := range folder.Stories {
+		titles = append(titles, story.Parts[0].Title)
+	}
+	if !slices.Equal(titles, []string{"Recorded 2022-5-6", "Z December 31, 2023", "A 1-1-2024", "Extra"}) {
+		t.Fatalf("folder: %v", titles)
+	}
+	page, err := s.browse().Books(ctx, 1, 0)
+	if err != nil || len(page) == 0 || page[0].Id != folder.Stories[0].Book.Id {
+		t.Fatalf("first page: %+v %v", page, err)
+	}
+	page, err = s.browse().Books(ctx, 1, 1)
+	if err != nil || len(page) == 0 {
+		t.Fatal(err)
+	}
+	book, err := s.browse().Book(ctx, page[0].Id)
+	if err != nil || len(book.Parts) != 2 || book.Parts[0].Title != "Z 12-30-2023" {
+		t.Fatalf("playback: %+v %v", book, err)
+	}
+}

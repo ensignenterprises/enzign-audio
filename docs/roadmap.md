@@ -38,7 +38,7 @@ usable.
 - [x] Spoken bookmarks on desktop
 - [x] Profile picker: several saved pairings per device, switching from More on Android, iOS and desktop, with screen lock for mobile admin profiles ([ADR 0019](decisions/0019-profiles-on-one-device.md))
 - [x] Household in the apps for admins: create, rename and delete profiles, invite by QR or shared link, approve, dismiss and revoke devices
-- [ ] Android and desktop: load missing parts when jumping to a bookmark from a partial queue
+- [x] Android and desktop: load missing parts when jumping to a bookmark from a partial queue
 
 ## M3: First apps
 
@@ -123,9 +123,11 @@ Before the switch:
 - [x] Open album, artist, story and author details from Now Playing on Android, desktop and iOS
 - [x] Browse, play and shuffle music and story folders on Android, desktop and iOS
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
-- [ ] iOS: repeat, queue editing, sleep timer and saved queue handoff
+- [x] Sort dated story titles and filenames chronologically on the shelf and in playback
+- [x] Display measured audio levels in the expanded music player on Android, desktop and iOS
+- [x] iOS: repeat, queue editing, sleep timer and saved queue handoff
 - [x] Desktop: repeat, queue editing, sleep timer and saved queue handoff
-- [ ] Android and desktop: save queues longer than 500 items
+- [ ] Save queues longer than 500 items
 - [x] Embedded and sidecar cover art on the server and Android
 - [ ] Display local cover art on iOS
 - [x] Display local cover art on desktop
@@ -162,7 +164,7 @@ After the switch:
 ## M6: Bridges
 - [x] Sign in to Spotify on Android without a server, browse playlists, liked songs and saved albums, and play them through the Spotify app (ADR 0017)
 - [x] Apple Music on Android, built around the publisher's MusicKit for Android SDK and a developer token signed in CI (ADR 0017)
-- [x] Spotify and Apple Music sign-in on iOS (ADR 0017)
+- [x] Spotify App Remote playback and Apple Music playback without a server on iOS (ADR 0017)
 - [ ] Publisher keys for release builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers; the MusicKit App Service; the MusicKit key and SDK for Android
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files
 - [x] Apple Music playback on iOS (MusicKit)

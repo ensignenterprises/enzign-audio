@@ -32,8 +32,8 @@ func naturalFileOrder(name string) string {
 }
 
 type spokenPart struct {
-	id, book, fileOrder string
-	disc, track         *int
+	id, book, fileOrder, date string
+	disc, track               *int
 }
 
 func compareSpokenParts(a, b spokenPart) int {
@@ -44,6 +44,7 @@ func compareSpokenParts(a, b spokenPart) int {
 		return *tag
 	}
 	return cmp.Or(
+		cmp.Compare(a.date, b.date),
 		cmp.Compare(number(a.disc, 1), number(b.disc, 1)),
 		cmp.Compare(number(a.track, math.MaxInt), number(b.track, math.MaxInt)),
 		cmp.Compare(a.fileOrder, b.fileOrder),

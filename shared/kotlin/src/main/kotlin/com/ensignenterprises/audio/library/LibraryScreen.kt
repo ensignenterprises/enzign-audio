@@ -92,7 +92,7 @@ internal fun LibraryScreen(
             header = { LibraryHeader(nav) },
             player = {
                 if (playback.failed) LibraryMessage(LibraryText.PLAYBACK_UNAVAILABLE, retryPlayback)
-                if (player != null) NowPlayingBar(player, connection.progress, timer, nav::open)
+                if (player != null) NowPlayingBar(player, connection, timer, nav::open)
             },
         ) {
             if (detail != null) {

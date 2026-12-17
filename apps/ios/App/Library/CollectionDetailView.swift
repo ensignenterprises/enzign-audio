@@ -34,6 +34,7 @@ struct CollectionDetailView: View {
             }
             ForEach(visible, id: \.element.id) { index, track in
                 trackRow(track, index: index)
+                    .contextMenu { if !entry.isBook { MusicQueueActions(track: track) } }
                 if entry.isBook {
                     ForEach(track.chapters.sorted { $0.startMs < $1.startMs }, id: \.startMs) { chapter in
                         Button { play(index, at: Int64(chapter.startMs)) } label: {
