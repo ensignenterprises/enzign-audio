@@ -2,6 +2,8 @@
 
 package com.ensignenterprises.audio.reader
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,8 +48,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.OnStop
+import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -57,13 +62,17 @@ private val positionSaver =
     )
 
 @Composable
+@Suppress("LongParameterList", "LongMethod")
 internal fun ReaderPage(
     document: ReaderDocument,
     settings: ReaderSettings,
     onSettings: (ReaderSettings) -> Unit,
     onPosition: (ReaderPosition) -> Unit,
+    onMarks: (List<EbookMark>) -> Unit,
+    player: PlaybackEngine?,
     onClose: () -> Unit,
 ) {
+    val tools = remember(document) { ReadingTools(document) }
     val initial = document.book.position
     var position by rememberSaveable(document.book.id, stateSaver = positionSaver) {
         mutableStateOf(initial.copy(chapter = initial.chapter.coerceIn(document.chapters.indices)))
@@ -74,10 +83,14 @@ internal fun ReaderPage(
     val chapter = position.chapter
     val goToChapter = { index: Int ->
         if (index in document.chapters.indices) {
+            tools.playing = false
             position = document.selectChapter(position, index)
         }
     }
 
+    LaunchedEffect(tools.jump) {
+        tools.jump?.let { if (it.chapter != chapter) position = it }
+    }
     BackHandler(onBack = onClose)
     OnStop { savePosition(position) }
     DisposableEffect(document.book.id) {
@@ -102,9 +115,10 @@ internal fun ReaderPage(
                 Text("Aa", fontFamily = FontFamily.Serif, fontSize = 20.sp)
             }
         }
+        ReadingActions(tools, position, onMarks, player)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             key(chapter) {
-                ChapterBody(document, chapter, position, settings) {
+                ChapterBody(tools, chapter, position, settings) {
                     if (position.chapter == it.chapter) position = it
                 }
             }
@@ -149,15 +163,22 @@ internal fun ReaderToolbar(
 
 @Composable
 private fun ChapterBody(
-    document: ReaderDocument,
+    tools: ReadingTools,
     chapter: Int,
     position: ReaderPosition,
     settings: ReaderSettings,
     onLocation: (ReaderPosition) -> Unit,
 ) {
+    val document = tools.document
     val content = document.chapters[chapter]
     val firstItem = position.item.coerceIn(0, content.blocks.size)
     val list = rememberLazyListState(firstItem, position.offset.coerceAtLeast(0))
+    LaunchedEffect(tools.jump) {
+        tools.jump?.takeIf { it.chapter == chapter }?.let {
+            list.scrollToItem(it.item)
+            tools.jump = null
+        }
+    }
     val font = if (settings.font == ReaderFont.SERIF) FontFamily.Serif else FontFamily.SansSerif
     val fontSize = settings.size.points
     val reportLocation by rememberUpdatedState(onLocation)
@@ -192,17 +213,11 @@ private fun ChapterBody(
                 lineHeight = (fontSize + 12).sp,
             )
         }
-        items(content.blocks) { block ->
+        itemsIndexed(content.blocks) { index, block ->
             if (block.isBlank()) {
                 Spacer(Modifier.height((fontSize / 2).dp))
             } else {
-                Text(
-                    block,
-                    color = ReaderColors.Ivory,
-                    fontFamily = font,
-                    fontSize = fontSize.sp,
-                    lineHeight = (fontSize * 1.48f).sp,
-                )
+                Passage(tools, chapter, index + 1, block, font, fontSize)
             }
         }
     }
@@ -228,4 +243,36 @@ private fun ChapterNavigation(
             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next chapter")
         }
     }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun Passage(
+    tools: ReadingTools,
+    chapter: Int,
+    item: Int,
+    block: String,
+    font: FontFamily,
+    fontSize: Int,
+) {
+    val mark = tools.marks.find { it.chapter == chapter && it.item == item }
+    val active = tools.spoken?.let { it.chapter == chapter && it.item == item } == true
+    val alpha =
+        if (active) {
+            0.42f
+        } else if (mark != null) {
+            0.22f
+        } else {
+            0f
+        }
+    Text(
+        block,
+        Modifier.background(ReaderColors.Accent.copy(alpha = alpha)).clickable {
+            tools.editing = mark ?: EbookMark(chapter, item, "")
+        },
+        color = ReaderColors.Ivory,
+        fontFamily = font,
+        fontSize = fontSize.sp,
+        lineHeight = (fontSize * 1.48f).sp,
+    )
 }

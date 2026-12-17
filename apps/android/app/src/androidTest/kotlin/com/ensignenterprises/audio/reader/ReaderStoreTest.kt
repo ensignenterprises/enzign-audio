@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.reader
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ensignenterprises.audio.api.models.EbookMark
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,6 +25,8 @@ class ReaderStoreTest {
             val settings = ReaderSettings(ReaderFont.SANS_SERIF, ReaderTextSize.LARGE)
             store.savePosition(id, position, opened = 1234)
             store.saveSettings(settings)
+            val marks = listOf(EbookMark(1, 1, "Synthetic note"))
+            store.saveMarks(id, marks)
 
             val reopened = ReaderStore(context, directory.root)
             val book = reopened.books().single()
@@ -31,6 +34,7 @@ class ReaderStoreTest {
             assertEquals("Story", book.title)
             assertEquals(1234L, book.lastOpened)
             assertEquals(position, book.position)
+            assertEquals(marks, document.book.marks)
             assertEquals(listOf("Night."), document.chapters[1].blocks)
             assertEquals(settings, reopened.settings())
 

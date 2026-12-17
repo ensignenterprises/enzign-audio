@@ -61,7 +61,7 @@ Android (Linux runners only):
 - [x] Debug-signed APK task and automated pairing and playback tests with synthetic fixtures
 - [x] Native library shelves, album carousel, artists, search, local favorites and recents
 - [x] Audiobook queues, chapter seeks, speed controls and device-local resume
-- [x] Local UTF-8 bookshelf, animated preview, chapter reader and saved positions
+- [x] Local TXT, EPUB and PDF bookshelf, animated preview, chapter reader and saved positions
 - [x] First-run library folder setup and Library folders settings for admins
 - [x] First-run welcome page: connect, read books on the phone, install link
 - [ ] Connection status screen like iOS More › Connection: route in use, last failure per route
@@ -84,7 +84,7 @@ iOS (macOS only where unavoidable):
 Desktop:
 - [x] Windows and Linux home pairing, album and audiobook browsing, libmpv queue and seeking
 - [x] Shared Compose welcome, library navigation, artists, search, favorites, playlists, recents, continue listening and admin folder setup
-- [x] Local UTF-8 bookshelf with file import, chapter navigation, saved positions and typography settings
+- [x] Local TXT, EPUB and PDF bookshelf with file import, chapter navigation, saved positions and typography settings
 - [x] Linux MPRIS, Windows media keys, unsigned AppImage and MSI CI artifacts
 - [x] Include LGPL notices, source archives, patches and build scripts with each desktop package
 - [ ] Prioritize Windows SMTC for media controls that coexist with other players
@@ -144,7 +144,7 @@ Before the switch:
 - [ ] Library admin: metadata and cover overrides
 - [x] Local Audio importer: track matching, unmatched report, dry run, one-transaction write with refusal to rerun
 - [x] Local Audio export archive for ebooks, narrations, custom voices and learn history
-- [ ] Restore archived books and voices when the reader and consent flows are available
+- [ ] Restore archived voices when the reader and consent flows are available
 - [x] Docker on the NAS (port 4533), and a runbook
 - [ ] Switch the household over. Local Audio is stopped, not deleted; the owner retires it by hand.
 
@@ -152,10 +152,11 @@ After the switch:
 - [ ] Rename-stable track identity (content hashing in a worker), carrying progress, playlists and favorites across moves
 - [ ] Lyrics and karaoke (worker protocol + first GPU worker)
 - [x] Shared server folder for TXT, EPUB and PDF files with paged listing and downloads
-- [ ] Native Android and iOS readers for shared files, with per-profile progress, highlights and notes
-- [ ] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
-- [ ] Ebook uploads and import from the Local Audio archive
-- [ ] Narration, read-along and pronunciation overrides
+- [x] Native Android and iOS readers for shared files, with per-profile progress, highlights and notes
+- [x] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
+- [x] Ebook uploads and import from the Local Audio archive
+- [x] Offline narration with selectable voices and paragraph read-along
+- [ ] Word timings, pronunciation overrides and dialogue voices
 - [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards
 
 ## M6: Bridges

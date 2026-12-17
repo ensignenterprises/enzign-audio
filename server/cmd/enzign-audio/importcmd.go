@@ -98,3 +98,16 @@ func runImportLocalAudio(args []string, getenv func(string) string, out io.Write
 	_, err = fmt.Fprintf(out, "Report: %s\n", filepath.Join(work, "unmatched.csv"))
 	return err
 }
+
+func runImportEbooks(args []string, getenv func(string) string, out io.Writer) error {
+	fs := flag.NewFlagSet("import-ebooks", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	from := fs.String("from", "", "Local Audio archive")
+	dir := fs.String("ebook-dir", getenv("ENZIGN_AUDIO_EBOOK_DIR"), "folder shared with all paired profiles")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *from == "" || !filepath.IsAbs(*dir) {
+		return errors.New("usage: enzign-audio import-ebooks -from PATH/local-audio.zip -ebook-dir ABSOLUTE_SHARED_FOLDER")
+	}
+	added, skipped, err := app.ImportEbooks(context.Background(), *from, *dir)
+	_, writeErr := fmt.Fprintf(out, "Shared %d books. Skipped %d existing or unfinished books. Voices and personal data remain in the archive.\n", added, skipped)
+	return errors.Join(err, writeErr)
+}

@@ -315,10 +315,27 @@ type Ebook struct {
 // EbookFormat defines model for Ebook.Format.
 type EbookFormat string
 
+// EbookMark A highlighted block, optionally annotated.
+type EbookMark struct {
+	Chapter int    `json:"chapter"`
+	Item    int    `json:"item"`
+	Note    string `json:"note"`
+}
+
 // EbookPage defines model for EbookPage.
 type EbookPage struct {
 	Items      []Ebook `json:"items"`
 	NextOffset *int    `json:"nextOffset,omitempty"`
+}
+
+// EbookReading defines model for EbookReading.
+type EbookReading struct {
+	Chapter  int         `json:"chapter"`
+	Item     int         `json:"item"`
+	Marks    []EbookMark `json:"marks"`
+	Offset   int         `json:"offset"`
+	Percent  int         `json:"percent"`
+	Revision int         `json:"revision"`
 }
 
 // Favorite defines model for Favorite.
@@ -1026,6 +1043,11 @@ type ListEbooksParams struct {
 	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// UploadEbookParams defines parameters for UploadEbook.
+type UploadEbookParams struct {
+	Filename string `form:"filename" json:"filename"`
+}
+
 // ListLibraryAlbumsParams defines parameters for ListLibraryAlbums.
 type ListLibraryAlbumsParams struct {
 	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
@@ -1167,6 +1189,9 @@ type AddLibraryRootJSONRequestBody = LibraryRootRequest
 // SaveSpokenBookmarkJSONRequestBody defines body for SaveSpokenBookmark for application/json ContentType.
 type SaveSpokenBookmarkJSONRequestBody = SpokenPosition
 
+// SaveEbookReadingJSONRequestBody defines body for SaveEbookReading for application/json ContentType.
+type SaveEbookReadingJSONRequestBody = EbookReading
+
 // CreatePlaylistJSONRequestBody defines body for CreatePlaylist for application/json ContentType.
 type CreatePlaylistJSONRequestBody = PlaylistCreate
 
@@ -1214,6 +1239,9 @@ type ServerInterface interface {
 	// ListEbooks Browse shared TXT, EPUB and PDF files by title
 	// (GET /ebooks)
 	ListEbooks(w http.ResponseWriter, r *http.Request, params ListEbooksParams)
+	// UploadEbook Add a new book to the shared folder (admin only)
+	// (POST /ebooks)
+	UploadEbook(w http.ResponseWriter, r *http.Request, params UploadEbookParams)
 	// GetEbookContent Download a shared ebook by its opaque version ID
 	// (GET /ebooks/{ebookId}/content)
 	GetEbookContent(w http.ResponseWriter, r *http.Request, ebookId string)
@@ -1283,6 +1311,12 @@ type ServerInterface interface {
 	// SaveSpokenBookmark Create or replace a bookmark with a client-generated ID
 	// (PUT /me/bookmarks/{bookId}/{bookmarkId})
 	SaveSpokenBookmark(w http.ResponseWriter, r *http.Request, bookId string, bookmarkId string)
+	// GetEbookReading Read this profile's place and highlights, starting at revision zero
+	// (GET /me/ebooks/{ebookId})
+	GetEbookReading(w http.ResponseWriter, r *http.Request, ebookId string)
+	// SaveEbookReading Save this profile's place and highlights if the revision still matches
+	// (PUT /me/ebooks/{ebookId})
+	SaveEbookReading(w http.ResponseWriter, r *http.Request, ebookId string)
 	// ListFavorites List the profile's favorites, newest first
 	// (GET /me/favorites)
 	ListFavorites(w http.ResponseWriter, r *http.Request)
@@ -1506,6 +1540,39 @@ func (siw *ServerInterfaceWrapper) ListEbooks(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListEbooks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadEbook operation middleware
+func (siw *ServerInterfaceWrapper) UploadEbook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadEbookParams
+
+	// ------------- Required query parameter "filename" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "filename", r.URL.Query(), &params.Filename, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filename"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filename", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadEbook(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2326,6 +2393,58 @@ func (siw *ServerInterfaceWrapper) SaveSpokenBookmark(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SaveSpokenBookmark(w, r, bookId, bookmarkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEbookReading operation middleware
+func (siw *ServerInterfaceWrapper) GetEbookReading(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ebookId" -------------
+	var ebookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ebookId", r.PathValue("ebookId"), &ebookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ebookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEbookReading(w, r, ebookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveEbookReading operation middleware
+func (siw *ServerInterfaceWrapper) SaveEbookReading(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ebookId" -------------
+	var ebookId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ebookId", r.PathValue("ebookId"), &ebookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ebookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveEbookReading(w, r, ebookId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3289,6 +3408,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/scans/{scanId}", wrapper.GetLibraryScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/duplicates", wrapper.ListDuplicateCandidates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/ebooks", wrapper.ListEbooks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/ebooks", wrapper.UploadEbook)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/ebooks/{ebookId}", wrapper.GetEbookReading)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/ebooks/{ebookId}", wrapper.SaveEbookReading)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/ebooks/{ebookId}/content", wrapper.GetEbookContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/roots", wrapper.ListLibraryRoots)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/roots", wrapper.AddLibraryRoot)
@@ -3853,6 +3975,126 @@ func (response ListEbooks401ApplicationProblemPlusJSONResponse) VisitListEbooksR
 type ListEbooks503ApplicationProblemPlusJSONResponse Problem
 
 func (response ListEbooks503ApplicationProblemPlusJSONResponse) VisitListEbooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadEbookRequestObject struct {
+	Params UploadEbookParams
+	Body   io.Reader
+}
+
+type UploadEbookResponseObject interface {
+	VisitUploadEbookResponse(w http.ResponseWriter) error
+}
+
+type UploadEbook201JSONResponse Ebook
+
+func (response UploadEbook201JSONResponse) VisitUploadEbookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadEbook400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UploadEbook400ApplicationProblemPlusJSONResponse) VisitUploadEbookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadEbook401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UploadEbook401ApplicationProblemPlusJSONResponse) VisitUploadEbookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadEbook403ApplicationProblemPlusJSONResponse Problem
+
+func (response UploadEbook403ApplicationProblemPlusJSONResponse) VisitUploadEbookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadEbook409ApplicationProblemPlusJSONResponse Problem
+
+func (response UploadEbook409ApplicationProblemPlusJSONResponse) VisitUploadEbookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadEbook413ApplicationProblemPlusJSONResponse Problem
+
+func (response UploadEbook413ApplicationProblemPlusJSONResponse) VisitUploadEbookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadEbook503ApplicationProblemPlusJSONResponse Problem
+
+func (response UploadEbook503ApplicationProblemPlusJSONResponse) VisitUploadEbookResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -5649,6 +5891,189 @@ func (response SaveSpokenBookmark404ApplicationProblemPlusJSONResponse) VisitSav
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEbookReadingRequestObject struct {
+	EbookId string `json:"ebookId"`
+}
+
+type GetEbookReadingResponseObject interface {
+	VisitGetEbookReadingResponse(w http.ResponseWriter) error
+}
+
+type GetEbookReading200JSONResponse EbookReading
+
+func (response GetEbookReading200JSONResponse) VisitGetEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEbookReading401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetEbookReading401ApplicationProblemPlusJSONResponse) VisitGetEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEbookReading403ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetEbookReading403ApplicationProblemPlusJSONResponse) VisitGetEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEbookReading404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetEbookReading404ApplicationProblemPlusJSONResponse) VisitGetEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveEbookReadingRequestObject struct {
+	EbookId string `json:"ebookId"`
+	Body    *SaveEbookReadingJSONRequestBody
+}
+
+type SaveEbookReadingResponseObject interface {
+	VisitSaveEbookReadingResponse(w http.ResponseWriter) error
+}
+
+type SaveEbookReading200JSONResponse EbookReading
+
+func (response SaveEbookReading200JSONResponse) VisitSaveEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveEbookReading400ApplicationProblemPlusJSONResponse struct {
+	MeProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SaveEbookReading400ApplicationProblemPlusJSONResponse) VisitSaveEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MeProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveEbookReading401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SaveEbookReading401ApplicationProblemPlusJSONResponse) VisitSaveEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveEbookReading403ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveEbookReading403ApplicationProblemPlusJSONResponse) VisitSaveEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveEbookReading404ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveEbookReading404ApplicationProblemPlusJSONResponse) VisitSaveEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveEbookReading409ApplicationProblemPlusJSONResponse Problem
+
+func (response SaveEbookReading409ApplicationProblemPlusJSONResponse) VisitSaveEbookReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8326,6 +8751,9 @@ type StrictServerInterface interface {
 	// ListEbooks Browse shared TXT, EPUB and PDF files by title
 	// (GET /ebooks)
 	ListEbooks(ctx context.Context, request ListEbooksRequestObject) (ListEbooksResponseObject, error)
+	// UploadEbook Add a new book to the shared folder (admin only)
+	// (POST /ebooks)
+	UploadEbook(ctx context.Context, request UploadEbookRequestObject) (UploadEbookResponseObject, error)
 	// GetEbookContent Download a shared ebook by its opaque version ID
 	// (GET /ebooks/{ebookId}/content)
 	GetEbookContent(ctx context.Context, request GetEbookContentRequestObject) (GetEbookContentResponseObject, error)
@@ -8395,6 +8823,12 @@ type StrictServerInterface interface {
 	// SaveSpokenBookmark Create or replace a bookmark with a client-generated ID
 	// (PUT /me/bookmarks/{bookId}/{bookmarkId})
 	SaveSpokenBookmark(ctx context.Context, request SaveSpokenBookmarkRequestObject) (SaveSpokenBookmarkResponseObject, error)
+	// GetEbookReading Read this profile's place and highlights, starting at revision zero
+	// (GET /me/ebooks/{ebookId})
+	GetEbookReading(ctx context.Context, request GetEbookReadingRequestObject) (GetEbookReadingResponseObject, error)
+	// SaveEbookReading Save this profile's place and highlights if the revision still matches
+	// (PUT /me/ebooks/{ebookId})
+	SaveEbookReading(ctx context.Context, request SaveEbookReadingRequestObject) (SaveEbookReadingResponseObject, error)
 	// ListFavorites List the profile's favorites, newest first
 	// (GET /me/favorites)
 	ListFavorites(ctx context.Context, request ListFavoritesRequestObject) (ListFavoritesResponseObject, error)
@@ -8677,6 +9111,34 @@ func (sh *strictHandler) ListEbooks(w http.ResponseWriter, r *http.Request, para
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListEbooksResponseObject); ok {
 		if err := validResponse.VisitListEbooksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadEbook operation middleware
+func (sh *strictHandler) UploadEbook(w http.ResponseWriter, r *http.Request, params UploadEbookParams) {
+	var request UploadEbookRequestObject
+
+	request.Params = params
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UploadEbook(ctx, request.(UploadEbookRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadEbook")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadEbookResponseObject); ok {
+		if err := validResponse.VisitUploadEbookResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -9288,6 +9750,65 @@ func (sh *strictHandler) SaveSpokenBookmark(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveSpokenBookmarkResponseObject); ok {
 		if err := validResponse.VisitSaveSpokenBookmarkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEbookReading operation middleware
+func (sh *strictHandler) GetEbookReading(w http.ResponseWriter, r *http.Request, ebookId string) {
+	var request GetEbookReadingRequestObject
+
+	request.EbookId = ebookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEbookReading(ctx, request.(GetEbookReadingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEbookReading")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEbookReadingResponseObject); ok {
+		if err := validResponse.VisitGetEbookReadingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveEbookReading operation middleware
+func (sh *strictHandler) SaveEbookReading(w http.ResponseWriter, r *http.Request, ebookId string) {
+	var request SaveEbookReadingRequestObject
+
+	request.EbookId = ebookId
+
+	var body SaveEbookReadingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SaveEbookReading(ctx, request.(SaveEbookReadingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveEbookReading")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveEbookReadingResponseObject); ok {
+		if err := validResponse.VisitSaveEbookReadingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

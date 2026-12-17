@@ -18,7 +18,7 @@ func TestShelfRejectsLinksAndOldVersions(t *testing.T) {
 	if err := os.Symlink(path, filepath.Join(dir, "link.epub")); err != nil {
 		t.Skip("symlinks unsupported")
 	}
-	s := New(dir)
+	s := New(dir, nil)
 	page, err := s.list(t.Context(), apigen.ListEbooksParams{})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Title != "Test" {
 		t.Fatalf("unexpected shelf: %v %v", page, err)

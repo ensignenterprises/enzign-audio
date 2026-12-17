@@ -71,7 +71,13 @@ internal fun LibraryScreen(
     val fullscreen: (@Composable (Modifier) -> Unit)? =
         when (page) {
             Destination.READER -> { modifier ->
-                ReaderLibrary(modifier, onBack = (nav::back).takeIf { wideNavigation })
+                ReaderLibrary(
+                    modifier,
+                    onBack = (nav::back).takeIf { wideNavigation },
+                    api = connection.ebooks,
+                    owner = folders.isOwner,
+                    player = player,
+                )
             }
             Destination.SPOTIFY -> streaming.spotify
             Destination.APPLE_MUSIC -> streaming.appleMusic

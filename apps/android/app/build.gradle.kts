@@ -247,6 +247,8 @@ dependencies {
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.retrofit)
+    implementation("org.jsoup:jsoup:1.22.1")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation(libs.retrofit.moshi)
     implementation(libs.retrofit.scalars)
     implementation(libs.moshi.kotlin)

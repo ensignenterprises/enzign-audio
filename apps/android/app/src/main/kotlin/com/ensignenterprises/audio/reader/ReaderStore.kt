@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.reader
 
+import com.ensignenterprises.audio.api.models.EbookMark
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -35,11 +36,11 @@ internal class ReaderStore(
                 }
         }
 
-    suspend fun import(uri: Uri) {
+    suspend fun pick(uri: Uri, consume: suspend (String, InputStream) -> Unit) {
         val resolver = context.contentResolver
         withContext(Dispatchers.IO) {
             val name = resolver.displayName(uri)
-            resolver.openInputStream(uri)?.use { import(name, it) } ?: throw IOException()
+            resolver.openInputStream(uri)?.use { consume(name, it) } ?: throw IOException()
         }
     }
 
@@ -48,7 +49,7 @@ internal class ReaderStore(
         input: InputStream,
     ) {
         withDatabase { database ->
-            val text = readBookText(input)
+            val text = importText(name, input, ::pdfText)
             database.beginTransaction()
             try {
                 if (DatabaseUtils.queryNumEntries(database, "books") >= MAX_READER_BOOKS) {
@@ -83,7 +84,7 @@ internal class ReaderStore(
                 ).use { cursor ->
                     if (cursor.moveToFirst()) {
                         val text = cursor.getBlob(cursor.getColumnIndexOrThrow("body")).decodeToString()
-                        ReaderDocument(cursor.readBook(), readerChapters(text))
+                        ReaderDocument(cursor.readBook().copy(marks = database.readMarks(id)), readerChapters(text))
                     } else {
                         null
                     }
@@ -108,6 +109,26 @@ internal class ReaderStore(
                 "id = ?",
                 arrayOf(id.toString()),
             )
+        }
+    }
+
+    override suspend fun saveMarks(id: Long, marks: List<EbookMark>) {
+        withDatabase { database ->
+            database.beginTransaction()
+            try {
+                database.delete("marks", "book = ?", arrayOf(id.toString()))
+                for (mark in marks) {
+                    database.insertOrThrow("marks", null, ContentValues().apply {
+                        put("book", id)
+                        put("chapter", mark.chapter)
+                        put("item", mark.item)
+                        put("note", mark.note)
+                    })
+                }
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
         }
     }
 
@@ -176,7 +197,8 @@ private fun ContentResolver.displayName(uri: Uri): String =
 private class ReaderDatabase(
     context: Context,
     file: File,
-) : SQLiteOpenHelper(context, file.absolutePath, null, 1) {
+) : SQLiteOpenHelper(context, file.absolutePath, null, 2) {
+    override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
     override fun onCreate(database: SQLiteDatabase) {
         database.execSQL(
             """
@@ -192,6 +214,7 @@ private class ReaderDatabase(
             )
             """.trimIndent(),
         )
+        createMarks(database)
         database.execSQL("CREATE TABLE settings (id INTEGER PRIMARY KEY, font TEXT NOT NULL, text_size TEXT NOT NULL)")
     }
 
@@ -200,6 +223,18 @@ private class ReaderDatabase(
         oldVersion: Int,
         newVersion: Int,
     ) {
-        error("Unsupported reader database upgrade")
+        if (oldVersion < 2) createMarks(database)
+    }
+
+    private fun createMarks(database: SQLiteDatabase) {
+        database.execSQL("CREATE TABLE marks (book INTEGER REFERENCES books(id) ON DELETE CASCADE, " +
+            "chapter INTEGER, item INTEGER, note TEXT, PRIMARY KEY(book, chapter, item))")
     }
 }
+
+private fun SQLiteDatabase.readMarks(id: Long): List<EbookMark> =
+    rawQuery("SELECT chapter,item,note FROM marks WHERE book = ?", arrayOf(id.toString())).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) add(EbookMark(cursor.getInt(0), cursor.getInt(1), cursor.getString(2)))
+        }
+    }

@@ -54,6 +54,7 @@ internal fun ReaderShelf(
     onOpen: (Long) -> Unit,
     onImport: () -> Unit,
     onRetry: () -> Unit,
+    onShared: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -63,8 +64,9 @@ internal fun ReaderShelf(
         ) {
             onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
             Text("Reader", Modifier.weight(1f), fontFamily = FontFamily.Serif, fontSize = 32.sp)
+            if (onShared != null) TextButton(onClick = onShared) { Text("Shared", color = ReaderColors.Accent) }
             IconButton(onClick = onImport, enabled = !busy) {
-                Icon(Icons.Default.Add, contentDescription = "Import a text book", tint = ReaderColors.Accent)
+                Icon(Icons.Default.Add, contentDescription = "Import a book file", tint = ReaderColors.Accent)
             }
         }
         when {
@@ -88,7 +90,7 @@ private fun EmptyShelf(
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 32.dp)) {
         Text("Your bookshelf", fontFamily = FontFamily.Serif, fontSize = 24.sp)
         Spacer(Modifier.height(12.dp))
-        Text("Import a UTF-8 text file to start reading.", color = ReaderColors.Muted)
+        Text("Choose a TXT, EPUB or text-based PDF to start reading.", color = ReaderColors.Muted)
         TextButton(onClick = onImport, enabled = !busy) { Text("Import a book", color = ReaderColors.Accent) }
         Spacer(Modifier.height(24.dp))
         WoodenShelf(Modifier.fillMaxWidth().height(13.dp))

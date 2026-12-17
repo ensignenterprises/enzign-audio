@@ -1,4 +1,4 @@
-// Package ebooks exposes the operator's read-only folder to paired readers.
+// Package ebooks exposes the operator's shared folder to paired readers.
 package ebooks
 
 import (
@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
 // Error describes a shelf failure without including private paths.
@@ -30,10 +31,13 @@ const (
 )
 
 // Service reads only direct children of a dedicated folder.
-type Service struct{ dir string }
+type Service struct {
+	dir      string
+	database *db.DB
+}
 
 // New leaves the shelf disabled when no folder is configured.
-func New(dir string) *Service { return &Service{dir: dir} }
+func New(dir string, database *db.DB) *Service { return &Service{dir: dir, database: database} }
 
 type item struct {
 	book apigen.Ebook
@@ -64,13 +68,9 @@ func (s *Service) visit(ctx context.Context, visit func(*os.Root, item) bool) er
 	if s.dir == "" {
 		return nil
 	}
-	info, err := os.Lstat(s.dir)
-	if err != nil || !info.IsDir() {
-		return unavailable
-	}
-	root, err := os.OpenRoot(s.dir)
+	root, err := s.folder()
 	if err != nil {
-		return unavailable
+		return err
 	}
 	defer func() { _ = root.Close() }()
 	dir, err := root.Open(".")
@@ -78,10 +78,6 @@ func (s *Service) visit(ctx context.Context, visit func(*os.Root, item) bool) er
 		return unavailable
 	}
 	defer func() { _ = dir.Close() }()
-	actual, err := dir.Stat()
-	if err != nil || !os.SameFile(info, actual) {
-		return unavailable
-	}
 	for {
 		entries, err := dir.ReadDir(128)
 		if errors.Is(err, io.EOF) {
@@ -162,4 +158,21 @@ func (s *Service) open(ctx context.Context, id string) (*os.File, int64, error) 
 		return nil, 0, missing
 	}
 	return file, size, nil
+}
+
+func (s *Service) folder() (*os.Root, error) {
+	info, err := os.Lstat(s.dir)
+	if err != nil || !info.IsDir() {
+		return nil, unavailable
+	}
+	root, err := os.OpenRoot(s.dir)
+	if err != nil {
+		return nil, unavailable
+	}
+	actual, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, actual) {
+		_ = root.Close()
+		return nil, unavailable
+	}
+	return root, nil
 }

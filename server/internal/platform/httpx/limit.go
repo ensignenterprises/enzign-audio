@@ -1,16 +1,27 @@
 package httpx
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
-// MaxRequestBody is the largest request body the API accepts. No operation
-// takes more than a small JSON object.
+// MaxRequestBody is the default limit for small JSON objects.
 const MaxRequestBody = 64 << 10
 
-// LimitRequestBodies makes reading more than MaxRequestBody bytes of a
-// request body fail, so a decoder never buffers an oversized body.
+// MaxEbookBytes bounds streaming uploads to the household shelf.
+const MaxEbookBytes = 32 << 20
+
+// LimitRequestBodies limits each decoder before it can buffer oversized bodies.
 func LimitRequestBodies(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, MaxRequestBody)
+		limit := int64(MaxRequestBody)
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/ebooks":
+			limit = MaxEbookBytes + 1 // let the uploader distinguish a full book from overflow
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/v1/me/ebooks/"):
+			limit = 1 << 20 // up to 100 notes, including JSON escape sequences
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

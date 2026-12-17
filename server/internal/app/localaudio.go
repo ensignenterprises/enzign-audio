@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ensignenterprises/enzign-audio/server/internal/ebooks"
 	"github.com/ensignenterprises/enzign-audio/server/internal/library"
 	"github.com/ensignenterprises/enzign-audio/server/internal/localaudio"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
@@ -191,4 +192,9 @@ func writeImported(out io.Writer, written []localaudio.Written, snapshot string)
 // shellQuote quotes s for a POSIX shell.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// ImportEbooks restores books from a private Local Audio archive to a shared shelf.
+func ImportEbooks(ctx context.Context, archive, dir string) (int, int, error) {
+	return ebooks.ImportArchive(ctx, archive, dir)
 }
