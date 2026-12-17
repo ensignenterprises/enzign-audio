@@ -68,6 +68,11 @@ func TestEmbeddedEngine(t *testing.T) {
 	t.Logf("fresh start through first indexed audiobook: %s", time.Since(started))
 	var detail apigen.LibraryBookDetail
 	bookID := books.Items[0].Id
+	var search apigen.LibrarySearchPage
+	request(t, client, base+"api/v1/library/search?q=Synthetic", credential, http.MethodGet, nil, nil, http.StatusOK, &search)
+	if len(search.Items) != 1 || search.Items[0].BookId == nil || *search.Items[0].BookId != bookID {
+		t.Fatalf("unexpected full-text search: %+v", search)
+	}
 	request(t, client, base+"api/v1/library/books/"+bookID, credential, http.MethodGet, nil, nil, http.StatusOK, &detail)
 	if len(detail.Parts) != 1 {
 		t.Fatalf("unexpected book parts: %+v", detail.Parts)

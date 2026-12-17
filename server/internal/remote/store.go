@@ -12,8 +12,6 @@ import (
 	"errors"
 	"time"
 
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
@@ -174,7 +172,7 @@ func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePub
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, ErrAlreadyPaired
 	}
-	if constraint, ok := errors.AsType[*sqlite.Error](err); ok && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY {
+	if db.IsForeignKeyConstraint(err) {
 		return Device{}, ErrProfileNotFound
 	}
 	return d, err
