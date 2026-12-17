@@ -34,3 +34,10 @@
 # maps JSON with Gson) and refers to Spotify-internal annotations it doesn't ship.
 -dontwarn com.fasterxml.jackson.databind.**
 -dontwarn com.spotify.base.annotations.**
+
+# The reader extracts PDF text without decoding JPEG 2000 images. PDFBox
+# checks for the optional decoder before use. jsoup uses java.util.regex
+# when its optional RE2/J implementation is absent.
+-dontwarn com.gemalto.jp2.JP2Decoder
+-dontwarn com.google.re2j.Matcher
+-dontwarn com.google.re2j.Pattern
