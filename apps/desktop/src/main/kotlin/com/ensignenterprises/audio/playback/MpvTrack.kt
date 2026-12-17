@@ -49,7 +49,7 @@ internal class MpvTrack(
             option("start", (options.position / 1000.0).toString())
             option("pause", if (options.paused) "yes" else "no")
             option("speed", options.speed.toString())
-            option("volume", (options.gain * 100).toString())
+            option("volume", mpvVolume(options.gain).toString())
             if (silent) option("ao", "null")
             check(api.mpv_initialize(handle) >= 0)
             check(api.mpv_stream_cb_add_ro(handle, "enzign", null, open) >= 0)
@@ -112,3 +112,6 @@ internal data class MpvStart(
     val speed: Float = 1f,
     val gain: Float = 1f,
 )
+
+/** mpv's volume scales amplitude by (volume / 100)^3, so take the cube root of a linear gain. */
+internal fun mpvVolume(gain: Float): Double = Math.cbrt(gain.toDouble()) * 100

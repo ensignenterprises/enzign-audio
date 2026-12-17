@@ -21,7 +21,8 @@ runs:
       run: |
         set -o pipefail
         read -r -a paths <<< "$(tr '\n' ' ' <<< "$INPUT_PATHS")"
-        digest=$(git ls-tree HEAD -- .github/workflows/ci.yml .github/actions "${paths[@]}" | sha256sum)
+        # Container jobs check out as another user, so trust this checkout for this command only.
+        digest=$(git -c safe.directory="$PWD" ls-tree HEAD -- .gitattributes .github/workflows/ci.yml .github/actions "${paths[@]}" | sha256sum)
         echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
     - id: cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.platform
 
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Properties
@@ -29,7 +30,14 @@ internal class DesktopPreferences(private val file: Path) : ShelfPreferences {
         for ((key, value) in values) {
             if (value == null) next.remove(key) else next.setProperty(key, value.toString())
         }
-        writePrivateFile(file) { temp -> Files.newBufferedWriter(temp).use { next.store(it, null) } }
+        // A full or read-only disk must not stop the UI or playback; keep the values in memory.
+        try {
+            writePrivateFile(file) { temp -> Files.newBufferedWriter(temp).use { next.store(it, null) } }
+        } catch (error: IOException) {
+            log.log(System.Logger.Level.WARNING, "Could not save preferences", error)
+        }
         this.values = next
     }
 }
+
+private val log = System.getLogger(DesktopPreferences::class.java.name)
