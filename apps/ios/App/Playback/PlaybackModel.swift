@@ -79,21 +79,21 @@ final class PlaybackModel {
     var currentCue: Int? { queue?.currentCue(in: cues, positionMs: positionMs) }
 
     /** Where this device last was in a book, if anywhere. */
-    func savedPosition(book: String) -> BookPosition? {
-        positions?.position(book: book)
+    func savedPosition(book: String, previousIds: [String] = []) -> BookPosition? {
+        ([book] + previousIds).compactMap { positions?.position(book: $0) }.max { $0.updatedAt < $1.updatedAt }
     }
 
     func playAlbum(_ detail: LibraryAlbumDetail, at index: Int) {
-        let items = detail.tracks.map { QueueItem(track: $0, artist: detail.album.artist, collection: detail.album.title) }
+        let items = detail.tracks.map { QueueItem(track: $0, artist: detail.album.artist, collection: detail.album.title, albumId: detail.album.id) }
         rate = 1
         start(PlaybackQueue(items: items, start: index), at: 0)
     }
 
     func playBook(_ detail: LibraryBookDetail, at index: Int, positionMs: Int64 = 0) {
         let items = detail.parts.map {
-            QueueItem(track: $0, artist: detail.book.artist, collection: detail.book.title, bookId: detail.book.id)
+            QueueItem(track: $0, artist: detail.book.author ?? detail.book.artist, collection: detail.book.title, bookId: detail.book.id)
         }
-        if let saved = savedPosition(book: detail.book.id) { rate = Float(saved.rate) }
+        if let saved = savedPosition(book: detail.book.id, previousIds: detail.previousIds ?? []) { rate = Float(saved.rate) }
         start(PlaybackQueue(items: items, start: index), at: positionMs)
     }
 
@@ -103,6 +103,12 @@ final class PlaybackModel {
         let items = tracks.map { QueueItem(track: $0, artist: nil, collection: nil) }
         rate = 1
         start(PlaybackQueue(items: items, start: index, shuffle: shuffle), at: 0)
+    }
+
+    func playSpokenFolder(_ tracks: [LibraryTrack], at index: Int) {
+        guard tracks.indices.contains(index) else { return }
+        let items = tracks.map { QueueItem(track: $0, artist: nil, collection: nil, bookId: $0.bookId) }
+        start(PlaybackQueue(items: items, start: index), at: 0)
     }
 
     func togglePlay() {
@@ -251,6 +257,9 @@ final class PlaybackModel {
     private func itemEnded(_ item: AnyObject?) {
         guard item === player.currentItem else { return }
         if var queue, queue.advance() {
+            if self.queue?.item.bookId != queue.item.bookId {
+                savePosition(force: true, finished: true)
+            }
             self.queue = queue
             load(at: 0)
             resume()

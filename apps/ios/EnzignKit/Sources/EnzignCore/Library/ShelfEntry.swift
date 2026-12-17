@@ -12,13 +12,22 @@ public struct ShelfEntry: Hashable, Sendable, Identifiable {
     public let artist: String?
     public let isBook: Bool
     public let count: Int
+    public let narrator: String?
+    public let series: String?
+    public let seriesIndex: Double?
 
-    public init(id: String, title: String, artist: String?, isBook: Bool, count: Int = 0) {
+    public init(
+        id: String, title: String, artist: String?, isBook: Bool, count: Int = 0,
+        narrator: String? = nil, series: String? = nil, seriesIndex: Double? = nil
+    ) {
         itemId = id
         self.title = title
         self.artist = artist
         self.isBook = isBook
         self.count = count
+        self.narrator = narrator
+        self.series = series
+        self.seriesIndex = seriesIndex
     }
 
     public init(_ album: LibraryAlbum) {
@@ -26,7 +35,10 @@ public struct ShelfEntry: Hashable, Sendable, Identifiable {
     }
 
     public init(_ book: LibraryBook) {
-        self.init(id: book.id, title: book.title, artist: book.artist, isBook: true, count: Int(book.partCount))
+        self.init(
+            id: book.id, title: book.title, artist: book.author ?? book.artist, isBook: true, count: Int(book.partCount),
+            narrator: book.narrator, series: book.series, seriesIndex: book.seriesIndex
+        )
     }
 
     /** Unique across albums and books. */

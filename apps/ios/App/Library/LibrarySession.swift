@@ -26,6 +26,8 @@ final class Shelf {
             entries += page.items
             next = page.next
             failed = false
+        } catch is CancellationError {
+            return
         } catch {
             failed = true
         }

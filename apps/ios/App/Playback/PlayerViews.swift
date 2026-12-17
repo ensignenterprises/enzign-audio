@@ -45,6 +45,8 @@ struct FullPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scrubbing: Double?
     @State private var showQueue = false
+    @State private var bookmarksBook: BookmarkBook?
+    let open: (LibraryRoute) -> Void
 
     private static let rates: [Float] = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
@@ -56,7 +58,14 @@ struct FullPlayerView: View {
                         ToolbarItem(placement: .cancellationAction) {
                             Button { dismiss() } label: { Image(systemName: "chevron.down").accessibilityLabel("Close") }
                         }
-                        ToolbarItem(placement: .primaryAction) {
+                        ToolbarItemGroup(placement: .primaryAction) {
+                            if let id = queue.item.bookId {
+                                Button {
+                                    bookmarksBook = BookmarkBook(id: id)
+                                } label: {
+                                    Image(systemName: "bookmark").accessibilityLabel("Bookmarks")
+                                }
+                            }
                             Button { showQueue.toggle() } label: {
                                 Image(systemName: playback.isBook ? "list.bullet.rectangle" : "list.bullet")
                                     .accessibilityLabel(playback.isBook ? "Chapters" : "Queue")
@@ -69,6 +78,7 @@ struct FullPlayerView: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .sheet(item: $bookmarksBook) { book in SpokenBookmarksView(bookId: book.id) }
     }
 
     @ViewBuilder
@@ -83,8 +93,7 @@ struct FullPlayerView: View {
                     .frame(maxWidth: 360, maxHeight: 360)
                 VStack(spacing: 6) {
                     Text(cueTitle(queue)).font(Theme.serif(24)).foregroundStyle(Theme.ivory).multilineTextAlignment(.center)
-                    Text([queue.item.artist, queue.item.collection].compactMap { $0 }.joined(separator: " · "))
-                        .foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    playerCredits(queue.item)
                     if playback.failed { Text("Couldn’t play this track.").foregroundStyle(Theme.error) }
                 }
                 seekBar
@@ -94,6 +103,35 @@ struct FullPlayerView: View {
             }
             .padding(.horizontal, 28)
         }
+    }
+
+    @ViewBuilder
+    private func playerCredits(_ item: QueueItem) -> some View {
+        if let artist = item.artist {
+            if let book = item.bookId {
+                credit(artist, route: .storyAuthor(book, artist))
+            } else if let id = item.artistId {
+                credit(artist, route: .artist(id, artist))
+            } else {
+                Text(artist).foregroundStyle(Theme.muted)
+            }
+        }
+        if let collection = item.collection {
+            if let book = item.bookId {
+                credit(collection, route: .collection(ShelfEntry(id: book, title: collection, artist: item.artist, isBook: true)))
+            } else if let album = item.albumId {
+                credit(collection, route: .collection(ShelfEntry(id: album, title: collection, artist: item.artist, isBook: false)))
+            } else {
+                Text(collection).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    private func credit(_ label: String, route: LibraryRoute) -> some View {
+        Button { open(route) } label: {
+            Text(label).foregroundStyle(Theme.gold).multilineTextAlignment(.center)
+        }
+        .buttonStyle(.plain)
     }
 
     private func cueTitle(_ queue: PlaybackQueue) -> String {

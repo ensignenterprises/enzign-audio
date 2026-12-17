@@ -83,7 +83,7 @@ struct ShelfFooter: View {
             } else if shelf.next != nil {
                 ProgressView()
                     .frame(maxWidth: .infinity)
-                    .task { await shelf.loadMore() }
+                    .task(id: shelf.next) { await shelf.loadMore() }
             } else if shelf.entries.isEmpty {
                 Text("Nothing here yet.").foregroundStyle(Theme.muted).frame(maxWidth: .infinity).padding()
             }
