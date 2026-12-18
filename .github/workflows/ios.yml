@@ -47,7 +47,7 @@ jobs:
   app:
     if: inputs.macos
     runs-on: macos-26
-    timeout-minutes: 70
+    timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -84,15 +84,24 @@ jobs:
         uses: ./.github/actions/kokoro-cache
         with:
           platform: ios
-      - name: Cache the build of ONNX Runtime for iOS
+      # Restore and save separately: the runtime takes about an hour to build, so
+      # keep it even when a later build or test step fails or times out.
+      - name: Restore the build of ONNX Runtime for iOS
+        id: ort
         if: steps.passed.outputs.passed != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/ios/KokoroRuntime/build
           key: ios-ort-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('tools/build-kokoro-ios.sh', 'tools/kokoro-ios-settings.json') }}
       - name: Generate the Xcode project
         if: steps.passed.outputs.passed != 'true'
         run: tools/ios-project.sh
+      - name: Save the build of ONNX Runtime for iOS
+        if: steps.passed.outputs.passed != 'true' && steps.ort.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/ios/KokoroRuntime/build
+          key: ${{ steps.ort.outputs.cache-primary-key }}
       - name: Build for iPhone and iPad devices (Release, unsigned)
         if: steps.passed.outputs.passed != 'true'
         run: |
