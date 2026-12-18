@@ -330,12 +330,16 @@ type EbookPage struct {
 
 // EbookReading defines model for EbookReading.
 type EbookReading struct {
-	Chapter  int         `json:"chapter"`
-	Item     int         `json:"item"`
-	Marks    []EbookMark `json:"marks"`
-	Offset   int         `json:"offset"`
-	Percent  int         `json:"percent"`
-	Revision int         `json:"revision"`
+	Chapter int         `json:"chapter"`
+	Item    int         `json:"item"`
+	Marks   []EbookMark `json:"marks"`
+
+	// Offset Zero-based word index within the block identified by item.
+	Offset int `json:"offset"`
+
+	// Percent Percentage of book words before this position rounded down.
+	Percent  int `json:"percent"`
+	Revision int `json:"revision"`
 }
 
 // Favorite defines model for Favorite.
