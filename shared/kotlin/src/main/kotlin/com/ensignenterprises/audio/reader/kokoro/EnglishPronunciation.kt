@@ -21,10 +21,13 @@ internal class EnglishPronunciation(
 ) {
     private fun known(word: String): String? = regionalLexicon[word] ?: lexicon[word]
 
-    fun words(text: String): Sequence<KokoroWord> =
+    fun words(
+        text: String,
+        ranges: List<IntRange> = readerWords(text),
+        startWord: Int = 0,
+    ): Sequence<KokoroWord> =
         sequence {
-            val ranges = readerWords(text)
-            for (index in ranges.indices) {
+            for (index in startWord until ranges.size) {
                 yield(word(text, ranges[index], ranges.getOrNull(index - 1), ranges.getOrNull(index + 1)))
             }
         }

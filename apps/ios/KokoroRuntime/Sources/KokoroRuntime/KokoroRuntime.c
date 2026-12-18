@@ -15,7 +15,19 @@ static int succeeded(const OrtApi *api, OrtStatus *status) {
     return 0;
 }
 
-KokoroSession *kokoro_open(const char *path) {
+static int open_model(KokoroSession *session, const char *path, OrtSessionOptions *options, int *invalid_model) {
+    const OrtApi *api = session->api;
+    OrtStatus *status = api->CreateSession(session->environment, path, options, &session->model);
+    if (status == NULL) return 1;
+    OrtErrorCode code = api->GetErrorCode(status);
+    *invalid_model = code == ORT_NO_SUCHFILE || code == ORT_NO_MODEL ||
+        code == ORT_INVALID_PROTOBUF || code == ORT_INVALID_GRAPH;
+    api->ReleaseStatus(status);
+    return 0;
+}
+
+KokoroSession *kokoro_open(const char *path, int *invalid_model) {
+    *invalid_model = 0;
     const OrtApi *api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
     if (api == NULL) return NULL;
     KokoroSession *session = calloc(1, sizeof(*session));
@@ -29,7 +41,7 @@ KokoroSession *kokoro_open(const char *path) {
         succeeded(api, api->SetIntraOpNumThreads(options, 4)) &&
         succeeded(api, api->SetSessionLogSeverityLevel(options, ORT_LOGGING_LEVEL_FATAL)) &&
         succeeded(api, api->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0")) &&
-        succeeded(api, api->CreateSession(session->environment, path, options, &session->model)) &&
+        open_model(session, path, options, invalid_model) &&
         succeeded(api, api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &session->memory));
     if (options != NULL) api->ReleaseSessionOptions(options);
     if (ready) return session;

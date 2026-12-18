@@ -15,7 +15,7 @@ typedef struct {
     void *duration;
 } KokoroResult;
 
-KokoroSession *kokoro_open(const char *path);
+KokoroSession *kokoro_open(const char *path, int *invalid_model);
 void kokoro_close(KokoroSession *session);
 int kokoro_synthesize(KokoroSession *session, int64_t *ids, size_t count,
                       float *style, float speed, KokoroResult *result);

@@ -3,6 +3,7 @@
 package com.ensignenterprises.audio.reader
 
 import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtLoggingLevel
 import ai.onnxruntime.OrtSession
 import android.content.res.AssetManager
 import android.media.AudioAttributes
@@ -10,25 +11,39 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import com.ensignenterprises.audio.AudioApplication
 import com.ensignenterprises.audio.reader.kokoro.KOKORO_RATE
 import com.ensignenterprises.audio.reader.kokoro.KokoroAssets
 import com.ensignenterprises.audio.reader.kokoro.KokoroAudio
 import com.ensignenterprises.audio.reader.kokoro.KokoroModel
 import com.ensignenterprises.audio.reader.kokoro.KokoroNarrator
+import com.ensignenterprises.audio.reader.kokoro.kokoroAudioPlayback
 import kotlinx.coroutines.delay
 import java.nio.channels.FileChannel
 
 internal fun androidNarration(application: AudioApplication): Narrator {
     val power = application.getSystemService(PowerManager::class.java)
     val model = KokoroModel(AndroidKokoroAssets(application.assets))
-    return KokoroNarrator(AndroidNarrator(application), model, ::playKokoro) {
+    return KokoroNarrator(AndroidNarrator(application), model, kokoroAudioPlayback(play = ::playKokoro)) {
         power.currentThermalStatus < PowerManager.THERMAL_STATUS_SEVERE
     }
 }
 
+internal fun androidKokoroRuntimeAvailable(
+    process64Bit: Boolean,
+    abis: Array<String>,
+    load: () -> Unit,
+): Boolean =
+    process64Bit && abis.any { it == "arm64-v8a" || it == "x86_64" } && runCatching(load).isSuccess
+
 private class AndroidKokoroAssets(private val assets: AssetManager) : KokoroAssets {
-    override fun available(): Boolean = assets.list("kokoro").orEmpty().contains("model.onnx")
+    override fun available(): Boolean =
+        assets.list("kokoro").orEmpty().contains("model.onnx") &&
+            androidKokoroRuntimeAvailable(Process.is64Bit(), Build.SUPPORTED_ABIS) {
+                OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL, "reader").setTelemetry(false)
+            }
+
     override fun open(name: String) = assets.open("kokoro/$name")
 
     override fun model(environment: OrtEnvironment, options: OrtSession.SessionOptions): OrtSession =
@@ -42,7 +57,7 @@ private class AndroidKokoroAssets(private val assets: AssetManager) : KokoroAsse
         }
 }
 
-private suspend fun playKokoro(audio: KokoroAudio, onWord: (Int) -> Unit) {
+private suspend fun playKokoro(audio: KokoroAudio, onWord: suspend (Int) -> Unit) {
     val format = AudioFormat.Builder()
         .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
         .setSampleRate(KOKORO_RATE)

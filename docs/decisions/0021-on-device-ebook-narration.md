@@ -244,6 +244,11 @@ separate offline generation features.
 
 ## Consequences
 
+- **Android runtime coverage.** Android builds ONNX Runtime for arm64-v8a
+  and x86_64. ARMv7 keeps the existing app and transport support and uses
+  offline system voices for narration. The app offers Kokoro only when it
+  can load the native runtime in the current process.
+
 - **Measure the full session on hardware.** Keep at least 25% headroom
   at normal playback speed (p95 RTF ≤ 0.75 on supported devices), and use an
   initial warm first-audio target of 1.5 s. Record cold start separately.

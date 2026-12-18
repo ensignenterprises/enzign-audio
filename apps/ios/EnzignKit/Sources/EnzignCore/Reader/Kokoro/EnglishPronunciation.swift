@@ -8,7 +8,7 @@ struct KokoroWord {
 }
 
 public enum KokoroError: Error {
-    case unsupportedText, invalidOutput, tooSlow, noAudio
+    case unsupportedText, invalidOutput, tooSlow, noAudio, invalidModel
 }
 
 public struct EnglishPronunciation: Sendable {

@@ -67,6 +67,18 @@ public struct ReaderWordIndex: Sendable {
         return at.chapter + 1 < chapters.count ? position(chapter: at.chapter + 1, block: -1) : nil
     }
 
+    /// Skip blank paragraphs while retaining chapter boundaries for the sleep timer.
+    public func nextNarrationBlock(after at: ReaderPosition) -> ReaderPosition? {
+        var next = nextBlock(after: at)
+        while let block = next, block.block >= 0 {
+            let counts = starts[block.chapter]
+            let item = block.block + 1
+            if counts[item + 1] > counts[item] { break }
+            next = nextBlock(after: block)
+        }
+        return next
+    }
+
     private func previousBlock(before at: ReaderPosition) -> ReaderPosition? {
         if at.block >= 0 { return position(chapter: at.chapter, block: at.block - 1) }
         guard at.chapter > 0 else { return nil }

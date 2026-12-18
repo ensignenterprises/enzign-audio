@@ -1,6 +1,7 @@
 import EnzignCore
 import Foundation
 import KokoroRuntime
+import NaturalLanguage
 
 struct ReaderVoice {
     let identifier: String
@@ -31,8 +32,11 @@ private final class KokoroSessionHandle {
     let pointer: OpaquePointer
 
     init() throws {
-        let model = try KokoroResources.file("model.onnx")
-        guard let opened = model.path.withCString({ kokoro_open($0) }) else { throw KokoroError.invalidOutput }
+        guard let model = try? KokoroResources.file("model.onnx") else { throw KokoroError.invalidModel }
+        var invalid: Int32 = 0
+        guard let opened = model.path.withCString({ kokoro_open($0, &invalid) }) else {
+            throw invalid == 0 ? KokoroError.invalidOutput : KokoroError.invalidModel
+        }
         pointer = opened
     }
 
@@ -70,10 +74,8 @@ actor KokoroModel {
     private var americanLexicon: [String: String]?
     private var britishLexicon: [String: String]?
     private var vocab: [Character: Int64]?
-    private var slowChunks = 0
 
-    func chunks(_ text: String, british: Bool) throws -> KokoroChunks {
-        if session == nil { session = try KokoroSessionHandle() }
+    func chunks(_ text: String, fromWord: Int, british: Bool) throws -> KokoroChunks {
         if americanLexicon == nil { americanLexicon = try table("lexicon.tsv") }
         if british && britishLexicon == nil { britishLexicon = try table("lexicon-uk.tsv") }
         if vocab == nil {
@@ -85,7 +87,7 @@ actor KokoroModel {
         guard let americanLexicon, let vocab else { throw KokoroError.invalidOutput }
         let regionalLexicon = british ? britishLexicon ?? [:] : [:]
         let pronunciation = EnglishPronunciation(lexicon: americanLexicon, regionalLexicon: regionalLexicon)
-        return KokoroChunks(text, pronunciation: pronunciation, vocab: vocab)
+        return KokoroChunks(text, fromWord: fromWord, pronunciation: pronunciation, vocab: vocab)
     }
 
     func render(_ input: KokoroInput, style: Data, speed: Float) throws -> KokoroAudio {
@@ -93,14 +95,9 @@ actor KokoroModel {
         guard ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue else {
             throw KokoroError.unsupportedText
         }
-        guard let session else { throw KokoroError.unsupportedText }
-        let start = ContinuousClock.now
-        let audio = try session.render(input, style: style, speed: speed)
-        let elapsed = start.duration(to: .now).components
-        let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
-        slowChunks = seconds >= Double(audio.samples.count) / Double(kokoroSampleRate) ? slowChunks + 1 : 0
-        if slowChunks >= 2 { throw KokoroError.tooSlow }
-        return audio
+        if session == nil { session = try KokoroSessionHandle() }
+        guard let session else { throw KokoroError.invalidOutput }
+        return try session.render(input, style: style, speed: speed)
     }
 
     func release() {
@@ -119,22 +116,55 @@ actor KokoroModel {
     }
 }
 
+struct KokoroLanguage: Error {
+    let code: String
+}
+
+struct KokoroChunk: Sendable {
+    let audio: KokoroAudio
+    let lastInBlock: Bool
+}
+
 actor KokoroPassage {
-    private var chunks: KokoroChunks
+    private var block: ReaderPosition?
+    private var chunks: KokoroChunks?
     private let model: KokoroModel
-    private let voice: Data
+    private let id: String
+    private var voice: Data?
     private let speed: Float
 
-    init(model: KokoroModel, chunks: KokoroChunks, id: String, speed: Float) throws {
+    init(model: KokoroModel, id: String, speed: Float) {
         self.model = model
-        self.chunks = chunks
+        self.id = id
         self.speed = speed
-        self.voice = try Data(contentsOf: KokoroResources.file("voices/\(id).bin"), options: .mappedIfSafe)
     }
 
-    func next() async throws -> KokoroAudio? {
+    func next(at position: ReaderPosition, text: String) async throws -> KokoroChunk {
         try Task.checkCancellation()
-        guard let input = try chunks.next() else { return nil }
-        return try await model.render(input, style: voice, speed: speed)
+        if block != position {
+            let ranges = readerWords(text)
+            guard ranges.indices.contains(position.offset) else { throw KokoroError.unsupportedText }
+            let excerpt = (text as NSString).substring(from: ranges[position.offset].location)
+            if let language = nonEnglishLanguage(excerpt) { throw KokoroLanguage(code: language) }
+            chunks = try await model.chunks(text, fromWord: position.offset, british: id.hasPrefix("b"))
+            block = position
+        }
+        if voice == nil {
+            voice = try Data(contentsOf: KokoroResources.file("voices/\(id).bin"), options: .mappedIfSafe)
+        }
+        guard let input = try chunks?.next(), let voice else { throw KokoroError.invalidOutput }
+        let last = chunks?.hasMore == false
+        let audio = try await model.render(input, style: voice, speed: speed)
+        return KokoroChunk(audio: audio, lastInBlock: last)
+    }
+
+    private func nonEnglishLanguage(_ text: String) -> String? {
+        let excerpt = String(text.prefix(600))
+        guard readerWords(excerpt).count >= 5 else { return nil }
+        let detector = NLLanguageRecognizer()
+        detector.processString(excerpt)
+        guard let best = detector.languageHypotheses(withMaximum: 1).first,
+              best.key != .english, best.value >= 0.7 else { return nil }
+        return best.key.rawValue
     }
 }

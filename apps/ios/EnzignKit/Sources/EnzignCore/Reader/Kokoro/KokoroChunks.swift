@@ -29,18 +29,23 @@ public struct KokoroChunks: Sendable {
     private let ranges: [NSRange]
     private let pronunciation: EnglishPronunciation
     private let vocab: [Character: Int64]
-    private var index = 0
+    private let firstWord: Int
+    private var index: Int
 
-    public init(_ text: String, pronunciation: EnglishPronunciation, vocab: [Character: Int64]) {
+    public var hasMore: Bool { index < ranges.count }
+
+    public init(_ text: String, fromWord: Int = 0, pronunciation: EnglishPronunciation, vocab: [Character: Int64]) {
         self.text = text
         self.ranges = readerWords(text)
         self.pronunciation = pronunciation
         self.vocab = vocab
+        self.firstWord = max(0, fromWord)
+        self.index = firstWord
     }
 
     public mutating func next() throws -> KokoroInput? {
         guard index < ranges.count else { return nil }
-        let opening = index == 0
+        let opening = index == firstWord
         let source = text as NSString
         var ids: [Int64] = [0]
         var offsets = [-1]

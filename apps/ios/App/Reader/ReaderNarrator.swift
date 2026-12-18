@@ -1,7 +1,6 @@
 import AVFoundation
 import EnzignCore
 import Foundation
-import NaturalLanguage
 import Observation
 import UIKit
 
@@ -18,7 +17,7 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
     @ObservationIgnored private lazy var pcm = KokoroPlayback()
     private var naturalTask: Task<Void, Never>?
     private var memoryWatch: Task<Void, Never>?
-    private var naturalDisabled = false
+    private var naturalAvailability = KokoroAvailability.ready
     private var systemVoices: [AVSpeechSynthesisVoice] = []
     private var current: AVSpeechUtterance?
     private var words: [NSRange] = []
@@ -42,7 +41,12 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
     var voiceID = UserDefaults.standard.string(forKey: voiceKey) ?? "" {
         didSet {
             UserDefaults.standard.set(voiceID, forKey: Self.voiceKey)
-            if voiceID != oldValue && isPlaying, let at = position { speak(from: at) }
+            let retrying = naturalAvailability == .retryOnNewSelection
+            naturalAvailability.resetTransientFailure()
+            if voiceID != oldValue || retrying {
+                voiceNotice = nil
+                if isPlaying, let at = position { speak(from: at) }
+            }
         }
     }
 
@@ -73,7 +77,10 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func start(_ next: ReaderSession, at start: ReaderPosition) {
-        if session != nil && session !== next { stop() }
+        if session !== next {
+            if session != nil { stop() }
+            naturalAvailability.resetTransientFailure()
+        }
         session = next
         voiceNotice = nil
         seek(start, play: true)
@@ -182,10 +189,10 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
     private func speak(from start: ReaderPosition) {
         cancelSpeech()
         if voiceID.hasPrefix("kokoro:") {
-            if naturalDisabled {
-                useSystemVoice(from: start)
-            } else {
+            if naturalAvailability == .ready {
                 speakNatural(from: start)
+            } else {
+                useSystemVoice(from: start)
             }
         } else if let voice = systemVoices.first(where: { $0.identifier == voiceID }) {
             voiceNotice = nil
@@ -238,58 +245,85 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
 
     private func speakNatural(from start: ReaderPosition) {
         guard let document = session?.document else { pause(); return }
-        let text = document.words.text(chapter: start.chapter, block: start.block) as NSString
-        let ranges = readerWords(text as String)
-        guard ranges.indices.contains(start.offset) else { advance(after: start); return }
-        let first = ranges[start.offset].location
-        let from = first > 0 && text.character(at: first - 1) == 36 ? first - 1 : first
-        let excerpt = text.substring(from: from)
-        if let language = nonEnglishLanguage(excerpt) {
-            useSystemVoice(from: start, language: language)
-            return
-        }
         let id = String(voiceID.dropFirst("kokoro:".count))
-        let rate = speed
-        move(to: start)
+        let passage = KokoroPassage(model: kokoro, id: id, speed: speed)
         naturalTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let chunks = try await kokoro.chunks(excerpt, british: id.hasPrefix("b"))
-                let passage = try KokoroPassage(model: kokoro, chunks: chunks, id: id, speed: rate)
-                var next = try await passage.next()
-                while let audio = next {
-                    try Task.checkCancellation()
-                    let prefetch = Task { try await passage.next() }
-                    defer { prefetch.cancel() }
-                    try await pcm.play(audio) { offset in
-                        let index = readerWord(at: from + offset, in: ranges)
-                        move(to: document.words.position(chapter: start.chapter, block: start.block, offset: index))
-                    }
-                    next = try await prefetch.value
-                }
-                try Task.checkCancellation()
-                advance(after: start)
-            } catch {
-                guard !Task.isCancelled else { return }
-                if (error as? KokoroError) != .unsupportedText {
-                    naturalDisabled = true
-                    await kokoro.release()
-                }
-                guard !Task.isCancelled else { return }
-                pcm.stop()
-                useSystemVoice(from: position ?? start)
-            }
+            await self?.readNatural(document.words, from: start, passage: passage)
         }
     }
 
-    private func nonEnglishLanguage(_ text: String) -> String? {
-        let excerpt = String(text.prefix(600))
-        guard readerWords(excerpt).count >= 5 else { return nil }
-        let detector = NLLanguageRecognizer()
-        detector.processString(excerpt)
-        guard let best = detector.languageHypotheses(withMaximum: 1).first,
-              best.key != .english, best.value >= 0.7 else { return nil }
-        return best.key.rawValue
+    private func readNatural(_ index: ReaderWordIndex, from start: ReaderPosition, passage: KokoroPassage) async {
+        func queue(_ at: ReaderPosition, text: String) -> KokoroPrefetch<KokoroChunk> {
+            KokoroPrefetch { try await passage.next(at: at, text: text) }
+        }
+
+        var upcoming: ReaderPosition? = start
+        var prefetch: KokoroPrefetch<KokoroChunk>?
+        var underruns = KokoroUnderruns()
+        defer { prefetch?.cancel() }
+        do {
+            while let at = upcoming {
+                try Task.checkCancellation()
+                if !enterNaturalBlock(at) { return }
+                upcoming = index.nextNarrationBlock(after: at)
+                let text = index.text(chapter: at.chapter, block: at.block)
+                let ranges = readerWords(text)
+                guard ranges.indices.contains(at.offset) else { continue }
+
+                while true {
+                    if let prefetch {
+                        try underruns.finishedPlayback(nextChunkReady: prefetch.isReady)
+                    } else {
+                        underruns = KokoroUnderruns()
+                    }
+                    let queued = prefetch ?? queue(at, text: text)
+                    prefetch = queued
+                    let chunk = try await queued.value()
+                    try Task.checkCancellation()
+                    if chunk.lastInBlock {
+                        prefetch = upcoming.flatMap { next in
+                            let text = index.text(chapter: next.chapter, block: next.block)
+                            return readerWords(text).isEmpty ? nil : queue(next, text: text)
+                        }
+                    } else {
+                        prefetch = queue(at, text: text)
+                    }
+                    try await pcm.play(chunk.audio) { offset in
+                        let word = readerWord(at: offset, in: ranges)
+                        move(to: index.position(chapter: at.chapter, block: at.block, offset: word))
+                    }
+                    if chunk.lastInBlock { break }
+                }
+            }
+            try Task.checkCancellation()
+            finished()
+        } catch {
+            guard !Task.isCancelled else { return }
+            prefetch?.cancel()
+            _ = try? await prefetch?.value()
+            guard !Task.isCancelled else { return }
+            if (error as? KokoroError) != .unsupportedText && (error as? KokoroLanguage) == nil {
+                naturalAvailability.recordFailure(error)
+                await kokoro.release()
+            }
+            guard !Task.isCancelled else { return }
+            pcm.stop()
+            useSystemVoice(from: position ?? start, language: (error as? KokoroLanguage)?.code)
+        }
+    }
+
+    private func enterNaturalBlock(_ at: ReaderPosition) -> Bool {
+        let chapterChanged = chapter != nil && chapter != at.chapter
+        move(to: at)
+        guard chapterChanged else { return true }
+        session?.save()
+        if sleep == .chapter {
+            setSleep(.off)
+            pause()
+            return false
+        }
+        updateControls()
+        return true
     }
 
     private func advance(after at: ReaderPosition) {

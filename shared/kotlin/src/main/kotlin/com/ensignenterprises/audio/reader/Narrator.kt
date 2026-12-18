@@ -18,11 +18,27 @@ internal interface Narrator : Closeable {
 
     fun measuredWords(voice: String): Boolean = false
 
-    fun releaseModel() = Unit
+    fun resetFailures() = Unit
+
+    suspend fun releaseModel() = Unit
 
     suspend fun voices(): List<String>
 
     suspend fun fallbackVoice(language: String?): String? = voices().firstOrNull()
+
+    suspend fun speakBlocks(
+        voice: String,
+        blocks: Sequence<NarrationBlock>,
+        speed: Float,
+        enter: (NarrationBlock) -> Boolean,
+        onWord: (NarrationBlock, Int) -> Unit,
+    ) {
+        for (block in blocks) {
+            if (!enter(block)) return
+            val from = block.startCharacter ?: continue
+            speakWithEstimates(voice, block.text.substring(from), speed) { onWord(block, from + it) }
+        }
+    }
 
     /** Returns after the local engine finishes this passage. Cancellation stops speech. */
     suspend fun speak(
@@ -31,6 +47,14 @@ internal interface Narrator : Closeable {
         speed: Float,
         onWord: (Int) -> Unit,
     )
+}
+
+internal class NarrationBlock(
+    val position: ReaderPosition,
+    val text: String,
+) {
+    val words by lazy { readerWords(text) }
+    val startCharacter get() = words.getOrNull(position.offset)?.first
 }
 
 /** Older system voices need estimates until they emit real word boundaries. */

@@ -4,14 +4,21 @@ package com.ensignenterprises.audio.reader.kokoro
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtException
+import ai.onnxruntime.OrtException.OrtErrorCode.ORT_INVALID_GRAPH
+import ai.onnxruntime.OrtException.OrtErrorCode.ORT_INVALID_PROTOBUF
+import ai.onnxruntime.OrtException.OrtErrorCode.ORT_NO_MODEL
+import ai.onnxruntime.OrtException.OrtErrorCode.ORT_NO_SUCHFILE
 import ai.onnxruntime.OrtLoggingLevel
 import ai.onnxruntime.OrtSession
 import java.io.Closeable
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
+import java.nio.file.NoSuchFileException
 import kotlin.math.min
 
 internal interface KokoroAssets {
@@ -43,24 +50,36 @@ internal interface KokoroSynthesis : Closeable {
     ): KokoroAudio
 }
 
+internal class InvalidKokoroModel(
+    cause: Exception,
+) : Exception(cause)
+
 internal class KokoroModel(
     private val assets: KokoroAssets,
 ) : KokoroSynthesis {
     private var environment: OrtEnvironment? = null
     private var session: OrtSession? = null
 
-    private val americanLexicon by lazy { table("lexicon.tsv").toMap() }
-    private val britishLexicon by lazy { table("lexicon-uk.tsv").toMap() }
+    private var americanLexicon: Map<String, String>? = null
+    private var britishLexicon: Map<String, String>? = null
+    private var vocab: Map<Char, Long>? = null
 
     override fun pronunciation(british: Boolean): EnglishPronunciation {
-        val regional = if (british) britishLexicon else emptyMap()
-        return EnglishPronunciation(americanLexicon, regional)
+        val common = americanLexicon ?: table("lexicon.tsv").toMap().also { americanLexicon = it }
+        val regional =
+            if (british) {
+                britishLexicon ?: table("lexicon-uk.tsv").toMap().also { britishLexicon = it }
+            } else {
+                emptyMap()
+            }
+        return EnglishPronunciation(common, regional)
     }
 
     override fun vocabulary(): Map<Char, Long> =
-        table("vocab.tsv").associate { (symbol, id) ->
-            symbol.single() to id.toLong()
-        }
+        vocab ?: table("vocab.tsv")
+            .associate { (symbol, id) ->
+                symbol.single() to id.toLong()
+            }.also { vocab = it }
 
     override fun voices(): List<KokoroVoice> =
         if (assets.available()) {
@@ -87,7 +106,19 @@ internal class KokoroModel(
                 options.setIntraOpNumThreads(min(4, Runtime.getRuntime().availableProcessors()))
                 options.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL)
                 options.addConfigEntry("session.intra_op.allow_spinning", "0")
-                assets.model(env, options)
+                try {
+                    assets.model(env, options)
+                } catch (error: FileNotFoundException) {
+                    throw InvalidKokoroModel(error)
+                } catch (error: NoSuchFileException) {
+                    throw InvalidKokoroModel(error)
+                } catch (error: OrtException) {
+                    when (error.code) {
+                        ORT_NO_SUCHFILE, ORT_NO_MODEL, ORT_INVALID_PROTOBUF, ORT_INVALID_GRAPH ->
+                            throw InvalidKokoroModel(error)
+                        else -> throw error
+                    }
+                }
             }
         environment = env
     }
@@ -141,8 +172,12 @@ internal class KokoroModel(
 
     @Synchronized
     override fun close() {
-        session?.close()
+        val opened = session
         session = null
         environment = null
+        americanLexicon = null
+        britishLexicon = null
+        vocab = null
+        opened?.close()
     }
 }

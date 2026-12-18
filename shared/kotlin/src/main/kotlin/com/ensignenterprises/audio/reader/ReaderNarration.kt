@@ -97,6 +97,7 @@ internal class ReaderNarration(
     var voice: String?
         get() = selectedVoice
         set(value) {
+            if (engine.isInitialized()) engine.value.resetFailures()
             selectedVoice = value
             saveVoice(value)
         }
@@ -120,7 +121,10 @@ internal class ReaderNarration(
         persist: suspend (ReaderPosition) -> Unit,
         shared: SharedReading? = null,
     ) {
-        if (document != null && document?.key != book.key) stop()
+        if (document?.key != book.key) {
+            if (document != null) stop()
+            if (engine.isInitialized()) engine.value.resetFailures()
+        }
         speech?.cancel()
         playing = false
         document = book
@@ -293,7 +297,15 @@ internal class ReaderNarration(
 
     fun close() {
         stop()
-        if (engine.isInitialized()) engine.value.close()
+        speech?.cancel()
+        if (engine.isInitialized()) {
+            val active = speech
+            // Composition disposal also cancels its scope.
+            CoroutineScope(Dispatchers.IO).launch {
+                active?.join()
+                speechLock.withLock { engine.value.close() }
+            }
+        }
     }
 
     private suspend fun read(
@@ -309,24 +321,33 @@ internal class ReaderNarration(
                 }
             }
         try {
-            var at = start
-            while (true) {
-                speakBlock(book, at, voice)
-                val next = book.words.nextBlock(at)
-                if (next == null) {
-                    position = position?.copy(percent = 100)
-                    break
+            val blocks =
+                generateSequence(start, book.words::nextNarrationBlock).map {
+                    NarrationBlock(it, book.words.text(it.chapter, it.item))
                 }
-                if (next.chapter != at.chapter) {
-                    position = next
-                    persist()
+            var chapter = start.chapter
+            var stoppedAtChapter = false
+            engine.value.speakBlocks(voice, blocks, speed, enter = { block ->
+                val next = block.position
+                position = next
+                if (next.chapter != chapter) {
+                    chapter = next.chapter
                     if (sleep == ReaderSleep.CHAPTER) {
                         setSleepTimer(ReaderSleep.OFF)
-                        return@coroutineScope
+                        stoppedAtChapter = true
+                        pause()
+                    } else {
+                        persist()
                     }
                 }
-                at = next
+                !stoppedAtChapter
+            }) { block, character ->
+                block.words.boundaryWord(character)?.let {
+                    val at = block.position
+                    position = book.words.position(at.chapter, at.item, it)
+                }
             }
+            if (!stoppedAtChapter) position = position?.copy(percent = 100)
         } finally {
             saver.cancel()
         }
@@ -334,24 +355,5 @@ internal class ReaderNarration(
 
     fun releaseModel() {
         if (engine.isInitialized()) scope.launch(Dispatchers.IO) { engine.value.releaseModel() }
-    }
-
-    private suspend fun speakBlock(
-        book: ReaderDocument,
-        at: ReaderPosition,
-        voice: String,
-    ) {
-        val text = book.words.text(at.chapter, at.item)
-        val words = readerWords(text)
-        val wordStart = words.getOrNull(at.offset)?.first ?: return
-        val speaker = engine.value
-        val includesCurrency = speaker.measuredWords(voice) && text.getOrNull(wordStart - 1) == '$'
-        val from = if (includesCurrency) wordStart - 1 else wordStart
-        position = at
-        speaker.speakWithEstimates(voice, text.substring(from), speed) { character ->
-            words.boundaryWord(from + character)?.let {
-                position = book.words.position(at.chapter, at.item, it)
-            }
-        }
     }
 }

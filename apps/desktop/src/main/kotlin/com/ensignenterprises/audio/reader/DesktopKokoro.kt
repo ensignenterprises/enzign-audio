@@ -9,9 +9,8 @@ import com.ensignenterprises.audio.reader.kokoro.KokoroAssets
 import com.ensignenterprises.audio.reader.kokoro.KokoroAudio
 import com.ensignenterprises.audio.reader.kokoro.KokoroModel
 import com.ensignenterprises.audio.reader.kokoro.KokoroNarrator
-import kotlinx.coroutines.Dispatchers
+import com.ensignenterprises.audio.reader.kokoro.kokoroAudioPlayback
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -20,7 +19,7 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 
 internal fun desktopNarration(): Narrator =
-    KokoroNarrator(DesktopNarrator(), KokoroModel(DesktopKokoroAssets()), ::playKokoro)
+    KokoroNarrator(DesktopNarrator(), KokoroModel(DesktopKokoroAssets()), kokoroAudioPlayback(play = ::playKokoro))
 
 internal class DesktopKokoroAssets(
     private val root: Path = System.getProperty("enzign.kokoro")?.let(Path::of)
@@ -33,13 +32,11 @@ internal class DesktopKokoroAssets(
         environment.createSession(root.resolve("model.onnx").toString(), options)
 }
 
-private suspend fun playKokoro(audio: KokoroAudio, onWord: (Int) -> Unit) {
+private suspend fun playKokoro(audio: KokoroAudio, onWord: suspend (Int) -> Unit) {
     val format = AudioFormat(KOKORO_RATE.toFloat(), 16, 1, true, false)
-    val pcm = withContext(Dispatchers.IO) {
-        ByteBuffer.allocate(audio.samples.size * format.frameSize).order(ByteOrder.LITTLE_ENDIAN).apply {
-            audio.samples.forEach { putShort((it.coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort()) }
-        }.array()
-    }
+    val pcm = ByteBuffer.allocate(audio.samples.size * format.frameSize).order(ByteOrder.LITTLE_ENDIAN).apply {
+        audio.samples.forEach { putShort((it.coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort()) }
+    }.array()
     val line = AudioSystem.getSourceDataLine(format)
     try {
         line.open(format, KOKORO_RATE * format.frameSize / 10)

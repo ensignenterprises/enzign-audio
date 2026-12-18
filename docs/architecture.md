@@ -768,11 +768,15 @@ scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
 Kokoro-82M q8 model and 28 English voices. American voices use CMUdict and
 native pronunciation rules. British voices look up the English (UK) MFA
 lexicon before using the shared fallback. ONNX Runtime CPU generates
-audio in memory, with one chunk prepared ahead. The duration output maps
-phonemes back to the reader's word offsets, and the native playback head
-drives the highlight and progress. Synthesis works offline for local and
+audio in memory, with one chunk prepared ahead across paragraphs and chapters.
+The end-of-chapter sleep timer stops before the next chapter plays. The
+duration output maps phonemes back to the reader's word offsets. The native
+playback head drives the highlight and progress. Synthesis works offline for local and
 shared books. The voice picker also offers installed offline system voices.
-Kokoro falls back to them when it cannot synthesize or keep up with playback.
+Kokoro falls back to them when it cannot synthesize or repeatedly runs out of
+ready audio. Starting a different book or selecting a voice retries transient
+failures. Android offers Kokoro only when its 64-bit native runtime loads on
+arm64-v8a or x86_64. ARMv7 installations use offline system voices.
 Linux uses installed Flite voices. The reader estimates timing for system
 voices without word events. Build tasks check the model and voice hashes and
 build the native CPU runtime with telemetry disabled. Android and desktop
