@@ -54,7 +54,8 @@ def verified_library(path, expected):
     return path.is_file() and prepare.sha256(path) == expected
 
 
-VISUAL_STUDIO = {"2022": "Visual Studio 17 2022", "2026": "Visual Studio 18 2026"}
+# Keyed by the major installation version (17 is 2022, 18 is 2026).
+VISUAL_STUDIO = {"17": "Visual Studio 17 2022", "18": "Visual Studio 18 2026"}
 
 
 def visual_studio_generator():
@@ -66,12 +67,13 @@ def visual_studio_generator():
     line = subprocess.run(
         [str(vswhere), "-latest", "-products", "*",
          "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-         "-property", "catalog_productLineVersion"],
+         "-property", "installationVersion"],
         check=True, capture_output=True, text=True,
     ).stdout.strip()
-    if line not in VISUAL_STUDIO:
+    major = line.split(".")[0]
+    if major not in VISUAL_STUDIO:
         raise SystemExit(f"Unsupported Visual Studio version {line!r}; expected one of {sorted(VISUAL_STUDIO)}")
-    return VISUAL_STUDIO[line]
+    return VISUAL_STUDIO[major]
 
 
 def build(platform):
