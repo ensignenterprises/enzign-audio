@@ -166,12 +166,20 @@ android {
         buildConfig = true
     }
 
+    androidResources.noCompress.add("onnx")
+
     sourceSets.named("main") {
+        assets.directories.add(rootProject.file("../../out/kokoro/resources").absolutePath)
+        jniLibs.directories.add(rootProject.file("../../out/kokoro/ort-native/android-jni").absolutePath)
         kotlin.directories.add("src/generated/kotlin")
         kotlin.directories.add(sharedKotlin.absolutePath)
         kotlin.directories.add(spotifySources)
         kotlin.directories.add("$appleMusicSources/kotlin")
         if (musicKitSdk) java.directories.add("$appleMusicSources/java")
+    }
+
+    sourceSets.named("test") {
+        kotlin.directories.add(rootProject.file("../../shared/kotlin/src/test/kotlin").absolutePath)
     }
 
     sourceSets.named("androidTest") {
@@ -230,14 +238,50 @@ val buildTransport by tasks.registering(Exec::class) {
     commandLine("bash", "tools/build-transport.sh", transportAar.get().asFile.absolutePath)
 }
 
+val kokoroTools = fileTree(repoRoot.resolve("tools")) { include("*kokoro*") }
+val ortJava = repoRoot.resolve("out/kokoro/runtime/onnxruntime-android.jar")
+val prepareOrt by tasks.registering(Exec::class) {
+    workingDir = repoRoot
+    commandLine("python3", "tools/prepare-kokoro.py", "android")
+    inputs.files(kokoroTools)
+    outputs.file(ortJava)
+}
+
+val prepareOrtNative =
+    tasks.register<Exec>("prepareOrtNative") {
+        workingDir = repoRoot
+        val sdk = androidComponents.sdkComponents.sdkDirectory
+        doFirst { environment("ANDROID_HOME", sdk.get().asFile.absolutePath) }
+        commandLine("python3", "tools/build-kokoro-ort.py", "android")
+        inputs.files(kokoroTools)
+        outputs.dir(repoRoot.resolve("out/kokoro/ort-native/android-jni"))
+    }
+
+val prepareKokoro by tasks.registering(Exec::class) {
+    workingDir = repoRoot
+    commandLine("python3", "tools/prepare-kokoro.py", "assets")
+    inputs.files(kokoroTools, repoRoot.resolve("LICENSE"))
+    outputs.dir(repoRoot.resolve("out/kokoro/resources"))
+}
+
+// Merging and lint (including release lint-vital model tasks) read the generated
+// asset and JNI folders, so each of them must run after the tasks that write them.
+val kokoroConsumers = Regex("merge\\w*(Assets|JniLibFolders)|\\w*[Ll]int\\w*")
+tasks.matching { it.name.matches(kokoroConsumers) }.configureEach {
+    dependsOn(prepareKokoro, prepareOrtNative)
+}
+
 tasks.withType<Test>().configureEach {
     val mediaFixture = rootProject.file("../../out/fixtures/tagged.wav")
-    inputs.file(mediaFixture)
+    val kokoroFixture = repoRoot.resolve("tests/fixtures/kokoro-pronunciation.tsv")
+    inputs.files(mediaFixture, kokoroFixture)
+    systemProperty("enzign.fixture.kokoro", kokoroFixture.absolutePath)
     systemProperty("enzign.fixture.wav", mediaFixture.absolutePath)
 }
 
 dependencies {
     implementation(files(transportAar).builtBy(buildTransport))
+    implementation(files(ortJava).builtBy(prepareOrt))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

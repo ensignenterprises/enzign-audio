@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -41,6 +42,8 @@ internal class ReaderNarration(
     private val scope: CoroutineScope,
     engine: () -> Narrator,
     private val onPlay: suspend () -> Unit = {},
+    savedVoice: String? = null,
+    private val saveVoice: (String?) -> Unit = {},
 ) {
     private val engine = lazy(engine)
     private val saveLock = Mutex()
@@ -90,7 +93,15 @@ internal class ReaderNarration(
         private set
     var failed by mutableStateOf(false)
         private set
-    var voice by mutableStateOf<String?>(null)
+    private var selectedVoice by mutableStateOf(savedVoice)
+    var voice: String?
+        get() = selectedVoice
+        set(value) {
+            if (engine.isInitialized()) engine.value.resetFailures()
+            selectedVoice = value
+            saveVoice(value)
+        }
+    val fallbackNotice get() = if (engine.isInitialized()) engine.value.fallbackNotice else null
     var speed by mutableStateOf(1f)
         private set
     var sleep by mutableStateOf(ReaderSleep.OFF)
@@ -110,7 +121,10 @@ internal class ReaderNarration(
         persist: suspend (ReaderPosition) -> Unit,
         shared: SharedReading? = null,
     ) {
-        if (document != null && document?.key != book.key) stop()
+        if (document?.key != book.key) {
+            if (document != null) stop()
+            if (engine.isInitialized()) engine.value.resetFailures()
+        }
         speech?.cancel()
         playing = false
         document = book
@@ -283,7 +297,15 @@ internal class ReaderNarration(
 
     fun close() {
         stop()
-        if (engine.isInitialized()) engine.value.close()
+        speech?.cancel()
+        if (engine.isInitialized()) {
+            val active = speech
+            // Composition disposal also cancels its scope.
+            CoroutineScope(Dispatchers.IO).launch {
+                active?.join()
+                speechLock.withLock { engine.value.close() }
+            }
+        }
     }
 
     private suspend fun read(
@@ -299,58 +321,39 @@ internal class ReaderNarration(
                 }
             }
         try {
-            var at = start
-            while (true) {
-                speakBlock(book, at, voice)
-                val next = book.words.nextBlock(at)
-                if (next == null) {
-                    position = position?.copy(percent = 100)
-                    break
+            val blocks =
+                generateSequence(start, book.words::nextNarrationBlock).map {
+                    NarrationBlock(it, book.words.text(it.chapter, it.item))
                 }
-                if (next.chapter != at.chapter) {
-                    position = next
-                    persist()
+            var chapter = start.chapter
+            var stoppedAtChapter = false
+            engine.value.speakBlocks(voice, blocks, speed, enter = { block ->
+                val next = block.position
+                position = next
+                if (next.chapter != chapter) {
+                    chapter = next.chapter
                     if (sleep == ReaderSleep.CHAPTER) {
                         setSleepTimer(ReaderSleep.OFF)
-                        return@coroutineScope
+                        stoppedAtChapter = true
+                        pause()
+                    } else {
+                        persist()
                     }
                 }
-                at = next
+                !stoppedAtChapter
+            }) { block, character ->
+                block.words.boundaryWord(character)?.let {
+                    val at = block.position
+                    position = book.words.position(at.chapter, at.item, it)
+                }
             }
+            if (!stoppedAtChapter) position = position?.copy(percent = 100)
         } finally {
             saver.cancel()
         }
     }
 
-    private suspend fun speakBlock(
-        book: ReaderDocument,
-        at: ReaderPosition,
-        voice: String,
-    ) = coroutineScope {
-        val text = book.words.text(at.chapter, at.item)
-        val words = readerWords(text)
-        val from = words.getOrNull(at.offset)?.first ?: return@coroutineScope
-        position = at
-        var hasBoundary = false
-        val estimator =
-            launch {
-                if (engine.value.reportsWords) delay(650)
-                for (index in (at.offset + 1)..words.lastIndex) {
-                    val characters = words[index].first - words[index - 1].first
-                    delay((characters * 1000f / (15 * speed)).toLong())
-                    if (hasBoundary) break
-                    position = book.words.position(at.chapter, at.item, index)
-                }
-            }
-        try {
-            engine.value.speak(voice, text.substring(from), speed) { character ->
-                words.boundaryWord(from + character)?.let {
-                    hasBoundary = true
-                    position = book.words.position(at.chapter, at.item, it)
-                }
-            }
-        } finally {
-            estimator.cancel()
-        }
+    fun releaseModel() {
+        if (engine.isInitialized()) scope.launch(Dispatchers.IO) { engine.value.releaseModel() }
     }
 }

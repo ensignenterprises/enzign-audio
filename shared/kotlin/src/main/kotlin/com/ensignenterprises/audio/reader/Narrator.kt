@@ -1,8 +1,11 @@
+@file:Suppress("MagicNumber")
+
 package com.ensignenterprises.audio.reader
 
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import com.ensignenterprises.audio.playback.PlaybackProgress
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -11,8 +14,31 @@ import java.io.Closeable
 
 internal interface Narrator : Closeable {
     val reportsWords: Boolean get() = true
+    val fallbackNotice: String? get() = null
+
+    fun measuredWords(voice: String): Boolean = false
+
+    fun resetFailures() = Unit
+
+    suspend fun releaseModel() = Unit
 
     suspend fun voices(): List<String>
+
+    suspend fun fallbackVoice(language: String?): String? = voices().firstOrNull()
+
+    suspend fun speakBlocks(
+        voice: String,
+        blocks: Sequence<NarrationBlock>,
+        speed: Float,
+        enter: (NarrationBlock) -> Boolean,
+        onWord: (NarrationBlock, Int) -> Unit,
+    ) {
+        for (block in blocks) {
+            if (!enter(block)) return
+            val from = block.startCharacter ?: continue
+            speakWithEstimates(voice, block.text.substring(from), speed) { onWord(block, from + it) }
+        }
+    }
 
     /** Returns after the local engine finishes this passage. Cancellation stops speech. */
     suspend fun speak(
@@ -21,6 +47,47 @@ internal interface Narrator : Closeable {
         speed: Float,
         onWord: (Int) -> Unit,
     )
+}
+
+internal class NarrationBlock(
+    val position: ReaderPosition,
+    val text: String,
+) {
+    val words by lazy { readerWords(text) }
+    val startCharacter get() = words.getOrNull(position.offset)?.first
+}
+
+/** Older system voices need estimates until they emit real word boundaries. */
+internal suspend fun Narrator.speakWithEstimates(
+    voice: String,
+    text: String,
+    speed: Float,
+    onWord: (Int) -> Unit,
+) = coroutineScope {
+    if (measuredWords(voice)) {
+        speak(voice, text, speed, onWord)
+        return@coroutineScope
+    }
+    val words = readerWords(text)
+    var hasBoundary = false
+    val estimate =
+        launch {
+            if (reportsWords) delay(650)
+            for (index in 1..words.lastIndex) {
+                val characters = words[index].first - words[index - 1].first
+                delay((characters * 1000f / (15 * speed)).toLong())
+                if (hasBoundary) break
+                onWord(words[index].first)
+            }
+        }
+    try {
+        speak(voice, text, speed) { offset ->
+            if (words.boundaryWord(offset) != null) hasBoundary = true
+            onWord(offset)
+        }
+    } finally {
+        estimate.cancel()
+    }
 }
 
 /** A hardware Play command can restart the library while the reader is visible. */

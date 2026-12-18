@@ -45,3 +45,6 @@
 -dontwarn com.gemalto.jp2.JP2Decoder
 -dontwarn com.google.re2j.Matcher
 -dontwarn com.google.re2j.Pattern
+
+# The pinned ONNX Runtime Android classes are paired with our CPU native build.
+-keep class ai.onnxruntime.** { *; }

@@ -14,7 +14,7 @@ import com.ensignenterprises.audio.pairing.PairingRepository
 import com.ensignenterprises.audio.playback.AudibleOwner
 import com.ensignenterprises.audio.playback.AudibleSource
 import com.ensignenterprises.audio.playback.SleepTimer
-import com.ensignenterprises.audio.reader.AndroidNarrator
+import com.ensignenterprises.audio.reader.androidNarration
 import com.ensignenterprises.audio.reader.ReaderNarration
 import com.ensignenterprises.audio.reader.ReaderPlaybackService
 import com.ensignenterprises.audio.spotify.SpotifyServices
@@ -30,10 +30,12 @@ class AudioApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val audible = AudibleOwner()
     internal var readerAudioReady: CompletableDeferred<Boolean>? = null
-    internal val narration by lazy {
+    private val readerNarration = lazy {
+        val preferences = getSharedPreferences("reader-appearance", 0)
         ReaderNarration(
-            scope,
-            { AndroidNarrator(this) },
+            scope, { androidNarration(this) },
+            savedVoice = preferences.getString("narration-voice", null),
+            saveVoice = { preferences.edit().putString("narration-voice", it).apply() },
             onPlay = {
                 val ready = CompletableDeferred<Boolean>()
                 readerAudioReady = ready
@@ -54,6 +56,13 @@ class AudioApplication : Application() {
             }
         }
     }
+    internal val narration by readerNarration
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND && readerNarration.isInitialized()) narration.releaseModel()
+    }
+
     internal val sleepTimer = SleepTimer()
     internal val spotify by lazy { SpotifyServices.create(this, scope, audible) }
     internal val appleMusic by lazy { AppleMusicServices.create(this, scope, audible) }

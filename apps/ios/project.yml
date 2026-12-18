@@ -1,7 +1,6 @@
-# XcodeGen spec for the iPhone and iPad app (ADR 0005, ADR 0011). The
-# .xcodeproj is generated, not committed: run `xcodegen generate --spec
-# apps/ios/project.yml` on macOS after `tools/build-transport.sh
-# out/ios/Transport.xcframework`.
+# XcodeGen spec for the iPhone and iPad app (ADR 0005, ADR 0011).
+# On macOS, mise run ios:project prepares the native frameworks and Kokoro assets
+# before generating the untracked .xcodeproj.
 name: EnzignArchive
 options:
   bundleIdPrefix: com.ensignenterprises
@@ -24,6 +23,8 @@ packages:
     revision: 0b3e54771738ad5e64f22c8e5e19ca76d6becc6c
   EnzignKit:
     path: EnzignKit
+  KokoroRuntime:
+    path: KokoroRuntime
 targets:
   EnzignArchive:
     type: application
@@ -32,7 +33,12 @@ targets:
       - path: App
         excludes:
           - "Resources/Info.plist"
+      - path: ../../out/kokoro/resources/kokoro
+        type: folder
+        buildPhase: resources
     dependencies:
+      - package: KokoroRuntime
+        product: KokoroRuntime
       - package: SpotifyiOS
         product: SpotifyiOS
       - package: EnzignKit

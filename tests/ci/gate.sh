@@ -26,4 +26,15 @@ reject '.changes.result="cancelled"' 'change detection did not succeed'
 reject '.android.result="failure"' 'android was required'
 reject '.ios.result="skipped"' 'ios was required'
 reject 'del(.server)' 'server was required'
+
+# The signing job builds the same iOS runtime from scratch as the app check.
+ios_timeout() {
+  awk -v job="$2:" '$1 == job { found = 1 } found && $1 == "timeout-minutes:" { print $2; exit }' "$1"
+}
+app_minutes=$(ios_timeout .github/workflows/ios.yml app)
+release_minutes=$(ios_timeout .github/workflows/ios-release.yml testflight)
+if [[ -z "$app_minutes" || -z "$release_minutes" ]] || (( release_minutes < app_minutes )); then
+  echo "TestFlight needs at least the iOS app build timeout." >&2
+  exit 1
+fi
 echo 'Gate decisions passed.'

@@ -764,10 +764,25 @@ can split paragraphs differently on different devices.
 The reader renders blocks lazily and restores the saved word. Initial layout
 reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
 highlight or note. Narration follows the spoken word until the reader
-scrolls away. Android, iOS and Windows use timing events from local system
-voices. Linux calls an installed `espeak-ng` process over standard input
-and estimates word timing. The reader also estimates timing when a voice
-provides no word events.
+scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
+Kokoro-82M q8 model and 28 English voices. American voices use CMUdict and
+native pronunciation rules. British voices look up the English (UK) MFA
+lexicon before using the shared fallback. ONNX Runtime CPU generates
+audio in memory, with one chunk prepared ahead across paragraphs and chapters.
+The end-of-chapter sleep timer stops before the next chapter plays. The
+duration output maps phonemes back to the reader's word offsets. The native
+playback head drives the highlight and progress. Synthesis works offline for local and
+shared books. The voice picker also offers installed offline system voices.
+Kokoro falls back to them when it cannot synthesize or repeatedly runs out of
+ready audio. Starting a different book or selecting a voice retries transient
+failures. Android offers Kokoro only when its 64-bit native runtime loads on
+arm64-v8a or x86_64. ARMv7 installations use offline system voices.
+Linux uses installed Flite voices. The reader estimates timing for system
+voices without word events. Build tasks check the model and voice hashes and
+build the native CPU runtime with telemetry disabled. Android and desktop
+reuse the pinned ONNX Runtime Java bindings and JNI. The Android runtime
+includes the NNAPI entry point required by the JNI loader. Narration uses
+the default CPU provider. [ADR 0021](decisions/0021-on-device-ebook-narration.md)
 
 The bookshelf offers **Continue listening** for the most recently opened
 unfinished book. Shared shelves remember the last opened book ID per

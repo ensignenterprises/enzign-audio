@@ -66,6 +66,13 @@ internal class ReaderWordIndex(
             null
         }
 
+    /** Skip blank paragraphs while retaining chapter boundaries for the sleep timer. */
+    fun nextNarrationBlock(at: ReaderPosition): ReaderPosition? =
+        generateSequence(nextBlock(at), ::nextBlock).firstOrNull { block ->
+            val counts = starts[block.chapter]
+            block.item == 0 || counts[block.item + 1] > counts[block.item]
+        }
+
     private fun previousBlock(at: ReaderPosition): ReaderPosition? =
         if (at.item > 0) {
             position(at.chapter, at.item - 1)

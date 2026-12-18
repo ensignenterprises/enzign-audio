@@ -167,6 +167,8 @@ After the switch:
 - [x] Whole-book import up to 8 MiB of readable text from a 32 MiB source
 - [x] Word-level narration, cross-device resume for shared books, speed controls and sleep timers
 - [x] Background narration and sentence skip through phone and desktop media controls
+- [x] Bundled offline Kokoro narration and word timing on arm64 and x86-64 Android, iOS and desktop ([ADR 0021](decisions/0021-on-device-ebook-narration.md))
+- [ ] Qualify Kokoro on physical phones and Windows/Linux laptops for startup, real-time headroom, locked-screen playback, memory, thermal load, battery and distribution size
 - [ ] Stored word timings for generated narration, pronunciation overrides and dialogue voices
 - [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards
 

@@ -11,6 +11,14 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(chapters[2].blocks, ["Second."])
     }
 
+    func testNarrationSkipsBlankParagraphsAndKeepsChapterBoundaries() {
+        let chapters = readerChapters("Chapter 1\nFirst.\n\nSecond.\nChapter 2\nThird.")
+        let words = ReaderWordIndex(chapters: chapters)
+        let second = words.position(chapter: 0, block: 2)
+        XCTAssertEqual(words.nextNarrationBlock(after: words.position(chapter: 0, block: 0)), second)
+        XCTAssertEqual(words.nextNarrationBlock(after: second), words.position(chapter: 1, block: -1))
+    }
+
     func testSplitsLongLinesAtSpaces() {
         let line = Array(repeating: "word", count: 400).joined(separator: " ")
         let blocks = readerChapters(line)[0].blocks
