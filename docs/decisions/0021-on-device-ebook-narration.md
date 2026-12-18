@@ -1,6 +1,6 @@
 # 0021. On-device ebook narration with Kokoro
 
-Status: Proposed
+Status: Accepted (2026-12-18)
 Date: 2026-12-17
 
 ## Context
@@ -194,32 +194,30 @@ pressure and keep only a small in-memory PCM buffer. For an unsupported
 device, failed session, severe thermal pressure or repeated underruns, stop
 Kokoro and continue from the last audible word using an available offline
 system voice. Surface the change once for that session. If none is installed,
-pause at the saved word and show that an offline voice is needed. On Linux,
-the existing fallback can use the system-installed `espeak-ng` executable as a
-separate process. The new feature ships no eSpeak binary, data or linkage.
+pause at the saved word and show that an offline voice is needed. On Linux, an installed Flite voice can serve as an offline fallback.
 [Voice length guidance](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) ·
 [Apple background playback category](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playback) ·
 [Android foreground media service](https://developer.android.com/media/media3/session/background-playback)
 
 ### Delivery and scope
 
-Bundle one verified graph, the vocabulary, pronunciation data and three
-American-English voices in each signed app distribution. Start with Heart
-(`af_heart`), Bella (`af_bella`) and Michael (`am_michael`). They cost 1.57 MB
-together. The 28 named English voices (20 US, eight UK) cost 14.62 MB in the
-same pack format. A British voice needs suitable British pronunciation data
-and tests. Offer the bundled voices alongside system choices and remember the
-voice on the device. Keep the model and voice data in read-only package
-storage. If loading from an Android split requires staging the model into
-app-private storage, checksum it before committing the file, exclude it from
-backups and budget for the extra copy. Synthesized book audio stays in memory.
+Bundle one verified graph, the vocabulary, pronunciation data and all 28
+Kokoro v1.0 English voices (20 US and eight UK) in each signed app distribution.
+The voice packs total 14.62 MB. The British voices use the same American
+pronunciation pipeline as the American voices. The Misaki British gold and
+silver lexicons have the same unresolved source and redistribution questions
+as the American ones, and no suitable permissively licensed British lexicon
+was identified for this release. Offer the bundled voices alongside system
+choices and remember the selection on the device. Keep the model and voice
+data in read-only package storage. Android maps the uncompressed model from
+the installed package. Synthesized book audio stays in memory.
 [Voice inventory](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) ·
 [Per-voice file sizes](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices)
 
 Bundling makes narration available on first use with the book on the device,
-even on an unpaired install with no internet. FP32 adds about 331 MB of
-uncompressed assets with the proposed lexicon and voices, before the runtime.
-q8 would add about 98 MB. Measure compressed downloads, installed size, and
+even on an unpaired install with no internet. FP32 adds about 344 MB of
+uncompressed assets with the lexicon and voices, before the runtime.
+q8 adds about 111 MB. Measure compressed downloads, installed size, and
 update and installation headroom on each platform. Apple's iOS upload cap is
 4 GB uncompressed overall, with a separate 500 MB limit for the total
 `__TEXT` sections in a Mach-O binary for the app's deployment target. Google Play
@@ -262,8 +260,8 @@ separate offline generation features.
   the unmodified export, verify frame counts at several rates and check word
   starts against independently annotated synthetic utterances. Run the
   existing app tests and device/playtest passes once for the full batch.
-- **Acceptance.** The owner should review the measured install size and
-  approve the bundled delivery and launch voice list before the feature ships.
+- **Acceptance.** The owner approved bundled delivery and all 28 English
+  voices on 2026-12-18, including the larger install.
 
 ## Alternatives considered
 
