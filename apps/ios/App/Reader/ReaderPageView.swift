@@ -13,13 +13,15 @@ struct ReaderPageView: View {
     @State private var shownChapter: Int?
     @State private var follow = true
     @State private var scrollPosition: ReaderPosition?
+    @State private var listenOnOpen: Bool
     @State private var showContents = false
     @State private var showAppearance = false
     @State private var edit: Annotation?
     private let ink = Theme.ivory
 
     init(model: ReaderModel, source: ReaderOrigin, session: ReaderSession? = nil,
-         dismissPlayer: (() -> Void)? = nil) {
+         listenOnOpen: Bool = false, dismissPlayer: (() -> Void)? = nil) {
+        _listenOnOpen = State(initialValue: listenOnOpen)
         self.model = model
         self.source = source
         self.dismissPlayer = dismissPlayer
@@ -197,7 +199,6 @@ struct ReaderPageView: View {
     }
 
     private var appearance: some View {
-        @Bindable var speaker = narrator
         return NavigationStack {
             Form {
                 Picker("Font", selection: Binding(
@@ -225,32 +226,45 @@ struct ReaderPageView: View {
                     Text("Narration speed")
                 }
                 Text("\(narrator.speed.formatted())×")
-                Section("Installed voices") {
-                    Picker("Narrator", selection: $speaker.voiceID) {
+                Section("Narration") {
+                    ReaderVoiceChoices(narrator: narrator)
+                    Picker("All voices", selection: Binding(get: { narrator.voiceID }, set: narrator.chooseVoice)) {
                         ForEach(narrator.voices, id: \.identifier) { voice in
                             Text("\(voice.name) · \(voice.language)").tag(voice.identifier)
                         }
                     }.pickerStyle(.navigationLink)
-                    Text("Download more voices in iOS Accessibility settings. Reading uses this device only.")
+                    Text("Narration runs on this device.")
                         .font(.footnote)
                 }
             }
             .navigationTitle("Text and voice")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { narrator.refreshVoices() }
+            .onAppear { narrator.prepareVoices() }
         }
         .presentationDetents([.medium, .large])
     }
 
     private func open() async {
-        narrator.refreshVoices()
+        narrator.prepareVoices()
         if let active = narrator.session, active.origin?.matches(source) == true {
             if active.conflict { narrator.stop() }
             else { session = active }
         }
         await session.open(source, model: model)
         guard session.document != nil, !Task.isCancelled else { return }
-        if shownChapter == nil { reveal(position, centered: false); session.opened() }
+        if shownChapter == nil {
+            if case let .shared(book, _) = source, let key = app.session?.connection.storageKey {
+                UserDefaults.standard.set(book.id, forKey: "reader.lastShared." + key)
+            }
+            reveal(position, centered: false)
+            session.opened()
+        }
+        if listenOnOpen {
+            listenOnOpen = false
+            if !speaking {
+                read(position.percent == 100 ? ReaderPosition(block: -1) : position)
+            }
+        }
     }
 
     private func read(_ at: ReaderPosition) {

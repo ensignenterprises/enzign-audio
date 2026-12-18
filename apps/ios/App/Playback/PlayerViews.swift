@@ -30,9 +30,8 @@ struct NowPlayingBar: View {
                     .foregroundStyle(Theme.ivory)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.vertical, 2)
             }
-            .background(Theme.surface)
             .contentShape(Rectangle())
             .onTapGesture { playback.showPlayer = true }
         }
@@ -45,6 +44,7 @@ struct FullPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var scrubbing: Double?
     @State private var showQueue = false
+    @State private var driving = false
     @State private var bookmarksBook: BookmarkBook?
     let open: (LibraryRoute) -> Void
 
@@ -59,6 +59,9 @@ struct FullPlayerView: View {
                             Button { dismiss() } label: { Image(systemName: "chevron.down").accessibilityLabel("Close") }
                         }
                         ToolbarItemGroup(placement: .primaryAction) {
+                            Button { driving = true } label: {
+                                Image(systemName: "steeringwheel").accessibilityLabel("Driving controls")
+                            }
                             if let id = queue.item.bookId {
                                 Button {
                                     bookmarksBook = BookmarkBook(id: id)
@@ -78,6 +81,7 @@ struct FullPlayerView: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .fullScreenCover(isPresented: $driving) { DrivingPlayerView() }
         .sheet(item: $bookmarksBook) { book in SpokenBookmarksView(bookId: book.id) }
     }
 
@@ -105,6 +109,8 @@ struct FullPlayerView: View {
                         }
                         seekBar
                         controls(queue)
+                        if playback.isBook { QuickAudioBookmark() }
+                        SwitchPlaybackQueue()
                         HStack(spacing: 20) {
                             if playback.isBook { speed }
                             SleepMenu()
@@ -175,6 +181,11 @@ struct FullPlayerView: View {
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(Theme.muted)
+            if scrubbing == nil, playback.remainingTimeMs > 0 {
+                Text("\(elapsedTime(playback.remainingTimeMs)) left in queue at \(Self.label(playback.rate))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.muted)
+            }
         }
     }
 

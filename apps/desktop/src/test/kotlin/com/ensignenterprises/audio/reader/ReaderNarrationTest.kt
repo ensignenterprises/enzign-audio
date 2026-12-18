@@ -28,6 +28,25 @@ class ReaderNarrationTest {
     )
 
     @Test
+    fun musicTakesTheControlsAndReaderCanResumeAtTheSameWord() = runBlocking {
+        val speech = WaitingNarrator()
+        val narration = ReaderNarration(this, { speech })
+        val at = book.words.position(0, 1, 2)
+        narration.voice = "Offline"
+        narration.start(book, at, persist = {})
+        withTimeout(2000) { speech.started.await() }
+        narration.yieldControls()
+        withTimeout(2000) { speech.cancelled.await() }
+        assertFalse(narration.playing)
+        assertNull(narration.controlsDocument)
+        assertEquals(at, narration.position)
+        narration.play()
+        assertEquals(book, narration.controlsDocument)
+        assertEquals(at, narration.position)
+        narration.close()
+    }
+
+    @Test
     fun mediaSeekSupersedesBothQueuedAndDisposalScrollSaves() = runBlocking {
         val speech = WaitingNarrator()
         val narration = ReaderNarration(this, { speech })

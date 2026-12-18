@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +55,7 @@ internal fun ReaderShelf(
     books: List<ReaderBook>?,
     busy: Boolean,
     onOpen: (Long) -> Unit,
+    onListen: (Long) -> Unit,
     onImport: () -> Unit,
     onRetry: () -> Unit,
     onShared: (() -> Unit)? = null,
@@ -79,7 +81,7 @@ internal fun ReaderShelf(
                     Text("Try again")
                 }
             books.isEmpty() -> EmptyShelf(onImport, busy)
-            else -> Bookshelves(books, onOpen)
+            else -> Bookshelves(books, onOpen, onListen)
         }
     }
 }
@@ -103,11 +105,12 @@ private fun EmptyShelf(
 internal fun Bookshelves(
     books: List<ReaderBook>,
     onOpen: (Long) -> Unit,
+    onListen: (Long) -> Unit,
     footer: (@Composable () -> Unit)? = null,
 ) {
     val recent =
         remember(books) {
-            books.filter { it.lastOpened > 0L }.sortedByDescending(ReaderBook::lastOpened).take(6)
+            recentReading(books)
         }
     val groups = remember(books) { readerShelves(books) }
     LazyColumn(
@@ -115,6 +118,18 @@ internal fun Bookshelves(
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         if (recent.isNotEmpty()) {
+            item("continue-listening") {
+                val latest = recent.first()
+                Button(
+                    onClick = { onListen(latest.id) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                ) {
+                    Column {
+                        Text("Continue listening", fontSize = 18.sp)
+                        Text(latest.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             item("continue-reading") { ContinueShelf(recent, onOpen) }
         }
         items(groups, key = { "shelf-" + it.key }) { shelf ->

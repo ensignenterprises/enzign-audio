@@ -25,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.models.EbookMark
+import com.ensignenterprises.audio.platform.LocalPreferences
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal class ReadingTools(
     val document: ReaderDocument,
@@ -53,6 +56,8 @@ internal fun ReadingActions(
     onNavigate: (ReaderPosition) -> Unit,
     onStarted: (ReaderPosition) -> Unit,
 ) {
+    val preferencesFor = LocalPreferences.current
+    val narratorChoice = remember(preferencesFor) { NarratorChoice(preferencesFor("reader-listening")) }
     var choice by remember { mutableStateOf<String?>(null) }
     var voices by remember { mutableStateOf<List<String>?>(null) }
     var pending by remember { mutableStateOf<ReaderPosition?>(null) }
@@ -60,10 +65,12 @@ internal fun ReadingActions(
     val playing = active && narration.playing
 
     fun read(at: ReaderPosition) {
-        if (narration.voice == null) {
+        val name = voices?.let(narratorChoice::resolve)
+        if (name == null) {
             pending = at
-            choice = "Voice"
+            choice = "Automatic"
         } else {
+            narration.voice = name
             onStarted(at)
             narration.start(tools.document, at, onPosition, shared)
         }
@@ -74,7 +81,26 @@ internal fun ReadingActions(
         tools.picked = null
     }
     LaunchedEffect(choice) {
-        if (choice == "Voice") voices = runCatching { narration.voices() }.getOrDefault(emptyList())
+        if (choice == "Voice" || choice == "Automatic") {
+            val available = runCatching { narration.voices() }.getOrDefault(emptyList())
+            currentCoroutineContext().ensureActive()
+            voices = available
+            if (choice == "Automatic") {
+                if (available.isEmpty()) {
+                    choice = "Voice"
+                } else {
+                    choice = null
+                    pending?.let { read(it) }
+                    pending = null
+                }
+            }
+        }
+    }
+    if (choice == "Automatic") {
+        TextButton(onClick = {
+            pending = null
+            choice = null
+        }) { Text("Preparing narration… Cancel", color = ReaderColors.Accent) }
     }
     FlowRow {
         TextButton(onClick = {
@@ -99,6 +125,7 @@ internal fun ReadingActions(
     when (choice) {
         "Voice" ->
             VoicePicker(voices, close) { name ->
+                narratorChoice.select(name)
                 narration.voice = name
                 val at = pending ?: narration.position?.takeIf { playing }
                 close()
@@ -236,14 +263,20 @@ private fun VoicePicker(
     close: () -> Unit,
     select: (String) -> Unit,
 ) {
+    var expanded by remember { mutableStateOf(false) }
     ReaderChoices("Offline voices", close) {
         when {
             options == null -> Text("Finding voices…")
             options.isEmpty() -> Text("Install an offline system voice first. On Linux install espeak-ng.")
             else ->
                 LazyColumn {
-                    items(options) { name ->
+                    val top = recommendedVoices.filter { it in options }
+                    val visible = if (top.isEmpty() || expanded) options else top
+                    items(visible) { name ->
                         ListItem(modifier = Modifier.clickable { select(name) }) { Text(name) }
+                    }
+                    if (visible.size < options.size) {
+                        item { TextButton(onClick = { expanded = true }) { Text("All voices") } }
                     }
                 }
         }

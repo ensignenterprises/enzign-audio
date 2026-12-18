@@ -122,6 +122,7 @@ class PlaybackQueueTest {
             assertEquals(listOf("one", "two"), player.items.map { it.mediaId })
             assertEquals(1, player.currentMediaItemIndex)
             assertEquals(C.TIME_UNSET, player.requestedPositionMs)
+            assertEquals(1.5f, player.speedBeforeReplacement, 0f)
             assertEquals(1f, player.playbackParameters.speed, 0f)
             assertEquals(
                 "Test album",
@@ -285,6 +286,7 @@ class PlaybackQueueTest {
     ) : ForwardingPlayer(engine) {
         var items: List<MediaItem> = emptyList()
         var requestedPositionMs: Long? = null
+        var speedBeforeReplacement = 1f
         var prepared = false
         var playRequested = false
 
@@ -293,6 +295,7 @@ class PlaybackQueueTest {
             startIndex: Int,
             startPositionMs: Long,
         ) {
+            speedBeforeReplacement = playbackParameters.speed
             items = mediaItems
             requestedPositionMs = startPositionMs
             val resolved =

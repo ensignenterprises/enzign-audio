@@ -12,17 +12,17 @@ import com.ensignenterprises.audio.pairing.KeystoreCredentialStore
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingRepository
 import com.ensignenterprises.audio.playback.AudibleOwner
-import com.ensignenterprises.audio.playback.SleepTimer
-import com.ensignenterprises.audio.spotify.SpotifyServices
 import com.ensignenterprises.audio.playback.AudibleSource
+import com.ensignenterprises.audio.playback.SleepTimer
 import com.ensignenterprises.audio.reader.AndroidNarrator
 import com.ensignenterprises.audio.reader.ReaderNarration
 import com.ensignenterprises.audio.reader.ReaderPlaybackService
-import kotlinx.coroutines.launch
+import com.ensignenterprises.audio.spotify.SpotifyServices
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -32,7 +32,8 @@ class AudioApplication : Application() {
     internal var readerAudioReady: CompletableDeferred<Boolean>? = null
     internal val narration by lazy {
         ReaderNarration(
-            scope, { AndroidNarrator(this) },
+            scope,
+            { AndroidNarrator(this) },
             onPlay = {
                 val ready = CompletableDeferred<Boolean>()
                 readerAudioReady = ready
@@ -48,7 +49,7 @@ class AudioApplication : Application() {
         ).also { reader ->
             scope.launch {
                 audible.claims.collect { claim ->
-                    if (claim?.source != AudibleSource.READER) reader.stop()
+                    if (claim?.source != AudibleSource.READER) reader.yieldControls()
                 }
             }
         }

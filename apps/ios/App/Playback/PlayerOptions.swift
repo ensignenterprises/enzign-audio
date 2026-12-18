@@ -68,7 +68,7 @@ struct RepeatButton: View {
     var body: some View {
         let mode = playback.repeatMode
         Button {
-            playback.repeatMode = mode == .off ? .all : mode == .all ? .one : .off
+            playback.setRepeat(mode == .off ? .all : mode == .all ? .one : .off)
         } label: {
             Image(systemName: mode == .one ? "repeat.1" : "repeat")
                 .font(.title2).frame(width: 44, height: 44)

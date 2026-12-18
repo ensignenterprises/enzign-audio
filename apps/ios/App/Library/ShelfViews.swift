@@ -59,11 +59,17 @@ struct ShelfRow: View {
 struct ShelfList: View {
     let shelf: Shelf
     var grouped = false
-    var header: AnyView?
 
     var body: some View {
         List {
-            if let header { header.listRowBackground(Theme.background).listRowInsets(EdgeInsets()) }
+            if grouped {
+                ForEach(StoriesView.shortcuts, id: \.route) { shortcut in
+                    NavigationLink(value: shortcut.route) {
+                        Label(shortcut.title, systemImage: shortcut.icon)
+                    }
+                    .listRowBackground(Theme.background)
+                }
+            }
             ForEach(grouped ? storyCards(shelf.entries) : shelf.entries) { ShelfRow(entry: $0) }
             ShelfFooter(shelf: shelf)
         }

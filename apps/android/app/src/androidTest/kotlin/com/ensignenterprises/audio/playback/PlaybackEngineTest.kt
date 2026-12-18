@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.playback
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -13,6 +14,8 @@ import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.Tunnel
 import com.ensignenterprises.audio.connection.Tunnels
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -33,7 +36,15 @@ class PlaybackEngineTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun playsPausesAndSeeksAuthenticatedSyntheticAudio() {
+    fun playsPausesAndSeeksAuthenticatedSyntheticAudio() = withFixture(false, ::exercisePlayer)
+
+    @Test
+    fun editingQueueDuringNetworkBackoffStillRetries() = withFixture(true, ::exerciseRetry)
+
+    private fun withFixture(
+        failFirst: Boolean,
+        exercise: (DeviceConnection) -> Unit,
+    ) {
         val wav =
             instrumentation.context.assets
                 .open("tagged.wav")
@@ -43,6 +54,7 @@ class PlaybackEngineTest {
             val keys = HandshakeCertificates.Builder().heldCertificate(leaf).build()
             server.useHttps(keys.sslSocketFactory(), false)
             server.start(InetAddress.getByName("127.0.0.1"), 0)
+            if (failFirst) server.enqueue(MockResponse().setResponseCode(503))
             server.enqueue(
                 MockResponse()
                     .setHeader("Content-Type", "audio/wav")
@@ -53,10 +65,49 @@ class PlaybackEngineTest {
             val credential = ByteArray(32) { 7 }.base64()
             val record = LANConnection(address = "https://127.0.0.1:${server.port}", pin = pin, credential = credential)
             val connection = DeviceConnection(PairingRecord(lan = record), HomeOnly) { error("Unexpected revocation") }
-            exercisePlayer(connection)
+            exercise(connection)
             val request = requireNotNull(server.takeRequest(10, TimeUnit.SECONDS))
             assertEquals("/api/v1/media/fixture-track?fixture=wav", request.path)
             assertEquals("Bearer $credential", request.getHeader("Authorization"))
+        }
+    }
+
+    private fun exerciseRetry(connection: DeviceConnection) {
+        val playing = CountDownLatch(1)
+        val scope = MainScope()
+        lateinit var player: ExoPlayer
+        instrumentation.runOnMainSync {
+            player = playbackEngine(instrumentation.targetContext, connection)
+            player.setAudioAttributes(AudioAttributes.DEFAULT, false)
+            val media = connection.server.mediaUrl("/api/v1/media/fixture-track?fixture=wav")
+            val item = MediaItem.fromUri(media.toString())
+            player.addListener(Media3Recovery(player, scope))
+            player.addListener(
+                object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        player.addMediaItem(item)
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (isPlaying) playing.countDown()
+                    }
+                },
+            )
+            player.setMediaItem(item)
+            player.play()
+            player.prepare()
+        }
+        try {
+            assertTrue("Queue edit cancelled retry", playing.await(10, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                assertEquals(2, player.mediaItemCount)
+                assertEquals(0, player.currentMediaItemIndex)
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                scope.cancel()
+                player.release()
+            }
         }
     }
 

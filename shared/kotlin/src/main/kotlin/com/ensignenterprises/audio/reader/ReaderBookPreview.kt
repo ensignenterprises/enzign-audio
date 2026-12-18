@@ -60,7 +60,7 @@ import kotlin.coroutines.coroutineContext
 @Composable
 internal fun ReaderBookPreview(
     document: ReaderDocument,
-    onRead: () -> Unit,
+    onRead: (Boolean) -> Unit,
     onClose: () -> Unit,
     onRemove: (() -> Unit)? = null,
 ) {
@@ -104,17 +104,7 @@ internal fun ReaderBookPreview(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             OpenBook(book, document.author, document.chapters.size, hinge.value)
-            Button(
-                onClick = onRead,
-                enabled = !closing && !hinge.isRunning,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = ReaderColors.Ivory,
-                        contentColor = ReaderColors.Ink,
-                    ),
-            ) {
-                Text(if (book.lastOpened == 0L) "Start reading" else "Continue reading")
-            }
+            PreviewActions(book, !closing && !hinge.isRunning, onRead)
         }
     }
     if (confirmRemove) action.value?.let { RemoveBookDialog(book, { confirmRemove = false }, it) }
@@ -225,5 +215,33 @@ private fun TitleLeaf(
             Text("$chapterCount chapters", color = ReaderColors.Ink, fontSize = 14.sp)
             if (book.lastOpened > 0) Text("${book.position.percent}% read", color = ReaderColors.Ink, fontSize = 14.sp)
         }
+    }
+}
+
+@Composable
+private fun PreviewActions(
+    book: ReaderBook,
+    enabled: Boolean,
+    onRead: (Boolean) -> Unit,
+) {
+    Button(
+        onClick = { onRead(true) },
+        enabled = enabled,
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = ReaderColors.Ivory,
+                contentColor = ReaderColors.Ink,
+            ),
+    ) {
+        Text(
+            when {
+                book.position.percent == 100 -> "Listen again"
+                book.lastOpened == 0L -> "Listen"
+                else -> "Continue listening"
+            },
+        )
+    }
+    TextButton(onClick = { onRead(false) }, enabled = enabled) {
+        Text(if (book.lastOpened == 0L) "Start reading" else "Continue reading", color = ReaderColors.Accent)
     }
 }

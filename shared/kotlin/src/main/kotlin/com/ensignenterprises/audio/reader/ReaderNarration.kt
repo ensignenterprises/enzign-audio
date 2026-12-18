@@ -60,6 +60,15 @@ internal class ReaderNarration(
         private set
     private var save: (suspend (ReaderPosition) -> Unit)? = null
 
+    private var yielded by mutableStateOf(false)
+    val controlsDocument get() = document?.takeUnless { yielded }
+
+    fun yieldControls() {
+        pause()
+        setSleepTimer(ReaderSleep.OFF)
+        yielded = true
+    }
+
     var openRequest by mutableStateOf(false)
         private set
     var sharedReading: SharedReading? = null
@@ -120,6 +129,7 @@ internal class ReaderNarration(
         val selectedVoice = voice
         if (playing || at == null || selectedVoice == null) return
         failed = false
+        yielded = false
         playing = true
         speech =
             scope.launch {
@@ -130,7 +140,7 @@ internal class ReaderNarration(
                             withSpeechOwner(player) { read(book, at, selectedVoice) }
                         }
                     if (interrupted) {
-                        stop()
+                        yieldControls()
                         return@launch
                     }
                 } catch (cancelled: CancellationException) {

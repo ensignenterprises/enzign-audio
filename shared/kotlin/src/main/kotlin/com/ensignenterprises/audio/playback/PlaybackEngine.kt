@@ -30,6 +30,8 @@ internal interface PlaybackEngine {
 
     fun loadQueue(queue: QueueStart)
 
+    fun switchQueue(kind: QueueKind) = Unit
+
     fun insertMusic(
         entry: QueueEntry,
         next: Boolean,

@@ -83,14 +83,7 @@ struct StoryFolderDetailView: View {
                 path: .init(rootId: folder.rootId), query: .init(folder: folder.path)
             ).ok.body.json
             let ids = result.stories.map(\.book.id)
-            var positions: [String: ServerProgress] = [:]
-            for start in stride(from: 0, to: ids.count, by: 100) {
-                let batch = Array(ids[start..<min(start + 100, ids.count)])
-                let page = try await session.client.listProgress(
-                    query: .init(state: .all, limit: batch.count, bookIds: batch)
-                ).ok.body.json
-                for position in page.items { positions[position.id] = position }
-            }
+            let positions = try await session.storyProgress(ids)
             detail = result
             remote = positions
             failed = false
@@ -99,5 +92,20 @@ struct StoryFolderDetailView: View {
         } catch {
             failed = true
         }
+    }
+}
+
+
+extension LibrarySession {
+    func storyProgress(_ ids: [String]) async throws -> [String: ServerProgress] {
+        var positions: [String: ServerProgress] = [:]
+        for start in stride(from: 0, to: ids.count, by: 100) {
+            let batch = Array(ids[start..<min(start + 100, ids.count)])
+            let page = try await client.listProgress(
+                query: .init(state: .all, limit: batch.count, bookIds: batch)
+            ).ok.body.json
+            for position in page.items { positions[position.id] = position }
+        }
+        return positions
     }
 }

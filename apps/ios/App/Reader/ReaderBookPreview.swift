@@ -12,6 +12,7 @@ struct ReaderBookPreview: View {
     @State private var session = ReaderSession()
     @State private var opened = false
     @State private var reading = false
+    @State private var listen = false
     @State private var confirmRemove = false
 
     var body: some View {
@@ -36,8 +37,19 @@ struct ReaderBookPreview: View {
                 } else if session.document == nil {
                     ProgressView()
                 } else {
-                    Button(book.lastOpened == .distantPast ? "Start reading" : "Continue reading") { reading = true }
-                        .buttonStyle(.borderedProminent).disabled(!opened)
+                    Button {
+                        listen = true
+                        reading = true
+                    } label: {
+                        Label(session.percent == 100 ? "Listen again" : book.lastOpened == .distantPast ? "Listen" : "Continue listening",
+                              systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent).disabled(!opened)
+                    Button(book.lastOpened == .distantPast ? "Start reading" : "Continue reading") {
+                        listen = false
+                        reading = true
+                    }
+                    .buttonStyle(.bordered).disabled(!opened)
                 }
             }.padding(24)
         }
@@ -64,7 +76,7 @@ struct ReaderBookPreview: View {
             }
         }
         .navigationDestination(isPresented: $reading) {
-            ReaderPageView(model: model, source: source, session: session)
+            ReaderPageView(model: model, source: source, session: session, listenOnOpen: listen)
         }
         .task {
             if reduceMotion { opened = true }

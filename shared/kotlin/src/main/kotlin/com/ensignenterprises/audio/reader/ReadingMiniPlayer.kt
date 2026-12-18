@@ -44,7 +44,9 @@ internal fun ReaderNavigation(
     }
     LaunchedEffect(player) {
         player?.progress?.collect {
-            if (!it.showPlay && !narration.playing) narration.stop()
+            if (!it.showPlay && !narration.playing && narration.controlsDocument != null) {
+                narration.yieldControls()
+            }
         }
     }
 }

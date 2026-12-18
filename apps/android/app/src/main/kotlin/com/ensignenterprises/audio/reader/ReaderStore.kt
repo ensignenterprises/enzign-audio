@@ -1,6 +1,5 @@
 package com.ensignenterprises.audio.reader
 
-import com.ensignenterprises.audio.api.models.EbookMark
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -11,6 +10,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.ensignenterprises.audio.api.models.EbookMark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,7 +37,10 @@ internal class ReaderStore(
                 }
         }
 
-    suspend fun pick(uri: Uri, consume: suspend (String, InputStream) -> Unit) {
+    suspend fun pick(
+        uri: Uri,
+        consume: suspend (String, InputStream) -> Unit,
+    ) {
         val resolver = context.contentResolver
         withContext(Dispatchers.IO) {
             val name = resolver.displayName(uri)
@@ -114,18 +117,25 @@ internal class ReaderStore(
         }
     }
 
-    override suspend fun saveMarks(id: Long, marks: List<EbookMark>) {
+    override suspend fun saveMarks(
+        id: Long,
+        marks: List<EbookMark>,
+    ) {
         withDatabase { database ->
             database.beginTransaction()
             try {
                 database.delete("marks", "book = ?", arrayOf(id.toString()))
                 for (mark in marks) {
-                    database.insertOrThrow("marks", null, ContentValues().apply {
-                        put("book", id)
-                        put("chapter", mark.chapter)
-                        put("item", mark.item)
-                        put("note", mark.note)
-                    })
+                    database.insertOrThrow(
+                        "marks",
+                        null,
+                        ContentValues().apply {
+                            put("book", id)
+                            put("chapter", mark.chapter)
+                            put("item", mark.item)
+                            put("note", mark.note)
+                        },
+                    )
                 }
                 database.setTransactionSuccessful()
             } finally {
@@ -142,8 +152,11 @@ internal class ReaderStore(
         withDatabase { database ->
             database.rawQuery("SELECT font, text_size FROM settings WHERE id = 1", null).use { cursor ->
                 if (cursor.moveToFirst()) {
-                    ReaderSettings(ReaderFont.valueOf(cursor.getString(0)), ReaderTextSize.valueOf(cursor.getString(1)),
-                        appearance.getBoolean("dimRead", true))
+                    ReaderSettings(
+                        ReaderFont.valueOf(cursor.getString(0)),
+                        ReaderTextSize.valueOf(cursor.getString(1)),
+                        appearance.getBoolean("dimRead", true),
+                    )
                 } else {
                     ReaderSettings()
                 }
@@ -198,11 +211,16 @@ private fun Cursor.readBook(): ReaderBook =
     )
 
 // CursorWindow cannot hold a multi-megabyte row. Read the UTF-8 blob in bounded pieces.
-private fun SQLiteDatabase.readBody(id: Long, bytes: Int): String {
+private fun SQLiteDatabase.readBody(
+    id: Long,
+    bytes: Int,
+): String {
     val body = ByteArray(bytes)
     for (offset in 0 until bytes step BODY_CHUNK_BYTES) {
-        rawQuery("SELECT substr(body, ?, ?) FROM books WHERE id = ?",
-            arrayOf((offset + 1).toString(), BODY_CHUNK_BYTES.toString(), id.toString())).use {
+        rawQuery(
+            "SELECT substr(body, ?, ?) FROM books WHERE id = ?",
+            arrayOf((offset + 1).toString(), BODY_CHUNK_BYTES.toString(), id.toString()),
+        ).use {
             if (!it.moveToFirst()) throw IOException("Book no longer exists")
             it.getBlob(0).copyInto(body, offset)
         }
@@ -219,7 +237,10 @@ private class ReaderDatabase(
     context: Context,
     file: File,
 ) : SQLiteOpenHelper(context, file.absolutePath, null, 2) {
-    override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
+    override fun onConfigure(db: SQLiteDatabase) {
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
     override fun onCreate(database: SQLiteDatabase) {
         database.execSQL(
             """
@@ -248,8 +269,10 @@ private class ReaderDatabase(
     }
 
     private fun createMarks(database: SQLiteDatabase) {
-        database.execSQL("CREATE TABLE marks (book INTEGER REFERENCES books(id) ON DELETE CASCADE, " +
-            "chapter INTEGER, item INTEGER, note TEXT, PRIMARY KEY(book, chapter, item))")
+        database.execSQL(
+            "CREATE TABLE marks (book INTEGER REFERENCES books(id) ON DELETE CASCADE, " +
+                "chapter INTEGER, item INTEGER, note TEXT, PRIMARY KEY(book, chapter, item))",
+        )
     }
 }
 

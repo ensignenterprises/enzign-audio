@@ -7,7 +7,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -37,6 +40,35 @@ class ReaderPlaybackService : Service() {
     private lateinit var wakeLock: PowerManager.WakeLock
     private lateinit var openReader: PendingIntent
     private var foreground = false
+    private var interrupted: ReaderSeek? = null
+    private val unplugged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pauseReading()
+        }
+    }
+
+    private fun pauseReading() {
+        interrupted = null
+        reader.pause()
+        audio.abandonAudioFocusRequest(focus)
+    }
+
+    private fun focusChanged(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> pauseReading()
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                if (reader.playing) {
+                    interrupted = reader.latestSeek
+                    reader.pause()
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                val request = interrupted
+                interrupted = null
+                if (request != null && request === reader.latestSeek && reader.controlsDocument != null) reader.play()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -45,8 +77,9 @@ class ReaderPlaybackService : Service() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setWillPauseWhenDucked(true)
-            .setOnAudioFocusChangeListener { if (it < 0) reader.pause() }
+            .setOnAudioFocusChangeListener(::focusChanged)
             .build()
+        registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         val power = getSystemService(PowerManager::class.java)
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Enzign:Reader")
         wakeLock.setReferenceCounted(false)
@@ -62,7 +95,7 @@ class ReaderPlaybackService : Service() {
             setSessionActivity(openReader)
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = reader.play()
-                override fun onPause() = reader.pause()
+                override fun onPause() = pauseReading()
                 override fun onStop() = reader.stop()
                 override fun onSkipToNext() = reader.skip(true)
                 override fun onSkipToPrevious() = reader.skip(false)
@@ -70,7 +103,7 @@ class ReaderPlaybackService : Service() {
         }
         scope.launch {
             snapshotFlow {
-                reader.document?.let { book ->
+                reader.controlsDocument?.let { book ->
                     val chapter = reader.position?.chapter ?: 0
                     SpeechMedia(book.book.title, book.chapters[chapter].title, reader.playing, reader.speed)
                 }
@@ -87,7 +120,7 @@ class ReaderPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val book = reader.document
+        val book = reader.controlsDocument
         val at = reader.position
         if (book == null || at == null) {
             startForeground(NOTIFICATION_ID, notification(SpeechMedia(getString(R.string.app_name), "", false, 1f)))
@@ -99,7 +132,7 @@ class ReaderPlaybackService : Service() {
         startForeground(NOTIFICATION_ID, notification(track))
         foreground = true
         when (intent?.action) {
-            PAUSE -> reader.pause()
+            PAUSE -> pauseReading()
             PLAY -> reader.play()
             PREVIOUS -> reader.skip(false)
             NEXT -> reader.skip(true)
@@ -125,7 +158,7 @@ class ReaderPlaybackService : Service() {
             app.readerAudioReady?.complete(granted)
         } else if (!track.playing && wakeLock.isHeld) {
             wakeLock.release()
-            audio.abandonAudioFocusRequest(focus)
+            if (interrupted == null) audio.abandonAudioFocusRequest(focus)
         }
         if (track.playing && wakeLock.isHeld) app.readerAudioReady?.complete(true)
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(track))
@@ -154,6 +187,7 @@ class ReaderPlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        unregisterReceiver(unplugged)
         scope.cancel()
         reader.pause()
         session.release()

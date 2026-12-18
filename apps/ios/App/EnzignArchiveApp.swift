@@ -23,9 +23,9 @@ struct RootView: View {
     @State private var invite: URL?
     @State private var confirmInvite = false
     @State private var inviteFailed = false
-    @State private var readingPlayer = false
 
     var body: some View {
+        @Bindable var app = app
         Group {
             switch app.pairing.state {
             case .restoring:
@@ -49,22 +49,14 @@ struct RootView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !app.readerPageVisible, let book = app.narrator.session?.document?.book {
-                HStack {
-                    Button { readingPlayer = true } label: {
-                        Label(book.title, systemImage: "book").lineLimit(1)
-                    }
-                    Spacer()
-                    Button(app.narrator.isPlaying ? "Pause reading" : "Resume reading",
-                           systemImage: app.narrator.isPlaying ? "pause.fill" : "play.fill") { app.narrator.toggle() }
-                        .labelStyle(.iconOnly)
-                }.padding(.horizontal, 16).padding(.vertical, 10).background(Theme.background)
+            if PlaybackBarPlacement.current(paired: app.session != nil) == .standalone, app.barSource == .reader {
+                PlaybackBar().background(Theme.background)
             }
         }
-        .sheet(isPresented: $readingPlayer) {
+        .sheet(isPresented: $app.showReadingPlayer) {
             if let session = app.narrator.session, let source = session.origin, let model = session.shelf {
                 NavigationStack {
-                    ReaderPageView(model: model, source: source, session: session, dismissPlayer: { readingPlayer = false })
+                    ReaderPageView(model: model, source: source, session: session, dismissPlayer: { app.showReadingPlayer = false })
                 }
             }
         }

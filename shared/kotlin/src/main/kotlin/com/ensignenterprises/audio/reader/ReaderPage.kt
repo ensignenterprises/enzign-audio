@@ -61,6 +61,7 @@ internal fun ReaderPage(
     onMarks: (List<EbookMark>) -> Unit,
     onClose: () -> Unit,
     shared: SharedReading? = null,
+    listenOnOpen: Boolean = false,
 ) {
     val tools = remember(document, shared) { ReadingTools(document, shared) }
     val narration = LocalReader.current.narration
@@ -69,6 +70,11 @@ internal fun ReaderPage(
         mutableStateOf(document.words.position(initial))
     }
     var scrollPosition by remember { mutableStateOf<ReaderScroll?>(null) }
+    LaunchedEffect(document.key) {
+        if (listenOnOpen && !(narration.playing && narration.document?.key == document.key)) {
+            tools.picked = if (position.percent == 100) document.words.position(0, 0) else position
+        }
+    }
     val initialSeek = remember { narration.latestSeek }
     var follow by remember { mutableStateOf(true) }
     var showContents by rememberSaveable { mutableStateOf(false) }

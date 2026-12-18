@@ -33,6 +33,7 @@ internal fun ReaderLibrary(
     onBack: (() -> Unit)? = null,
     api: EbooksApi? = null,
     owner: Boolean = false,
+    libraryKey: String? = null,
 ) {
     val platform = LocalReader.current
     val scope = rememberCoroutineScope()
@@ -42,6 +43,7 @@ internal fun ReaderLibrary(
     val shelfState = rememberSaveableStateHolder()
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isReading by rememberSaveable { mutableStateOf(false) }
+    var listen by remember { mutableStateOf(false) }
     var shared by remember { mutableStateOf(false) }
     val importBook =
         platform.rememberImport(
@@ -72,6 +74,7 @@ internal fun ReaderLibrary(
     }
 
     val close = {
+        listen = false
         selectedId = null
         isReading = false
     }
@@ -79,13 +82,18 @@ internal fun ReaderLibrary(
         Box {
             val selected = selectedId
             if (shared && api != null) {
-                SharedShelf(api, owner, state) { shared = false }
+                SharedShelf(api, owner, state, libraryKey) { shared = false }
             } else if (selected == null) {
                 shelfState.SaveableStateProvider("shelf") {
                     ReaderShelf(
                         books = state.books,
                         busy = state.busy,
                         onOpen = { selectedId = it },
+                        onListen = {
+                            selectedId = it
+                            listen = true
+                            isReading = true
+                        },
                         onShared = if (api != null) ({ shared = true }) else null,
                         onImport = importBook,
                         onRetry = { scope.launch { state.load() } },
@@ -98,7 +106,11 @@ internal fun ReaderLibrary(
                         state = state,
                         id = selected,
                         reading = isReading,
-                        onRead = { isReading = true },
+                        listen = listen,
+                        onRead = {
+                            listen = it
+                            isReading = true
+                        },
                         onClose = close,
                     )
                 }
@@ -109,11 +121,13 @@ internal fun ReaderLibrary(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun ReaderSelection(
     state: ReaderLibraryState,
     id: Long,
     reading: Boolean,
-    onRead: () -> Unit,
+    listen: Boolean,
+    onRead: (Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -132,6 +146,7 @@ private fun ReaderSelection(
             val opened = remember { System.currentTimeMillis() }
             ReaderPage(
                 document = openBook,
+                listenOnOpen = listen,
                 onMarks = { marks ->
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         withContext(NonCancellable) {

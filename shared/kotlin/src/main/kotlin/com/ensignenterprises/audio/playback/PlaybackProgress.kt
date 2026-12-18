@@ -17,6 +17,7 @@ internal data class PlaybackProgress(
     val speed: Float = 1f,
     val hasNext: Boolean = false,
     val hasPrevious: Boolean = false,
+    val buffering: Boolean = false,
 ) {
     val item get() = timeline.items.getOrNull(itemIndex)
     val isBook get() = item?.bookId != null
@@ -25,6 +26,11 @@ internal data class PlaybackProgress(
     val title get() = item?.title.orEmpty()
     val artist get() = item?.artist?.takeIf { it.isNotBlank() }
     val canSeek get() = seekable && PlaybackCommand.SEEK in commands
+    val queueRemainingMs: Long
+        get() = ((trackRemainingMs(positionMs) + timeline.upcomingDuration(itemIndex, shuffle)) / speed).toLong()
+
+    fun trackRemainingMs(position: Long): Long = (durationMs - position.coerceIn(0, durationMs)).coerceAtLeast(0)
+
     val fraction get() = if (durationMs > 0) positionMs.coerceAtMost(durationMs).toFloat() / durationMs else 0f
 }
 

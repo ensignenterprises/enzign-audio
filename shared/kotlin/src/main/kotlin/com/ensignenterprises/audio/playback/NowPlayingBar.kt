@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.library.Cover
 import com.ensignenterprises.audio.library.LibraryText
+import com.ensignenterprises.audio.platform.LocalPreferences
+import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun NowPlayingBar(
@@ -41,13 +44,54 @@ internal fun NowPlayingBar(
 ) {
     val progress by player.progress.collectAsState()
     var expanded by rememberSaveable(player) { mutableStateOf(false) }
-    if (progress.item == null) return
+    val preferencesFor = LocalPreferences.current
+    val preferences =
+        remember(preferencesFor, connection) {
+            preferencesFor(playbackPreferencesKey(connection.libraryKey))
+        }
+    val queues =
+        remember(preferences) {
+            preferences.changes.map { QueueKind.entries.filter(preferences::hasLocalQueue) }
+        }
+    val available by queues.collectAsState(emptyList())
+    val kind = progress.item?.queueKind
+    if (kind == null) {
+        Row { available.forEach { ResumeQueueButton(player, it) } }
+        return
+    }
 
     val cues =
         remember(progress.timeline, progress.isBook, progress.shuffle) {
             progress.timeline.playbackCues(progress.isBook, progress.shuffle)
         }
     val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
+    MiniPlayer(player, progress, cues.getOrNull(activeCue + 1)) { expanded = true }
+
+    if (expanded) {
+        FullPlayer(
+            player,
+            progress,
+            cues,
+            timer,
+            connection.progress,
+            connection.library,
+            onOpen = { key, label ->
+                expanded = false
+                open(key, label)
+            },
+            alternateQueue = kind.other.takeIf { it in available },
+            onDismiss = { expanded = false },
+        )
+    }
+}
+
+@Composable
+private fun MiniPlayer(
+    player: PlaybackEngine,
+    progress: PlaybackProgress,
+    nextCue: PlaybackCue?,
+    onOpen: () -> Unit,
+) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(16.dp),
@@ -58,7 +102,7 @@ internal fun NowPlayingBar(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .clickable(role = Role.Button, onClickLabel = "Open player") { expanded = true }
+                        .clickable(role = Role.Button, onClickLabel = "Open player", onClick = onOpen)
                         .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -84,18 +128,11 @@ internal fun NowPlayingBar(
                     }
                 }
                 PlayPauseButton(player, progress)
-                PlaybackSkipButton(player, progress, cues.getOrNull(activeCue + 1), forward = true)
+                PlaybackSkipButton(player, progress, nextCue, forward = true)
             }
-            if (progress.failed) PlaybackError(Modifier.padding(start = 12.dp, bottom = 8.dp))
+            PlaybackStatus(progress, Modifier.padding(start = 12.dp, bottom = 8.dp))
             MiniProgress(progress)
         }
-    }
-
-    if (expanded) {
-        FullPlayer(player, progress, cues, timer, connection.progress, connection.library, onOpen = { key, label ->
-            expanded = false
-            open(key, label)
-        }, onDismiss = { expanded = false })
     }
 }
 
@@ -112,13 +149,20 @@ private fun MiniProgress(progress: PlaybackProgress) {
 }
 
 @Composable
-internal fun PlaybackError(modifier: Modifier = Modifier) {
-    Text(
-        LibraryText.PLAYBACK_FAILED,
-        modifier,
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodySmall,
-    )
+internal fun PlaybackStatus(
+    progress: PlaybackProgress,
+    modifier: Modifier = Modifier,
+) {
+    when {
+        progress.failed ->
+            Text(
+                LibraryText.PLAYBACK_FAILED,
+                modifier,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        progress.buffering -> Text("Buffering…", modifier, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable
@@ -127,4 +171,14 @@ internal fun PlaybackCover(
     modifier: Modifier,
 ) {
     Cover(progress.coverTitle, modifier, book = progress.isBook, itemKey = progress.artworkKey)
+}
+
+@Composable
+internal fun ResumeQueueButton(
+    player: PlaybackEngine,
+    kind: QueueKind,
+) {
+    TextButton(onClick = { player.switchQueue(kind) }) {
+        Text(if (kind == QueueKind.MUSIC) "Resume music" else "Resume stories")
+    }
 }

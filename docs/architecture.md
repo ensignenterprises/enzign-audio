@@ -418,7 +418,7 @@ Home requests go through URLSession with a delegate that accepts the server
 only when its leaf certificate's SubjectPublicKeyInfo hashes to the pin, the
 certificate is in date and it names the server's IP address. The tailcat
 bridge comes from `tools/build-transport.sh out/ios/Transport.xcframework`.
-AVPlayer reads media through a resource loader that fetches byte ranges on
+AVQueuePlayer reads media through a resource loader that fetches byte ranges on
 the same routes and sessions, so media gets the pin and credential too. The
 app asks the server for originals AVFoundation plays (MP3, AAC and ALAC in
 MP4, FLAC, WAV, AIFF, CAF); anything else arrives as transcoded AAC, which
@@ -625,7 +625,7 @@ existing files too, reusing gain when the identity and timestamps match.
 Folder additions may wait for a running scan.
 
 The server stores attenuation in the existing normalized tags and
-returns it as optional `gainDb` in track details. Media3 and libmpv apply it
+returns it as optional `gainDb` in track details. Media3, AVQueuePlayer and libmpv apply it
 when playing music, including a saved queue. Measured
 songs target −18 LUFS. Attenuation is limited to 24 dB, with no boost
 for quiet tracks. Spoken audio, unmeasured tracks and device volume are
@@ -682,6 +682,28 @@ On iOS an edit keeps the displayed order and turns shuffle off. The engine can p
 minutes or at the end of the current chapter or track. The app saves the
 last 40 selected collections, favorites and audiobook resume points in private
 preferences scoped to the pairing. These stay on the device.
+
+Each pairing keeps the last music and spoken queues separately on the
+device, including their playback order, position, speed and repeat mode.
+After a relaunch the most recent queue is paused. Resuming a spoken queue
+after at least five minutes rewinds up to five seconds. Changing queues
+preserves the other position. The server's explicit queue handoff remains
+separate. The full player shows remaining queue time at the selected speed,
+offers larger driving controls and can save an audiobook bookmark against
+the current book, part and position with one tap while connected.
+
+The players target up to two minutes of audio ahead and prepare one
+successor. Actual buffering depends on the decoder, memory and connection.
+On stalls and transient network errors the players retry from the current
+position with a bounded delay and stop automatic retries after three
+attempts without sustained progress. Pausing or replacing the queue cancels
+pending retries. On phones a lost audio route pauses playback.
+
+In Stories each iOS destination occupies its own list row. **Play series**
+loads the complete series in volume order, even during a search. It starts
+with the most recently played unfinished volume or the first unplayed one,
+skips finished volumes and replays from the start if all are finished.
+The apps request up to four book details at a time before replacing playback.
 
 On Android and desktop, an admin's app reads the server's library folders. When the
 server has none, it offers first-run setup to pick music and audiobook folders
@@ -747,13 +769,24 @@ voices. Linux calls an installed `espeak-ng` process over standard input
 and estimates word timing. The reader also estimates timing when a voice
 provides no word events.
 
+The bookshelf offers **Continue listening** for the most recently opened
+unfinished book. Shared shelves remember the last opened book ID per
+pairing on this device among loaded books. Opening a cover also offers
+listening directly. When bundled English voices are available the reader
+prefers Heart, then Michael, and offers all voices in settings. An explicit
+voice selection takes precedence.
+
 Narration continues when leaving the reader. On Android a media playback
 foreground service supplies the media session and keeps the CPU awake
 during speech. On iOS narration shares the spoken-audio session and
 lock-screen controls with the library player. On desktop, Linux MPRIS and
 Windows media keys target the active narration session. A connection or
 profile change stops desktop narration before the replacement library
-player takes over. The controls pause, resume and skip sentences,
+player takes over. Switching to music leaves the reading session paused at its word and
+hands media controls to the player. On iOS the two sources share one bar
+above the library tabs. iOS 26.1 and newer use a tab view accessory and
+earlier versions reserve space in the selected tab. The controls pause,
+resume and skip sentences,
 and the app can reopen the active book. Readers can set narration speed
 and a sleep timer. Word progress is saved periodically during speech and
 on pauses, chapter changes, backgrounding and leaving the page. A narration
@@ -765,7 +798,7 @@ Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same client and
 route as the library client, at home or through the tunnel. It owns the player and presents Android
 media controls during foreground playback, including when the screen
-locks. The live queue stays in memory. On all apps, More → Save queue
+locks. On all apps, More → Save queue
 captures its current order, including shuffle. More → Resume saved queue
 starts that order with shuffle off on a device paired to the same profile.
 Saving leaves the source device playing. The sleep timer stays on its device.

@@ -62,6 +62,7 @@ internal fun PlaybackSkipButton(
     progress: PlaybackProgress,
     cue: PlaybackCue?,
     forward: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val enabled =
         when {
@@ -73,6 +74,7 @@ internal fun PlaybackSkipButton(
         }
     IconButton(
         enabled = enabled,
+        modifier = modifier,
         onClick = {
             when {
                 progress.isBook -> cue?.let { player.seekToCue(it, progress.itemIndex) }
@@ -92,13 +94,14 @@ internal fun PlaybackJumpButton(
     player: PlaybackEngine,
     progress: PlaybackProgress,
     forward: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val description = if (forward) "Forward 30 seconds" else "Back 15 seconds"
     val offset = if (forward) FORWARD_MS else -REWIND_MS
     TextButton(
         onClick = { player.seekTo((player.currentProgress().positionMs + offset).coerceIn(0L, progress.durationMs)) },
         enabled = progress.canSeek && progress.durationMs > 0,
-        modifier = Modifier.semantics { contentDescription = description },
+        modifier = modifier.semantics { contentDescription = description },
     ) {
         Text(if (forward) "+30s" else "−15s")
     }

@@ -36,7 +36,10 @@ internal fun BookmarkButton(
 ) {
     val book = progress.item?.bookId ?: return
     var showing by remember(System.identityHashCode(api), book) { mutableStateOf(false) }
-    TextButton(onClick = { showing = true }) { Text("Bookmarks") }
+    Row {
+        TextButton(onClick = { showing = true }) { Text("Bookmarks") }
+        QuickBookmarkButton(api, player, book)
+    }
     if (showing) {
         BookmarkDialog(api, book, player, library) { showing = false }
     }
@@ -225,4 +228,30 @@ private suspend fun PlaybackEngine.loadBookmarkPart(
     val available = index >= 0 && detail.book.id == book && currentProgress().item?.bookId == book
     if (available) playBook(detail, index, PairedOrigin, at.positionMs)
     return available
+}
+
+@Composable
+internal fun QuickBookmarkButton(
+    api: ProgressApi,
+    player: PlaybackEngine,
+    book: String,
+) {
+    val scope = rememberCoroutineScope()
+    var busy by remember(book) { mutableStateOf(false) }
+    var result by remember(book) { mutableStateOf<String?>(null) }
+    Column {
+        TextButton(enabled = !busy, onClick = {
+            val mark = player.currentProgress().newBookmark(book)
+            if (mark != null) {
+                busy = true
+                result = null
+                scope.launch {
+                    val saved = loadLibrary { api.saveSpokenBookmark(book, mark.id, mark.position) }
+                    result = if (saved != null) "Bookmark saved" else "Couldn’t save bookmark"
+                    busy = false
+                }
+            }
+        }) { Text("Add bookmark") }
+        result?.let { Text(it) }
+    }
 }

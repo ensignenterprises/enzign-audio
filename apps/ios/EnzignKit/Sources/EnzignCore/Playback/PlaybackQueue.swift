@@ -4,7 +4,7 @@ import Foundation
 public typealias LibraryTrack = Components.Schemas.LibraryTrack
 
 /** One file in the queue, with what the lock screen and player show for it. */
-public struct QueueItem: Equatable, Sendable, Identifiable {
+public struct QueueItem: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let artist: String?
@@ -13,12 +13,13 @@ public struct QueueItem: Equatable, Sendable, Identifiable {
     public let collection: String?
     public let mediaPath: String
     public let durationMs: Int64
+    public let gainDb: Double?
     /** Set for a book's parts, so positions save per book. */
     public let bookId: String?
     public let chapters: [Chapter]
     var storyResume: StoryResume?
 
-    public struct Chapter: Equatable, Sendable {
+    public struct Chapter: Codable, Equatable, Sendable {
         public let title: String
         public let startMs: Int64
     }
@@ -32,6 +33,7 @@ public struct QueueItem: Equatable, Sendable, Identifiable {
         self.collection = collection ?? track.collection
         mediaPath = track.mediaUrl
         durationMs = Int64(track.durationMs)
+        gainDb = track.gainDb.flatMap { $0.isFinite ? $0 : nil }
         self.bookId = bookId
         // One item per file keeps resume points file-relative; chapters are cues within it.
         var seen = Set<Int64>()
@@ -42,6 +44,11 @@ public struct QueueItem: Equatable, Sendable, Identifiable {
                 guard seen.insert(start).inserted else { return nil }
                 return Chapter(title: chapter.title, startMs: start)
             }
+    }
+
+    public var playbackVolume: Float {
+        guard bookId == nil, let gainDb, gainDb.isFinite else { return 1 }
+        return Float(pow(10, min(0, max(-24, gainDb)) / 20))
     }
 }
 
@@ -63,7 +70,7 @@ public struct PlaybackCue: Equatable, Sendable {
  * starts at the item the listener chose. The queue owns order only; the
  * engine owns time.
  */
-public struct PlaybackQueue: Equatable, Sendable {
+public struct PlaybackQueue: Codable, Equatable, Sendable {
     public private(set) var items: [QueueItem]
     /** Index into [items] of the item playing. */
     public private(set) var current: Int
@@ -84,11 +91,45 @@ public struct PlaybackQueue: Equatable, Sendable {
         if shuffle { order = Self.shuffledOrder(count: items.count, first: start, seed: seed) }
     }
 
+    private enum CodingKeys: String, CodingKey { case items, current, shuffled, order, heldForSleep }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        items = try values.decode([QueueItem].self, forKey: .items)
+        current = try values.decode(Int.self, forKey: .current)
+        shuffled = try values.decode(Bool.self, forKey: .shuffled)
+        order = try values.decode([Int].self, forKey: .order)
+        heldForSleep = try values.decodeIfPresent(Bool.self, forKey: .heldForSleep) ?? false
+        guard items.indices.contains(current), order.count == items.count, Set(order) == Set(items.indices),
+              items.enumerated().allSatisfy({ index, item in
+                  guard let resume = item.storyResume else { return true }
+                  let (part, overflow) = index.addingReportingOverflow(resume.partOffset)
+                  return !overflow && items.indices.contains(part) && item.bookId == items[part].bookId
+              }) else {
+            throw DecodingError.dataCorruptedError(forKey: .order, in: values, debugDescription: "Invalid local queue")
+        }
+    }
+
     public var item: QueueItem { items[current] }
     public var isBook: Bool { item.bookId != nil }
     private var position: Int { order.firstIndex(of: current) ?? 0 }
     public var hasNext: Bool { position + 1 < order.count }
     public var hasPrevious: Bool { position > 0 }
+    public var upcomingDurationMs: Double {
+        var previous = item.bookId
+        var total = 0.0
+        for index in order.dropFirst(position + 1) {
+            let next = items[index]
+            if next.bookId != previous, let resume = next.storyResume {
+                if resume.partOffset > 0 { continue }
+                total += Double(max(0, next.durationMs - resume.positionMs))
+            } else {
+                total += Double(max(0, next.durationMs))
+            }
+            previous = next.bookId
+        }
+        return total
+    }
 
     /** Moves to the next item in play order, or returns false at the end. */
     public mutating func advance() -> Bool {

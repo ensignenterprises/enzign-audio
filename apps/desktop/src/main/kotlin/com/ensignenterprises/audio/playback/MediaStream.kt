@@ -6,6 +6,9 @@ import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import java.io.Closeable
+import java.io.EOFException
+import java.io.IOException
+import javax.net.ssl.SSLException
 
 /** One read cursor for libmpv. Only cancel() can race the demuxer's reads. */
 internal class MediaStream(private val connection: DeviceConnection, private val url: HttpUrl) : Closeable {
@@ -15,8 +18,11 @@ internal class MediaStream(private val connection: DeviceConnection, private val
     private var position = 0L
     @Volatile private var call: Call? = null
     @Volatile private var cancelled = false
-    @Volatile var failed = false
-        private set
+    @Volatile private var failure: Exception? = null
+
+    fun checkFailure() {
+        failure?.let { throw it }
+    }
 
     fun size(): Long {
         if (length < 0) open()
@@ -31,6 +37,7 @@ internal class MediaStream(private val connection: DeviceConnection, private val
         check(!cancelled)
         val result = next.execute()
         response = result
+        if (transientMediaStatus(result.code)) throw StreamInterrupted()
         val remaining = requireNotNull(result.body).contentLength()
         if (position == 0L) {
             check(result.code == 200 && remaining > 0)
@@ -42,11 +49,11 @@ internal class MediaStream(private val connection: DeviceConnection, private val
     }
 
     fun read(bytes: ByteArray, count: Int): Int {
-        check(!cancelled && !failed)
+        check(!cancelled && failure == null)
         if (position == size()) return 0
         if (response == null) open()
         val read = requireNotNull(response?.body).byteStream().read(bytes, 0, count)
-        check(read > 0)
+        if (read <= 0) throw EOFException()
         position += read
         return read
     }
@@ -68,10 +75,12 @@ internal class MediaStream(private val connection: DeviceConnection, private val
 
     // Never propagate a Java exception through a native callback.
     fun transfer(action: () -> Long): Long = try {
-        check(!failed && !cancelled)
+        check(failure == null && !cancelled)
         action()
-    } catch (_: Exception) {
-        failed = !cancelled
+    } catch (error: Exception) {
+        if (!cancelled && failure == null) {
+            failure = if (error is IOException && error !is SSLException) StreamInterrupted(error) else error
+        }
         -1L
     }
 
@@ -80,3 +89,5 @@ internal class MediaStream(private val connection: DeviceConnection, private val
         response?.close()
     }
 }
+
+internal class StreamInterrupted(cause: IOException? = null) : IOException("Media stream interrupted", cause)

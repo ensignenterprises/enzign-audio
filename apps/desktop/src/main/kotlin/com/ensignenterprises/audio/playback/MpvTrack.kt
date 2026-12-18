@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.playback
 import com.sun.jna.CallbackReference
 import com.sun.jna.Native
 import com.sun.jna.ptr.DoubleByReference
+import com.sun.jna.ptr.IntByReference
 import java.io.Closeable
 import java.lang.ref.Reference
 
@@ -44,6 +45,10 @@ internal class MpvTrack(
             option("config", "no")
             option("video", "no")
             option("audio-display", "no")
+            option("cache", "yes")
+            option("cache-secs", "120")
+            option("demuxer-max-bytes", "96MiB")
+            option("cache-pause-wait", "2")
             option("demuxer", "lavf")
             option("demuxer-lavf-o", "protocol_whitelist=enzign")
             option("start", (options.position / 1000.0).toString())
@@ -76,7 +81,6 @@ internal class MpvTrack(
     private var seeks = 0L
 
     fun poll(): MpvProgress {
-        check(!stream.failed)
         while (true) {
             val event = api.mpv_wait_event(handle, 0.0)
             when (event.getInt(0)) {
@@ -88,14 +92,25 @@ internal class MpvTrack(
                 }
                 // mpv_event.data on x86-64 points to mpv_event_end_file, first field is reason.
                 7 -> {
-                    check(event.getPointer(16).getInt(0) == 0 && !stream.failed)
+                    stream.checkFailure()
+                    check(event.getPointer(16).getInt(0) == 0)
                     return MpvProgress(ended = true)
                 }
             }
         }
         val seconds = DoubleByReference()
         val ready = api.mpv_get_property(handle, "time-pos", 5, seconds) >= 0
-        return MpvProgress((seconds.value * 1000).toLong().coerceAtLeast(0), ready, seeks = seeks)
+        val ahead = DoubleByReference()
+        api.mpv_get_property(handle, "demuxer-cache-duration", 5, ahead)
+        val buffering = IntByReference()
+        api.mpv_get_property(handle, "paused-for-cache", 3, buffering)
+        return MpvProgress(
+            (seconds.value * 1000).toLong().coerceAtLeast(0),
+            ready,
+            seeks = seeks,
+            aheadMs = (ahead.value * 1000).toLong().coerceAtLeast(0),
+            buffering = buffering.value != 0,
+        )
     }
 
     override fun close() {

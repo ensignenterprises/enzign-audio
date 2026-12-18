@@ -25,6 +25,7 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,11 +53,19 @@ internal fun FullPlayer(
     api: ProgressApi? = null,
     library: LibraryApi? = null,
     onOpen: ((String, String) -> Unit)? = null,
+    alternateQueue: QueueKind? = null,
     onDismiss: () -> Unit,
 ) {
     val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
     var queueOpen by rememberSaveable { mutableStateOf(false) }
-    val back = { if (queueOpen) queueOpen = false else onDismiss() }
+    var driving by rememberSaveable { mutableStateOf(false) }
+    val back = {
+        when {
+            queueOpen -> queueOpen = false
+            driving -> driving = false
+            else -> onDismiss()
+        }
+    }
     Dialog(
         onDismissRequest = back,
         properties = LocalPlayerDialog.current,
@@ -64,12 +73,18 @@ internal fun FullPlayer(
         SystemBarContrast()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                PlayerHeader(progress, queueOpen, back, onQueue = { queueOpen = true })
-                if (api != null && progress.isBook) BookmarkButton(api, player, progress, library)
-                if (queueOpen) {
-                    PlayerQueue(player, progress, cues, activeCue)
-                } else {
-                    ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen, library)
+                PlayerHeader(progress, queueOpen, driving, back, onQueue = { queueOpen = true })
+                when {
+                    queueOpen -> PlayerQueue(player, progress, cues, activeCue)
+                    driving -> DrivingPlayback(player, progress, cues, activeCue, alternateQueue, api)
+                    else -> {
+                        Row(Modifier.align(Alignment.CenterHorizontally)) {
+                            TextButton(onClick = { driving = true }) { Text("Driving mode") }
+                            alternateQueue?.let { ResumeQueueButton(player, it) }
+                        }
+                        if (api != null && progress.isBook) BookmarkButton(api, player, progress, library)
+                        ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen, library)
+                    }
                 }
             }
         }
@@ -80,6 +95,7 @@ internal fun FullPlayer(
 private fun PlayerHeader(
     progress: PlaybackProgress,
     queueOpen: Boolean,
+    driving: Boolean,
     back: () -> Unit,
     onQueue: () -> Unit,
 ) {
@@ -88,10 +104,21 @@ private fun PlayerHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = back) {
-            Icon(Icons.Filled.KeyboardArrowDown, if (queueOpen) "Close queue" else "Minimize player")
+            val action =
+                when {
+                    queueOpen -> "Close queue"
+                    driving -> "Exit driving mode"
+                    else -> "Minimize player"
+                }
+            Icon(Icons.Filled.KeyboardArrowDown, action)
         }
         val queueTitle = if (progress.isBook) "Chapters" else "Queue"
-        val title = if (queueOpen) queueTitle else ""
+        val title =
+            when {
+                queueOpen -> queueTitle
+                driving -> "Driving mode"
+                else -> ""
+            }
         Text(
             title,
             Modifier.weight(1f),
@@ -100,7 +127,7 @@ private fun PlayerHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (queueOpen) {
+        if (queueOpen || driving) {
             Spacer(Modifier.width(48.dp))
         } else {
             IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Filled.List, queueTitle) }
@@ -141,13 +168,13 @@ private fun ExpandedPlayback(
             }
             PlaybackSeekBar(player, progress)
             PlaybackTransport(player, progress, cues, activeCue, timer)
-            if (progress.failed) PlaybackError()
+            PlaybackStatus(progress)
         }
     }
 }
 
 @Composable
-private fun PlaybackTitle(
+internal fun PlaybackTitle(
     progress: PlaybackProgress,
     chapter: PlaybackCue?,
     onOpen: ((String, String) -> Unit)?,

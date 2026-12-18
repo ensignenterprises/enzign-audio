@@ -1,6 +1,6 @@
 import EnzignAPI
 
-struct StoryResume: Equatable, Sendable {
+struct StoryResume: Codable, Equatable, Sendable {
     let partOffset: Int
     let positionMs: Int64
 }
