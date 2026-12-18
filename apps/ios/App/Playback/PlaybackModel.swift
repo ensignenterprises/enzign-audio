@@ -26,7 +26,6 @@ final class PlaybackModel {
     private(set) var rate: Float = 1
     var showPlayer = false
     private var positionRevision = 0
-    /** Runs just before this player becomes audible, so another player (Apple Music) can pause. */
     @ObservationIgnored var willPlay: () -> Void = {}
 
     private let player = AVPlayer()
@@ -38,7 +37,6 @@ final class PlaybackModel {
     @ObservationIgnored private var pendingStartMs: Int64?
     @ObservationIgnored private var playAfterStart = false
     @ObservationIgnored private var lastSaved = Date.distantPast
-    /** Set when a book plays to its end, so later saves don't mark it unfinished. */
     @ObservationIgnored private var bookFinished = false
     @ObservationIgnored private var observers: [NSKeyValueObservation] = []
     @ObservationIgnored private var itemObserver: NSKeyValueObservation?
@@ -61,6 +59,15 @@ final class PlaybackModel {
         }
         controls.attach(self)
         audio.start(self)
+    }
+
+    func attachNarrator(_ narrator: ReaderNarrator) {
+        controls.narrator = narrator
+        audio.narrator = narrator
+        narrator.activateAudio = { [weak self] in self?.audio.activate(spoken: true) }
+        narrator.updateControls = { [weak self] in
+            if let self { controls.update(self) }
+        }
     }
 
     /** Uses [connection] for media from now on; playback of the previous server stops. */
@@ -166,7 +173,7 @@ final class PlaybackModel {
         buffering = false
         positionMs = 0
         durationMs = 0
-        controls.clear()
+        controls.update(self)
     }
 
     func next() {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,6 +77,10 @@ internal fun ReaderAppearance(
                 }
                 Text("Text size", Modifier.padding(top = 12.dp))
                 SizeControls(settings.size) { onSettings(settings.copy(size = it)) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Dim words already read", Modifier.weight(1f))
+                    Switch(settings.dimRead, { onSettings(settings.copy(dimRead = it)) })
+                }
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Done") } },

@@ -16,7 +16,7 @@ class DesktopReaderStoreTest {
     fun reopensImportedTextAndKeepsNewerReadingPosition() = runBlocking {
         val directory = folder.root.toPath().resolve("reader")
         val source = folder.newFile("Fixture.txt").apply { writeText("Chapter 1\nA synthetic book.\n\nChapter 2\nThe end.") }
-        val position = ReaderPosition(chapter = 1, percent = 60)
+        val position = ReaderPosition(chapter = 1, item = 1, offset = 1, percent = 60)
         val settings = ReaderSettings(ReaderFont.SANS_SERIF, ReaderTextSize.LARGE)
         val first = DesktopReaderStore(directory)
         source.inputStream().use { first.import(source.name, it) }

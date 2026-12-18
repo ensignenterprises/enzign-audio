@@ -158,8 +158,11 @@ After the switch:
 - [x] Native Android and iOS readers for shared files, with per-profile progress, highlights and notes
 - [x] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
 - [x] Ebook uploads and import from the Local Audio archive
-- [x] Offline narration with selectable voices and paragraph read-along
-- [ ] Word timings, pronunciation overrides and dialogue voices
+- [x] Device and shared bookshelves with volume grouping, covers, previews and Continue reading
+- [x] Whole-book import up to 8 MiB of readable text from a 32 MiB source
+- [x] Word-level narration, cross-device resume for shared books, speed controls and sleep timers
+- [x] Background narration and sentence skip through phone media controls
+- [ ] Stored word timings for generated narration, pronunciation overrides and dialogue voices
 - [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards
 
 ## M6: Bridges

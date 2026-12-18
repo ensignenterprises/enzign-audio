@@ -37,10 +37,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
@@ -53,13 +55,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.platform.BackHandler
 import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 
 @Composable
 internal fun ReaderBookPreview(
     document: ReaderDocument,
     onRead: () -> Unit,
     onClose: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val hinge = remember { Animatable(0f) }
@@ -74,14 +77,22 @@ internal fun ReaderBookPreview(
             }
         }
     }
-    LaunchedEffect(Unit) { hinge.animateTo(177f, tween(540, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(Unit) {
+        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
+            hinge.snapTo(177f)
+        } else {
+            hinge.animateTo(177f, tween(540, easing = FastOutSlowInEasing))
+        }
+    }
     BackHandler(onBack = close)
     val book = document.book
-    val chapter = document.chapters[book.position.chapter.coerceIn(document.chapters.indices)]
+    val action = rememberUpdatedState(onRemove)
     Column(Modifier.fillMaxSize()) {
         ReaderToolbar(book.title, close) {
-            IconButton(onClick = { confirmRemove = true }, enabled = !closing) {
-                Icon(Icons.Default.Delete, contentDescription = "Remove book", tint = ReaderColors.Muted)
+            if (onRemove != null) {
+                IconButton(onClick = { confirmRemove = true }, enabled = !closing) {
+                    Icon(Icons.Default.Delete, contentDescription = "Remove book", tint = ReaderColors.Muted)
+                }
             }
         }
         Column(
@@ -92,7 +103,7 @@ internal fun ReaderBookPreview(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            OpenBook(book, chapter, hinge.value)
+            OpenBook(book, document.author, document.chapters.size, hinge.value)
             Button(
                 onClick = onRead,
                 enabled = !closing && !hinge.isRunning,
@@ -106,9 +117,7 @@ internal fun ReaderBookPreview(
             }
         }
     }
-    if (confirmRemove) {
-        RemoveBookDialog(book, { confirmRemove = false }, onRemove)
-    }
+    if (confirmRemove) action.value?.let { RemoveBookDialog(book, { confirmRemove = false }, it) }
 }
 
 @Composable
@@ -136,7 +145,8 @@ private fun RemoveBookDialog(
 @Composable
 private fun OpenBook(
     book: ReaderBook,
-    chapter: ReaderChapter,
+    author: String?,
+    chapterCount: Int,
     angle: Float,
 ) {
     val binding = binding(book.title)
@@ -144,7 +154,7 @@ private fun OpenBook(
         val width = minOf(maxWidth, 460.dp)
         Row(Modifier.width(width)) {
             Spacer(Modifier.width(width / 2))
-            ChapterLeaf(chapter, binding, Modifier.width(width / 2).aspectRatio(0.64f))
+            TitleLeaf(book, author, chapterCount, binding, Modifier.width(width / 2).aspectRatio(0.71f))
         }
         Row(Modifier.width(width).clearAndSetSemantics { }) {
             Spacer(Modifier.width(width / 2))
@@ -155,11 +165,13 @@ private fun OpenBook(
                 modifier =
                     Modifier
                         .width(width / 2)
-                        .aspectRatio(0.64f)
+                        .aspectRatio(0.71f)
                         .graphicsLayer {
                             cameraDistance = size.width * 4f
                             transformOrigin = TransformOrigin(0f, 0.5f)
                             rotationY = -angle
+                            translationX = size.width * (1f - angle / 177f) * 0.24f
+                            translationY = size.height * (1f - angle / 177f) * 0.15f
                         }.graphicsLayer {
                             rotationY = if (angle > 90f) 180f else 0f
                         },
@@ -169,8 +181,10 @@ private fun OpenBook(
 }
 
 @Composable
-private fun ChapterLeaf(
-    chapter: ReaderChapter,
+private fun TitleLeaf(
+    book: ReaderBook,
+    author: String?,
+    chapterCount: Int,
     binding: ReaderBinding,
     modifier: Modifier = Modifier,
 ) {
@@ -187,7 +201,7 @@ private fun ChapterLeaf(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                chapter.title,
+                book.title,
                 color = ReaderColors.Ink,
                 fontFamily = FontFamily.Serif,
                 fontSize = 21.sp,
@@ -196,18 +210,20 @@ private fun ChapterLeaf(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            chapter.blocks.firstOrNull(String::isNotBlank)?.let { excerpt ->
-                Spacer(Modifier.height(12.dp))
+            if (author != null) {
                 Text(
-                    excerpt,
+                    author,
                     color = ReaderColors.Ink,
                     fontFamily = FontFamily.Serif,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    maxLines = 4,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.height(12.dp))
+            Text("$chapterCount chapters", color = ReaderColors.Ink, fontSize = 14.sp)
+            if (book.lastOpened > 0) Text("${book.position.percent}% read", color = ReaderColors.Ink, fontSize = 14.sp)
         }
     }
 }

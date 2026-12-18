@@ -81,7 +81,7 @@ internal class ReaderLibraryState(
         if (exception is CancellationException) throw exception
         error =
             when (exception) {
-                is ReaderImportException.TooLarge -> "Limit: 32 MiB source and 1 MiB of readable text."
+                is ReaderImportException.TooLarge -> "Limit: 32 MiB source and 8 MiB of readable text."
                 is ReaderImportException.InvalidText -> "Choose UTF-8 text, EPUB or a text-based PDF."
                 is ReaderImportException.LibraryFull -> "The shelf is full. Remove a book to import another."
                 else -> fallback

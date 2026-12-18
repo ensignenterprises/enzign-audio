@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.HttpException
@@ -27,13 +28,15 @@ class SharedReadingTest {
                 server.enqueue(MockResponse().setResponseCode(503))
                 server.enqueue(MockResponse().setBody(reading.replace("\"revision\":0", "\"revision\":1")))
                 val session = connection.ebooks.openShared(Ebook("example", "Book", Ebook.Format.txt, 4))
+                assertEquals(0, session.document.book.position.offset)
                 val result = runCatching { session.save { it.copy(marks = listOf(EbookMark(0, 1, "Keep this"))) } }
                 assertTrue(result.exceptionOrNull() is HttpException)
-                session.save { it.copy(item = 1) }
+                session.save { it.copy(item = 1, offset = 1) }
                 repeat(3) { server.request() }
                 val request = server.request().body.readUtf8()
                 assertTrue(request.contains("Keep this"))
                 assertTrue(request.contains("\"item\":1"))
+                assertTrue(request.contains("\"offset\":1"))
             }
         }
     }

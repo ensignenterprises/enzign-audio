@@ -1,0 +1,281 @@
+@file:Suppress("MagicNumber")
+
+package com.ensignenterprises.audio.reader
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.ensignenterprises.audio.playback.PlaybackEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal enum class ReaderSleep(
+    val label: String,
+    val minutes: Long? = null,
+) {
+    OFF("Off"),
+    FIFTEEN("15 minutes", 15),
+    THIRTY("30 minutes", 30),
+    CHAPTER("End of chapter"),
+}
+
+@Suppress("TooManyFunctions")
+internal class ReaderNarration(
+    private val scope: CoroutineScope,
+    engine: () -> Narrator,
+    private val onPlay: suspend () -> Unit = {},
+    private val platformOwnsAudio: Boolean = false,
+) {
+    private val engine = lazy(engine)
+    private val saveLock = Mutex()
+    private var speech: Job? = null
+    private var timer: Job? = null
+    private var player: PlaybackEngine? = null
+    private var save: (suspend (ReaderPosition) -> Unit)? = null
+
+    var openRequest by mutableStateOf(false)
+        private set
+    var sharedReading: SharedReading? = null
+        private set
+
+    fun requestBook() {
+        if (document != null) openRequest = true
+    }
+
+    fun bookOpened() {
+        openRequest = false
+    }
+
+    var document by mutableStateOf<ReaderDocument?>(null)
+        private set
+    var position by mutableStateOf<ReaderPosition?>(null)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var voice by mutableStateOf<String?>(null)
+    var speed by mutableStateOf(1f)
+        private set
+    var sleep by mutableStateOf(ReaderSleep.OFF)
+        private set
+
+    suspend fun voices(): List<String> = engine.value.voices()
+
+    fun start(
+        book: ReaderDocument,
+        at: ReaderPosition,
+        playback: PlaybackEngine?,
+        persist: suspend (ReaderPosition) -> Unit,
+        shared: SharedReading? = null,
+    ) {
+        if (document != null && document?.key != book.key) stop()
+        speech?.cancel()
+        playing = false
+        document = book
+        sharedReading = shared
+        save = persist
+        player = playback
+        position = book.words.position(at)
+        play()
+    }
+
+    fun play() {
+        val book = document ?: return
+        val at = position
+        val selectedVoice = voice
+        if (playing || at == null || selectedVoice == null) return
+        failed = false
+        playing = true
+        speech =
+            scope.launch {
+                try {
+                    onPlay()
+                    val library = player.takeUnless { platformOwnsAudio }
+                    val interrupted = withSpeechOwner(library) { read(book, at, selectedVoice) }
+                    if (interrupted) {
+                        stop()
+                        return@launch
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed = true
+                }
+                playing = false
+                persist()
+            }
+    }
+
+    fun pause() {
+        if (!playing) return
+        playing = false
+        speech?.cancel()
+        persist()
+    }
+
+    fun toggle() = if (playing) pause() else play()
+
+    fun stop() {
+        pause()
+        timer?.cancel()
+        sleep = ReaderSleep.OFF
+        document = null
+        sharedReading = null
+        openRequest = false
+        position = null
+        save = null
+        player = null
+    }
+
+    fun updateSave(
+        book: ReaderDocument,
+        persist: suspend (ReaderPosition) -> Unit,
+    ) {
+        if (document?.key == book.key) save = persist
+    }
+
+    fun updateWhenPaused(
+        book: ReaderDocument,
+        at: ReaderPosition,
+    ) {
+        if (!playing && document?.key == book.key) position = at
+    }
+
+    fun stopShared() {
+        if (document?.key?.startsWith("shared:") == true) stop()
+    }
+
+    fun seek(
+        at: ReaderPosition,
+        play: Boolean = playing,
+    ) {
+        if (position != at) {
+            speech?.cancel()
+            playing = false
+            position = at
+            persist()
+        }
+        if (play) play()
+    }
+
+    fun skip(forward: Boolean) {
+        val book = document ?: return
+        val at = position ?: return
+        seek(book.words.skipSentence(at, forward))
+    }
+
+    fun rate(value: Float) {
+        speed = value.coerceIn(0.5f, 3f)
+        if (playing) {
+            speech?.cancel()
+            playing = false
+            play()
+        }
+    }
+
+    fun setSleepTimer(value: ReaderSleep) {
+        timer?.cancel()
+        sleep = value
+        value.minutes?.let { minutes ->
+            timer =
+                scope.launch {
+                    delay(minutes * 60_000)
+                    sleep = ReaderSleep.OFF
+                    pause()
+                }
+        }
+    }
+
+    fun persist() {
+        val write = save ?: return
+        val at = position ?: return
+        persist(at, write)
+    }
+
+    fun persist(
+        at: ReaderPosition,
+        write: suspend (ReaderPosition) -> Unit,
+    ) {
+        scope.launch { saveLock.withLock { write(at) } }
+    }
+
+    fun close() {
+        stop()
+        if (engine.isInitialized()) engine.value.close()
+    }
+
+    private suspend fun read(
+        book: ReaderDocument,
+        start: ReaderPosition,
+        voice: String,
+    ) = coroutineScope {
+        val saver =
+            launch {
+                while (true) {
+                    delay(12_000)
+                    persist()
+                }
+            }
+        try {
+            var at = start
+            while (true) {
+                speakBlock(book, at, voice)
+                val next = book.words.nextBlock(at)
+                if (next == null) {
+                    position = position?.copy(percent = 100)
+                    break
+                }
+                if (next.chapter != at.chapter) {
+                    position = next
+                    persist()
+                    if (sleep == ReaderSleep.CHAPTER) {
+                        setSleepTimer(ReaderSleep.OFF)
+                        return@coroutineScope
+                    }
+                }
+                at = next
+            }
+        } finally {
+            saver.cancel()
+        }
+    }
+
+    private suspend fun speakBlock(
+        book: ReaderDocument,
+        at: ReaderPosition,
+        voice: String,
+    ) = coroutineScope {
+        val text = book.words.text(at.chapter, at.item)
+        val words = readerWords(text)
+        val from = words.getOrNull(at.offset)?.first ?: return@coroutineScope
+        position = at
+        var hasBoundary = false
+        val estimator =
+            launch {
+                if (engine.value.reportsWords) delay(650)
+                for (index in (at.offset + 1)..words.lastIndex) {
+                    val characters = words[index].first - words[index - 1].first
+                    delay((characters * 1000f / (15 * speed)).toLong())
+                    if (hasBoundary) break
+                    position = book.words.position(at.chapter, at.item, index)
+                }
+            }
+        try {
+            engine.value.speak(voice, text.substring(from), speed) { character ->
+                words.boundaryWord(from + character)?.let {
+                    hasBoundary = true
+                    position = book.words.position(at.chapter, at.item, it)
+                }
+            }
+        } finally {
+            estimator.cancel()
+        }
+    }
+}

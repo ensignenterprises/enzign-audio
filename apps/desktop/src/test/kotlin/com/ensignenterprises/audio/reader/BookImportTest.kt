@@ -1,7 +1,9 @@
 package com.ensignenterprises.audio.reader
 
 import com.ensignenterprises.audio.api.models.EbookMark
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
@@ -80,21 +82,37 @@ class BookImportTest {
     }
 
     @Test
-    fun narrationStartsAtCurrentBlockAndTracksChapterChanges() = runBlocking {
-        val tools = ReadingTools(ReaderDocument(ReaderBook(1, "Story", ReaderPosition(), 0),
-            readerChapters("Chapter 1\nSkip\nStart\n\nChapter 2\nEnd")))
+    fun narrationStartsAtSavedWordAndKeepsSavingThroughChapterChanges() = runBlocking {
+        val document = ReaderDocument(
+            ReaderBook(1, "Story", ReaderPosition(), 0),
+            readerChapters("Chapter 1\nSkip\nSkip Start now.\n\nChapter 2\nEnd"),
+        )
         val heard = mutableListOf<String>()
-        tools.voice = "Offline"
-        tools.read(object : Narrator {
+        val saved = CompletableDeferred<ReaderPosition>()
+        val positions = mutableListOf<ReaderPosition>()
+        lateinit var narration: ReaderNarration
+        val engine = object : Narrator {
             override suspend fun voices() = listOf("Offline")
-            override suspend fun speak(voice: String, text: String) {
+            override suspend fun speak(voice: String, text: String, speed: Float, onWord: (Int) -> Unit) {
                 assertEquals("Offline", voice)
-                assertEquals(tools.spoken, tools.jump)
+                if (text == "Start now.") {
+                    onWord(6)
+                    assertEquals(2, narration.position?.offset)
+                }
                 heard.add(text)
             }
             override fun close() = Unit
-        }, ReaderPosition(item = 2))
-        assertEquals(listOf("Start", "Chapter 2", "End"), heard)
-        assertEquals(ReaderPosition(1, 1), tools.spoken)
+        }
+        narration = ReaderNarration(this, { engine })
+        narration.voice = "Offline"
+        narration.start(document, document.words.position(0, 2, 1), playback = null, persist = {
+            positions.add(it)
+            if (it.percent == 100) saved.complete(it)
+        })
+        val finished = withTimeout(2000) { saved.await() }
+        assertEquals(listOf("Start now.", "Chapter 2", "End"), heard)
+        assertEquals(document.words.position(1, 0), positions.first())
+        assertEquals(ReaderPosition(1, 1, percent = 100), finished)
+        narration.close()
     }
 }

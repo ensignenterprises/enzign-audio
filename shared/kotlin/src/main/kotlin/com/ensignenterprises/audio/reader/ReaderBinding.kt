@@ -45,6 +45,7 @@ internal data class ReaderBinding(
     val shadow: Color,
     val image: Color,
     val foil: Color,
+    val style: ReaderCoverStyle = ReaderCoverStyle.CLOTH,
 )
 
 private val bindings =
@@ -56,7 +57,15 @@ private val bindings =
         ReaderBinding(Color(0xFF755035), Color(0xFF3D2D1D), Color(0xFFAA804D), Color(0xFFF1D6A3)),
     )
 
-internal fun binding(title: String): ReaderBinding = bindings[(title.hashCode() and Int.MAX_VALUE) % bindings.size]
+internal fun binding(title: String): ReaderBinding {
+    val seed = coverHash(title)
+    val base = bindings[((seed shr 8) % bindings.size.toUInt()).toInt()]
+    return when (val style = coverStyle(title)) {
+        ReaderCoverStyle.PAPER ->
+            ReaderBinding(base.foil, Color(0xFFA28569), ReaderColors.Paper, ReaderColors.Ink, style)
+        else -> base.copy(style = style)
+    }
+}
 
 @Composable
 internal fun BookCover(
@@ -73,7 +82,7 @@ internal fun BookCover(
             .border(1.dp, binding.foil.copy(alpha = 0.32f), shape),
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            coverLandscape(binding, title.hashCode())
+            drawBinding(binding, coverHash(title))
             drawRect(Color.Black.copy(alpha = 0.24f), size = Size(size.width * 0.065f, size.height))
             drawLine(
                 binding.foil.copy(alpha = 0.40f),
@@ -144,43 +153,49 @@ internal fun WoodenShelf(modifier: Modifier = Modifier) {
     }
 }
 
-private fun DrawScope.coverLandscape(
+private fun DrawScope.drawBinding(
     binding: ReaderBinding,
-    seed: Int,
+    seed: UInt,
 ) {
-    drawRect(
-        Brush.verticalGradient(
-            0f to binding.shadow,
-            0.33f to binding.cloth,
-            0.64f to binding.image,
-            1f to binding.shadow,
-        ),
-    )
-    val sunX = size.width * (0.40f + ((seed ushr 8) % 24) / 100f)
-    val horizon = size.height * 0.63f
-    drawCircle(binding.foil.copy(alpha = 0.75f), size.width * 0.11f, Offset(sunX, horizon))
-    drawPath(ridge(horizon, 0.26f), binding.cloth)
-    drawPath(ridge(size.height * 0.84f, 0.75f), binding.shadow)
-    val margin = size.width * 0.11f
-    drawLine(
-        binding.foil.copy(alpha = 0.42f),
-        Offset(margin, size.height * 0.93f),
-        Offset(size.width - margin, size.height * 0.93f),
-    )
-}
-
-private fun DrawScope.ridge(
-    horizon: Float,
-    peak: Float,
-): Path =
-    Path().apply {
-        moveTo(0f, horizon + size.height * 0.10f)
-        lineTo(size.width * peak * 0.5f, horizon + size.height * 0.04f)
-        lineTo(size.width * peak, horizon - size.height * 0.07f)
-        lineTo(size.width * (0.36f + peak * 0.55f), horizon + size.height * 0.06f)
-        lineTo(size.width * 0.89f, horizon + size.height * 0.01f)
-        lineTo(size.width, horizon + size.height * 0.06f)
-        lineTo(size.width, size.height)
-        lineTo(0f, size.height)
-        close()
+    drawRect(Brush.horizontalGradient(listOf(binding.shadow, binding.cloth, binding.cloth, binding.shadow)))
+    val inset = size.width * 0.09f
+    val stroke = Stroke(1.dp.toPx())
+    when (binding.style) {
+        ReaderCoverStyle.CLOTH, ReaderCoverStyle.LEATHER -> {
+            val grooves = if (binding.style == ReaderCoverStyle.LEATHER) 55 else 95
+            repeat(grooves) { index ->
+                val x = size.width * ((seed + index.toUInt() * 83u) % 257u).toFloat() / 257f
+                val y = size.height * ((seed + index.toUInt() * 37u) % 263u).toFloat() / 263f
+                drawLine(Color.Black.copy(alpha = 0.15f), Offset(x, y), Offset(x + 3, y + 1))
+            }
+            drawRect(
+                binding.foil.copy(alpha = 0.65f),
+                Offset(inset, inset),
+                Size(size.width - inset * 2, size.height - inset * 2),
+                style = stroke,
+            )
+            if (binding.style == ReaderCoverStyle.LEATHER) {
+                drawRect(
+                    binding.foil.copy(alpha = 0.40f),
+                    Offset(inset + 4, inset + 4),
+                    Size(size.width - inset * 2 - 8, size.height - inset * 2 - 8),
+                    style = stroke,
+                )
+            }
+        }
+        ReaderCoverStyle.PAPER ->
+            drawRect(
+                binding.image,
+                Offset(inset, size.height * 0.13f),
+                Size(size.width - 2 * inset, size.height * 0.47f),
+            )
+        ReaderCoverStyle.BANDS ->
+            repeat(3) { band ->
+                drawRect(
+                    binding.image,
+                    Offset(0f, size.height * (0.54f + band * 0.10f)),
+                    Size(size.width, size.height * 0.035f),
+                )
+            }
     }
+}

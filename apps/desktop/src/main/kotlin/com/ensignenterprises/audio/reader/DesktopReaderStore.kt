@@ -24,7 +24,7 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
 
     private fun listBooks(): List<ReaderBook> =
         Files.newDirectoryStream(directory, "book-*.json").use { files ->
-            files.mapNotNull { bookAdapter.fromJson(Files.readString(it)) }
+            files.mapNotNull { decodeBook(it) }
                 .sortedWith(compareByDescending<ReaderBook> { it.lastOpened }.thenByDescending { it.id })
         }
 
@@ -35,7 +35,7 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
         val id = maxOf(lastId, books.maxOfOrNull { it.id } ?: 0, System.currentTimeMillis()) + 1
         lastId = id
         writePrivateFile(body(id)) { Files.writeString(it, text) }
-        writeBook(ReaderBook(id, readerTitle(name), ReaderPosition(), 0))
+        writeBook(ReaderBook(id, readerTitle(name), ReaderPosition(), 0, sizeBytes = Files.size(body(id))))
     }
 
     override suspend fun document(id: Long): ReaderDocument? = readWrite {
@@ -73,10 +73,13 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
     private fun body(id: Long) = directory.resolve("book-$id.txt")
 
     private fun readBook(id: Long): ReaderBook? =
-        if (Files.exists(metadata(id))) bookAdapter.fromJson(Files.readString(metadata(id))) else null
+        if (Files.exists(metadata(id))) decodeBook(metadata(id)) else null
+
+    private fun decodeBook(path: Path): ReaderBook? =
+        bookAdapter.fromJson(Files.readString(path))?.let { it.copy(position = it.position.fromLocalStorage(), sizeBytes = Files.size(body(it.id))) }
 
     private fun writeBook(book: ReaderBook) {
-        writePrivateFile(metadata(book.id)) { Files.writeString(it, bookAdapter.toJson(book)) }
+        writePrivateFile(metadata(book.id)) { Files.writeString(it, bookAdapter.toJson(book.copy(position = book.position.toLocalStorage()))) }
     }
 
     private suspend fun <T> readWrite(action: () -> T): T = mutex.withLock {

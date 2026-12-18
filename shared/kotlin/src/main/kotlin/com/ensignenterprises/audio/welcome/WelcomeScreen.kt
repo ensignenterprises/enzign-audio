@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,7 +37,9 @@ import com.ensignenterprises.audio.library.ArchiveIcons
 import com.ensignenterprises.audio.pairing.PairingText
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.LocalOpenUri
+import com.ensignenterprises.audio.reader.LocalReader
 import com.ensignenterprises.audio.reader.ReaderLibrary
+import com.ensignenterprises.audio.reader.ReadingMiniPlayer
 import com.ensignenterprises.audio.streaming.StreamingAccount
 
 private const val DISABLED_ROW_ALPHA = 0.5f
@@ -49,7 +52,7 @@ private enum class WelcomePage { CHOICES, BOOKS, SPOTIFY, APPLE_MUSIC }
  * from here directly; a service this build can't sign in to shows as coming soon.
  */
 @Composable
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 internal fun WelcomeScreen(
     onConnect: () -> Unit,
     notice: String? = null,
@@ -61,6 +64,10 @@ internal fun WelcomeScreen(
     desktop: Boolean = false,
 ) {
     var page by rememberSaveable { mutableStateOf(WelcomePage.CHOICES) }
+    val narration = LocalReader.current.narration
+    LaunchedEffect(narration.openRequest) {
+        if (narration.openRequest) page = WelcomePage.BOOKS
+    }
     if (page != WelcomePage.CHOICES) {
         BackHandler { page = WelcomePage.CHOICES }
         val inset = Modifier.safeDrawingPadding()
@@ -98,6 +105,7 @@ internal fun WelcomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             WelcomeHeading()
+            ReadingMiniPlayer(narration)
             if (notice != null) Text(notice, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
             Button(onClick = onConnect, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Icon(if (desktop) ArchiveIcons.server else ArchiveIcons.qr, contentDescription = null)

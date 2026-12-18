@@ -49,7 +49,7 @@ final class ReaderModel {
 
     static func message(_ error: Error) -> String {
         switch error {
-        case ReaderImportError.tooLarge: "Choose a file up to 32 MiB with at most 1 MiB of text."
+        case ReaderImportError.tooLarge: "Choose a file up to 32 MiB with at most 8 MiB of text."
         case ReaderImportError.libraryFull: "The shelf holds 100 books. Remove one to add another."
         default: "Couldn’t open this book. Choose UTF-8 text, an unprotected EPUB or a PDF with selectable text."
         }
@@ -71,57 +71,39 @@ struct ReaderShelfView: View {
     @State private var model = ReaderModel()
     @State private var importing = false
 
+    @State private var selected: UUID?
+
     var body: some View {
-        List {
-            if let session = app.session {
-                NavigationLink {
-                    SharedShelfView(session: session, model: model)
-                } label: {
-                    Label("Shared books", systemImage: "person.2")
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 24) {
+                if let session = app.session {
+                    NavigationLink {
+                        SharedShelfView(session: session, model: model)
+                    } label: {
+                        Label("Shared books", systemImage: "person.2")
+                    }.padding(.horizontal, 24)
                 }
-                .listRowBackground(Theme.background)
-            }
-            if model.busy { ProgressView("Importing book…") }
-            if let failure = model.failure {
-                Text(failure).foregroundStyle(Theme.error).listRowBackground(Theme.background)
-            }
-            if model.books.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "books.vertical").font(.largeTitle).foregroundStyle(Theme.gold)
+                if model.busy { ProgressView("Importing book…").padding(.horizontal, 24) }
+                if let failure = model.failure {
+                    Text(failure).foregroundStyle(Theme.error).padding(.horizontal, 24)
+                }
+                if model.books.isEmpty {
                     Text("Import TXT, EPUB or PDF to read offline. Imports stay on this device.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Theme.muted)
+                        .foregroundStyle(Theme.muted).padding(24)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 40)
-                .listRowBackground(Theme.background)
-            }
-            ForEach(readerShelves(model.books)) { shelf in
-                Section(shelf.title) {
-                    ForEach(shelf.books, id: \.book.id) { spine in
-                        NavigationLink {
-                            ReaderPageView(model: model, source: .local(spine.book.id))
-                        } label: {
-                            HStack(spacing: 14) {
-                                CoverArt(title: spine.book.title, book: true).frame(width: 36, height: 52)
-                                VStack(alignment: .leading) {
-                                    Text(spine.book.title).foregroundStyle(Theme.ivory)
-                                    Text((spine.volume.map { "Volume \($0) · " } ?? "") + "\(spine.book.position.percent)% read")
-                                        .font(.caption).foregroundStyle(Theme.muted)
-                                }
-                            }
-                        }
-                        .swipeActions {
-                            Button("Remove", role: .destructive) { model.remove(spine.book) }
-                        }
-                        .listRowBackground(Theme.background)
-                    }
-                }
+                ReaderBookshelves(books: model.books) { selected = $0.id }
+            }.padding(.vertical, 16)
+        }
+        .background(Theme.background)
+        .navigationTitle("Reader")
+        .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
+            if let book = model.books.first(where: { $0.id == selected }) {
+                ReaderBookPreview(book: book, source: .local(book.id), model: model, close: {
+                selected = nil
+                model.load()
+            }, remove: { model.remove(book) })
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .navigationTitle("Reader")
         .toolbar {
             Button { importing = true } label: { Image(systemName: "plus").accessibilityLabel("Import a book") }.disabled(model.busy)
         }

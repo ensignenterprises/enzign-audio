@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -98,9 +100,10 @@ private fun EmptyShelf(
 }
 
 @Composable
-private fun Bookshelves(
+internal fun Bookshelves(
     books: List<ReaderBook>,
     onOpen: (Long) -> Unit,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val recent =
         remember(books) {
@@ -117,6 +120,7 @@ private fun Bookshelves(
         items(groups, key = { "shelf-" + it.key }) { shelf ->
             SpineShelf(shelf, onOpen)
         }
+        if (footer != null) item("more-books") { footer() }
     }
 }
 
@@ -138,7 +142,23 @@ private fun ContinueShelf(
                         .clip(RoundedCornerShape(5.dp))
                         .clickable(role = Role.Button) { onOpen(book.id) },
                 ) {
-                    BookCover(book.title, binding(book.title), true, Modifier.fillMaxWidth().height(170.dp))
+                    BookCover(
+                        book.title,
+                        binding(book.title),
+                        true,
+                        Modifier
+                            .fillMaxWidth()
+                            .height(174.dp)
+                            .rotate(if (coverHash(book.title) % 2u == 0u) -2f else 2f),
+                    )
+                    Text(
+                        book.title,
+                        Modifier.padding(top = 10.dp),
+                        color = ReaderColors.Ivory,
+                        fontFamily = FontFamily.Serif,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Row(
                         Modifier.fillMaxWidth().padding(top = 9.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -168,17 +188,44 @@ private fun SpineShelf(
 ) {
     Column {
         ShelfHeading(shelf.title)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            items(shelf.books, key = { it.book.id }) { entry ->
-                val bindingName = if (entry.volume == null) entry.book.title else shelf.key
-                Spine(entry, binding(bindingName)) { onOpen(entry.book.id) }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            val available = maxWidth.value - 16
+            val rows =
+                remember(shelf, available) {
+                    val wrapped = mutableListOf<List<ReaderSpine>>()
+                    var row = mutableListOf<ReaderSpine>()
+                    var used = 0
+                    for (entry in shelf.books) {
+                        val width = spineWidth(entry.book) + 3
+                        if (row.isNotEmpty() && used + width > available) {
+                            wrapped += row
+                            row = mutableListOf()
+                            used = 0
+                        }
+                        row += entry
+                        used += width
+                    }
+                    if (row.isNotEmpty()) wrapped += row
+                    wrapped
+                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { row ->
+                    Column {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            row.forEach { entry ->
+                                val bindingName = if (entry.volume == null) entry.book.title else shelf.key
+                                Spine(entry, binding(bindingName)) { onOpen(entry.book.id) }
+                            }
+                        }
+                        WoodenShelf(Modifier.fillMaxWidth().height(13.dp))
+                    }
+                }
             }
         }
-        WoodenShelf(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(13.dp))
     }
 }
 
@@ -201,11 +248,11 @@ private fun Spine(
     binding: ReaderBinding,
     onOpen: () -> Unit,
 ) {
-    val height = 136 + (entry.book.title.hashCode() and 15)
+    val height = spineHeight(entry.book)
     val shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
     Box(
         Modifier
-            .width(48.dp)
+            .width(spineWidth(entry.book).dp)
             .height(height.dp)
             .clip(shape)
             .background(Brush.horizontalGradient(listOf(binding.shadow, binding.cloth, binding.shadow)))
@@ -221,6 +268,11 @@ private fun Spine(
                 .background(binding.foil.copy(alpha = 0.52f))
         Box(Modifier.align(Alignment.TopCenter).padding(top = 11.dp).then(band))
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 11.dp).then(band))
+        if (binding.style == ReaderCoverStyle.BANDS || binding.style == ReaderCoverStyle.LEATHER) {
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).then(band))
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).then(band))
+        }
+        if (entry.book.lastOpened > 0L) BookRibbon(Modifier.align(Alignment.TopEnd).padding(end = 3.dp))
         Text(
             text = entry.volume?.let { "Volume $it" } ?: entry.book.title,
             modifier =

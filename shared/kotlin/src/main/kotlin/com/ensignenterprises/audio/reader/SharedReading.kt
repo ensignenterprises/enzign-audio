@@ -9,23 +9,23 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal class SharedReading(
-    private val api: EbooksApi,
-    private val id: String,
+    val api: EbooksApi,
+    val id: String,
     private var current: EbookReading,
     val document: ReaderDocument,
 ) {
     private val lock = Mutex()
     private var pending = current
 
-    suspend fun save(change: (EbookReading) -> EbookReading) {
+    suspend fun save(change: (EbookReading) -> EbookReading): EbookReading =
         lock.withLock {
             pending = change(pending)
             if (pending != current) {
                 current = api.saveEbookReading(id, pending)
                 pending = current
             }
+            current
         }
-    }
 }
 
 internal suspend fun EbooksApi.openShared(book: Ebook): SharedReading =
@@ -36,7 +36,13 @@ internal suspend fun EbooksApi.openShared(book: Ebook): SharedReading =
             getEbookContent(book.id).use { body ->
                 importText("book." + book.format.value, body.byteStream(), ::pdfText)
             }
-        val position = ReaderPosition(state.chapter, state.item, 0, state.percent)
-        val metadata = ReaderBook(-1, book.title, position, 0, state.marks)
-        SharedReading(this@openShared, book.id, state, ReaderDocument(metadata, readerChapters(text)))
+        val position = ReaderPosition(state.chapter, state.item, state.offset, state.percent)
+        val metadata = ReaderBook(-1, book.title, position, 0, state.marks, book.sizeBytes)
+        val key = "shared:${System.identityHashCode(this@openShared)}:${book.id}"
+        SharedReading(
+            this@openShared,
+            book.id,
+            state,
+            ReaderDocument(metadata, readerChapters(text), key),
+        )
     }

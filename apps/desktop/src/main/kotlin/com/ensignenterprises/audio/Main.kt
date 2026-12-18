@@ -56,6 +56,7 @@ import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.desktopDataDirectory
 import com.ensignenterprises.audio.playback.DesktopPlaybackEngine
 import com.ensignenterprises.audio.playback.PlaybackSession
+import com.ensignenterprises.audio.reader.LocalReader
 import com.ensignenterprises.audio.profile.InviteSharing
 import com.ensignenterprises.audio.profile.ProfilePicker
 import com.ensignenterprises.audio.profile.rememberProfileMenu
@@ -92,7 +93,9 @@ fun main() = application {
         icon = icon,
         state = rememberWindowState(width = 960.dp, height = 680.dp),
         onCloseRequest = ::exitApplication,
-        onPreviewKeyEvent = { it.type == KeyEventType.KeyUp && it.key == Key.Escape && back.dispatch() },
+        onPreviewKeyEvent = { event ->
+            event.type == KeyEventType.KeyUp && if (event.key == Key.Escape) back.dispatch() else back.mediaKey(event.key)
+        },
     ) {
         window.minimumSize = Dimension(740, 530)
         val snackbar = remember { SnackbarHostState() }
@@ -120,6 +123,11 @@ internal fun Wordmark() {
 @Composable
 private fun DesktopSession(actions: PairingActions, playback: AtomicReference<DesktopPlaybackEngine?>) {
     val state by actions.state.collectAsState()
+    val narration = LocalReader.current.narration
+    val connection = (state as? PairingState.Connected)?.connection
+    DisposableEffect(connection) {
+        onDispose { if (connection != null) narration.stopShared() }
+    }
     val saved by actions.saved.collectAsState()
     var connecting by remember(saved.activeId) { mutableStateOf(false) }
     var adding by remember(saved.activeId) { mutableStateOf(false) }

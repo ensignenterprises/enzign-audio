@@ -5,29 +5,35 @@ import SwiftUI
 /** The lock screen, Control Center and headphone controls for [PlaybackModel]. */
 @MainActor
 final class NowPlayingControls {
+    weak var narrator: ReaderNarrator?
     private var artworkTitle: String?
     private var artwork: MPMediaItemArtwork?
 
     func attach(_ playback: PlaybackModel) {
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.addTarget { [weak playback] _ in
-            playback?.resume()
+        center.playCommand.addTarget { [weak self, weak playback] _ in
+            if let reader = self?.narrator, reader.session != nil { reader.play() }
+            else { playback?.resume() }
             return .success
         }
-        center.pauseCommand.addTarget { [weak playback] _ in
-            playback?.pause()
+        center.pauseCommand.addTarget { [weak self, weak playback] _ in
+            if let reader = self?.narrator, reader.session != nil { reader.pause() }
+            else { playback?.pause() }
             return .success
         }
-        center.togglePlayPauseCommand.addTarget { [weak playback] _ in
-            playback?.togglePlay()
+        center.togglePlayPauseCommand.addTarget { [weak self, weak playback] _ in
+            if let reader = self?.narrator, reader.session != nil { reader.toggle() }
+            else { playback?.togglePlay() }
             return .success
         }
-        center.nextTrackCommand.addTarget { [weak playback] _ in
-            playback?.next()
+        center.nextTrackCommand.addTarget { [weak self, weak playback] _ in
+            if let reader = self?.narrator, reader.session != nil { reader.skip(forward: true) }
+            else { playback?.next() }
             return .success
         }
-        center.previousTrackCommand.addTarget { [weak playback] _ in
-            playback?.previous()
+        center.previousTrackCommand.addTarget { [weak self, weak playback] _ in
+            if let reader = self?.narrator, reader.session != nil { reader.skip(forward: false) }
+            else { playback?.previous() }
             return .success
         }
         center.skipForwardCommand.preferredIntervals = [30]
@@ -48,10 +54,28 @@ final class NowPlayingControls {
     }
 
     func update(_ playback: PlaybackModel) {
+        if let narrator, let document = narrator.session?.document, let at = narrator.position {
+            let center = MPRemoteCommandCenter.shared()
+            center.skipForwardCommand.isEnabled = false
+            center.skipBackwardCommand.isEnabled = false
+            center.changePlaybackPositionCommand.isEnabled = false
+            center.nextTrackCommand.isEnabled = true
+            center.previousTrackCommand.isEnabled = true
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+                MPMediaItemPropertyTitle: document.book.title,
+                MPMediaItemPropertyArtist: document.chapters[at.chapter].title,
+                MPNowPlayingInfoPropertyPlaybackRate: narrator.isPlaying ? Double(narrator.speed) : 0,
+                MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(narrator.speed),
+                MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            ]
+            MPNowPlayingInfoCenter.default().playbackState = narrator.isPlaying ? .playing : .paused
+            return
+        }
         guard let queue = playback.queue else { return clear() }
         let item = queue.item
         let center = MPRemoteCommandCenter.shared()
         // Books skip by time; music moves between tracks.
+        center.changePlaybackPositionCommand.isEnabled = true
         center.skipForwardCommand.isEnabled = playback.isBook
         center.skipBackwardCommand.isEnabled = playback.isBook
         center.nextTrackCommand.isEnabled = queue.hasNext || playback.repeatMode == .all
@@ -95,9 +119,12 @@ final class NowPlayingControls {
 final class AudioSessionEvents {
     /** Whether playback was going when an interruption began, so only that playback resumes. */
     private var resumeAfterInterruption = false
+    private var resumeReader = false
+    weak var narrator: ReaderNarrator?
 
     func cancelResume() {
         resumeAfterInterruption = false
+        resumeReader = false
     }
 
     func start(_ playback: PlaybackModel) {
@@ -110,21 +137,28 @@ final class AudioSessionEvents {
                 guard let self, let raw = info?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
                 if AVAudioSession.InterruptionType(rawValue: raw) == .began {
                     self.resumeAfterInterruption = playback?.isPlaying ?? false
+                    self.resumeReader = self.narrator?.isPlaying ?? false
+                    self.narrator?.pause()
                     return
                 }
-                guard self.resumeAfterInterruption,
-                      let options = info?[AVAudioSessionInterruptionOptionKey] as? UInt,
+                let resumeReader = self.resumeReader
+                let resumePlayback = self.resumeAfterInterruption
+                self.cancelResume()
+                guard let options = info?[AVAudioSessionInterruptionOptionKey] as? UInt,
                       AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume)
                 else { return }
-                self.resumeAfterInterruption = false
-                playback?.resume()
+                if resumeReader, self.narrator?.session != nil { self.narrator?.play() }
+                else if resumePlayback { playback?.resume() }
             }
         }
         center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) {
-            [weak playback] note in
+            [weak self, weak playback] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             MainActor.assumeIsolated {
-                if raw.flatMap(AVAudioSession.RouteChangeReason.init) == .oldDeviceUnavailable { playback?.pause() }
+                if raw.flatMap(AVAudioSession.RouteChangeReason.init) == .oldDeviceUnavailable {
+                    self?.narrator?.pause()
+                    playback?.pause()
+                }
             }
         }
     }

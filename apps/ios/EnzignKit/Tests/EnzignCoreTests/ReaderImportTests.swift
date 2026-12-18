@@ -48,14 +48,15 @@ final class ReaderImportTests: XCTestCase {
 
     func testSharedPositionsAndNarrationSkipEmptyBlocksAndChapters() throws {
         let mark = ReaderMark(chapter: 0, item: 3, note: "Keep")
-        let reading = SharedReading(revision: 3, chapter: 0, item: 3, offset: 0, percent: 24, marks: [mark])
-        let data = Data("Chapter 1\nOne\n\nTwo\nChapter 2\nChapter 3\nThree".utf8)
+        let reading = SharedReading(revision: 3, chapter: 0, item: 3, offset: 1, percent: 24, marks: [mark])
+        let data = Data("Chapter 1\nOne\n\nTwo words\nChapter 2\nChapter 3\nThree".utf8)
         let document = try ReaderDocument(sharedTitle: "Book", data: data, reading: reading)
         XCTAssertEqual(document.book.position.block, 2)
         XCTAssertEqual(document.book.marks, [mark])
-        XCTAssertEqual(document.spokenPosition(startingAt: .init(block: 1))?.block, 2)
-        XCTAssertEqual(document.spokenPosition(startingAt: .init(block: 3))?.chapter, 2)
-        XCTAssertNil(document.spokenPosition(startingAt: .init(chapter: 2, block: 1)))
+        XCTAssertEqual(document.book.position.offset, 1)
+        XCTAssertEqual(document.words.nextBlock(after: .init(block: 1))?.block, 2)
+        XCTAssertEqual(document.words.nextBlock(after: .init(block: 2))?.chapter, 1)
+        XCTAssertNil(document.words.nextBlock(after: .init(chapter: 2, block: 0)))
     }
 
     func testLocalHighlightsSurviveReopenAndRemoval() throws {

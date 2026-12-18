@@ -7,6 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.DialogProperties
 import com.ensignenterprises.audio.playback.LocalPlayerDialog
@@ -20,6 +22,7 @@ import java.nio.file.Path
 
 internal class DesktopBack {
     private val handlers = LinkedHashMap<Any, () -> Unit>()
+    var mediaKey: (Key) -> Boolean = { false }
 
     @Composable
     fun Handler(enabled: Boolean, back: () -> Unit) {
@@ -54,7 +57,27 @@ internal fun DesktopScreenEffects(
         provider
     }
     val uriHandler = LocalUriHandler.current
-    val reader = remember(frame, directory) { DesktopReader(frame, directory.resolve("reader")) }
+    val scope = rememberCoroutineScope()
+    val reader = remember(frame, directory) { DesktopReader(frame, directory.resolve("reader"), scope) }
+    DisposableEffect(reader) {
+        val narration = reader.narration
+        back.mediaKey = { key ->
+            if (narration.document == null) false else when (key) {
+                Key.MediaPlayPause -> true.also { narration.toggle() }
+                Key.MediaPlay -> true.also { narration.play() }
+                Key.MediaPause -> true.also { narration.pause() }
+                Key.MediaStop -> true.also { narration.stop() }
+                Key.MediaNext, Key.MediaSkipForward -> true.also { narration.skip(true) }
+                Key.MediaPrevious, Key.MediaSkipBackward -> true.also { narration.skip(false) }
+                else -> false
+            }
+        }
+        onDispose {
+            back.mediaKey = { false }
+            narration.close()
+        }
+    }
+    OnWindowStop(frame) { if (reader.narration.playing) reader.narration.persist() }
     CompositionLocalProvider(
         LocalPreferences provides preferences,
         LocalBackHandler provides { enabled, handler -> back.Handler(enabled, handler) },
