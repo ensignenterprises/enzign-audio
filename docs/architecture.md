@@ -444,9 +444,11 @@ More, and a button on the pairing screen before any server is paired, open
 the Spotify and Apple Music pages when the build includes them (see
 [Streaming services](#streaming-services)).
 
-CI runs the package checks on Linux and, on a standard hosted macOS runner,
-builds the bridge, an unsigned Release build for devices and the unit tests
-on an iPhone simulator, when the app, contract, bridge or fixtures change.
+When the app, contract, bridge or fixtures change, CI runs package checks
+on Linux. A hosted macOS runner builds the bridge, archives the unsigned
+Release app for devices and runs unit tests on an iPhone simulator.
+Kokoro links ONNX Runtime statically. CI rejects an archive that also
+embeds the runtime as a separate framework.
 `ios-release` archives the app, signs it with cloud-managed certificates
 through the App Store Connect API key in the `ios-beta` environment and
 uploads it to TestFlight, when run by hand from `main` or on a `v*` tag
