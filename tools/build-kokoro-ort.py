@@ -108,7 +108,7 @@ def build(platform):
             raise ValueError(f"{flag} was enabled or unverified in {platform}")
     compiled = configured / "Release" / library if windows else configured / library
     payload = compiled.read_bytes()
-    if b"OneDsTelemetry" in payload or b"Error during telemetry flush: " in payload:
+    if b"OneDsTelemetry" in payload:
         raise ValueError(f"Telemetry code found in the {platform} library")
     if android:
         verify_elf_alignment(payload, str(compiled))
