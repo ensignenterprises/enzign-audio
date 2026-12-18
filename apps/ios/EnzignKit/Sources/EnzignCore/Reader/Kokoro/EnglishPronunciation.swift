@@ -36,16 +36,17 @@ public struct EnglishPronunciation: Sendable {
         }
         let title = gap.hasPrefix(".") ? Self.titles[word] : nil
         let initial = raw.count == 1 && raw.first?.isUppercase == true && gap.hasPrefix(".")
+            ? word.first.flatMap { Self.alphabet[$0] } : nil
         let decimal = word.allSatisfy(\.isNumber) && gap == "." &&
             next.map { text.substring(with: $0).allSatisfy(\.isNumber) } == true
         let expansion = spokenWords(text: text, range: range, word: word, before: before, title: title)
         let prevWord = previous.map { plain(text.substring(with: $0)) }
         let nextWord = next.map { plain(text.substring(with: $0)) }
-        let phones = try expansion.map { term in
+        let phones = try initial ?? expansion.map { term in
             if let phones = contextual(term, previous: prevWord, next: nextWord) { return phones }
             return try pronounce(term)
         }.joined(separator: " ")
-        let prosody = title != nil || initial || decimal ? "" : punctuation(gap)
+        let prosody = title != nil || initial != nil || decimal ? "" : punctuation(gap)
         return KokoroWord(offset: range.location, phones: phones, after: prosody)
     }
 

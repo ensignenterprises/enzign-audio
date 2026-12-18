@@ -39,24 +39,24 @@ internal class EnglishPronunciation(
         val gap = text.substring(range.last + 1, next?.first ?: text.length)
         val word = plain(raw)
         val title = titles[word]?.takeIf { gap.startsWith('.') }
+        val initial = dottedInitial(raw, gap)
         val number = numberWords(text, word, range, previous)
         val expansion = title?.let(::listOf) ?: number ?: listOf(word)
         val prevWord = previous?.let { plain(text.substring(it)) }
         val nextWord = next?.let { plain(text.substring(it)) }
-        val phones = expansion.joinToString(" ") { contextual(it, prevWord, nextWord) ?: pronunciation(it) }
-        val prosody = prosody(raw, title, gap, nextWord)
+        val phones = initial ?: expansion.joinToString(" ") { contextual(it, prevWord, nextWord) ?: pronunciation(it) }
+        val prosody = prosody(word, title != null || initial != null, gap, nextWord)
         return KokoroWord(range.first, phones, prosody, prosody.any { it in ".!?…" })
     }
 
     private fun prosody(
-        raw: String,
-        title: String?,
+        word: String,
+        suppressPeriod: Boolean,
         gap: String,
         next: String?,
     ): String {
-        val initial = raw.length == 1 && raw.first().isUpperCase() && gap.startsWith('.')
-        val decimal = raw.all(Char::isDigit) && gap == "." && next?.all(Char::isDigit) == true
-        return if (title != null || initial || decimal) "" else punctuation(gap)
+        val decimal = word.all(Char::isDigit) && gap == "." && next?.all(Char::isDigit) == true
+        return if (suppressPeriod || decimal) "" else punctuation(gap)
     }
 
     private fun pronunciation(word: String): String {

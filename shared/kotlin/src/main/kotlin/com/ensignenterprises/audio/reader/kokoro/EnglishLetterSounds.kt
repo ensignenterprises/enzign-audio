@@ -4,6 +4,11 @@ package com.ensignenterprises.audio.reader.kokoro
 
 private const val VOWELS = "aeiouy"
 
+internal fun dottedInitial(
+    raw: String,
+    gap: String,
+): String? = raw.singleOrNull()?.takeIf { it in 'A'..'Z' && gap.startsWith('.') }?.let { alphabet[it - 'A'] }
+
 internal fun letterSounds(
     word: String,
     lexicon: Map<String, String>,
