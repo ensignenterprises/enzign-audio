@@ -26,9 +26,13 @@ for platform in iphoneos iphonesimulator; do
   grep -Fxq 'onnxruntime_USE_TELEMETRY:BOOL=OFF' "$cache"
   grep -Fxq 'onnxruntime_USE_WINDOWS_TELEMETRY:BOOL=OFF' "$cache"
 done
-ditto "$build/framework_out/onnxruntime.xcframework" "$package/onnxruntime.xcframework"
-for framework in "$package"/onnxruntime.xcframework/*/onnxruntime.framework; do
-  mkdir -p "$framework/Modules"
+# Give SwiftPM static libraries. With framework slices Xcode also embeds an
+# empty onnxruntime.framework and fills it with an ad hoc signed stub.
+slices=()
+for framework in "$build"/framework_out/onnxruntime.xcframework/*/onnxruntime.framework; do
+  library="$(dirname "$framework")/libonnxruntime.a"
+  cp "$framework/onnxruntime" "$library"
+  slices+=(-library "$library" -headers "$framework/Headers")
   # Every header the C API includes, directly or not, must belong to the module,
   # or Clang rejects it as a non-modular include. They are textual because some
   # (onnxruntime_ep_c_api.h) have no include guard and only work when included
@@ -36,18 +40,23 @@ for framework in "$package"/onnxruntime.xcframework/*/onnxruntime.framework; do
   headers=(onnxruntime_c_api.h)
   index=0
   while [ "$index" -lt "${#headers[@]}" ]; do
-    for included in $(sed -n 's/^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\)".*/\1/p' "$framework/Headers/${headers[$index]}"); do
+    while IFS= read -r included; do
       [ -f "$framework/Headers/$included" ] || continue
       case " ${headers[*]} " in *" $included "*) ;; *) headers+=("$included") ;; esac
-    done
+    done < <(sed -n 's/^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\)".*/\1/p' "$framework/Headers/${headers[$index]}")
     index=$((index + 1))
   done
   {
-    echo 'framework module onnxruntime {'
+    echo 'module onnxruntime {'
     printf '  header "%s"\n' "${headers[0]}"
     for header in "${headers[@]:1}"; do printf '  textual header "%s"\n' "$header"; done
     echo '  export *'
     echo '}'
-  } > "$framework/Modules/module.modulemap"
+  } > "$framework/Headers/module.modulemap"
 done
+output="$package/onnxruntime.xcframework"
+if [ -d "$output" ]; then
+  python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$output"
+fi
+xcrun xcodebuild -create-xcframework "${slices[@]}" -output "$output"
 printf '%s\n' "$input" > "$stamp"

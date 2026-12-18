@@ -102,17 +102,27 @@ jobs:
         with:
           path: apps/ios/KokoroRuntime/build
           key: ${{ steps.ort.outputs.cache-primary-key }}
-      - name: Build for iPhone and iPad devices (Release, unsigned)
+      - name: Archive for iPhone and iPad devices (Release, unsigned)
         if: steps.passed.outputs.passed != 'true'
         run: |
           set -o pipefail
-          xcodebuild build \
+          xcodebuild archive \
             -project apps/ios/EnzignArchive.xcodeproj -scheme EnzignArchive \
             -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath out/ios/EnzignArchive.xcarchive \
             -clonedSourcePackagesDirPath out/ios/packages \
             -derivedDataPath out/ios/derived \
-            CODE_SIGNING_ALLOWED=NO | tee out/ios/build.log | grep -E '(error|warning: unre|BUILD)' || true
-          grep -q 'BUILD SUCCEEDED' out/ios/build.log
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | tee out/ios/archive.log | grep -E '(error|warning: unre|ARCHIVE)' || true
+          grep -q 'ARCHIVE SUCCEEDED' out/ios/archive.log
+          # A static framework copied by SwiftPM gets an ad hoc stub at archive
+          # time. App Store Connect rejects that executable during upload.
+          app=out/ios/EnzignArchive.xcarchive/Products/Applications/EnzignArchive.app
+          test -x "$app/EnzignArchive"
+          if [ -e "$app/Frameworks/onnxruntime.framework" ]; then
+            echo "::error::ONNX Runtime must be linked statically without an embedded framework."
+            exit 1
+          fi
       - name: Test on an iPhone simulator
         if: steps.passed.outputs.passed != 'true'
         run: |
