@@ -67,7 +67,6 @@ struct PlaybackBar: View {
             case nil: EmptyView()
             }
         }
-
     }
 
     private func action(_ title: String, image: String, perform: @escaping () -> Void) -> some View {

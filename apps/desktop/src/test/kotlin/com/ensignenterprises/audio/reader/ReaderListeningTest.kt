@@ -1,10 +1,25 @@
 package com.ensignenterprises.audio.reader
 
+import com.ensignenterprises.audio.platform.DesktopPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ReaderListeningTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun explicitChoiceSurvivesRelaunchAndFallsBackIfUninstalled() {
+        val file = folder.root.toPath().resolve("voices.properties")
+        NarratorChoice(DesktopPreferences(file)).select("system")
+        val reopened = NarratorChoice(DesktopPreferences(file))
+        assertEquals("system", reopened.resolve(recommendedVoices + "system"))
+        assertEquals(recommendedVoices.first(), reopened.resolve(recommendedVoices))
+    }
+
     @Test
     fun naturalVoiceIsPreferredUnlessTheReaderMadeAChoice() {
         val options = listOf("system", "Kokoro · Michael (US)", "Kokoro · Heart (US)")

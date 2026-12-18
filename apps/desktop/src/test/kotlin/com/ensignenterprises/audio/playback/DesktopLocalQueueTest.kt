@@ -97,5 +97,17 @@ class DesktopLocalQueueTest {
         assertEquals(90_000L, progress.queueRemainingMs)
     }
 
+    @Test
+    fun seriesTimeSkipsAlreadyHeardPartsOnlyWhenEnteringTheNextBook() {
+        val tracks = listOf(
+            PlaybackItem("a", "First", bookId = "one", durationMs = 10_000),
+            PlaybackItem("b", "Next", bookId = "two", durationMs = 20_000, storyResume = StoryResume(1, 5000)),
+            PlaybackItem("c", "Last", bookId = "two", durationMs = 30_000, storyResume = StoryResume(0, 5000)),
+        )
+        val timeline = PlaybackTimeline(tracks)
+        assertEquals(25_000.0, timeline.upcomingDuration(0, false), 0.0)
+        assertEquals(30_000.0, timeline.upcomingDuration(1, false), 0.0)
+    }
+
     private fun track(id: String) = LibraryTrack(id, "/fixture.wav", id, 80_000, "wav", false, emptyList())
 }

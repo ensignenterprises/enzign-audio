@@ -33,6 +33,7 @@ final class StoryFolderProgressTests: XCTestCase {
             "finished": BookPosition(bookId: "finished", partId: "four", positionMs: 1_800_000, updatedAt: .distantPast, finished: true),
         ]
         var queue = PlaybackQueue.storyFolder(stories, start: 0, positions: positions).queue
+        XCTAssertEqual(queue.upcomingDurationMs, 5_400_000)
         XCTAssertTrue(queue.advance())
         XCTAssertEqual(queue.resumeStory(enteringFrom: "first"), 1_800_000)
         XCTAssertEqual(queue.item.id, "three")

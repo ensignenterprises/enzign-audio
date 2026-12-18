@@ -41,11 +41,17 @@ struct ReaderPassage: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        context.coordinator.passage = self
+        update(view, coordinator: context.coordinator)
+    }
+
+    func update(_ view: UITextView, coordinator: Coordinator) {
+        // The row computes word ranges on appear, after the first text layout.
+        let wordsChanged = coordinator.passage.words != words
+        coordinator.passage = self
         view.backgroundColor = marked ? UIColor.systemOrange.withAlphaComponent(0.18) : .clear
         // Replace attributes in place for playback updates, keeping the TextKit layout intact.
-        if view.text == text, view.textStorage.length > 0, context.coordinator.font == font {
-            guard context.coordinator.active != active || context.coordinator.dimRead != dimRead else { return }
+        if view.text == text, view.textStorage.length > 0, coordinator.font == font {
+            guard wordsChanged || coordinator.active != active || coordinator.dimRead != dimRead else { return }
             view.textStorage.beginEditing()
             style(view.textStorage)
             view.textStorage.endEditing()
@@ -53,10 +59,10 @@ struct ReaderPassage: UIViewRepresentable {
             let content = NSMutableAttributedString(string: text, attributes: [.font: font])
             style(content)
             view.attributedText = content
-            context.coordinator.font = font
+            coordinator.font = font
         }
-        context.coordinator.active = active
-        context.coordinator.dimRead = dimRead
+        coordinator.active = active
+        coordinator.dimRead = dimRead
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {

@@ -34,7 +34,7 @@ internal class DesktopPlaybackEngine(
         set(value) {
             val previous = mutable.value
             if (previous.entries !== value.entries || previous.order !== value.order) {
-                timeline = PlaybackTimeline(value.entries.map(QueueEntry::item), value.order)
+                timeline = PlaybackTimeline(value.entries.map { it.item.copy(storyResume = it.storyResume) }, value.order)
             }
             mutable.value = value
             shared.value = value.sharedProgress(timeline)

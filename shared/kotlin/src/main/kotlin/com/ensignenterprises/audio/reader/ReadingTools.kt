@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.models.EbookMark
+import com.ensignenterprises.audio.platform.LocalPreferences
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -55,6 +56,8 @@ internal fun ReadingActions(
     onNavigate: (ReaderPosition) -> Unit,
     onStarted: (ReaderPosition) -> Unit,
 ) {
+    val preferencesFor = LocalPreferences.current
+    val narratorChoice = remember(preferencesFor) { NarratorChoice(preferencesFor("reader-listening")) }
     var choice by remember { mutableStateOf<String?>(null) }
     var voices by remember { mutableStateOf<List<String>?>(null) }
     var pending by remember { mutableStateOf<ReaderPosition?>(null) }
@@ -62,10 +65,12 @@ internal fun ReadingActions(
     val playing = active && narration.playing
 
     fun read(at: ReaderPosition) {
-        if (narration.voice == null) {
+        val name = voices?.let(narratorChoice::resolve)
+        if (name == null) {
             pending = at
             choice = "Automatic"
         } else {
+            narration.voice = name
             onStarted(at)
             narration.start(tools.document, at, onPosition, shared)
         }
@@ -81,11 +86,9 @@ internal fun ReadingActions(
             currentCoroutineContext().ensureActive()
             voices = available
             if (choice == "Automatic") {
-                val name = preferredNarrator(available, narration.voice)
-                if (name == null) {
+                if (available.isEmpty()) {
                     choice = "Voice"
                 } else {
-                    narration.voice = name
                     choice = null
                     pending?.let { read(it) }
                     pending = null
@@ -122,6 +125,7 @@ internal fun ReadingActions(
     when (choice) {
         "Voice" ->
             VoicePicker(voices, close) { name ->
+                narratorChoice.select(name)
                 narration.voice = name
                 val at = pending ?: narration.position?.takeIf { playing }
                 close()

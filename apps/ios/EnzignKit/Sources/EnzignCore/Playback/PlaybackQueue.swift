@@ -116,7 +116,19 @@ public struct PlaybackQueue: Codable, Equatable, Sendable {
     public var hasNext: Bool { position + 1 < order.count }
     public var hasPrevious: Bool { position > 0 }
     public var upcomingDurationMs: Double {
-        order.dropFirst(position + 1).reduce(0) { $0 + Double(max(0, items[$1].durationMs)) }
+        var previous = item.bookId
+        var total = 0.0
+        for index in order.dropFirst(position + 1) {
+            let next = items[index]
+            if next.bookId != previous, let resume = next.storyResume {
+                if resume.partOffset > 0 { continue }
+                total += Double(max(0, next.durationMs - resume.positionMs))
+            } else {
+                total += Double(max(0, next.durationMs))
+            }
+            previous = next.bookId
+        }
+        return total
     }
 
     /** Moves to the next item in play order, or returns false at the end. */

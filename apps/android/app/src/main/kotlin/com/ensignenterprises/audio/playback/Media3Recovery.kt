@@ -95,7 +95,7 @@ internal class Media3Recovery(
         timeline: Timeline,
         reason: Int,
     ) {
-        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) reset()
+        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) reset(keepFailedRetry = true)
     }
 
     override fun onPositionDiscontinuity(
@@ -104,7 +104,7 @@ internal class Media3Recovery(
         reason: Int,
     ) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK || oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
-            reset()
+            reset(keepFailedRetry = true)
         }
     }
 
@@ -126,7 +126,11 @@ internal class Media3Recovery(
         player.removeListener(this)
     }
 
-    private fun reset() {
+    private fun reset(keepFailedRetry: Boolean = false) {
+        // An edit or seek can leave a failed item idle. Keep its scheduled
+        // prepare and retry budget until the player clears the error.
+        val failedRetry = retry != null && player.playerError != null
+        if (keepFailedRetry && failedRetry && eligible) return
         retry?.cancel()
         retry = null
         recovery.reset()

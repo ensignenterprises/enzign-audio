@@ -33,6 +33,7 @@ internal fun MediaItem.playbackItem(): PlaybackItem {
     return PlaybackItem(
         id = mediaId,
         durationMs = catalogDurationMs,
+        storyResume = storyResume(fromBook = null),
         title = mediaMetadata.title?.toString().orEmpty(),
         artist = mediaMetadata.artist?.toString(),
         collection = mediaMetadata.albumTitle?.toString(),
