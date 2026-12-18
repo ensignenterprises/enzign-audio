@@ -71,7 +71,6 @@ struct ReaderBookshelves: View {
 private struct WrappedSpines: View {
     let available: CGFloat
     let shelf: ReaderShelfGroup
-    let listen: (ReaderBook) -> Void
     let open: (ReaderBook) -> Void
 
     private var rows: [[ReaderSpine]] {
