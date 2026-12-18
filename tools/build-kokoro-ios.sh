@@ -30,7 +30,9 @@ ditto "$build/framework_out/onnxruntime.xcframework" "$package/onnxruntime.xcfra
 for framework in "$package"/onnxruntime.xcframework/*/onnxruntime.framework; do
   mkdir -p "$framework/Modules"
   # Every header the C API includes, directly or not, must belong to the module,
-  # or Clang rejects it as a non-modular include. The C++ headers stay out.
+  # or Clang rejects it as a non-modular include. They are textual because some
+  # (onnxruntime_ep_c_api.h) have no include guard and only work when included
+  # from onnxruntime_c_api.h. The C++ headers stay out.
   headers=(onnxruntime_c_api.h)
   index=0
   while [ "$index" -lt "${#headers[@]}" ]; do
@@ -42,7 +44,8 @@ for framework in "$package"/onnxruntime.xcframework/*/onnxruntime.framework; do
   done
   {
     echo 'framework module onnxruntime {'
-    for header in "${headers[@]}"; do printf '  header "%s"\n' "$header"; done
+    printf '  header "%s"\n' "${headers[0]}"
+    for header in "${headers[@]:1}"; do printf '  textual header "%s"\n' "$header"; done
     echo '  export *'
     echo '}'
   } > "$framework/Modules/module.modulemap"
