@@ -27,7 +27,7 @@ val renderAndroidApi = tasks.register<JavaExec>("renderAndroidApi") {
         "--package-name", "com.ensignenterprises.audio.api",
         "--additional-properties", "useCoroutines=true,useResponseAsReturnType=false,hideGenerationTimestamp=true",
         "--global-property",
-        "apis=Devices:Ebooks:Favorites:Library:Playlists:Profiles:Progress:Reports,models,supportingFiles=ApiClient.kt:Serializer.kt:CollectionFormats.kt:" +
+        "apis=Devices:Ebooks:Favorites:Library:Playlists:Profiles:Progress:Reports:Uploads,models,supportingFiles=ApiClient.kt:Serializer.kt:CollectionFormats.kt:" +
             "OffsetDateTimeAdapter.kt:LocalDateTimeAdapter.kt:LocalDateAdapter.kt:UUIDAdapter.kt:" +
             "ByteArrayAdapter.kt:URIAdapter.kt:BigDecimalAdapter.kt:BigIntegerAdapter.kt," +
             "apiDocs=false,modelDocs=false,apiTests=false,modelTests=false",
@@ -39,7 +39,10 @@ val renderAndroidApi = tasks.register<JavaExec>("renderAndroidApi") {
                 // Retrofit buffers binary bodies unless the endpoint opts in to streaming.
                 if (line.trimStart().startsWith("suspend fun getEbookContent(")) {
                     "    @Streaming\n" + line.trimEnd()
-                } else if (line.trimStart().startsWith("suspend fun uploadEbook(")) {
+                } else if (
+                    line.trimStart().startsWith("suspend fun uploadEbook(") ||
+                    line.trimStart().startsWith("suspend fun appendUpload(")
+                ) {
                     // Retrofit sends RequestBody verbatim, bypassing the JSON converter.
                     line.trimEnd().replace("@Body body: java.io.File", "@Body body: RequestBody")
                 } else {

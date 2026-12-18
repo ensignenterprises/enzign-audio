@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sync/errgroup"
@@ -19,6 +20,8 @@ const scanBatchSize = 128
 
 type scanOptions struct {
 	full, acceptLargeRemovals bool
+	// files limits the scan to these files in one root, such as an upload.
+	files *fileScan
 }
 
 func (s *Service) scanLibrary(ctx context.Context, options scanOptions, scan *apigen.LibraryScan) {
@@ -37,7 +40,14 @@ func (s *Service) scanLibrary(ctx context.Context, options scanOptions, scan *ap
 		if ctx.Err() != nil {
 			return
 		}
-		unavailable, err := s.refreshRoot(ctx, r, generation, options, scan)
+		refresh := s.refreshRoot
+		if options.files != nil {
+			if options.files.rootID != r.id {
+				continue
+			}
+			refresh = s.refreshFiles
+		}
+		unavailable, err := refresh(ctx, r, generation, options, scan)
 		// A root removed during the scan is no longer the scan's business.
 		if err != nil && ctx.Err() == nil && !errors.Is(err, errRootRemoved) {
 			s.recordRootError(scan, err, unavailable)
@@ -275,11 +285,11 @@ func rootName(path string) string {
 	return name
 }
 
+// audioExtensions are the file types the scanner indexes.
+var audioExtensions = []string{
+	".aac", ".aif", ".aiff", ".alac", ".ape", ".flac", ".m4a", ".m4b", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".wma", ".wv",
+}
+
 func audioExtension(name string) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".aac", ".aif", ".aiff", ".alac", ".ape", ".flac", ".m4a", ".m4b", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".wma", ".wv":
-		return true
-	default:
-		return false
-	}
+	return slices.Contains(audioExtensions, strings.ToLower(filepath.Ext(name)))
 }

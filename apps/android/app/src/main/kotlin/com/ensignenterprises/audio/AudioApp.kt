@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio
 
+import com.ensignenterprises.audio.uploads.AndroidAudioPicker
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -168,6 +169,7 @@ private fun PairingContent(
                         timer,
                         retryPlayback = { attempt++ },
                         streaming = streaming,
+                        audioPicker = AndroidAudioPicker,
                     )
                 }
             }

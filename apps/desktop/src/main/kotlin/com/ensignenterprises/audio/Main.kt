@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio
 
+import com.ensignenterprises.audio.uploads.DesktopAudioPicker
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -213,6 +214,6 @@ private fun ConnectedLibrary(
     }
     val menu = rememberProfileMenu(connection, actions, null, invite, add)
     WithLibraryArtwork(connection.library, ::decodeDesktopCover) {
-        LibraryScreen(connection, menu, PlaybackSession(engine), engine.sleep, wideNavigation = true)
+        LibraryScreen(connection, menu, PlaybackSession(engine), engine.sleep, wideNavigation = true, audioPicker = DesktopAudioPicker)
     }
 }

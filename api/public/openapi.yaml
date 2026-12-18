@@ -41,6 +41,8 @@ tags:
     description: The calling profile's ordered track lists.
   - name: progress
     description: The calling profile's listening positions and recently played items.
+  - name: uploads
+    description: Add files to a library folder from an app, in resumable chunks.
 paths:
   /system/health:
     get:
@@ -1285,6 +1287,128 @@ paths:
           description: Recorded.
         "403": {$ref: "#/components/responses/MeProblem"}
         "404": {$ref: "#/components/responses/MeProblem"}
+  /uploads/policy:
+    get:
+      operationId: getUploadPolicy
+      tags: [uploads]
+      summary: Say whether this device may upload, and where
+      description: |
+        Any paired device may ask. allowed is true for admins, and for members
+        when the server runs with -member-uploads. Folders are listed only
+        when allowed is true.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: Upload limits and the library folders that take uploads.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UploadPolicy"}
+        "403": {$ref: "#/components/responses/UploadProblem"}
+  /uploads:
+    post:
+      operationId: createUpload
+      tags: [uploads]
+      summary: Start an upload
+      description: |
+        Reserves an upload of size bytes into a library folder. Send the
+        bytes with appendUpload, then call completeUpload. An upload nobody
+        touches for 24 hours is discarded. Only the profile that started an
+        upload may continue it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UploadRequest"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: The upload was started.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "400": {$ref: "#/components/responses/UploadProblem"}
+        "403": {$ref: "#/components/responses/UploadProblem"}
+        "404": {$ref: "#/components/responses/UploadProblem"}
+        "409": {$ref: "#/components/responses/UploadProblem"}
+  /uploads/{uploadId}:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    get:
+      operationId: getUpload
+      tags: [uploads]
+      summary: Read an upload's offset, to resume it
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The upload and how many bytes the server holds.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "403": {$ref: "#/components/responses/UploadProblem"}
+        "404": {$ref: "#/components/responses/UploadProblem"}
+    patch:
+      operationId: appendUpload
+      tags: [uploads]
+      summary: Send the next chunk
+      description: |
+        Appends the body at Upload-Offset, which must equal the upload's
+        current offset. A chunk is at most UploadPolicy.chunkBytes. After a
+        failed or interrupted request, read the offset with getUpload and
+        resend from there.
+      parameters:
+        - name: Upload-Offset
+          in: header
+          required: true
+          schema: {type: integer, format: int64, minimum: 0}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The chunk was stored.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "400": {$ref: "#/components/responses/UploadProblem"}
+        "403": {$ref: "#/components/responses/UploadProblem"}
+        "404": {$ref: "#/components/responses/UploadProblem"}
+        "409": {$ref: "#/components/responses/UploadProblem"}
+    delete:
+      operationId: cancelUpload
+      tags: [uploads]
+      summary: Cancel an upload and discard its bytes
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "204":
+          description: The upload was discarded.
+        "403": {$ref: "#/components/responses/UploadProblem"}
+        "404": {$ref: "#/components/responses/UploadProblem"}
+        "409": {$ref: "#/components/responses/UploadProblem"}
+  /uploads/{uploadId}/complete:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    post:
+      operationId: completeUpload
+      tags: [uploads]
+      summary: Check the file and add it to the library folder
+      description: |
+        Requires every byte. The server validates the audio with FFprobe, moves the file into place without
+        overwriting anything (a taken name gets a number), and scans only
+        that file. A file that fails the check is discarded with 400.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The file is in the library folder.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "400": {$ref: "#/components/responses/UploadProblem"}
+        "403": {$ref: "#/components/responses/UploadProblem"}
+        "404": {$ref: "#/components/responses/UploadProblem"}
+        "409": {$ref: "#/components/responses/UploadProblem"}
 components:
   headers:
     MediaAcceptRanges:
@@ -1303,6 +1427,11 @@ components:
       description: Modification time of the original file as an HTTP date.
       schema: {type: string}
   parameters:
+    UploadId:
+      name: uploadId
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 64}
     PlaylistId:
       name: playlistId
       in: path
@@ -1351,7 +1480,90 @@ components:
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
+    UploadProblem:
+      description: RFC 9457 problem details.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
   schemas:
+    UploadPolicy:
+      type: object
+      required: [allowed, maxFileBytes, chunkBytes, folders]
+      properties:
+        allowed:
+          type: boolean
+          description: Whether this device's profile may upload.
+        maxFileBytes:
+          type: integer
+          format: int64
+          description: Largest file the server accepts.
+        chunkBytes:
+          type: integer
+          description: Largest body appendUpload accepts.
+        folders:
+          type: array
+          items: {$ref: "#/components/schemas/UploadFolder"}
+    UploadFolder:
+      type: object
+      required: [rootId, name, kind, extensions]
+      properties:
+        rootId:
+          type: string
+          description: The library folder's ID, as in LibraryRoot.id.
+        name:
+          type: string
+          description: The folder's own name, without the rest of its path.
+        kind: {$ref: "#/components/schemas/LibraryKind"}
+        extensions:
+          type: array
+          description: Lowercase file extensions this folder takes, such as ".mp3".
+          items: {type: string}
+    UploadRequest:
+      type: object
+      required: [rootId, fileName, size]
+      properties:
+        rootId: {type: string, minLength: 1, maxLength: 128}
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The file's name, without folders. It must not start with a dot or contain slashes or control characters.
+        folder:
+          type: string
+          maxLength: 400
+          description: Optional folder inside the library folder, such as "Uploads/Artist". Up to 8 names separated by "/", each following the fileName rules. Missing folders are created.
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The file's exact size in bytes.
+    Upload:
+      type: object
+      required: [id, rootId, path, size, offset, completed, expiresAt]
+      properties:
+        id: {type: string}
+        rootId: {type: string}
+        path:
+          type: string
+          description: Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under.
+        size: {type: integer, format: int64}
+        offset:
+          type: integer
+          format: int64
+          description: Bytes the server holds. Send the next chunk from here.
+        completed:
+          type: boolean
+          description: True once completeUpload has put the file in the library folder.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When an untouched upload is discarded.
+        indexed:
+          type: boolean
+          description: Set on completion. True when a scan of the new file started; false if a scan could not be scheduled.
+        scanId:
+          type: string
+          description: Set on completion when a scan started. Admins can follow it with getLibraryScan.
     Ebook:
       type: object
       required: [id, title, format, sizeBytes]

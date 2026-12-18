@@ -13,8 +13,13 @@ const MaxEbookBytes = 32 << 20
 
 // LimitRequestBodies limits each decoder before it can buffer oversized bodies.
 func LimitRequestBodies(next http.Handler) http.Handler {
+	return LimitRequestBodiesWith(next, func(*http.Request) int64 { return MaxRequestBody })
+}
+
+// LimitRequestBodiesWith sets route-specific limits while preserving the ebook limits.
+func LimitRequestBodiesWith(next http.Handler, fallback func(*http.Request) int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit := int64(MaxRequestBody)
+		limit := fallback(r)
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/ebooks":
 			limit = MaxEbookBytes + 1 // let the uploader distinguish a full book from overflow

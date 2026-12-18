@@ -163,6 +163,8 @@ After the switch:
 - [x] Native Android and iOS readers for shared files, with per-profile progress, highlights and notes
 - [x] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
 - [x] Ebook uploads and import from the Local Audio archive
+- [x] Resumable music and audiobook uploads on Android and desktop
+- [ ] Music and audiobook upload screen on iOS
 - [x] Device and shared bookshelves with volume grouping, covers, previews and Continue reading
 - [x] Whole-book import up to 8 MiB of readable text from a 32 MiB source
 - [x] Word-level narration, cross-device resume for shared books, speed controls and sleep timers

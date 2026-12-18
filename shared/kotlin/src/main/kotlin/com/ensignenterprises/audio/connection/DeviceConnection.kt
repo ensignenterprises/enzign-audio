@@ -7,8 +7,10 @@ import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.api.apis.ProfilesApi
 import com.ensignenterprises.audio.api.apis.ProgressApi
+import com.ensignenterprises.audio.api.apis.UploadsApi
 import java.io.Closeable
 import java.security.MessageDigest
+import java.time.Duration
 
 /**
  * A paired server, reached at home or away (ADR 0015). Use [server] for
@@ -37,6 +39,17 @@ internal class DeviceConnection(
     val playlists: PlaylistsApi by lazy { server.api(client).createService(PlaylistsApi::class.java) }
     val progress: ProgressApi by lazy { server.api(client).createService(ProgressApi::class.java) }
     val profiles: ProfilesApi by lazy { server.api(client).createService(ProfilesApi::class.java) }
+
+    val uploads: UploadsApi by lazy {
+        val timeout = Duration.ofMinutes(2)
+        val uploadClient =
+            client
+                .newBuilder()
+                .readTimeout(timeout)
+                .writeTimeout(timeout)
+                .build()
+        server.api(uploadClient).createService(UploadsApi::class.java)
+    }
 
     val devices: DevicesApi by lazy { server.api(client).createService(DevicesApi::class.java) }
 

@@ -58,6 +58,9 @@ type Service struct {
 	scans  []apigen.LibraryScan
 	done   chan struct{}
 	rescan bool // roots changed during the running scan
+	// running holds the running scan's options; next, a scan to start after it.
+	running, next scanOptions
+	queuedScan    *apigen.LibraryScan // scan reserved for uploads arriving during a scan
 
 	// Retrying scans that found a root unavailable (see retry.go).
 	retry     *time.Timer
@@ -131,6 +134,12 @@ func (s *Service) startScanLocked(options scanOptions) (apigen.LibraryScan, erro
 		return apigen.LibraryScan{}, errScanUnavailable
 	}
 	if s.done != nil {
+		// A one-file scan cannot stand in for a requested library scan: run that next.
+		if s.running.files != nil && options.files == nil {
+			s.rescan = true
+			s.next.full = s.next.full || options.full
+			s.next.acceptLargeRemovals = s.next.acceptLargeRemovals || options.acceptLargeRemovals
+		}
 		return s.scans[len(s.scans)-1], nil
 	}
 	s.stopScheduledLocked()
@@ -138,11 +147,16 @@ func (s *Service) startScanLocked(options scanOptions) (apigen.LibraryScan, erro
 		Id: rand.Text(), State: apigen.Running, StartedAt: time.Now().UTC(),
 		Discovered: new(int), UnavailableRoots: new(int), Full: &options.full, LevelledTracks: new(int),
 	}
+	if s.queuedScan != nil {
+		scan.Id = s.queuedScan.Id
+		s.queuedScan = nil
+	}
 	if len(s.scans) == recentScanLimit {
 		s.scans = s.scans[1:]
 	}
 	s.scans = append(s.scans, scan)
 	s.done = make(chan struct{})
+	s.running = options
 	go s.runScan(scan, options)
 	return scan, nil
 }
@@ -150,6 +164,9 @@ func (s *Service) startScanLocked(options scanOptions) (apigen.LibraryScan, erro
 func (s *Service) scanStatus(id string) (apigen.LibraryScan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.queuedScan != nil && s.queuedScan.Id == id {
+		return *s.queuedScan, nil
+	}
 	for _, scan := range s.scans {
 		if scan.Id == id {
 			return scan, nil
@@ -193,11 +210,15 @@ func (s *Service) runScan(scan apigen.LibraryScan, options scanOptions) {
 	close(s.done)
 	s.done = nil
 	if s.rescan {
-		s.rescan = false
-		_, _ = s.startScanLocked(scanOptions{})
+		next := s.next
+		s.rescan, s.next = false, scanOptions{}
+		_, _ = s.startScanLocked(next)
 		return
 	}
-	s.scheduleRetryLocked(scan)
+	// A one-file scan says nothing about other roots, so it leaves retries alone.
+	if options.files == nil {
+		s.scheduleRetryLocked(scan)
+	}
 	s.scheduleNextLocked()
 }
 

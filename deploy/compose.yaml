@@ -31,6 +31,8 @@ services:
       ENZIGN_AUDIO_OWNER_NAME: ${OWNER_NAME:-Owner}
       ENZIGN_AUDIO_REMOTE: ${REMOTE:-true}
       ENZIGN_AUDIO_LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Off: only admins upload. true lets member profiles upload too.
+      ENZIGN_AUDIO_MEMBER_UPLOADS: ${MEMBER_UPLOADS:-false}
       TZ: ${TZ:-UTC}
     ports:
       - "${LAN_IP}:${APP_PORT:-4533}:${APP_PORT:-4533}"
@@ -40,8 +42,10 @@ services:
         source: ${ENZIGN_DATA:?set ENZIGN_DATA in .env}
         target: /data
         bind: {create_host_path: false}
+      # Writable so uploads from the apps can add files. The server only
+      # creates new files and its .enzign-uploads staging folder; it never
+      # changes or deletes files already there.
       - type: bind
         source: ${LIBRARY_SHARE:?set LIBRARY_SHARE in .env}
         target: /library
-        read_only: true
         bind: {create_host_path: false}
