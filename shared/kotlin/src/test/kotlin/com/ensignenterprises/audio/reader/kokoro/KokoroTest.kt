@@ -63,6 +63,13 @@ class KokoroTest {
     }
 
     @Test
+    fun recognizesLanguagesThatNeedASeparateSystemVoice() {
+        assertEquals("fr", nonEnglishLanguage("Nous allons chez vous avec cette lettre."))
+        assertEquals("ja", nonEnglishLanguage("おはよう世界"))
+        assertEquals(null, nonEnglishLanguage("The garden was very quiet."))
+    }
+
+    @Test
     fun unsupportedScriptRoutesToFallback() {
         assertThrows(UnsupportedPronunciation::class.java) { pronunciation.words("你好").toList() }
     }

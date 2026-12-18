@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import struct
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile
@@ -178,42 +177,33 @@ def prepare_assets(pins, offline):
 
 
 
-def android_runtime(pins, offline):
+def android_classes(pins, offline):
     name = "onnxruntime-android-1.32.0.aar"
-    path = fetch(name, pins[name], offline)
-    with zipfile.ZipFile(path) as aar:
-        for abi in ("arm64-v8a", "x86_64"):
-            for binary in ("libonnxruntime.so", "libonnxruntime4j_jni.so"):
-                member = f"jni/{abi}/{binary}"
-                with aar.open(member) as elf:
-                    header = elf.read(64)
-                    if header[:6] != b"\x7fELF\x02\x01":
-                        raise ValueError(f"Expected ELF64 LE in {member}")
-                    offset = struct.unpack_from("<Q", header, 32)[0]
-                    size, count = struct.unpack_from("<HH", header, 54)
-                    elf.seek(offset)
-                    for _ in range(count):
-                        segment = elf.read(size)
-                        kind = struct.unpack_from("<I", segment)[0]
-                        alignment = struct.unpack_from("<Q", segment, 48)[0]
-                        if kind == 1 and alignment < 16384:  # PT_LOAD
-                            raise ValueError(f"16 KB ELF alignment failed in {member}")
+    artifact = fetch(name, pins[name], offline)
+    with zipfile.ZipFile(artifact) as aar:
+        java = aar.read("classes.jar")
+    write_atomic(OUT / "runtime" / "onnxruntime-android.jar", lambda file: file.write_bytes(java))
 
-def desktop_runtime(pins, offline):
+
+def desktop_classes(pins, offline):
     name = "onnxruntime-1.32.0.jar"
-    source = fetch(name, pins[name], offline)
-    platform = "win-x64" if os.name == "nt" else "linux-x64"
-    prefix = "ai/onnxruntime/native/"
+    artifact = fetch(name, pins[name], offline)
 
-    def select_slice(target):
-        with zipfile.ZipFile(source) as original, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as result:
-            if not any(name.startswith(prefix + platform + "/") for name in original.namelist()):
-                raise ValueError(f"No ONNX Runtime native binaries for {platform}")
+    def java_only(target):
+        with zipfile.ZipFile(artifact) as original, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as result:
             for entry in original.infolist():
-                if not entry.filename.startswith(prefix) or entry.filename.startswith(prefix + platform + "/"):
+                if not entry.filename.startswith("ai/onnxruntime/native/"):
                     result.writestr(entry, original.read(entry))
 
-    write_atomic(OUT / "runtime" / name, select_slice)
+    write_atomic(OUT / "runtime" / name, java_only)
+
+
+def read_pins():
+    pins = {}
+    for line in PINS.read_text().splitlines():
+        digest, name, url = line.split()
+        pins[name] = (digest, url)
+    return pins
 
 
 def main():
@@ -225,14 +215,11 @@ def main():
     if args.patch_model:
         patch(*args.patch_model)
         return
-    pins = {}
-    for line in PINS.read_text().splitlines():
-        digest, name, url = line.split()
-        pins[name] = (digest, url)
+    pins = read_pins()
     if args.target == "android":
-        android_runtime(pins, args.offline)
+        android_classes(pins, args.offline)
     elif args.target == "desktop":
-        desktop_runtime(pins, args.offline)
+        desktop_classes(pins, args.offline)
     else:
         prepare_assets(pins, args.offline)
 

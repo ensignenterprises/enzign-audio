@@ -22,6 +22,8 @@ internal interface Narrator : Closeable {
 
     suspend fun voices(): List<String>
 
+    suspend fun fallbackVoice(language: String?): String? = voices().firstOrNull()
+
     /** Returns after the local engine finishes this passage. Cancellation stops speech. */
     suspend fun speak(
         voice: String,

@@ -1,6 +1,7 @@
 import AVFoundation
 import EnzignCore
 import Foundation
+import NaturalLanguage
 import Observation
 import UIKit
 
@@ -194,9 +195,15 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    private func useSystemVoice(from at: ReaderPosition) {
-        let region = voiceID.hasPrefix("kokoro:b") ? "en-GB" : "en-US"
-        guard let voice = systemVoices.first(where: { $0.language == region }) ?? systemVoices.first else {
+    private func useSystemVoice(from at: ReaderPosition, language: String? = nil) {
+        let voice: AVSpeechSynthesisVoice?
+        if let language {
+            voice = systemVoices.first { $0.language == language || $0.language.hasPrefix(language + "-") }
+        } else {
+            let region = voiceID.hasPrefix("kokoro:b") ? "en-GB" : "en-US"
+            voice = systemVoices.first { $0.language == region } ?? systemVoices.first
+        }
+        guard let voice else {
             voiceNotice = "Install an offline system voice to continue narration."
             pause()
             return
@@ -237,6 +244,10 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
         let first = ranges[start.offset].location
         let from = first > 0 && text.character(at: first - 1) == 36 ? first - 1 : first
         let excerpt = text.substring(from: from)
+        if let language = nonEnglishLanguage(excerpt) {
+            useSystemVoice(from: start, language: language)
+            return
+        }
         let id = String(voiceID.dropFirst("kokoro:".count))
         let rate = speed
         move(to: start)
@@ -269,6 +280,16 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
                 useSystemVoice(from: position ?? start)
             }
         }
+    }
+
+    private func nonEnglishLanguage(_ text: String) -> String? {
+        let excerpt = String(text.prefix(600))
+        guard readerWords(excerpt).count >= 5 else { return nil }
+        let detector = NLLanguageRecognizer()
+        detector.processString(excerpt)
+        guard let best = detector.languageHypotheses(withMaximum: 1).first,
+              best.key != .english, best.value >= 0.7 else { return nil }
+        return best.key.rawValue
     }
 
     private func advance(after at: ReaderPosition) {

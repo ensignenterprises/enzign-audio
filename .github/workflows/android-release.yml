@@ -19,7 +19,7 @@ permissions:
 jobs:
   bundle:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     environment: android-beta
     defaults:
       run:
@@ -48,6 +48,9 @@ jobs:
           if [ "$REF_TYPE" = tag ]; then name="${REF_NAME#v}"; else name="0.2.0-dev.$RUN_NUMBER"; fi
           echo "ANDROID_VERSION_CODE=$RUN_NUMBER" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Prepare offline narration
+        run: ./gradlew --no-daemon :app:prepareOrtNative :app:prepareKokoro
 
       - name: Decode upload keystore
         env:

@@ -117,8 +117,11 @@ internal fun ReadingActions(
             }
         }
     }
-    if (active && narration.failed) Text("Narration stopped. Check the installed voice.", color = ReaderColors.Accent)
-    if (active) narration.fallbackNotice?.let { Text(it, color = ReaderColors.Accent) }
+    if (active) {
+        val failure = "Narration stopped. Check the installed voice.".takeIf { narration.failed }
+        val notice = narration.fallbackNotice ?: failure
+        notice?.let { Text(it, color = ReaderColors.Accent) }
+    }
     val close = {
         choice = null
         pending = null

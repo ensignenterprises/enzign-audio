@@ -41,6 +41,14 @@ val prepareOrt by tasks.registering(Exec::class) {
     inputs.files(kokoroTools)
     outputs.file(ortJar)
 }
+val nativeOrtJar = kokoroRoot.resolve("ort-native/onnxruntime-1.32.0.jar")
+val prepareOrtNative = tasks.register<Exec>("prepareOrtNative") {
+    workingDir("../..")
+    commandLine(kokoroPython, "tools/build-kokoro-ort.py", "desktop")
+    inputs.files(kokoroTools)
+    outputs.file(nativeOrtJar)
+}
+
 val prepareKokoro by tasks.registering(Exec::class) {
     workingDir("../..")
     commandLine(kokoroPython, "tools/prepare-kokoro.py", "assets")
@@ -182,7 +190,8 @@ tasks.test {
     inputs.file(kokoroFixture)
     systemProperty("enzign.fixture.kokoro", kokoroFixture.absolutePath)
     if (providers.gradleProperty("kokoroSmoke").isPresent) {
-        dependsOn(prepareKokoro)
+        dependsOn(prepareKokoro, prepareOrtNative)
+        classpath = classpath.filter { it != ortJar } + files(nativeOrtJar)
         systemProperty("enzign.kokoro.smoke", kokoroRoot.resolve("resources/kokoro").absolutePath)
         testLogging.showStandardStreams = true
     }
@@ -203,19 +212,20 @@ tasks.test {
 }
 
 tasks.named<JavaExec>("run") {
-    dependsOn(preparePlayer, prepareKokoro)
+    dependsOn(preparePlayer, prepareKokoro, prepareOrtNative)
+    classpath = classpath.filter { it != ortJar } + files(nativeOrtJar)
     systemProperty("enzign.kokoro", kokoroRoot.resolve("resources/kokoro").absolutePath)
     systemProperty("enzign.player", playerDir.get().file(playerFile).asFile.absolutePath)
 }
 
 val stageApp = tasks.register<Sync>("stageApp") {
-    dependsOn(prepareSources, prepareKokoro)
-    from(tasks.jar, playerDir, kokoroRoot.resolve("resources"))
+    dependsOn(prepareSources, prepareKokoro, prepareOrtNative)
+    from(tasks.jar, playerDir, kokoroRoot.resolve("resources"), nativeOrtJar)
     from(sources) { into("licenses/libmpv/$target/sources") }
     // AndroidX and JetBrains publish distinct artifacts with the same file name.
     val artifacts = configurations.runtimeClasspath.get().incoming.artifacts
     val groups = artifacts.resolvedArtifacts.map { all -> all.associate { it.file to it.id.componentIdentifier.displayName.substringBefore(":") } }
-    from(artifacts.artifactFiles) {
+    from(artifacts.artifactFiles.filter { it != ortJar }) {
         eachFile { name = groups.get()[file]?.let { "$it-$name" } ?: name }
     }
     from("../../LICENSE", "../../NOTICE")

@@ -86,6 +86,7 @@ jobs:
             android:
               - 'shared/kotlin/**'
               - 'tools/*kokoro*'
+              - 'LICENSE'
               - 'apps/android/**'
               - 'transport/**'
               - 'api/**'
@@ -99,6 +100,7 @@ jobs:
             ios:
               - 'apps/ios/**'
               - 'tools/*kokoro*'
+              - 'LICENSE'
               - 'api/**'
               - 'transport/**'
               - 'tests/fixtures/**'
@@ -167,7 +169,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.android == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-24.04 # the hosted image includes the Android SDK
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: passed
@@ -176,7 +178,7 @@ jobs:
           job: android-${{ needs.changes.outputs.full }}
           paths: >-
             apps/android shared/kotlin transport tools/build-transport.sh api tests/fixtures .editorconfig mise.toml LICENSE
-            tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
+            tools/build-kokoro-ort.py tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: steps.passed.outputs.passed != 'true'
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
@@ -213,6 +215,12 @@ jobs:
         uses: ./.github/actions/kokoro-cache
         with:
           platform: android-${{ needs.changes.outputs.full }}
+      - name: Cache the Android build of ONNX Runtime
+        if: steps.passed.outputs.passed != 'true' && needs.changes.outputs.full == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/kokoro/ort-native
+          key: android-ort-${{ runner.arch }}-${{ hashFiles('tools/build-kokoro-ort.py', 'tools/prepare-kokoro.py', 'tools/kokoro-pins.txt') }}
       # Draft PRs skip the release bundle and the instrumented-test APK.
       - run: mise run ${{ needs.changes.outputs.full == 'true' && 'android:check' || 'android:quick' }}
         if: steps.passed.outputs.passed != 'true'

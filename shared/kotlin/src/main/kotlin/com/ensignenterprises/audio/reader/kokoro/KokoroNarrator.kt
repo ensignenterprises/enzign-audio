@@ -36,7 +36,7 @@ internal class KokoroNarrator(
     override var fallbackNotice: String? by mutableStateOf(null)
         private set
 
-    override fun measuredWords(voice: String): Boolean = available.any { it.label == voice }
+    override fun measuredWords(voice: String): Boolean = KokoroVoice.isBundledLabel(voice)
 
     override val reportsWords get() = system.reportsWords
 
@@ -49,13 +49,15 @@ internal class KokoroNarrator(
         onWord: (Int) -> Unit,
     ) {
         val natural = available.firstOrNull { it.label == voice }
-        if (natural == null) {
+        if (!measuredWords(voice)) {
             fallbackNotice = null
             system.speak(voice, text, speed, onWord)
             return
         }
+        val language = withContext(Dispatchers.Default) { nonEnglishLanguage(text) }
         var resume = 0
-        if (!disabled && canSynthesize()) {
+        val ready = !disabled && canSynthesize()
+        if (language == null && natural != null && ready) {
             try {
                 narrate(natural.id, text, speed) { offset ->
                     resume = offset
@@ -72,7 +74,18 @@ internal class KokoroNarrator(
                 disabled = true
             }
         }
-        val offline = systemVoices().firstOrNull() ?: throw IOException("An offline voice is needed")
+        val offline =
+            try {
+                system.fallbackVoice(language)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+        if (offline == null) {
+            fallbackNotice = "Install an offline system voice to continue narration."
+            throw IOException("An offline voice is needed")
+        }
         fallbackNotice = "Using an offline system voice."
         system.speakWithEstimates(offline, text.substring(resume), speed) { onWord(resume + it) }
     }

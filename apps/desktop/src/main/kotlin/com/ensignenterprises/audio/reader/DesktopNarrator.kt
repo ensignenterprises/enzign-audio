@@ -23,9 +23,22 @@ internal class DesktopNarrator : Narrator {
     private fun powershell(script: String) =
         ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$init\n$script")
 
-    override suspend fun voices(): List<String> = runInterruptible(Dispatchers.IO) {
-        val builder = if (windows) powershell("${'$'}speaker.GetInstalledVoices() | ForEach-Object { ${'$'}_.VoiceInfo.Name }")
+    override suspend fun voices(): List<String> = installedVoices(null)
+
+    override suspend fun fallbackVoice(language: String?): String? {
+        if (!windows && language != null) return null
+        return installedVoices(language).firstOrNull()
+    }
+
+    private suspend fun installedVoices(language: String?): List<String> = runInterruptible(Dispatchers.IO) {
+        val builder = if (windows) powershell("""
+            ${'$'}speaker.GetInstalledVoices() | Where-Object {
+                -not ${'$'}env:ENZIGN_READER_LANGUAGE -or
+                ${'$'}_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq ${'$'}env:ENZIGN_READER_LANGUAGE
+            } | ForEach-Object { ${'$'}_.VoiceInfo.Name }
+        """.trimIndent())
         else ProcessBuilder("flite", "-lv")
+        if (language != null) builder.environment()["ENZIGN_READER_LANGUAGE"] = language
         val process = builder.redirectError(ProcessBuilder.Redirect.DISCARD).start()
         try {
             val lines = process.inputStream.bufferedReader().readLines()

@@ -27,6 +27,11 @@ internal class AndroidNarrator(
 
     override suspend fun voices(): List<String> = if (ready.await()) offline.keys.toList() else emptyList()
 
+    override suspend fun fallbackVoice(language: String?): String? {
+        if (!ready.await()) return null
+        return offline.entries.firstOrNull { language == null || it.value.locale.language == language }?.key
+    }
+
     override suspend fun speak(voice: String, text: String, speed: Float, onWord: (Int) -> Unit) = coroutineScope {
         val events = this
         val done = CompletableDeferred<Unit>()

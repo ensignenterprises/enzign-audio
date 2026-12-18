@@ -21,6 +21,11 @@ git -C "$source" fetch --depth=1 origin "$pin"
 git -C "$source" checkout --detach "$pin"
 git -C "$source" submodule update --init --recursive --depth 1
 python3 "$source/tools/ci_build/github/apple/build_apple_framework.py" --build_dir "$build" "$settings"
+for platform in iphoneos iphonesimulator; do
+  cache="$build/intermediates/${platform}_arm64/Release/CMakeCache.txt"
+  grep -Fxq 'onnxruntime_USE_TELEMETRY:BOOL=OFF' "$cache"
+  grep -Fxq 'onnxruntime_USE_WINDOWS_TELEMETRY:BOOL=OFF' "$cache"
+done
 ditto "$build/framework_out/onnxruntime.xcframework" "$package/onnxruntime.xcframework"
 for framework in "$package"/onnxruntime.xcframework/*/onnxruntime.framework; do
   mkdir -p "$framework/Modules"

@@ -170,6 +170,7 @@ android {
 
     sourceSets.named("main") {
         assets.directories.add(rootProject.file("../../out/kokoro/resources").absolutePath)
+        jniLibs.directories.add(rootProject.file("../../out/kokoro/ort-native/android-jni").absolutePath)
         kotlin.directories.add("src/generated/kotlin")
         kotlin.directories.add(sharedKotlin.absolutePath)
         kotlin.directories.add(spotifySources)
@@ -238,12 +239,26 @@ val buildTransport by tasks.registering(Exec::class) {
 }
 
 val kokoroTools = fileTree(repoRoot.resolve("tools")) { include("*kokoro*") }
-val ortAar = repoRoot.resolve("out/kokoro/downloads/onnxruntime-android-1.32.0.aar")
+val ortJava = repoRoot.resolve("out/kokoro/runtime/onnxruntime-android.jar")
 val prepareOrt by tasks.registering(Exec::class) {
     workingDir = repoRoot
     commandLine("python3", "tools/prepare-kokoro.py", "android")
     inputs.files(kokoroTools)
-    outputs.file(ortAar)
+    outputs.file(ortJava)
+}
+
+val prepareOrtNative =
+    tasks.register<Exec>("prepareOrtNative") {
+        workingDir = repoRoot
+        val sdk = androidComponents.sdkComponents.sdkDirectory
+        doFirst { environment("ANDROID_HOME", sdk.get().asFile.absolutePath) }
+        commandLine("python3", "tools/build-kokoro-ort.py", "android")
+        inputs.files(kokoroTools)
+        outputs.dir(repoRoot.resolve("out/kokoro/ort-native/android-jni"))
+    }
+
+tasks.matching { it.name.matches(Regex("merge(Debug|Release)JniLibFolders")) }.configureEach {
+    dependsOn(prepareOrtNative)
 }
 
 val prepareKokoro by tasks.registering(Exec::class) {
@@ -267,7 +282,7 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(files(transportAar).builtBy(buildTransport))
-    implementation(files(ortAar).builtBy(prepareOrt))
+    implementation(files(ortJava).builtBy(prepareOrt))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

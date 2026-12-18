@@ -69,10 +69,12 @@ private fun decimalBeginning(
     start: Int,
     previous: IntRange?,
 ): String? {
-    val followsDot = previous != null && start == previous.last + 2 && text[start - 1] == '.'
-    if (!followsDot || previous == null || !text.substring(previous).all(Char::isDigit)) return null
-    val first = if (text.getOrNull(previous.first - 1) == '$') previous.first - 1 else previous.first
-    return text.substring(first, previous.last + 1)
+    val preceding =
+        previous
+            ?.takeIf { start == it.last + 2 && text[start - 1] == '.' }
+            ?.takeIf { text.substring(it).all(Char::isDigit) } ?: return null
+    val first = if (text.getOrNull(preceding.first - 1) == '$') preceding.first - 1 else preceding.first
+    return text.substring(first, preceding.last + 1)
 }
 
 internal fun cardinal(digits: String): List<String> {

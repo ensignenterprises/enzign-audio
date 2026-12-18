@@ -51,9 +51,10 @@ internal class KokoroModel(
 
     override fun pronunciation(): EnglishPronunciation = EnglishPronunciation(table("lexicon.tsv").toMap())
 
-    override fun vocabulary(): Map<Char, Long> = table("vocab.tsv").associate { (symbol, id) ->
-        symbol.single() to id.toLong()
-    }
+    override fun vocabulary(): Map<Char, Long> =
+        table("vocab.tsv").associate { (symbol, id) ->
+            symbol.single() to id.toLong()
+        }
 
     override fun voices(): List<KokoroVoice> =
         if (assets.available()) {
@@ -96,7 +97,9 @@ internal class KokoroModel(
         val count = input.ids.size.toLong()
         val style = FloatArray(256)
         val row = (input.ids.size - 2).coerceIn(0, 509)
-        voice.asFloatBuffer().position(row * style.size).get(style)
+        val rows = voice.asFloatBuffer()
+        rows.position(row * style.size)
+        rows.get(style)
         val ids = LongBuffer.wrap(input.ids)
         val embedding = FloatBuffer.wrap(style)
         val rate = FloatBuffer.wrap(floatArrayOf(speed))
@@ -136,11 +139,4 @@ internal class KokoroModel(
         session = null
         environment = null
     }
-}
-
-internal data class KokoroVoice(
-    val id: String,
-) {
-    val region: String get() = if (id.startsWith('b')) "UK" else "US"
-    val label: String get() = "Kokoro · ${id.substringAfter('_').replaceFirstChar(Char::uppercase)} ($region)"
 }
