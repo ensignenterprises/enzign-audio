@@ -31,7 +31,8 @@ jobs:
           job: desktop-${{ matrix.os }}
           paths: >-
             apps/desktop apps/android shared/kotlin server api
-            tools/appimage.sh mise.toml NOTICE LICENSE .github/workflows/desktop.yml
+            tools/appimage.sh mise.toml NOTICE LICENSE .github/workflows/desktop.yml tests/fixtures/kokoro-pronunciation.tsv
+            tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: steps.passed.outputs.passed != 'true'
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
@@ -62,6 +63,11 @@ jobs:
         with:
           path: apps/desktop/build/downloads
           key: desktop-downloads-${{ runner.os }}-${{ hashFiles('apps/desktop/build.gradle.kts', 'apps/desktop/libmpv-git-sources.sha256') }}
+      - name: Cache Kokoro
+        if: steps.passed.outputs.passed != 'true'
+        uses: ./.github/actions/kokoro-cache
+        with:
+          platform: desktop-${{ runner.os }}
       - name: Install AppImage build tools
         if: steps.passed.outputs.passed != 'true' && runner.os == 'Linux'
         uses: ./.github/actions/apt-install

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -41,6 +42,8 @@ internal class ReaderNarration(
     private val scope: CoroutineScope,
     engine: () -> Narrator,
     private val onPlay: suspend () -> Unit = {},
+    savedVoice: String? = null,
+    private val saveVoice: (String?) -> Unit = {},
 ) {
     private val engine = lazy(engine)
     private val saveLock = Mutex()
@@ -90,7 +93,14 @@ internal class ReaderNarration(
         private set
     var failed by mutableStateOf(false)
         private set
-    var voice by mutableStateOf<String?>(null)
+    private var selectedVoice by mutableStateOf(savedVoice)
+    var voice: String?
+        get() = selectedVoice
+        set(value) {
+            selectedVoice = value
+            saveVoice(value)
+        }
+    val fallbackNotice get() = if (engine.isInitialized()) engine.value.fallbackNotice else null
     var speed by mutableStateOf(1f)
         private set
     var sleep by mutableStateOf(ReaderSleep.OFF)
@@ -322,35 +332,26 @@ internal class ReaderNarration(
         }
     }
 
+    fun releaseModel() {
+        if (engine.isInitialized()) scope.launch(Dispatchers.IO) { engine.value.releaseModel() }
+    }
+
     private suspend fun speakBlock(
         book: ReaderDocument,
         at: ReaderPosition,
         voice: String,
-    ) = coroutineScope {
+    ) {
         val text = book.words.text(at.chapter, at.item)
         val words = readerWords(text)
-        val from = words.getOrNull(at.offset)?.first ?: return@coroutineScope
+        val wordStart = words.getOrNull(at.offset)?.first ?: return
+        val speaker = engine.value
+        val includesCurrency = speaker.measuredWords(voice) && text.getOrNull(wordStart - 1) == '$'
+        val from = if (includesCurrency) wordStart - 1 else wordStart
         position = at
-        var hasBoundary = false
-        val estimator =
-            launch {
-                if (engine.value.reportsWords) delay(650)
-                for (index in (at.offset + 1)..words.lastIndex) {
-                    val characters = words[index].first - words[index - 1].first
-                    delay((characters * 1000f / (15 * speed)).toLong())
-                    if (hasBoundary) break
-                    position = book.words.position(at.chapter, at.item, index)
-                }
+        speaker.speakWithEstimates(voice, text.substring(from), speed) { character ->
+            words.boundaryWord(from + character)?.let {
+                position = book.words.position(at.chapter, at.item, it)
             }
-        try {
-            engine.value.speak(voice, text.substring(from), speed) { character ->
-                words.boundaryWord(from + character)?.let {
-                    hasBoundary = true
-                    position = book.words.position(at.chapter, at.item, it)
-                }
-            }
-        } finally {
-            estimator.cancel()
         }
     }
 }

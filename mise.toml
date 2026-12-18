@@ -181,6 +181,16 @@ run_windows = "apps\\android\\gradlew.bat -p apps/desktop --no-daemon test packa
 run = "apps/android/gradlew -p apps/desktop --no-daemon run"
 run_windows = "apps\\android\\gradlew.bat -p apps/desktop --no-daemon run"
 
+[tasks."kokoro:smoke"]
+description = "Synthesize offline with one US and one UK Kokoro voice and report compute RTF"
+run = "apps/android/gradlew -p apps/desktop test -PkokoroSmoke --tests '*KokoroSmokeTest'"
+run_windows = "apps\\android\\gradlew.bat -p apps/desktop test -PkokoroSmoke --tests '*KokoroSmokeTest'"
+
+[tasks."kokoro:prepare"]
+description = "Fetch and verify the bundled Kokoro assets and expose graph durations"
+run = "python3 tools/prepare-kokoro.py assets"
+run_windows = "python tools/prepare-kokoro.py assets"
+
 # ---- Repo-wide --------------------------------------------------------------
 
 [tasks.fixtures]

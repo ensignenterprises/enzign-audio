@@ -118,6 +118,7 @@ internal fun ReadingActions(
         }
     }
     if (active && narration.failed) Text("Narration stopped. Check the installed voice.", color = ReaderColors.Accent)
+    if (active) narration.fallbackNotice?.let { Text(it, color = ReaderColors.Accent) }
     val close = {
         choice = null
         pending = null
@@ -267,7 +268,7 @@ private fun VoicePicker(
     ReaderChoices("Offline voices", close) {
         when {
             options == null -> Text("Finding voices…")
-            options.isEmpty() -> Text("Install an offline system voice first. On Linux install espeak-ng.")
+            options.isEmpty() -> Text("Install an offline system voice first. Linux supports installed Flite voices.")
             else ->
                 LazyColumn {
                     val top = recommendedVoices.filter { it in options }

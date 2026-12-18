@@ -1,0 +1,17 @@
+Kokoro-82M v1.0 and English voice embeddings
+Copyright the Kokoro contributors. Distributed under the Apache License 2.0.
+https://huggingface.co/hexgrad/Kokoro-82M
+https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
+
+Enzign Archive exposes predicted token durations from the ONNX model.
+The upstream publisher credits @yl4579 for StyleTTS 2, @Pendrokar for
+introducing Kokoro to the TTS Spaces Arena, and the contributors of synthetic
+training data and compute sponsorship.
+
+Creative Commons audio in the v1.0 training dataset
+Koniwa, tnc (less than one hour), CC BY 3.0
+https://github.com/koniwa/koniwa
+https://creativecommons.org/licenses/by/3.0/
+The SIWIS French Speech Synthesis Database (less than 11 hours), CC BY 4.0
+https://datashare.ed.ac.uk/handle/10283/2353
+https://creativecommons.org/licenses/by/4.0/

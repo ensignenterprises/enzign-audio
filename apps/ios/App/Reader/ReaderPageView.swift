@@ -101,6 +101,9 @@ struct ReaderPageView: View {
 
     private var controls: some View {
         VStack(spacing: 4) {
+            if narrator.session === session, let notice = narrator.voiceNotice {
+                Text(notice).font(.footnote)
+            }
             HStack {
                 Button(speaking ? "Pause" : "Read aloud", systemImage: speaking ? "pause.fill" : "speaker.wave.2") {
                     if speaking { narrator.pause() } else { read(position) }
@@ -230,7 +233,7 @@ struct ReaderPageView: View {
                     ReaderVoiceChoices(narrator: narrator)
                     Picker("All voices", selection: Binding(get: { narrator.voiceID }, set: narrator.chooseVoice)) {
                         ForEach(narrator.voices, id: \.identifier) { voice in
-                            Text("\(voice.name) · \(voice.language)").tag(voice.identifier)
+                            Text(voice.label).tag(voice.identifier)
                         }
                     }.pickerStyle(.navigationLink)
                     Text("Narration runs on this device.")

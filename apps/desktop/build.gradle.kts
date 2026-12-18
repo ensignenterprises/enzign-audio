@@ -27,10 +27,29 @@ kotlin {
     }
     sourceSets.test {
         kotlin.srcDir("../android/app/src/test/kotlin/com/ensignenterprises/audio/connection")
+        kotlin.srcDir("../../shared/kotlin/src/test/kotlin")
     }
 }
 
+val kokoroRoot = rootProject.file("../../out/kokoro")
+val kokoroTools = fileTree("../../tools") { include("*kokoro*") }
+val kokoroPython = if (windows) "python" else "python3"
+val ortJar = kokoroRoot.resolve("runtime/onnxruntime-1.32.0.jar")
+val prepareOrt by tasks.registering(Exec::class) {
+    workingDir("../..")
+    commandLine(kokoroPython, "tools/prepare-kokoro.py", "desktop")
+    inputs.files(kokoroTools)
+    outputs.file(ortJar)
+}
+val prepareKokoro by tasks.registering(Exec::class) {
+    workingDir("../..")
+    commandLine(kokoroPython, "tools/prepare-kokoro.py", "assets")
+    inputs.files(kokoroTools, file("../../LICENSE"))
+    outputs.dir(kokoroRoot.resolve("resources"))
+}
+
 dependencies {
+    implementation(files(ortJar).builtBy(prepareOrt))
     val platform = if (windows) "windows" else "linux"
     implementation("org.jetbrains.compose.desktop:desktop-jvm-$platform-x64:${libs.versions.compose.desktop.get()}")
     implementation(libs.desktop.material3)
@@ -159,6 +178,14 @@ val issueLanCertificate = tasks.register<Exec>("issueLanCertificate") {
 }
 
 tasks.test {
+    val kokoroFixture = file("../../tests/fixtures/kokoro-pronunciation.tsv")
+    inputs.file(kokoroFixture)
+    systemProperty("enzign.fixture.kokoro", kokoroFixture.absolutePath)
+    if (providers.gradleProperty("kokoroSmoke").isPresent) {
+        dependsOn(prepareKokoro)
+        systemProperty("enzign.kokoro.smoke", kokoroRoot.resolve("resources/kokoro").absolutePath)
+        testLogging.showStandardStreams = true
+    }
     dependsOn(preparePlayer, issueLanCertificate)
     inputs.dir(lanFixture)
     systemProperty("enzign.fixture.lan", lanFixture.absolutePath)
@@ -176,19 +203,20 @@ tasks.test {
 }
 
 tasks.named<JavaExec>("run") {
-    dependsOn(preparePlayer)
+    dependsOn(preparePlayer, prepareKokoro)
+    systemProperty("enzign.kokoro", kokoroRoot.resolve("resources/kokoro").absolutePath)
     systemProperty("enzign.player", playerDir.get().file(playerFile).asFile.absolutePath)
 }
 
 val stageApp = tasks.register<Sync>("stageApp") {
-    dependsOn(prepareSources)
-    from(tasks.jar, playerDir)
+    dependsOn(prepareSources, prepareKokoro)
+    from(tasks.jar, playerDir, kokoroRoot.resolve("resources"))
     from(sources) { into("licenses/libmpv/$target/sources") }
     // AndroidX and JetBrains publish distinct artifacts with the same file name.
     val artifacts = configurations.runtimeClasspath.get().incoming.artifacts
     val groups = artifacts.resolvedArtifacts.map { all -> all.associate { it.file to it.id.componentIdentifier.displayName.substringBefore(":") } }
     from(artifacts.artifactFiles) {
-        eachFile { name = groups.get().getValue(file) + "-" + name }
+        eachFile { name = groups.get()[file]?.let { "$it-$name" } ?: name }
     }
     from("../../LICENSE", "../../NOTICE")
     into(layout.buildDirectory.dir("input"))

@@ -80,3 +80,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+On-device narration
+
+Kokoro-82M v1.0 and English voice embeddings (Apache-2.0), by the Kokoro
+contributors and the ONNX community. Includes Enzign Archive's duration-output
+patch. Kokoro's training sources include Koniwa tnc (CC BY 3.0) and the SIWIS
+French Speech Synthesis Database (CC BY 4.0).
+https://huggingface.co/hexgrad/Kokoro-82M
+https://github.com/koniwa/koniwa
+https://datashare.ed.ac.uk/handle/10283/2353
+
+ONNX Runtime (MIT), copyright Microsoft Corporation and contributors.
+CMU Pronouncing Dictionary, copyright 1993–2015 Carnegie Mellon University.
+See kokoro/licenses in the installed app for the full notices, credits and
+license terms, including the third-party notices for ONNX Runtime.

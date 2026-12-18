@@ -25,12 +25,14 @@ internal class DesktopNarrator : Narrator {
 
     override suspend fun voices(): List<String> = runInterruptible(Dispatchers.IO) {
         val builder = if (windows) powershell("${'$'}speaker.GetInstalledVoices() | ForEach-Object { ${'$'}_.VoiceInfo.Name }")
-        else ProcessBuilder("espeak-ng", "--voices")
+        else ProcessBuilder("flite", "-lv")
         val process = builder.redirectError(ProcessBuilder.Redirect.DISCARD).start()
         try {
             val lines = process.inputStream.bufferedReader().readLines()
             if (windows) lines.filter(String::isNotBlank)
-            else lines.drop(1).mapNotNull { it.trim().split(Regex("\\s+")).getOrNull(1) }.distinct()
+            else lines.firstOrNull { it.startsWith("Voices available:") }
+                ?.substringAfter(':')?.trim()?.split(Regex("\\s+")).orEmpty()
+                .filter { it.matches(Regex("[a-z0-9_-]+")) }
         } finally {
             process.destroyForcibly()
         }
@@ -57,7 +59,7 @@ internal class DesktopNarrator : Narrator {
                         }
                         [Console]::WriteLine(${'$'}speechEvent.SourceEventArgs.CharacterPosition)
                     }
-                """.trimIndent()) else ProcessBuilder("espeak-ng", "-v", voice, "-s", (175 * speed).roundToInt().toString(), "--stdin")
+                """.trimIndent()) else ProcessBuilder("flite", "-voice", voice, "--setf", "duration_stretch=${1 / speed}", "-f", "/dev/stdin", "-o", "play")
                 val process = builder.redirectError(ProcessBuilder.Redirect.DISCARD).start()
                 try {
                     process.outputStream.bufferedWriter().use { it.write(if (windows) "$voice\n$text" else text) }

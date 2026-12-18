@@ -3,6 +3,8 @@
 # its Swift packages to apps/ios/EnzignKit/Package.resolved. macOS only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 tools/prepare-kokoro.py assets
+tools/build-kokoro-ios.sh
 version=2.49.1
 sha256=85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
 tool=out/tools/xcodegen-$version/xcodegen/bin/xcodegen

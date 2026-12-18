@@ -29,7 +29,7 @@ jobs:
         uses: ./.github/actions/passed-inputs
         with:
           job: ios-core
-          paths: apps/ios api tools/ios-gen.sh tools/swift.sh .github/workflows/ios.yml
+          paths: apps/ios api tests/fixtures/kokoro-pronunciation.tsv tools/ios-gen.sh tools/swift.sh .github/workflows/ios.yml
       - name: Check the generated API client
         if: steps.passed.outputs.passed != 'true'
         run: tools/ios-gen.sh --check
@@ -47,7 +47,7 @@ jobs:
   app:
     if: inputs.macos
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 70
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -60,7 +60,8 @@ jobs:
           job: ios-app
           paths: >-
             apps/ios api transport tests/fixtures mise.toml
-            tools/build-transport.sh tools/ios-project.sh .github/workflows/ios.yml
+            tools/build-transport.sh tools/ios-project.sh .github/workflows/ios.yml LICENSE
+            tools/build-kokoro-ios.sh tools/kokoro-ios-settings.json tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         if: steps.passed.outputs.passed != 'true'
         with:
@@ -78,6 +79,17 @@ jobs:
       - name: Build the tailcat bridge for iOS
         if: steps.passed.outputs.passed != 'true'
         run: tools/build-transport.sh out/ios/Transport.xcframework
+      - name: Cache Kokoro
+        if: steps.passed.outputs.passed != 'true'
+        uses: ./.github/actions/kokoro-cache
+        with:
+          platform: ios
+      - name: Cache the build of ONNX Runtime for iOS
+        if: steps.passed.outputs.passed != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/ios/KokoroRuntime/build
+          key: ios-ort-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('tools/build-kokoro-ios.sh', 'tools/kokoro-ios-settings.json') }}
       - name: Generate the Xcode project
         if: steps.passed.outputs.passed != 'true'
         run: tools/ios-project.sh

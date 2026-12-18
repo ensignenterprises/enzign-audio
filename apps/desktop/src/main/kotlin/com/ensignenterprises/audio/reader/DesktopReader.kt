@@ -6,10 +6,14 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import java.nio.file.Path
+import java.util.prefs.Preferences
 
 internal class DesktopReader(private val frame: Frame, directory: Path, scope: CoroutineScope) : ReaderPlatform {
     override val storage: ReaderStorage = DesktopReaderStore(directory)
-    override val narration = ReaderNarration(scope, ::DesktopNarrator)
+    private val preferences = Preferences.userRoot().node("com/ensignenterprises/audio/reader")
+    override val narration = ReaderNarration(scope, ::desktopNarration, savedVoice = preferences.get("voice", null)) { voice ->
+        if (voice == null) preferences.remove("voice") else preferences.put("voice", voice)
+    }
 
     @Composable
     override fun rememberImport(onImport: (suspend () -> Unit) -> Unit,

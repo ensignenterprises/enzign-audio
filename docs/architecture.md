@@ -764,10 +764,16 @@ can split paragraphs differently on different devices.
 The reader renders blocks lazily and restores the saved word. Initial layout
 reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
 highlight or note. Narration follows the spoken word until the reader
-scrolls away. Android, iOS and Windows use timing events from local system
-voices. Linux calls an installed `espeak-ng` process over standard input
-and estimates word timing. The reader also estimates timing when a voice
-provides no word events.
+scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
+Kokoro-82M q8 model and 28 English voices. Both accents use the same
+CMUdict-based American pronunciation rules. ONNX Runtime CPU generates
+audio in memory, with one chunk prepared ahead. The duration output maps
+phonemes back to the reader's word offsets, and the native playback head
+drives the highlight and progress. Synthesis works offline for local and
+shared books. The voice picker also offers installed offline system voices.
+Kokoro falls back to them when it cannot synthesize or keep up with playback.
+Linux uses installed Flite voices. The reader estimates timing for system
+voices without word events. [ADR 0021](decisions/0021-on-device-ebook-narration.md)
 
 The bookshelf offers **Continue listening** for the most recently opened
 unfinished book. Shared shelves remember the last opened book ID per

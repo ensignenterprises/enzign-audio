@@ -1,0 +1,20 @@
+name: Cache Kokoro build inputs
+description: Restore the checksum-pinned model inputs and patched graph
+inputs:
+  platform:
+    description: Cache scope for the runtime and asset set
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          out/kokoro/downloads/*.bin
+          out/kokoro/downloads/*.txt
+          out/kokoro/downloads/*.dict
+          out/kokoro/downloads/*.json
+          out/kokoro/downloads/*.aar
+          out/kokoro/downloads/*.jar
+          out/kokoro/resources/kokoro/model.onnx
+        key: kokoro-${{ inputs.platform }}-${{ hashFiles('tools/kokoro-pins.txt', 'tools/prepare-kokoro.py', 'tools/kokoro-tools.txt') }}
