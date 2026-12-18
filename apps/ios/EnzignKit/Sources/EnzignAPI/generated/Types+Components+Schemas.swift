@@ -10,6 +10,206 @@ public import Foundation
 extension Components {
     /// Types generated from the `#/components/schemas` section of the OpenAPI document.
     public enum Schemas {
+        /// - Remark: Generated from `#/components/schemas/UploadPolicy`.
+        public struct UploadPolicy: Codable, Hashable, Sendable {
+            /// Whether this device's profile may upload.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadPolicy/allowed`.
+            public var allowed: Swift.Bool
+            /// Largest file the server accepts.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadPolicy/maxFileBytes`.
+            public var maxFileBytes: Swift.Int64
+            /// Largest body appendUpload accepts.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadPolicy/chunkBytes`.
+            public var chunkBytes: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/UploadPolicy/folders`.
+            public var folders: [Components.Schemas.UploadFolder]
+            /// Creates a new `UploadPolicy`.
+            ///
+            /// - Parameters:
+            ///   - allowed: Whether this device's profile may upload.
+            ///   - maxFileBytes: Largest file the server accepts.
+            ///   - chunkBytes: Largest body appendUpload accepts.
+            ///   - folders:
+            public init(
+                allowed: Swift.Bool,
+                maxFileBytes: Swift.Int64,
+                chunkBytes: Swift.Int,
+                folders: [Components.Schemas.UploadFolder]
+            ) {
+                self.allowed = allowed
+                self.maxFileBytes = maxFileBytes
+                self.chunkBytes = chunkBytes
+                self.folders = folders
+            }
+            public enum CodingKeys: String, CodingKey {
+                case allowed
+                case maxFileBytes
+                case chunkBytes
+                case folders
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UploadFolder`.
+        public struct UploadFolder: Codable, Hashable, Sendable {
+            /// The library folder's ID, as in LibraryRoot.id.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadFolder/rootId`.
+            public var rootId: Swift.String
+            /// The folder's own name, without the rest of its path.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadFolder/name`.
+            public var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/UploadFolder/kind`.
+            public var kind: Components.Schemas.LibraryKind
+            /// Lowercase file extensions this folder takes, such as ".mp3".
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadFolder/extensions`.
+            public var extensions: [Swift.String]
+            /// Creates a new `UploadFolder`.
+            ///
+            /// - Parameters:
+            ///   - rootId: The library folder's ID, as in LibraryRoot.id.
+            ///   - name: The folder's own name, without the rest of its path.
+            ///   - kind:
+            ///   - extensions: Lowercase file extensions this folder takes, such as ".mp3".
+            public init(
+                rootId: Swift.String,
+                name: Swift.String,
+                kind: Components.Schemas.LibraryKind,
+                extensions: [Swift.String]
+            ) {
+                self.rootId = rootId
+                self.name = name
+                self.kind = kind
+                self.extensions = extensions
+            }
+            public enum CodingKeys: String, CodingKey {
+                case rootId
+                case name
+                case kind
+                case extensions
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UploadRequest`.
+        public struct UploadRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/UploadRequest/rootId`.
+            public var rootId: Swift.String
+            /// The file's name, without folders. It must not start with a dot or contain slashes or control characters.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadRequest/fileName`.
+            public var fileName: Swift.String
+            /// Optional folder inside the library folder, such as "Uploads/Artist". Up to 8 names separated by "/", each following the fileName rules. Missing folders are created.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadRequest/folder`.
+            public var folder: Swift.String?
+            /// The file's exact size in bytes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UploadRequest/size`.
+            public var size: Swift.Int64
+            /// Creates a new `UploadRequest`.
+            ///
+            /// - Parameters:
+            ///   - rootId:
+            ///   - fileName: The file's name, without folders. It must not start with a dot or contain slashes or control characters.
+            ///   - folder: Optional folder inside the library folder, such as "Uploads/Artist". Up to 8 names separated by "/", each following the fileName rules. Missing folders are created.
+            ///   - size: The file's exact size in bytes.
+            public init(
+                rootId: Swift.String,
+                fileName: Swift.String,
+                folder: Swift.String? = nil,
+                size: Swift.Int64
+            ) {
+                self.rootId = rootId
+                self.fileName = fileName
+                self.folder = folder
+                self.size = size
+            }
+            public enum CodingKeys: String, CodingKey {
+                case rootId
+                case fileName
+                case folder
+                case size
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/Upload`.
+        public struct Upload: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/Upload/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Upload/rootId`.
+            public var rootId: Swift.String
+            /// Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Upload/path`.
+            public var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Upload/size`.
+            public var size: Swift.Int64
+            /// Bytes the server holds. Send the next chunk from here.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Upload/offset`.
+            public var offset: Swift.Int64
+            /// True once completeUpload has put the file in the library folder.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Upload/completed`.
+            public var completed: Swift.Bool
+            /// When an untouched upload is discarded.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Upload/expiresAt`.
+            public var expiresAt: Foundation.Date
+            /// Set on completion. True when a scan of the new file started; false if a scan could not be scheduled.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Upload/indexed`.
+            public var indexed: Swift.Bool?
+            /// Set on completion when a scan started. Admins can follow it with getLibraryScan.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Upload/scanId`.
+            public var scanId: Swift.String?
+            /// Creates a new `Upload`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - rootId:
+            ///   - path: Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under.
+            ///   - size:
+            ///   - offset: Bytes the server holds. Send the next chunk from here.
+            ///   - completed: True once completeUpload has put the file in the library folder.
+            ///   - expiresAt: When an untouched upload is discarded.
+            ///   - indexed: Set on completion. True when a scan of the new file started; false if a scan could not be scheduled.
+            ///   - scanId: Set on completion when a scan started. Admins can follow it with getLibraryScan.
+            public init(
+                id: Swift.String,
+                rootId: Swift.String,
+                path: Swift.String,
+                size: Swift.Int64,
+                offset: Swift.Int64,
+                completed: Swift.Bool,
+                expiresAt: Foundation.Date,
+                indexed: Swift.Bool? = nil,
+                scanId: Swift.String? = nil
+            ) {
+                self.id = id
+                self.rootId = rootId
+                self.path = path
+                self.size = size
+                self.offset = offset
+                self.completed = completed
+                self.expiresAt = expiresAt
+                self.indexed = indexed
+                self.scanId = scanId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case rootId
+                case path
+                case size
+                case offset
+                case completed
+                case expiresAt
+                case indexed
+                case scanId
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Ebook`.
         public struct Ebook: Codable, Hashable, Sendable {
             /// Refresh the shelf after moving or changing a file.

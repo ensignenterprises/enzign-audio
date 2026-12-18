@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
@@ -26,6 +27,7 @@ import com.ensignenterprises.audio.theme.AppearanceSetting
 internal fun MoreScreen(
     navigate: (Destination) -> Unit,
     owner: Boolean,
+    canUpload: Boolean,
     profile: @Composable () -> Unit,
     household: @Composable () -> Unit,
     streaming: List<Destination> = emptyList(),
@@ -39,6 +41,7 @@ internal fun MoreScreen(
             put(Destination.SEARCH, Icons.Default.Search)
             put(Destination.FAVORITES, Icons.Default.FavoriteBorder)
             put(Destination.PLAYLISTS, Icons.AutoMirrored.Filled.List)
+            if (canUpload) put(Destination.UPLOADS, Icons.Default.Add)
             // Only admins can change what the server indexes.
             if (owner) put(Destination.FOLDERS, Icons.Default.Settings)
         }

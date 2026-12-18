@@ -41,6 +41,9 @@ import com.ensignenterprises.audio.reader.ReaderLibrary
 import com.ensignenterprises.audio.reader.ReaderNavigation
 import com.ensignenterprises.audio.reader.ReadingMiniPlayer
 import com.ensignenterprises.audio.streaming.StreamingPages
+import com.ensignenterprises.audio.uploads.AudioPicker
+import com.ensignenterprises.audio.uploads.UploadScreen
+import com.ensignenterprises.audio.uploads.rememberUploads
 
 @Composable
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
@@ -52,6 +55,7 @@ internal fun LibraryScreen(
     retryPlayback: () -> Unit = {},
     streaming: StreamingPages = StreamingPages(),
     wideNavigation: Boolean = false,
+    audioPicker: AudioPicker,
 ) {
     val listening = rememberListening(connection)
     val player = playback.engine
@@ -63,8 +67,13 @@ internal fun LibraryScreen(
     val detail = nav.selected
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
     val folders = rememberLibraryFolders(connection)
-    val albums = rememberShelf(connection, false, folders.changes)
-    val books = rememberShelf(connection, true, folders.changes)
+    val uploads = rememberUploads(connection)
+    LaunchedEffect(uploads, page) {
+        if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
+    }
+    val reload = folders.changes + uploads.changes
+    val albums = rememberShelf(connection, false, reload)
+    val books = rememberShelf(connection, true, reload)
     val setup = rememberFolderSetup(connection, folders)
     // A failed admin check hides folder settings; try again when More opens.
     LaunchedEffect(folders, page) { if (page == Destination.MORE) folders.refreshIfUnavailable() }
@@ -108,7 +117,22 @@ internal fun LibraryScreen(
                 LibraryDetail(detail, connection, player, listening, books, nav::open)
             } else {
                 holder.SaveableStateProvider(page.name) {
-                    LibraryPage(nav, albums, books, connection, listening, folders, player, streaming, profileMenu)
+                    if (page == Destination.UPLOADS) {
+                        UploadScreen(uploads, audioPicker)
+                    } else {
+                        LibraryPage(
+                            nav,
+                            albums,
+                            books,
+                            connection,
+                            listening,
+                            folders,
+                            player,
+                            streaming,
+                            profileMenu,
+                            uploads.allowed,
+                        )
+                    }
                 }
             }
         }
@@ -147,6 +171,7 @@ private fun LibraryPage(
     player: PlaybackEngine?,
     streaming: StreamingPages,
     profileMenu: ProfileMenu,
+    canUpload: Boolean,
 ) {
     when (nav.page) {
         Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
@@ -166,6 +191,7 @@ private fun LibraryPage(
             MoreScreen(
                 nav::navigate,
                 folders.isOwner,
+                canUpload,
                 profile = { profileMenu.Picker() },
                 household = { profileMenu.HouseholdLink() },
                 streaming =
@@ -180,7 +206,7 @@ private fun LibraryPage(
             FolderAudioBrowser(connection, player, nav.page)
         Destination.ARTISTS -> Artists(connection) { nav.open("artist/${it.id}", it.name) }
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
-        Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC -> Unit
+        Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC, Destination.UPLOADS -> Unit
     }
 }
 

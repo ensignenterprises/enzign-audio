@@ -81,6 +81,17 @@ and the reasons in [decisions/](decisions/).
   - `internal/library` scans configured music and spoken audio folders at
     startup and serves library browse, search and scan status under
     `/api/v1/library`.
+  - `internal/uploads` accepts music and audiobook uploads in resumable chunks
+    from Android and desktop under `/api/v1/uploads`. Admins may upload by
+    default. Enable member uploads with `-member-uploads` or
+    `ENZIGN_AUDIO_MEMBER_UPLOADS=true`. Each file is limited to 8 GiB, with
+    32 GiB reserved across unfinished uploads. The initiating profile can
+    continue a transfer from the server's offset after an interruption.
+    Android and desktop retry automatically while the upload queue is open.
+    Sessions live in server memory and expire after 24 hours of inactivity.
+    The server stages audio in a hidden directory inside the selected root,
+    validates it with FFprobe, assigns an unused filename and schedules a
+    library scan. Ebook uploads use the shared reader shelf.
   - `internal/media` serves original and transcoded audio under `/api/v1/media`.
   - `internal/profiles` stores household profiles with opaque IDs, display names
     unique under Unicode case folding, timestamps, and `admin` or `member`
@@ -1125,8 +1136,10 @@ Tailcat uses Tailscale's public relays by default. It refuses to start if
 `TS_DEBUG_ADDR` would log secret addresses, `TS_DEBUG_USE_DERP_ADDR` would
 override the relay, or `TS_DEBUG_USE_DERP_HTTP` would disable relay TLS.
 The in-process relay tests run entirely on loopback. HTTP
-request bodies are capped at 64 KiB except for ebook reading state (1 MiB)
-and book uploads (32 MiB). Each listener allows 30 seconds to read a request.
+request bodies are capped at 64 KiB except for ebook reading state (1 MiB),
+ebook uploads (32 MiB), and audio upload chunks (8 MiB). Each listener
+allows 30 seconds to read a request. Audio chunks get a rolling 20-second
+read deadline on listeners that support it.
 
 ### Self-hosted relay
 
@@ -1204,7 +1217,7 @@ service, `server`. It runs as `APP_UID:APP_GID` with a read-only root
 filesystem, a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`
 and `restart: always`, so the server starts with Docker even if the host
 stopped its containers while shutting down. It mounts `ENZIGN_DATA` at `/data` and
-`LIBRARY_SHARE` read-only at `/library`, and refuses to start if either
+`LIBRARY_SHARE` writable at `/library`, and refuses to start if either
 folder is missing. The container listens on `APP_PORT` (default 4533),
 published only on `LAN_IP`, and advertises `LAN_IP`. Pairing codes
 therefore point apps at `https://LAN_IP:APP_PORT`. `LIBRARY_ROOTS` becomes
@@ -1318,7 +1331,12 @@ ends with a status report: recent boots, the container's state, restart
 policy and last start error, Docker's start messages, the port's users,
 paired devices, remote access and scan lines from the log, and other Compose
 projects, which it never changes. `sudo bash nas-update.sh --status` prints
-only the report. Running it again is safe.
+only the report. Its Uploads section checks the mount and tests write access
+to each configured music and spoken root as the container user. For an
+existing read-only install, update Enzign Archive’s Compose file and grant
+`APP_UID:APP_GID` write access to roots that should accept uploads.
+`MEMBER_UPLOADS=true` in Compose’s `.env` enables member audio uploads.
+Running the updater again is safe.
 
 To update by hand, load a new image under the same tag and run
 `docker compose up -d`. The server snapshots the database before
