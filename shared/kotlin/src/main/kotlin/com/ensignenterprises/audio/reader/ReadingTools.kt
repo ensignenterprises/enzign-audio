@@ -25,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.models.EbookMark
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal class ReadingTools(
     val document: ReaderDocument,
@@ -62,7 +64,7 @@ internal fun ReadingActions(
     fun read(at: ReaderPosition) {
         if (narration.voice == null) {
             pending = at
-            choice = "Voice"
+            choice = "Automatic"
         } else {
             onStarted(at)
             narration.start(tools.document, at, onPosition, shared)
@@ -74,7 +76,28 @@ internal fun ReadingActions(
         tools.picked = null
     }
     LaunchedEffect(choice) {
-        if (choice == "Voice") voices = runCatching { narration.voices() }.getOrDefault(emptyList())
+        if (choice == "Voice" || choice == "Automatic") {
+            val available = runCatching { narration.voices() }.getOrDefault(emptyList())
+            currentCoroutineContext().ensureActive()
+            voices = available
+            if (choice == "Automatic") {
+                val name = preferredNarrator(available, narration.voice)
+                if (name == null) {
+                    choice = "Voice"
+                } else {
+                    narration.voice = name
+                    choice = null
+                    pending?.let { read(it) }
+                    pending = null
+                }
+            }
+        }
+    }
+    if (choice == "Automatic") {
+        TextButton(onClick = {
+            pending = null
+            choice = null
+        }) { Text("Preparing narration… Cancel", color = ReaderColors.Accent) }
     }
     FlowRow {
         TextButton(onClick = {
@@ -236,14 +259,20 @@ private fun VoicePicker(
     close: () -> Unit,
     select: (String) -> Unit,
 ) {
+    var expanded by remember { mutableStateOf(false) }
     ReaderChoices("Offline voices", close) {
         when {
             options == null -> Text("Finding voices…")
             options.isEmpty() -> Text("Install an offline system voice first. On Linux install espeak-ng.")
             else ->
                 LazyColumn {
-                    items(options) { name ->
+                    val top = recommendedVoices.filter { it in options }
+                    val visible = if (top.isEmpty() || expanded) options else top
+                    items(visible) { name ->
                         ListItem(modifier = Modifier.clickable { select(name) }) { Text(name) }
+                    }
+                    if (visible.size < options.size) {
+                        item { TextButton(onClick = { expanded = true }) { Text("All voices") } }
                     }
                 }
         }

@@ -3,6 +3,11 @@ import EnzignCore
 import Foundation
 import UniformTypeIdentifiers
 
+struct MediaHTTPError: CustomNSError {
+    static let errorDomain = "com.ensignenterprises.audio.media-http"
+    let errorCode: Int
+}
+
 /**
  * Feeds AVPlayer from the paired server through the connection's routes, so
  * media gets the same pinned TLS, bearer credential and home-or-away choice
@@ -15,6 +20,12 @@ import UniformTypeIdentifiers
  */
 final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate, @unchecked Sendable {
     static let scheme = "enzign-media"
+    private static let transcodedDirectory: URL = {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("transcoded", isDirectory: true)
+        // Clear leftovers from a previous run. Connections in this run get separate subdirectories.
+        try? FileManager.default.removeItem(at: directory)
+        return directory
+    }()
 
     /** All state below is touched only on this queue. */
     let queue = DispatchQueue(label: "com.ensignenterprises.audio.media")
@@ -24,6 +35,9 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     private var loads: [ObjectIdentifier: Load] = [:]
     private var transcodes: [String: TranscodeFile] = [:]
     private let directory: URL
+    private var closed = false
+    private let activityLock = NSLock()
+    private var transcodeActivity: [String: ContinuousClock.Instant] = [:]
 
     private final class Load {
         let request: AVAssetResourceLoadingRequest
@@ -50,7 +64,6 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         let handle: FileHandle
         var contentType = "public.mpeg-4-audio"
         var complete = false
-        var failed: Error?
         var waiting: [AVAssetResourceLoadingRequest] = []
 
         init(url: URL) throws {
@@ -63,9 +76,8 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     init(routes: ServerRoutes) {
         self.routes = routes
         trust = PinnedTrust(server: routes.home)
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("transcoded", isDirectory: true)
+        directory = Self.transcodedDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         super.init()
-        try? FileManager.default.removeItem(at: directory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let delegateQueue = OperationQueue()
         delegateQueue.underlyingQueue = queue
@@ -82,11 +94,21 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
 
     func close() {
         queue.async {
+            self.closed = true
             self.loads.values.forEach { $0.task?.cancel() }
             self.loads.removeAll()
             self.sessions.values.forEach { $0.invalidateAndCancel() }
+            self.sessions.removeAll()
+            self.transcodes.values.filter { !$0.complete }.forEach { try? $0.handle.close() }
             self.transcodes.removeAll()
+            self.activityLock.withLock { self.transcodeActivity.removeAll() }
             try? FileManager.default.removeItem(at: self.directory)
+        }
+    }
+
+    func isReceivingTranscode(_ path: String) -> Bool {
+        activityLock.withLock {
+            transcodeActivity[path].map { $0.duration(to: ContinuousClock().now) < .seconds(25) } ?? false
         }
     }
 
@@ -105,17 +127,21 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     }
 
     func resourceLoader(_: AVAssetResourceLoader, didCancel loadingRequest: AVAssetResourceLoadingRequest) {
-        // A transcode keeps downloading for the requests that follow; only plain range loads stop.
-        for (key, load) in loads where load.request === loadingRequest && load.transcode == nil {
-            load.task?.cancel()
-            loads[key] = nil
-        }
         for file in transcodes.values {
             file.waiting.removeAll { $0 === loadingRequest }
+        }
+        for (key, load) in loads {
+            if let file = load.transcode {
+                guard file.waiting.allSatisfy({ $0.isCancelled || $0.isFinished }) else { continue }
+                finishTranscode(load, error: URLError(.cancelled))
+            } else if load.request !== loadingRequest { continue }
+            loads[key] = nil
+            load.task?.cancel()
         }
     }
 
     private func start(_ request: AVAssetResourceLoadingRequest, path: String, retried: Bool) {
+        guard !closed, !request.isCancelled, !request.isFinished else { return }
         if let file = transcodes[path] {
             if file.complete { serve(request, from: file) } else { file.waiting.append(request) }
             return
@@ -127,7 +153,11 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     }
 
     private func begin(_ request: AVAssetResourceLoadingRequest, path: String, route: Route, retried: Bool) {
-        guard !request.isCancelled, !request.isFinished else { return }
+        guard !closed, !request.isCancelled, !request.isFinished else { return }
+        if let file = transcodes[path] {
+            if file.complete { serve(request, from: file) } else { file.waiting.append(request) }
+            return
+        }
         var urlRequest: URLRequest
         do {
             urlRequest = try routes.mediaRequest(path: path, route: route)
@@ -184,14 +214,15 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         routes.mediaFinished(route: load.route, status: http.statusCode)
         guard http.statusCode == 200 || http.statusCode == 206 else {
             loads[ObjectIdentifier(dataTask)] = nil
-            load.request.finishLoading(with: URLError(.badServerResponse))
+            load.request.finishLoading(with: MediaHTTPError(errorCode: http.statusCode))
             return completionHandler(.cancel)
         }
         let type = Self.uniformType(http.mimeType)
         let total = Self.totalLength(http)
         if http.statusCode == 200, total == nil {
-            beginTranscode(load, type: type)
-            return completionHandler(.allow)
+            if beginTranscode(load, type: type) { return completionHandler(.allow) }
+            loads[ObjectIdentifier(dataTask)] = nil
+            return completionHandler(.cancel)
         }
         if let info = load.request.contentInformationRequest {
             info.contentType = type
@@ -208,7 +239,14 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         guard let load = loads[ObjectIdentifier(dataTask)] else { return }
         load.delivered = true
         if let file = load.transcode {
-            file.handle.write(data)
+            do {
+                try file.handle.write(contentsOf: data)
+                activityLock.withLock { transcodeActivity[load.path] = ContinuousClock().now }
+            } catch {
+                loads[ObjectIdentifier(dataTask)] = nil
+                finishTranscode(load, error: error)
+                dataTask.cancel()
+            }
             return
         }
         var chunk = data
@@ -232,15 +270,9 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
 
     func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let load = loads.removeValue(forKey: ObjectIdentifier(task)) else { return }
-        if let file = load.transcode {
-            try? file.handle.close()
-            file.complete = error == nil
-            file.failed = error
-            if error != nil { transcodes[load.path] = nil }
-            for request in [load.request] + file.waiting where !request.isCancelled && !request.isFinished {
-                if let error { request.finishLoading(with: error) } else { serve(request, from: file) }
-            }
-            file.waiting = []
+        if load.transcode != nil {
+            if error != nil { routes.mediaFinished(route: load.route, status: nil) }
+            finishTranscode(load, error: error)
             return
         }
         guard let error else { return load.request.finishLoading() }
@@ -258,16 +290,36 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
 
     // MARK: Transcoded files
 
-    private func beginTranscode(_ load: Load, type: String) {
-        let name = String(load.path.hashValue, radix: 16) + ".mp4"
+    private func beginTranscode(_ load: Load, type: String) -> Bool {
+        if let file = transcodes[load.path] {
+            if file.complete { serve(load.request, from: file) } else { file.waiting.append(load.request) }
+            return false
+        }
+        let name = UUID().uuidString + ".mp4"
         guard let file = try? TranscodeFile(url: directory.appendingPathComponent(name)) else {
             load.request.finishLoading(with: URLError(.cannotCreateFile))
-            load.task?.cancel()
-            return
+            return false
         }
         file.contentType = type
+        file.waiting = [load.request]
         load.transcode = file
         transcodes[load.path] = file
+        return true
+    }
+
+    private func finishTranscode(_ load: Load, error: Error?) {
+        guard let file = load.transcode else { return }
+        try? file.handle.close()
+        activityLock.withLock { transcodeActivity[load.path] = nil }
+        file.complete = error == nil
+        if error != nil {
+            transcodes[load.path] = nil
+            try? FileManager.default.removeItem(at: file.url)
+        }
+        for request in file.waiting where !request.isCancelled && !request.isFinished {
+            if let error { request.finishLoading(with: error) } else { serve(request, from: file) }
+        }
+        file.waiting.removeAll()
     }
 
     private func serve(_ request: AVAssetResourceLoadingRequest, from file: TranscodeFile) {

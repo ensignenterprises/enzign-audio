@@ -119,7 +119,7 @@ private fun StoryFolderParts(
     }
 }
 
-private suspend fun loadStoryProgress(
+internal suspend fun loadStoryProgress(
     api: ProgressApi,
     ids: List<String>,
 ): Map<String, Progress>? {

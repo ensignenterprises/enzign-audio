@@ -5,4 +5,6 @@ internal data class MpvProgress(
     val ready: Boolean = false,
     val ended: Boolean = false,
     val seeks: Long = 0,
+    val aheadMs: Long = 0,
+    val buffering: Boolean = false,
 )

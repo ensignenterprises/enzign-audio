@@ -58,10 +58,21 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
         seek(start, play: true)
     }
 
+    private var yielded = false
+    var controlsSession: ReaderSession? { yielded ? nil : session }
+
+    func yieldControls() {
+        pause()
+        yielded = true
+        setSleep(.off)
+        updateControls()
+    }
+
     func play() {
         guard let at = session?.position, !isPlaying else { return }
         if voices.isEmpty { refreshVoices() }
         guard !voiceID.isEmpty else { return }
+        yielded = false
         willPlay()
         activateAudio()
         isPlaying = true

@@ -58,10 +58,10 @@ internal fun PlaybackEngine.playTracks(
     loadQueue(QueueStart(tracks.map { it.musicEntry(server) }, index, shuffle = shuffle, speed = 1f))
 }
 
-private fun LibraryTrack.musicEntry(server: PairedOrigin): QueueEntry =
+internal fun LibraryTrack.musicEntry(server: PairedOrigin): QueueEntry =
     QueueEntry(
         this,
-        PlaybackItem(id, title, artist, collection, albumId, artistId = artistId),
+        PlaybackItem(id, title, artist, collection, albumId, artistId = artistId, durationMs = durationMs),
         server.mediaUrl(mediaUrl),
     )
 
@@ -114,7 +114,7 @@ internal fun LibraryTrack.bookEntry(
     artist: String?,
 ): QueueEntry {
     val cues = chapters.sortedBy { it.startMs }.distinctBy { it.startMs }.map { PlaybackChapter(it.startMs, it.title) }
-    val item = PlaybackItem(id, title, artist, collection, bookId = book, chapters = cues)
+    val item = PlaybackItem(id, title, artist, collection, bookId = book, chapters = cues, durationMs = durationMs)
     return QueueEntry(this, item, server.mediaUrl(mediaUrl))
 }
 

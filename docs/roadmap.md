@@ -18,8 +18,9 @@ usable.
 - [x] Library folders chosen from the apps: owner-only folder browser, app-added roots alongside start-up roots
 - [x] Media: Range/ETag streaming endpoint; transcode only when needed
 - [x] Bounded server AAC cache and Android next-track preparation for ALAC and WMA
-- [ ] iOS next-track preparation where a codec needs conversion
-- [ ] Desktop next-track preparation and codec fallback when its bundled decoder needs conversion
+- [x] iOS next-track preparation where a codec needs conversion
+- [x] Desktop next-track preparation
+- [ ] Desktop codec fallback when its bundled decoder needs conversion
 - [x] Synthetic media fixtures generator in `tests/fixtures`
 - [x] Privacy test: library operations make no outbound connections
 
@@ -128,13 +129,17 @@ Before the switch:
 - [x] Display measured audio levels in the expanded music player on Android, desktop and iOS
 - [x] iOS: repeat, queue editing, sleep timer and saved queue handoff
 - [x] Desktop: repeat, queue editing, sleep timer and saved queue handoff
-- [ ] Save queues longer than 500 items
+- [x] Road-trip playback on all apps: buffer ahead, recover after short interruptions, resume music and spoken queues separately, keep shuffle order and rewind after long spoken breaks
+- [x] Driving controls, remaining queue time, one-tap spoken bookmarks and continuous series playback
+- [x] Continue listening from the bookshelf, switch between reading and music, and keep the iPhone tab bar accessible during narration
+- [ ] In-car device proof: locked narration, word highlighting, calls, navigation instructions, short signal loss and reconnecting after a stop
+- [ ] Save queues longer than 500 items for server handoff
 - [x] Embedded and sidecar cover art on the server and Android
 - [ ] Display local cover art on iOS
 - [x] Display local cover art on desktop
 - [x] Server music loudness analysis and Android attenuation
 - [ ] Album gain and sample-accurate changes for gapless Android playback
-- [ ] Loudness levelling on iOS
+- [x] Track loudness levelling on iOS
 - [x] Track loudness levelling on desktop
 - [x] Android music browser: track list, filters, sorting, folder navigation and shuffle by library, album, playlist or folder
 - [x] Android system theme and optional warm palette

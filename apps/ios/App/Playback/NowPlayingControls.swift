@@ -38,7 +38,7 @@ final class NowPlayingControls {
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             let position = Int64(event.positionTime * 1000)
             Task { @MainActor [weak self, weak playback] in
-                if self?.narrator?.session == nil { playback?.seek(to: position) }
+                if self?.narrator?.controlsSession == nil { playback?.seek(to: position) }
             }
             return .success
         }
@@ -51,7 +51,7 @@ final class NowPlayingControls {
         command.addTarget { [weak self, weak playback] _ in
             Task { @MainActor [weak self, weak playback] in
                 guard let self, let playback else { return }
-                let reader = narrator.flatMap { $0.session != nil ? $0 : nil }
+                let reader = narrator.flatMap { $0.controlsSession != nil ? $0 : nil }
                 perform(reader, playback)
             }
             return .success
@@ -59,7 +59,7 @@ final class NowPlayingControls {
     }
 
     func update(_ playback: PlaybackModel) {
-        if let narrator, let document = narrator.session?.document, let at = narrator.position {
+        if let narrator, let document = narrator.controlsSession?.document, let at = narrator.position {
             let center = MPRemoteCommandCenter.shared()
             center.skipForwardCommand.isEnabled = false
             center.skipBackwardCommand.isEnabled = false
@@ -94,7 +94,7 @@ final class NowPlayingControls {
             MPMediaItemPropertyTitle: item.title,
             MPMediaItemPropertyPlaybackDuration: Double(playback.durationMs) / 1000,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(playback.positionMs) / 1000,
-            MPNowPlayingInfoPropertyPlaybackRate: playback.isPlaying ? Double(playback.rate) : 0,
+            MPNowPlayingInfoPropertyPlaybackRate: playback.isPlaying && !playback.buffering ? Double(playback.rate) : 0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(playback.rate),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
@@ -123,9 +123,20 @@ final class NowPlayingControls {
 @MainActor
 final class AudioSessionEvents {
     /** Whether playback was going when an interruption began, so only that playback resumes. */
+    private var interrupted = false
     private var resumeAfterInterruption = false
     private var resumeReader = false
     weak var narrator: ReaderNarrator?
+
+    func canStartPlayback() -> Bool {
+        guard interrupted else { return true }
+        // A suspended app can receive a delayed begin event without a matching end.
+        do { try AVAudioSession.sharedInstance().setActive(true) }
+        catch { return false }
+        interrupted = false
+        cancelResume()
+        return true
+    }
 
     func cancelResume() {
         resumeAfterInterruption = false
@@ -139,20 +150,26 @@ final class AudioSessionEvents {
             [weak self, weak playback] note in
             let info = note.userInfo
             MainActor.assumeIsolated {
-                guard let self, let raw = info?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
-                if AVAudioSession.InterruptionType(rawValue: raw) == .began {
+                guard let self, let raw = info?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+                if type == .began {
+                    guard !self.interrupted else { return }
+                    self.interrupted = true
                     self.resumeAfterInterruption = playback?.isPlaying ?? false
                     self.resumeReader = self.narrator?.isPlaying ?? false
+                    playback?.pauseForInterruption()
                     self.narrator?.pause()
                     return
                 }
+                guard type == .ended, self.interrupted else { return }
+                self.interrupted = false
                 let resumeReader = self.resumeReader
                 let resumePlayback = self.resumeAfterInterruption
                 self.cancelResume()
                 guard let options = info?[AVAudioSessionInterruptionOptionKey] as? UInt,
                       AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume)
                 else { return }
-                if resumeReader, self.narrator?.session != nil { self.narrator?.play() }
+                if resumeReader, self.narrator?.controlsSession != nil { self.narrator?.play() }
                 else if resumePlayback { playback?.resume() }
             }
         }

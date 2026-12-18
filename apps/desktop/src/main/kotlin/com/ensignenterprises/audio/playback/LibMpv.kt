@@ -5,7 +5,7 @@ import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Platform
 import com.sun.jna.Pointer
-import com.sun.jna.ptr.DoubleByReference
+import com.sun.jna.ptr.ByReference
 import java.io.File
 
 internal interface LibMpv : Library {
@@ -15,7 +15,7 @@ internal interface LibMpv : Library {
     fun mpv_stream_cb_add_ro(handle: Pointer, protocol: String, data: Pointer?, open: Open): Int
     fun mpv_command(handle: Pointer, args: Array<String?>): Int
     fun mpv_set_property_string(handle: Pointer, name: String, value: String): Int
-    fun mpv_get_property(handle: Pointer, name: String, format: Int, value: DoubleByReference): Int
+    fun mpv_get_property(handle: Pointer, name: String, format: Int, value: ByReference): Int
     fun mpv_wait_event(handle: Pointer, timeout: Double): Pointer
     fun mpv_terminate_destroy(handle: Pointer)
 

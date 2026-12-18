@@ -12,6 +12,7 @@ internal const val BOOK_ID = "com.ensignenterprises.audio.bookId"
 internal class BookPositions(
     private val preferences: ShelfPreferences,
     private val player: Player,
+    private val canSave: () -> Boolean = { true },
 ) : Player.Listener {
     private var rate = 1f
 
@@ -39,8 +40,16 @@ internal class BookPositions(
         reason: Int,
     ) {
         if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) return
-        val book = oldPosition.mediaItem?.mediaMetadata?.extras?.getString(BOOK_ID)
-        val nextBook = newPosition.mediaItem?.mediaMetadata?.extras?.getString(BOOK_ID)
+        val book =
+            oldPosition.mediaItem
+                ?.mediaMetadata
+                ?.extras
+                ?.getString(BOOK_ID)
+        val nextBook =
+            newPosition.mediaItem
+                ?.mediaMetadata
+                ?.extras
+                ?.getString(BOOK_ID)
         if (book != null && book != nextBook) {
             preferences.savePosition(
                 BookPosition(
@@ -67,7 +76,7 @@ internal class BookPositions(
     }
 
     fun save(player: Player) {
-        val item = player.currentMediaItem ?: return
+        val item = player.currentMediaItem?.takeIf { canSave() } ?: return
         val book = item.mediaMetadata.extras?.getString(BOOK_ID) ?: return
         preferences.savePosition(
             BookPosition(

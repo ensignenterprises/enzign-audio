@@ -30,6 +30,7 @@ internal fun SpokenShelves(
     page: ShelfPage,
     open: (ShelfEntry) -> Unit,
     browseFolders: () -> Unit,
+    seriesButton: @Composable (List<ShelfEntry>) -> Unit = {},
     read: () -> Unit,
 ) {
     var mode by rememberSaveable { mutableStateOf<StoryGroup?>(null) }
@@ -59,26 +60,15 @@ internal fun SpokenShelves(
         LazyColumn {
             item { tabs() }
             if (name == null) {
-                items(groups.keys.toList(), key = { it }) { credit ->
-                    LibraryRow(
-                        credit,
-                        null,
-                        groups
-                            .getValue(credit)
-                            .storyCards()
-                            .size
-                            .toString(),
-                        { selected = credit },
-                    )
-                }
-                if (groups.isEmpty() && page.complete) {
-                    item { Text("No matching tags in this library.", Modifier.padding(20.dp)) }
-                }
+                groupRows(groups, page) { selected = it }
             } else {
                 item {
                     TextButton(onClick = { selected = null }) { Text("All " + group.label.lowercase()) }
                     Text(name, Modifier.padding(20.dp), style = MaterialTheme.typography.headlineSmall)
                     DetailSearch(query, { query = it }, "Search stories")
+                }
+                if (group == StoryGroup.SERIES && page.complete && !groups[name].isNullOrEmpty()) {
+                    item { seriesButton(groups.getValue(name)) }
                 }
                 if (groups[name].isNullOrEmpty() && page.complete) {
                     item { Text("No books in this group.", Modifier.padding(20.dp)) }
@@ -192,4 +182,18 @@ private fun GroupStoryRow(
     val voice = entry.narrator?.let { "Read by $it" }
     val byline = listOfNotNull(entry.seriesLabel(), entry.artist, voice)
     LibraryRow(entry.title, byline.joinToString(" · "), "›", { open(entry) })
+}
+
+private fun LazyListScope.groupRows(
+    groups: Map<String, List<ShelfEntry>>,
+    page: ShelfPage,
+    choose: (String) -> Unit,
+) {
+    items(groups.keys.toList(), key = { it }) { credit ->
+        val count = groups.getValue(credit).storyCards().size
+        LibraryRow(credit, null, count.toString(), { choose(credit) })
+    }
+    if (groups.isEmpty() && page.complete) {
+        item { Text("No matching tags in this library.", Modifier.padding(20.dp)) }
+    }
 }

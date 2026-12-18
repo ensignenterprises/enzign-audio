@@ -36,3 +36,12 @@ public struct StoryGroup: Identifiable, Sendable {
     public let label: String
     public let entries: [ShelfEntry]
 }
+
+/** Resume the most recent unfinished volume and run forward. A completed series replays from the start. */
+public func seriesPlaybackOrder(_ ids: [String], positions: [String: BookPosition]) -> [String] {
+    var seen = Set<String>()
+    let unique = ids.filter { seen.insert($0).inserted }
+    let unfinished = unique.filter { positions[$0]?.finished != true }
+    guard let start = nextStoryIndex(unfinished.map { positions[$0] }) else { return unique }
+    return Array(unfinished.dropFirst(start))
+}

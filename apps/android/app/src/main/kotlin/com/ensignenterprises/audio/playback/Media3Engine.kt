@@ -1,11 +1,13 @@
 package com.ensignenterprises.audio.playback
 
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.media3.session.MediaController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -39,21 +41,19 @@ internal class Media3Engine(
             timeline = timeline,
             itemIndex = player.currentMediaItemIndex,
             positionMs = player.currentPosition.coerceAtLeast(0),
-            durationMs = player.duration.coerceAtLeast(0),
+            durationMs = player.duration.takeIf { it > 0 } ?: player.currentMediaItem?.catalogDurationMs ?: 0,
             seekable = player.isCurrentMediaItemSeekable,
             showPlay = Util.shouldShowPlayButton(player),
-            failed = player.playerError != null,
+            failed = player.playerError != null && !player.playWhenReady,
             commands = commands.filterValues(player::isCommandAvailable).keys,
             shuffle = player.shuffleModeEnabled,
-            repeat =
-                when (player.repeatMode) {
-                    Player.REPEAT_MODE_ONE -> RepeatMode.ONE
-                    Player.REPEAT_MODE_ALL -> RepeatMode.ALL
-                    else -> RepeatMode.OFF
-                },
+            repeat = player.repeatMode.sharedRepeatMode,
             speed = player.playbackParameters.speed,
             hasNext = player.hasNextMediaItem(),
             hasPrevious = player.hasPreviousMediaItem(),
+            buffering =
+                player.playWhenReady &&
+                    (player.playbackState == Player.STATE_BUFFERING || player.playerError != null),
         )
     }
 
@@ -72,12 +72,19 @@ internal class Media3Engine(
 
     override fun seekToPreviousMediaItem() = skip(player.previousMediaItemIndex, player::seekToPreviousMediaItem)
 
-    private fun skip(index: Int, default: () -> Unit) {
+    private fun skip(
+        index: Int,
+        default: () -> Unit,
+    ) {
         if (index == C.INDEX_UNSET || !player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)) {
             default()
             return
         }
-        val book = player.currentMediaItem?.mediaMetadata?.extras?.getString(BOOK_ID)
+        val book =
+            player.currentMediaItem
+                ?.mediaMetadata
+                ?.extras
+                ?.getString(BOOK_ID)
         val resume = player.getMediaItemAt(index).storyResume(fromBook = book)
         if (resume == null) default() else player.seekTo(index + resume.partOffset, resume.positionMs)
     }
@@ -89,12 +96,14 @@ internal class Media3Engine(
     }
 
     override fun setRepeat(repeat: RepeatMode) {
-        player.repeatMode =
-            when (repeat) {
-                RepeatMode.ONE -> Player.REPEAT_MODE_ONE
-                RepeatMode.ALL -> Player.REPEAT_MODE_ALL
-                RepeatMode.OFF -> Player.REPEAT_MODE_OFF
-            }
+        player.repeatMode = repeat.media3Mode
+    }
+
+    override fun switchQueue(kind: QueueKind) {
+        (player as? MediaController)?.sendCustomCommand(
+            switchQueueCommand,
+            Bundle().apply { putString(QUEUE_KIND, kind.storageKey) },
+        )
     }
 
     override fun loadQueue(queue: QueueStart) {

@@ -30,6 +30,7 @@ private enum LibraryTab: Hashable {
 
 /** The paired library: five tabs, with the now-playing bar above them. */
 struct LibraryView: View {
+    @Environment(AppModel.self) private var app
     @Environment(LibrarySession.self) private var session
     @Environment(PlaybackModel.self) private var playback
     @State private var selectedTab: LibraryTab = .library
@@ -42,12 +43,10 @@ struct LibraryView: View {
             if session.setupOpen, session.folders.access.isOwner {
                 LibrarySetupView()
             } else {
-                TabView(selection: $selectedTab) {
-                    tab(.library, "Library", "books.vertical") { HomeView() }
-                    tab(.albums, "Albums", "square.stack") { AlbumsView() }
-                    tab(.songs, "Songs", "music.note") { AudioFolderView(spoken: false, songsOnly: true) }
-                    tab(.stories, "Stories", "book") { StoriesView() }
-                    tab(.more, "More", "ellipsis.circle") { MoreView() }
+                if #available(iOS 26.1, *) {
+                    tabs.tabViewBottomAccessory(isEnabled: app.barSource != nil) { PlaybackBar() }
+                } else {
+                    tabs
                 }
             }
         }
@@ -58,6 +57,16 @@ struct LibraryView: View {
                 playerDestination = route
                 playback.showPlayer = false
             })
+        }
+    }
+
+    private var tabs: some View {
+        TabView(selection: $selectedTab) {
+            tab(.library, "Library", "books.vertical") { HomeView() }
+            tab(.albums, "Albums", "square.stack") { AlbumsView() }
+            tab(.songs, "Songs", "music.note") { AudioFolderView(spoken: false, songsOnly: true) }
+            tab(.stories, "Stories", "book") { StoriesView() }
+            tab(.more, "More", "ellipsis.circle") { MoreView() }
         }
     }
 
@@ -75,7 +84,11 @@ struct LibraryView: View {
                 .libraryDestinations()
                 .background(Theme.background)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { NowPlayingBar() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if PlaybackBarPlacement.current(paired: true) == .insideTab {
+                PlaybackBar().background(Theme.surface)
+            }
+        }
         .tabItem { Label(title, systemImage: image) }
         .tag(tab)
     }
@@ -216,23 +229,19 @@ struct AlbumsView: View {
 struct StoriesView: View {
     @Environment(LibrarySession.self) private var session
 
+    // A SwiftUI List can activate every NavigationLink in a single row.
+    // Generate one row per destination, including on compact iPhones.
+    static let shortcuts: [(title: String, icon: String, route: LibraryRoute)] = [
+        ("Reader", "text.book.closed", .reader),
+        ("Story folders", "folder", .audioFolders(true)),
+        ("Authors", "person", .storyGroups(.authors)),
+        ("Narrators", "mic", .storyGroups(.narrators)),
+        ("Series", "books.vertical", .storyGroups(.series)),
+    ]
+
     var body: some View {
-        ShelfList(
-            shelf: session.books,
-            grouped: true,
-            header: AnyView(
-                VStack(alignment: .leading, spacing: 16) {
-                    NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }
-                    NavigationLink(value: LibraryRoute.audioFolders(true)) { Label("Story folders", systemImage: "folder") }
-                    ForEach(StoryCredit.allCases, id: \.self) { credit in
-                        NavigationLink(value: LibraryRoute.storyGroups(credit)) { Text(credit.rawValue) }
-                    }
-                }
-                .buttonStyle(.plain)
-                .padding(20)
-            )
-        )
-        .navigationTitle("Stories")
+        ShelfList(shelf: session.books, grouped: true)
+            .navigationTitle("Stories")
     }
 }
 

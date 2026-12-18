@@ -16,6 +16,7 @@ internal data class PlaybackItem(
     val chapters: List<PlaybackChapter> = emptyList(),
     val music: Boolean = bookId == null,
     val artistId: String? = null,
+    val durationMs: Long = 0,
 )
 
 internal data class PlaybackChapter(
@@ -27,6 +28,24 @@ internal data class PlaybackTimeline(
     val items: List<PlaybackItem> = emptyList(),
     val shuffledIndices: List<Int> = items.indices.toList(),
 ) {
+    private val sequentialDuration by lazy { upcomingDurations(items.indices.reversed()) }
+    private val shuffledDuration by lazy { upcomingDurations(shuffledIndices.asReversed()) }
+
+    fun upcomingDuration(
+        index: Int,
+        shuffle: Boolean,
+    ): Double = (if (shuffle) shuffledDuration else sequentialDuration).getOrNull(index) ?: 0.0
+
+    private fun upcomingDurations(reverseOrder: Iterable<Int>): DoubleArray {
+        var remaining = 0.0
+        return DoubleArray(items.size).also { durations ->
+            for (index in reverseOrder) {
+                durations[index] = remaining
+                remaining += items[index].durationMs.coerceAtLeast(0)
+            }
+        }
+    }
+
     fun playbackCues(
         book: Boolean,
         shuffle: Boolean,

@@ -6,8 +6,11 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.ensignenterprises.audio.connection.DeviceConnection
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -25,9 +28,30 @@ internal fun playbackEngine(
     return ExoPlayer
         .Builder(
             context,
-            ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(client)),
+            ProgressiveMediaSource
+                .Factory(OkHttpDataSource.Factory(client))
+                .setLoadErrorHandlingPolicy(LibraryLoadErrors()),
+        ).setLoadControl(
+            DefaultLoadControl
+                .Builder()
+                .setBufferDurationsMs(TARGET_BUFFER_MS, TARGET_BUFFER_MS, START_BUFFER_MS, REBUFFER_MS)
+                .setTargetBufferBytes(MAX_BUFFER_BYTES)
+                .build(),
         ).setAudioAttributes(AudioAttributes.DEFAULT, true)
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
+        .apply { preloadConfiguration = ExoPlayer.PreloadConfiguration(NEXT_TRACK_BUFFER_US) }
 }
+
+// Recovery is driven by the service, which can cancel when playback intent changes.
+@OptIn(UnstableApi::class)
+private class LibraryLoadErrors : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long = C.TIME_UNSET
+}
+
+private const val TARGET_BUFFER_MS = 120_000
+private const val START_BUFFER_MS = 1500
+private const val REBUFFER_MS = 2500
+private const val MAX_BUFFER_BYTES = 96 * 1024 * 1024
+private const val NEXT_TRACK_BUFFER_US = 10_000_000L

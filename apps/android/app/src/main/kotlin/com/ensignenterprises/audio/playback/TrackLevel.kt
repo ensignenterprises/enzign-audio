@@ -5,7 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 
-private const val GAIN = "com.ensignenterprises.audio.gainDb"
+internal const val GAIN = "com.ensignenterprises.audio.gainDb"
 
 internal fun musicExtras(
     albumId: String?,

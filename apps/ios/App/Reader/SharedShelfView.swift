@@ -14,6 +14,9 @@ struct SharedShelfView: View {
     @State private var error: String?
 
     @State private var selected: UUID?
+    @State private var listen = false
+    @State private var lastRead: String?
+    private var lastReadKey: String { "reader.lastShared." + session.connection.storageKey }
     @State private var ids: [String: UUID] = [:]
     @State private var progress: [String: SharedReading] = [:]
 
@@ -21,10 +24,12 @@ struct SharedShelfView: View {
         books.compactMap { book in
             guard let id = ids[book.id] else { return nil }
             let progress = progress[book.id]
+            let opened = book.id == lastRead ? Date(timeIntervalSince1970: 1) :
+                (progress?.revision ?? 0) > 0 ? Date(timeIntervalSince1970: 0) : Date.distantPast
             return ReaderBook(id: id, title: book.title, position: ReaderPosition(
                 chapter: progress?.chapter ?? 0, block: (progress?.item ?? 0) - 1,
                 offset: progress?.offset ?? 0, percent: progress?.percent ?? 0
-            ), lastOpened: (progress?.revision ?? 0) > 0 ? Date(timeIntervalSince1970: 0) : .distantPast, sizeBytes: book.sizeBytes)
+            ), lastOpened: opened, sizeBytes: book.sizeBytes)
         }
     }
 
@@ -36,7 +41,10 @@ struct SharedShelfView: View {
                 if books.isEmpty && !loading && error == nil {
                     Text("No shared books yet").padding(.horizontal, 24)
                 }
-                ReaderBookshelves(books: metadata) { selected = $0.id }
+                ReaderBookshelves(books: metadata, listen: { listen = true; selected = $0.id }) {
+                    listen = false
+                    selected = $0.id
+                }
                 if loading {
                     ProgressView().padding(.horizontal, 24)
                 } else if next != nil {
@@ -48,10 +56,13 @@ struct SharedShelfView: View {
         .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
             if let entry = metadata.first(where: { $0.id == selected }),
                let book = books.first(where: { ids[$0.id] == entry.id }) {
-                ReaderBookPreview(book: entry, source: .shared(book, session.client), model: model, close: {
-                    selected = nil
-                    Task { await readProgress(for: [book]) }
-                })
+                if listen {
+                    ReaderPageView(model: model, source: .shared(book, session.client), listenOnOpen: true)
+                } else {
+                    ReaderBookPreview(book: entry, source: .shared(book, session.client), model: model, close: {
+                        selected = nil
+                    })
+                }
             }
         }
         .navigationTitle("Shared books")
@@ -71,7 +82,11 @@ struct SharedShelfView: View {
             Button("Upload \(url.lastPathComponent)") { Task { await upload(url) } }
             Button("Cancel", role: .cancel) {}
         }
-        .task { if books.isEmpty { await load() } }
+        .task {
+            lastRead = UserDefaults.standard.string(forKey: lastReadKey)
+            if books.isEmpty { await load() }
+            else if let book = books.first(where: { $0.id == lastRead }) { await readProgress(for: [book]) }
+        }
         .task(id: books.map(\.id)) { await readProgress(for: books.filter { progress[$0.id] == nil }) }
         .refreshable { await load(refresh: true) }
     }

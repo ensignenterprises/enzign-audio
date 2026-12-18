@@ -72,6 +72,7 @@ struct ReaderShelfView: View {
     @State private var importing = false
 
     @State private var selected: UUID?
+    @State private var listen = false
 
     var body: some View {
         ScrollView {
@@ -91,17 +92,24 @@ struct ReaderShelfView: View {
                     Text("Import TXT, EPUB or PDF to read offline. Imports stay on this device.")
                         .foregroundStyle(Theme.muted).padding(24)
                 }
-                ReaderBookshelves(books: model.books) { selected = $0.id }
+                ReaderBookshelves(books: model.books, listen: { listen = true; selected = $0.id }) {
+                    listen = false
+                    selected = $0.id
+                }
             }.padding(.vertical, 16)
         }
         .background(Theme.background)
         .navigationTitle("Reader")
         .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
             if let book = model.books.first(where: { $0.id == selected }) {
-                ReaderBookPreview(book: book, source: .local(book.id), model: model, close: {
-                    selected = nil
-                    model.load()
-                }, remove: { model.remove(book) })
+                if listen {
+                    ReaderPageView(model: model, source: .local(book.id), listenOnOpen: true)
+                } else {
+                    ReaderBookPreview(book: book, source: .local(book.id), model: model, close: {
+                        selected = nil
+                        model.load()
+                    }, remove: { model.remove(book) })
+                }
             }
         }
         .toolbar {

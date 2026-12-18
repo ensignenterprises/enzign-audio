@@ -9,18 +9,19 @@ import androidx.media3.common.Timeline
 internal fun Timeline.sharedTimeline(): PlaybackTimeline {
     val window = Timeline.Window()
     val items = List(windowCount) { getWindow(it, window).mediaItem.playbackItem() }
-    val shuffled =
-        buildList {
-            var index = getFirstWindowIndex(true)
-            while (index != C.INDEX_UNSET) {
-                add(index)
-                index = getNextWindowIndex(index, Player.REPEAT_MODE_OFF, true)
-            }
-        }
-    return PlaybackTimeline(items, shuffled)
+    return PlaybackTimeline(items, shuffledIndices())
 }
 
-private fun MediaItem.playbackItem(): PlaybackItem {
+internal fun Timeline.shuffledIndices(): List<Int> =
+    buildList {
+        var index = getFirstWindowIndex(true)
+        while (index != C.INDEX_UNSET) {
+            add(index)
+            index = getNextWindowIndex(index, Player.REPEAT_MODE_OFF, true)
+        }
+    }
+
+internal fun MediaItem.playbackItem(): PlaybackItem {
     val artwork = mediaMetadata.extras
     val titles = artwork?.getStringArrayList(CHAPTER_TITLES)
     val chapters =
@@ -31,6 +32,7 @@ private fun MediaItem.playbackItem(): PlaybackItem {
             }.orEmpty()
     return PlaybackItem(
         id = mediaId,
+        durationMs = catalogDurationMs,
         title = mediaMetadata.title?.toString().orEmpty(),
         artist = mediaMetadata.artist?.toString(),
         collection = mediaMetadata.albumTitle?.toString(),

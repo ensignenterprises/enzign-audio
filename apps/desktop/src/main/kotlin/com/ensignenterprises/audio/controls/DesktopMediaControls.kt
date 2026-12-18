@@ -18,7 +18,7 @@ internal enum class MediaCommand {
     NEXT, PREVIOUS, PAUSE, PLAY, TOGGLE, STOP;
 
     fun handle(narration: ReaderNarration): Boolean {
-        if (narration.document == null) return false
+        if (narration.controlsDocument == null) return false
         when (this) {
             NEXT -> narration.skip(true)
             PREVIOUS -> narration.skip(false)
@@ -63,7 +63,7 @@ internal class DesktopMediaControls(
     private val narration: ReaderNarration,
 ) {
     private fun reading(): ReadingMedia? =
-        narration.document?.let { book ->
+        narration.controlsDocument?.let { book ->
             ReadingMedia(
                 book.key,
                 book.book.title,
@@ -87,7 +87,7 @@ internal class DesktopMediaControls(
 
     fun seekLibrary(seek: DesktopPlaybackEngine.() -> Unit) {
         scope.launch {
-            if (narration.document == null) playback.value?.seek()
+            if (narration.controlsDocument == null) playback.value?.seek()
         }
     }
 }

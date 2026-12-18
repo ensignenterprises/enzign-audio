@@ -56,6 +56,7 @@ import com.ensignenterprises.audio.platform.DesktopScreenEffects
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.desktopDataDirectory
 import com.ensignenterprises.audio.playback.DesktopPlaybackEngine
+import com.ensignenterprises.audio.playback.playbackPreferencesKey
 import com.ensignenterprises.audio.playback.PlaybackSession
 import com.ensignenterprises.audio.reader.LocalReader
 import com.ensignenterprises.audio.profile.InviteSharing
@@ -182,7 +183,13 @@ private fun ConnectedLibrary(
     add: () -> Unit,
 ) {
     val preferencesFor = LocalPreferences.current
-    val engine = remember(connection) { DesktopPlaybackEngine(connection, preferencesFor("shelf-" + connection.libraryKey)) }
+    val engine = remember(connection) {
+        DesktopPlaybackEngine(
+            connection,
+            preferencesFor("shelf-" + connection.libraryKey),
+            preferencesFor(playbackPreferencesKey(connection.libraryKey)),
+        )
+    }
     val narration = LocalReader.current.narration
     DisposableEffect(engine) {
         narration.attachPlayback(engine)

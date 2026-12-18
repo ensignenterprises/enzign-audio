@@ -48,6 +48,6 @@ internal suspend fun EbooksApi.openShared(book: Ebook): SharedReading =
             this@openShared,
             book.id,
             state,
-            ReaderDocument(metadata, readerChapters(text), key),
+            ReaderDocument(metadata.copy(lastOpened = if (state.revision > 0) 1 else 0), readerChapters(text), key),
         )
     }

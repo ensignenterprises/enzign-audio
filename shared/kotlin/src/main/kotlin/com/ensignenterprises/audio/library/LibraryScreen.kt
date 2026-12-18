@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.library
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -80,6 +81,7 @@ internal fun LibraryScreen(
                     modifier,
                     onBack = (nav::back).takeIf { wideNavigation },
                     api = connection.ebooks,
+                    libraryKey = connection.libraryKey,
                     owner = folders.isOwner,
                 )
             }
@@ -96,10 +98,9 @@ internal fun LibraryScreen(
             header = { LibraryHeader(nav) },
             player = {
                 if (playback.failed) LibraryMessage(LibraryText.PLAYBACK_UNAVAILABLE, retryPlayback)
-                if (narration.document != null) {
-                    ReadingMiniPlayer(narration)
-                } else if (player != null) {
-                    NowPlayingBar(player, connection, timer, nav::open)
+                Column {
+                    if (narration.document != null) ReadingMiniPlayer(narration)
+                    if (player != null) NowPlayingBar(player, connection, timer, nav::open)
                 }
             },
         ) {
@@ -156,6 +157,7 @@ private fun LibraryPage(
                 nav::open,
                 browseFolders = { nav.navigate(Destination.STORY_FOLDERS) },
                 read = { nav.navigate(Destination.READER) },
+                seriesButton = { SeriesPlayButton(it, connection, listening, player) },
             )
         Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
         Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)

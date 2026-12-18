@@ -59,9 +59,12 @@ internal fun PlaybackSeekBar(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(playbackTime(dragPosition?.toLong() ?: progress.positionMs), style = MaterialTheme.typography.labelMedium)
         Text(
-            if (progress.durationMs > 0) playbackTime(progress.durationMs) else "—:—",
+            if (progress.durationMs > 0) "−${playbackTime(progress.trackRemainingMs(position.toLong()))}" else "—:—",
             style = MaterialTheme.typography.labelMedium,
         )
+    }
+    if (dragPosition == null && progress.queueRemainingMs > 0) {
+        Text("${playbackTime(progress.queueRemainingMs)} left in queue", style = MaterialTheme.typography.labelMedium)
     }
 }
 

@@ -21,6 +21,8 @@ import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.api.models.Ebook
 import com.ensignenterprises.audio.api.models.EbookReading
 import com.ensignenterprises.audio.platform.BackHandler
+import com.ensignenterprises.audio.platform.LocalPreferences
+import com.ensignenterprises.audio.platform.ShelfPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -40,10 +42,15 @@ internal fun SharedShelf(
     api: EbooksApi,
     owner: Boolean,
     state: ReaderLibraryState,
+    libraryKey: String?,
     close: () -> Unit,
 ) {
     val narration = LocalReader.current.narration
-    val shelf = remember(api, state) { SharedShelfState(api, state, narration) }
+    val preferences = LocalPreferences.current
+    val shelf =
+        remember(api, state, libraryKey) {
+            SharedShelfState(api, state, narration, libraryKey?.let { preferences("shelf-$it") })
+        }
     LaunchedEffect(shelf) { shelf.browse(0) }
     LaunchedEffect(shelf.books) { shelf.loadProgress() }
     LaunchedEffect(narration.openRequest) {
@@ -55,7 +62,7 @@ internal fun SharedShelf(
     when {
         opened == null -> SharedShelfBrowse(shelf, owner, close)
         shelf.reading -> SharedBookPage(shelf, opened)
-        else -> ReaderBookPreview(opened.document, { shelf.reading = true }, shelf::dismiss)
+        else -> ReaderBookPreview(opened.document, shelf::read, shelf::dismiss)
     }
 }
 
@@ -86,6 +93,7 @@ private fun SharedBookPage(
         },
         onClose = shelf::dismiss,
         shared = opened,
+        listenOnOpen = shelf.listen,
     )
 }
 
@@ -111,10 +119,11 @@ private fun SharedShelfBrowse(
         }
         if (shelf.busy) LinearProgressIndicator()
         if (!shelf.busy && shelf.books.isEmpty()) Text("No books shared yet", Modifier.padding(16.dp))
-        val books = remember(shelf.books, shelf.progress) { shelf.metadata() }
+        val books = remember(shelf.books, shelf.progress, shelf.lastRead) { shelf.metadata() }
         Bookshelves(
             books,
             onOpen = { id -> scope.launch { shelf.open(id) } },
+            onListen = { id -> scope.launch { shelf.open(id, listen = true) } },
             footer =
                 shelf.next?.let { offset ->
                     {
@@ -129,10 +138,12 @@ private fun SharedShelfBrowse(
     }
 }
 
+@Suppress("TooManyFunctions")
 private class SharedShelfState(
     private val api: EbooksApi,
     val library: ReaderLibraryState,
     private val narration: ReaderNarration,
+    private val preferences: ShelfPreferences?,
 ) {
     var books by mutableStateOf(emptyList<Ebook>())
         private set
@@ -142,7 +153,12 @@ private class SharedShelfState(
         private set
     var selected by mutableStateOf<SharedReading?>(null)
         private set
+    var lastRead by mutableStateOf(preferences?.getString("lastSharedBook", null))
+        private set
+    var listen by mutableStateOf(false)
+        private set
     var reading by mutableStateOf(false)
+        private set
     var busy by mutableStateOf(false)
         private set
 
@@ -153,11 +169,22 @@ private class SharedShelfState(
             next = page.nextOffset
         }
 
-    suspend fun open(id: Long) =
-        attempt("Couldn’t open this book") {
-            val book = books[id.toInt()]
-            selected = narration.sharedReading?.takeIf { it.api === api && it.id == book.id } ?: api.openShared(book)
-        }
+    suspend fun open(
+        id: Long,
+        listen: Boolean = false,
+    ) = attempt("Couldn’t open this book") {
+        val book = books[id.toInt()]
+        selected = narration.sharedReading?.takeIf { it.api === api && it.id == book.id } ?: api.openShared(book)
+        if (listen) read(true)
+    }
+
+    fun read(aloud: Boolean) {
+        val id = selected?.id ?: return
+        lastRead = id
+        preferences?.update("lastSharedBook" to id)
+        listen = aloud
+        reading = true
+    }
 
     fun reopenNarration() {
         val attached = narration.sharedReading?.takeIf { it.api === api } ?: return
@@ -169,6 +196,7 @@ private class SharedShelfState(
     fun dismiss() {
         selected = null
         reading = false
+        listen = false
     }
 
     suspend fun save(
@@ -232,7 +260,11 @@ private class SharedShelfState(
                 index.toLong(),
                 book.title,
                 ReaderPosition(spot?.chapter ?: 0, spot?.item ?: 0, spot?.offset ?: 0, spot?.percent ?: 0),
-                if ((spot?.revision ?: 0) > 0) 1 else 0,
+                when {
+                    book.id == lastRead -> 2
+                    (spot?.revision ?: 0) > 0 -> 1
+                    else -> 0
+                },
                 sizeBytes = book.sizeBytes,
             )
         }

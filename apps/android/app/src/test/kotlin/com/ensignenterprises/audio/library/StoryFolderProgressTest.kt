@@ -15,6 +15,18 @@ import org.junit.Test
 
 class StoryFolderProgressTest {
     @Test
+    fun seriesResumesInOrderWithoutRepeatingFinishedVolumes() {
+        val earlier = BookPosition("one", "a", 50, 500)
+        val latest = BookPosition("two", "b", 80, 1000)
+        val finished = BookPosition("three", "c", 100, 1500, finished = true)
+        val progress = listOf(earlier, latest, finished).associateBy { it.bookId }
+        val ids = listOf("one", "two", "three", "four", "four")
+        assertEquals(listOf("two", "four"), seriesPlaybackOrder(ids, progress))
+        assertEquals(ids.distinct(), seriesPlaybackOrder(ids, emptyMap()))
+        assertEquals(listOf("three"), seriesPlaybackOrder(listOf("three"), progress))
+    }
+
+    @Test
     fun continuationUsesMostRecentUnfinishedStoryBeforeFallbacks() {
         val earlier = BookPosition("earlier", "track1", 50, 500)
         val latest = BookPosition("latest", "track2", 80, 1000)

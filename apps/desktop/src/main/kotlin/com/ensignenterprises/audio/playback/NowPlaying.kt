@@ -39,7 +39,7 @@ internal data class NowPlaying(
         itemIndex = index,
         positionMs = progress.position,
         durationMs = track?.durationMs ?: 0,
-        seekable = progress.ready,
+        seekable = progress.ready || (paused && track != null),
         showPlay = paused || !active,
         failed = failed,
         commands = commands,
@@ -48,6 +48,7 @@ internal data class NowPlaying(
         speed = speed,
         hasNext = hasNext,
         hasPrevious = hasPrevious,
+        buffering = active && !paused && (!progress.ready || progress.buffering),
     )
 
     private companion object {

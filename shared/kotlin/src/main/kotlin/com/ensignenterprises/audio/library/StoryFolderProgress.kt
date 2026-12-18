@@ -23,3 +23,14 @@ internal fun List<LibraryBookDetail>.matchingStories(query: String): List<Indexe
             story.parts.any { it.matchesDetail(term) }
     }
 }
+
+/** Continue from the most recent unfinished volume. Replay from the start after finishing the series. */
+internal fun seriesPlaybackOrder(
+    ids: List<String>,
+    positions: Map<String, BookPosition>,
+): List<String> {
+    val unique = ids.distinct()
+    val unfinished = unique.filter { positions[it]?.finished != true }
+    val start = nextStoryIndex(unfinished.map(positions::get)) ?: return unique
+    return unfinished.drop(start)
+}

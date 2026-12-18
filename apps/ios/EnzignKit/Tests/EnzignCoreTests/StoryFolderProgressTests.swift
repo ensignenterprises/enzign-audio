@@ -4,6 +4,15 @@ import Foundation
 import XCTest
 
 final class StoryFolderProgressTests: XCTestCase {
+    func testSeriesResumesInOrderWithoutRepeatingFinishedVolumes() {
+        let ids = ["one", "two", "three", "four", "four"]
+        let saved = ["one": position("one", time: 1), "two": position("two", time: 2),
+                     "three": position("three", time: 3, finished: true)]
+        XCTAssertEqual(seriesPlaybackOrder(ids, positions: saved), ["two", "four"])
+        XCTAssertEqual(seriesPlaybackOrder(ids, positions: [:]), ["one", "two", "three", "four"])
+        XCTAssertEqual(seriesPlaybackOrder(["three"], positions: saved), ["three"])
+    }
+
     func testContinuationPrefersTheMostRecentUnfinishedStory() {
         let earlier = position("earlier", time: 1)
         let later = position("later", time: 2)

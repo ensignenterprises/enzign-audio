@@ -38,7 +38,7 @@ struct StoryGroupView: View {
     var body: some View {
         let shelf = session.books
         let entries = credit.groups(shelf.entries).first { $0.id == id }?.entries ?? []
-        StoryGroupList(shelf: shelf, entries: entries, name: name)
+        StoryGroupList(shelf: shelf, entries: entries, name: name, series: credit == .series)
     }
 }
 
@@ -81,6 +81,7 @@ private struct StoryGroupList: View {
     let shelf: Shelf
     let entries: [ShelfEntry]
     let name: String
+    var series = false
     @State private var query = ""
 
     var body: some View {
@@ -90,6 +91,10 @@ private struct StoryGroupList: View {
                 .contains { $0.localizedCaseInsensitiveContains(term) }
         }
         List {
+            if series, shelf.next == nil, !shelf.failed, !entries.isEmpty {
+                SeriesPlayButton(entries: entries)
+                    .listRowBackground(Theme.background)
+            }
             ForEach(storyCards(visible)) { ShelfRow(entry: $0) }
             StoryGroupStatus(shelf: shelf, emptyMessage: visible.isEmpty ? "No matching stories." : nil)
         }

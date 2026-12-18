@@ -3,14 +3,29 @@ import SwiftUI
 
 struct ReaderBookshelves: View {
     let books: [ReaderBook]
+    let listen: (ReaderBook) -> Void
     let open: (ReaderBook) -> Void
 
     private var started: [ReaderBook] {
-        Array(books.filter { $0.lastOpened != .distantPast }.sorted { $0.lastOpened > $1.lastOpened }.prefix(6))
+        ReaderListening.recent(books)
     }
 
     var body: some View {
-        if !started.isEmpty {
+        if let latest = started.first {
+            Button { listen(latest) } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "play.circle.fill").font(.largeTitle)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Continue listening").font(.headline)
+                        Text(latest.title).font(.subheadline).lineLimit(1)
+                    }
+                    Spacer()
+                    Text("\(latest.position.percent)%").monospacedDigit()
+                }
+                .padding(16)
+                .background(Theme.gold.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+            }
+            .padding(.horizontal, 20)
             VStack(alignment: .leading, spacing: 8) {
                 heading("Continue reading")
                 ScrollView(.horizontal) {
@@ -56,6 +71,7 @@ struct ReaderBookshelves: View {
 private struct WrappedSpines: View {
     let available: CGFloat
     let shelf: ReaderShelfGroup
+    let listen: (ReaderBook) -> Void
     let open: (ReaderBook) -> Void
 
     private var rows: [[ReaderSpine]] {
