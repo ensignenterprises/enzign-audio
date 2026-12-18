@@ -780,7 +780,9 @@ arm64-v8a or x86_64. ARMv7 installations use offline system voices.
 Linux uses installed Flite voices. The reader estimates timing for system
 voices without word events. Build tasks check the model and voice hashes and
 build the native CPU runtime with telemetry disabled. Android and desktop
-reuse the pinned ONNX Runtime Java bindings and JNI. [ADR 0021](decisions/0021-on-device-ebook-narration.md)
+reuse the pinned ONNX Runtime Java bindings and JNI. The Android runtime
+includes the NNAPI entry point required by the JNI loader. Narration uses
+the default CPU provider. [ADR 0021](decisions/0021-on-device-ebook-narration.md)
 
 The bookshelf offers **Continue listening** for the most recently opened
 unfinished book. Shared shelves remember the last opened book ID per

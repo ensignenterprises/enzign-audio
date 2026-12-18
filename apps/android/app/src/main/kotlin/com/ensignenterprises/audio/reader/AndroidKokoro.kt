@@ -37,7 +37,7 @@ internal fun androidKokoroRuntimeAvailable(
 ): Boolean =
     process64Bit && abis.any { it == "arm64-v8a" || it == "x86_64" } && runCatching(load).isSuccess
 
-private class AndroidKokoroAssets(private val assets: AssetManager) : KokoroAssets {
+internal class AndroidKokoroAssets(private val assets: AssetManager) : KokoroAssets {
     override fun available(): Boolean =
         assets.list("kokoro").orEmpty().contains("model.onnx") &&
             androidKokoroRuntimeAvailable(Process.is64Bit(), Build.SUPPORTED_ABIS) {

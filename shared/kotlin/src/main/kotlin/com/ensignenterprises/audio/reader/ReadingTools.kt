@@ -271,7 +271,7 @@ private fun VoicePicker(
     ReaderChoices("Offline voices", close) {
         when {
             options == null -> Text("Finding voices…")
-            options.isEmpty() -> Text("Install an offline system voice first. Linux supports installed Flite voices.")
+            options.isEmpty() -> Text("No voices available. Install an offline system voice to read aloud.")
             else ->
                 LazyColumn {
                     val top = recommendedVoices.filter { it in options }

@@ -119,7 +119,9 @@ def build(platform):
             if not choices:
                 raise FileNotFoundError(f"No Android NDK installed under {sdk}")
             ndk = str(choices[-1])
-        command.extend(["--android", "--android_abi", platform, "--android_api", "29",
+        # The pinned Android JNI library imports the NNAPI entry point at load
+        # time. Include that symbol even though narration uses the default CPU provider.
+        command.extend(["--android", "--use_nnapi", "--android_abi", platform, "--android_api", "29",
                         "--android_sdk_path", str(sdk), "--android_ndk_path", ndk])
         definitions.append("ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
 
