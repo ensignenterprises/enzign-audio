@@ -54,6 +54,26 @@ def verified_library(path, expected):
     return path.is_file() and prepare.sha256(path) == expected
 
 
+VISUAL_STUDIO = {"2022": "Visual Studio 17 2022", "2026": "Visual Studio 18 2026"}
+
+
+def visual_studio_generator():
+    """The CMake generator for the newest installed Visual Studio with C++ tools."""
+    root = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    vswhere = Path(root) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if not vswhere.is_file():
+        raise SystemExit(f"Visual Studio was not found ({vswhere} is missing)")
+    line = subprocess.run(
+        [str(vswhere), "-latest", "-products", "*",
+         "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+         "-property", "catalog_productLineVersion"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    if line not in VISUAL_STUDIO:
+        raise SystemExit(f"Unsupported Visual Studio version {line!r}; expected one of {sorted(VISUAL_STUDIO)}")
+    return VISUAL_STUDIO[line]
+
+
 def build(platform):
     windows = platform == "win-x64"
     android = platform in ANDROID_ABIS
@@ -68,7 +88,8 @@ def build(platform):
             return output
 
     checkout()
-    generator = "Visual Studio 17 2022" if windows else "Ninja"
+    # Hosted Windows images move to new Visual Studio releases over time.
+    generator = visual_studio_generator() if windows else "Ninja"
     jobs = min(8, os.cpu_count() or 4)
     command = [
         sys.executable, str(SOURCE / "tools/ci_build/build.py"),
