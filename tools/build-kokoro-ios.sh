@@ -29,11 +29,22 @@ done
 ditto "$build/framework_out/onnxruntime.xcframework" "$package/onnxruntime.xcframework"
 for framework in "$package"/onnxruntime.xcframework/*/onnxruntime.framework; do
   mkdir -p "$framework/Modules"
-  cat > "$framework/Modules/module.modulemap" <<'MODULE'
-framework module onnxruntime {
-  header "onnxruntime_c_api.h"
-  export *
-}
-MODULE
+  # Every header the C API includes, directly or not, must belong to the module,
+  # or Clang rejects it as a non-modular include. The C++ headers stay out.
+  headers=(onnxruntime_c_api.h)
+  index=0
+  while [ "$index" -lt "${#headers[@]}" ]; do
+    for included in $(sed -n 's/^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\)".*/\1/p' "$framework/Headers/${headers[$index]}"); do
+      [ -f "$framework/Headers/$included" ] || continue
+      case " ${headers[*]} " in *" $included "*) ;; *) headers+=("$included") ;; esac
+    done
+    index=$((index + 1))
+  done
+  {
+    echo 'framework module onnxruntime {'
+    for header in "${headers[@]}"; do printf '  header "%s"\n' "$header"; done
+    echo '  export *'
+    echo '}'
+  } > "$framework/Modules/module.modulemap"
 done
 printf '%s\n' "$input" > "$stamp"
