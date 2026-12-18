@@ -34,6 +34,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0018](0018-ios-beta-releases.md) | Release iOS betas like Android betas | Accepted |
 | [0019](0019-profiles-on-one-device.md) | Several profiles on one device, and invites from the apps | Accepted |
 | [0020](0020-one-engine-and-shared-apps.md) | One library engine and shared app screens | Accepted |
+| [0021](0021-on-device-ebook-narration.md) | On-device ebook narration with Kokoro | Proposed |
 
 ## Template
 
