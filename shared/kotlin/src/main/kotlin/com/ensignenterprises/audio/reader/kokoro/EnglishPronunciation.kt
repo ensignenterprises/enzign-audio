@@ -17,7 +17,10 @@ internal class UnsupportedPronunciation : Exception()
 
 internal class EnglishPronunciation(
     private val lexicon: Map<String, String>,
+    private val regionalLexicon: Map<String, String> = emptyMap(),
 ) {
+    private fun known(word: String): String? = regionalLexicon[word] ?: lexicon[word]
+
     fun words(text: String): Sequence<KokoroWord> =
         sequence {
             val ranges = readerWords(text)
@@ -58,14 +61,14 @@ internal class EnglishPronunciation(
 
     private fun pronunciation(word: String): String {
         if (word.length > 256 || !supportedWord.matches(word)) throw UnsupportedPronunciation()
-        return lexicon[word] ?: inflected(word) ?: compound(word) ?: letterSounds(word, lexicon)
+        return known(word) ?: inflected(word) ?: compound(word) ?: letterSounds(word, lexicon)
     }
 
     private fun inflected(word: String): String? {
         for ((suffix, ending) in inflections) {
             val phones =
                 word.takeIf { it.endsWith(suffix) }?.removeSuffix(suffix)?.let { stem ->
-                    lexicon[stem] ?: lexicon[stem + "e"]
+                    known(stem) ?: known(stem + "e")
                 } ?: continue
             return phones + inflectionEnding(suffix, phones.last(), ending)
         }
@@ -95,8 +98,8 @@ internal class EnglishPronunciation(
 
     private fun compound(word: String): String? {
         for (at in 3..word.length - 3) {
-            val left = lexicon[word.take(at)]
-            val right = lexicon[word.drop(at)]
+            val left = known(word.take(at))
+            val right = known(word.drop(at))
             if (left != null && right != null) return left + right
         }
         return null

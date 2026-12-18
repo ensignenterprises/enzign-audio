@@ -765,8 +765,9 @@ The reader renders blocks lazily and restores the saved word. Initial layout
 reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
 highlight or note. Narration follows the spoken word until the reader
 scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
-Kokoro-82M q8 model and 28 English voices. Both accents use the same
-CMUdict-based American pronunciation rules. ONNX Runtime CPU generates
+Kokoro-82M q8 model and 28 English voices. American voices use CMUdict and
+native pronunciation rules. British voices look up the English (UK) MFA
+lexicon before using the shared fallback. ONNX Runtime CPU generates
 audio in memory, with one chunk prepared ahead. The duration output maps
 phonemes back to the reader's word offsets, and the native playback head
 drives the highlight and progress. Synthesis works offline for local and

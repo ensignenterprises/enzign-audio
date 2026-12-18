@@ -15,3 +15,10 @@ https://creativecommons.org/licenses/by/3.0/
 The SIWIS French Speech Synthesis Database (less than 11 hours), CC BY 4.0
 https://datashare.ed.ac.uk/handle/10283/2353
 https://creativecommons.org/licenses/by/4.0/
+
+English (UK) MFA dictionary v3.1.0
+Michael McAuliffe and Morgan Sonderegger, Montreal Forced Aligner, June 2024.
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+https://github.com/MontrealCorpusTools/mfa-models/releases/tag/dictionary-english_uk_mfa-v3.1.0
+Enzign Archive selects pronunciations using the published weights, maps
+their phones to the Kokoro vocabulary and supplies stress marks.

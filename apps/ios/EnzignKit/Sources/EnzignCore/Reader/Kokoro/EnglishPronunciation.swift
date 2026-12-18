@@ -13,8 +13,14 @@ public enum KokoroError: Error {
 
 public struct EnglishPronunciation: Sendable {
     private let lexicon: [String: String]
+    private let regionalLexicon: [String: String]
 
-    public init(lexicon: [String: String]) { self.lexicon = lexicon }
+    public init(lexicon: [String: String], regionalLexicon: [String: String] = [:]) {
+        self.lexicon = lexicon
+        self.regionalLexicon = regionalLexicon
+    }
+
+    private func known(_ word: String) -> String? { regionalLexicon[word] ?? lexicon[word] }
 
     func word(at index: Int, in text: NSString, ranges: [NSRange]) throws -> KokoroWord {
         let range = ranges[index]
@@ -69,10 +75,10 @@ public struct EnglishPronunciation: Sendable {
         guard !word.isEmpty, word.count <= 256, word.allSatisfy({ Self.ascii.contains($0) || "0123456789'".contains($0) }) else {
             throw KokoroError.unsupportedText
         }
-        if let phones = lexicon[word] { return phones }
+        if let phones = known(word) { return phones }
         for (suffix, ending) in Self.inflections where word.hasSuffix(suffix) {
             let stem = String(word.dropLast(suffix.count))
-            guard let phones = lexicon[stem] ?? lexicon[stem + "e"], let last = phones.last else { continue }
+            guard let phones = known(stem) ?? known(stem + "e"), let last = phones.last else { continue }
             switch suffix {
             case "s", "'s":
                 return phones + ("sʃzʒʧʤ".contains(last) ? "ɪz" : "ptkfθ".contains(last) ? "s" : "z")
@@ -84,7 +90,7 @@ public struct EnglishPronunciation: Sendable {
         }
         if word.count >= 6 {
             for index in 3...(word.count - 3) {
-                if let left = lexicon[String(word.prefix(index))], let right = lexicon[String(word.dropFirst(index))] {
+                if let left = known(String(word.prefix(index))), let right = known(String(word.dropFirst(index))) {
                     return left + right
                 }
             }

@@ -42,6 +42,12 @@ class KokoroTest {
     }
 
     @Test
+    fun britishPronunciationsOverrideTheCommonDictionary() {
+        val british = EnglishPronunciation(mapOf("car" to "kˈɑɹ", "blue" to "blˈu"), mapOf("car" to "kˈɑː"))
+        assertEquals(listOf("blˈu", "kˈɑː"), british.words("blue car").map(KokoroWord::phones).toList())
+    }
+
+    @Test
     fun timingIncludesBoundaryFramesAndSkipsSilentWords() {
         val input = KokoroInput(longArrayOf(0, 1, 2, 3, 4, 0), intArrayOf(-1, 0, -1, 4, 8, -1))
         val output = KokoroOutput(FloatArray(4800), longArrayOf(2, 1, 1, 0, 3, 1))

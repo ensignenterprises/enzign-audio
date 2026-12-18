@@ -203,11 +203,15 @@ pause at the saved word and show that an offline voice is needed. On Linux, an i
 
 Bundle one verified graph, the vocabulary, pronunciation data and all 28
 Kokoro v1.0 English voices (20 US and eight UK) in each signed app distribution.
-The voice packs total 14.62 MB. The British voices use the same American
-pronunciation pipeline as the American voices. The Misaki British gold and
-silver lexicons have the same unresolved source and redistribution questions
-as the American ones, and no suitable permissively licensed British lexicon
-was identified for this release. Offer the bundled voices alongside system
+The voice packs total 14.62 MB. The British voices use the English (UK) MFA
+dictionary v3.1.0 under CC BY 4.0. Select variants by the published weights,
+map MFA's phones to Kokoro's British inventory, and project CMUdict's stress
+onto the result. Words outside the British dictionary use the shared
+CMUdict and native-rule fallback. The Misaki British gold and silver
+lexicons have the same unresolved provenance as the American ones.
+[English (UK) MFA dictionary and license](https://github.com/MontrealCorpusTools/mfa-models/tree/153c48994616c26baf491817f117f11f380e0c9d/dictionary/english/uk_mfa/v3.1.0)
+
+Offer the bundled voices alongside system
 choices and remember the selection on the device. Keep the model and voice
 data in read-only package storage. Android maps the uncompressed model from
 the installed package. Synthesized book audio stays in memory.

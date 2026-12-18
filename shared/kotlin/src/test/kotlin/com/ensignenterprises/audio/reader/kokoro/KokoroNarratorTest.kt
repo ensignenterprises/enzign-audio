@@ -68,7 +68,7 @@ class KokoroNarratorTest {
         private var renders = 0
         val second = CompletableDeferred<Unit>()
 
-        override fun pronunciation() = g2p
+        override fun pronunciation(british: Boolean) = g2p
         override fun vocabulary(): Map<Char, Long> = g2p.words(PASSAGE).flatMap { (it.phones + it.after).asSequence() }
             .plus(' ').distinct().mapIndexed { index, symbol -> symbol to (index + 1L) }.toMap()
         override fun voices() = listOf(KokoroVoice("af_heart"))

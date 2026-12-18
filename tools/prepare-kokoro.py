@@ -28,6 +28,23 @@ PHONES = dict(
     W="w", Y="j", Z="z", ZH="ʒ",
 )
 
+# MFA's allophones are projected onto the Kokoro British phone inventory.
+UK_VOWELS = {
+    "a": "a", "aj": "I", "aw": "W", "e": "ɛ", "ej": "A", "i": "i", "iː": "iː",
+    "ɐ": "ʌ", "ɑ": "ɑ", "ɑː": "ɑː", "ɒ": "ɒ", "ɒː": "ɔː", "ɔj": "Y",
+    "ə": "ə", "əw": "Q", "ɛ": "ɛ", "ɛː": "ɛː", "ɜ": "ɜ", "ɜː": "ɜː",
+    "ɪ": "ɪ", "ʉ": "u", "ʉː": "uː", "ʊ": "ʊ",
+}
+UK_CONSONANTS = {
+    **{phone: phone for phone in "bdfhjklmnpstvwzðŋɡɹʃʒθ"},
+    "bʲ": "bj", "c": "k", "cʰ": "k", "cʷ": "kw", "dʒ": "ʤ", "dʲ": "dj", "d̪": "d",
+    "fʲ": "fj", "kʰ": "k", "kʷ": "kw", "mʲ": "mj", "m̩": "ᵊm", "n̩": "ᵊn",
+    "pʰ": "p", "pʲ": "pj", "pʷ": "pw", "tʃ": "ʧ", "tʰ": "t", "tʲ": "tj", "tʷ": "tw",
+    "t̪": "t", "vʲ": "vj", "vʷ": "vw", "ç": "h", "ɟ": "ɡ", "ɟʷ": "ɡw", "ɡʷ": "ɡw",
+    "ɫ": "l", "ɫ̩": "ᵊl", "ɲ": "nj", "ʎ": "lj", "ʔ": "t",
+}
+US_VOWELS = set("ɑæʌɔWIɛɜAɪiOYʊuə")
+
 
 def sha256(path):
     with path.open("rb") as source:
@@ -133,7 +150,48 @@ def dictionary(source, vocab):
         if not phones or not set(phones) <= vocab:
             raise ValueError(f"Dictionary entry has unsupported phones: {word}")
         words.setdefault(word, phones)
-    return "".join(f"{word}\t{words[word]}\n" for word in sorted(words))
+    return words
+
+
+def stress_uk(phones, reference):
+    vowels = [index for index, phone in enumerate(phones) if phone in UK_VOWELS]
+    stress = {}
+    nuclei = [(index, phone) for index, phone in enumerate(reference) if phone in US_VOWELS]
+    for order, (index, _) in enumerate(nuclei):
+        if index and reference[index - 1] in "ˈˌ" and order < len(vowels):
+            stress[vowels[order]] = reference[index - 1]
+    if "ˈ" not in stress.values() and vowels:
+        strongest = next((index for index in vowels if phones[index] != "ə"), vowels[0])
+        stress[strongest] = "ˈ"
+    return stress
+
+
+def british_dictionary(source, american, vocab):
+    words = {}
+    probabilities = {}
+    for line in source.read_text(encoding="utf-8").splitlines():
+        columns = line.split("\t")
+        word, pronunciation = columns[0], columns[-1]
+        phones = pronunciation.split()
+        if not phones or "spn" in phones:
+            continue
+        rank = float(columns[1]) if len(columns) > 2 else 1.0
+        if rank <= probabilities.get(word, 0):
+            continue
+        stress = stress_uk(phones, american.get(word, ""))
+        mapped = "".join(
+            stress.get(index, "") + (UK_VOWELS.get(phone) or UK_CONSONANTS[phone])
+            for index, phone in enumerate(phones)
+        )
+        if not mapped or not set(mapped) <= vocab:
+            raise ValueError(f"British dictionary entry has unsupported phones: {word}")
+        probabilities[word] = rank
+        words[word] = mapped
+    return words
+
+
+def write_dictionary(file, words):
+    file.write_bytes("".join(f"{word}\t{words[word]}\n" for word in sorted(words)).encode("utf-8"))
 
 
 def prepare_assets(pins, offline):
@@ -154,8 +212,10 @@ def prepare_assets(pins, offline):
     write_atomic(resources / "model.sha256", lambda file: file.write_bytes((sha256(model) + "\n").encode()))
     vocab = json.loads(sources["tokenizer.json"].read_bytes())["model"]["vocab"]
     phones = dictionary(sources["cmudict.dict"], set(vocab))
+    british = british_dictionary(sources["english_uk_mfa_v3.1.0.dict"], phones, set(vocab))
     symbols = "".join(f"{symbol}\t{value}\n" for symbol, value in vocab.items())
-    write_atomic(resources / "lexicon.tsv", lambda file: file.write_bytes(phones.encode("utf-8")))
+    write_atomic(resources / "lexicon.tsv", lambda file: write_dictionary(file, phones))
+    write_atomic(resources / "lexicon-uk.tsv", lambda file: write_dictionary(file, british))
     write_atomic(resources / "vocab.tsv", lambda file: file.write_bytes(symbols.encode("utf-8")))
 
     voices = sorted(name.removesuffix(".bin") for name in sources if name.endswith(".bin"))

@@ -34,3 +34,5 @@ fcf73c989033e9233e0b98713eca600c8c74dcc1614b37009d5450ff4a2274a0  am_puck.bin  h
 f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1  bm_fable.bin  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bm_fable.bin
 c4b235a4c1f2cd3b939fed08b899ce9385638b763f7b73a59616c4fc9bd6c9bc  bm_george.bin  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bm_george.bin
 b8f671cef828c30e66fdf0b0756a76bba58f6bb3398cbbf27058642acbcedb97  bm_lewis.bin  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bm_lewis.bin
+a4104e3ef5f98eb86baa11b032da77059dc6180227ddbca31a0c6fa3d5c1802c  english_uk_mfa_v3.1.0.dict  https://github.com/MontrealCorpusTools/mfa-models/releases/download/dictionary-english_uk_mfa-v3.1.0/english_uk_mfa.dict
+7e7170e3cebf88a9f60c7b8421418323c09304da1af4d5e90f4da1dc1c8a2661  MFA-English-UK.txt  https://raw.githubusercontent.com/MontrealCorpusTools/mfa-models/153c48994616c26baf491817f117f11f380e0c9d/dictionary/english/uk_mfa/v3.1.0/LICENSE

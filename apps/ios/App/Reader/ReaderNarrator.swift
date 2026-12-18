@@ -254,7 +254,7 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
         naturalTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let chunks = try await kokoro.chunks(excerpt)
+                let chunks = try await kokoro.chunks(excerpt, british: id.hasPrefix("b"))
                 let passage = try KokoroPassage(model: kokoro, chunks: chunks, id: id, speed: rate)
                 var next = try await passage.next()
                 while let audio = next {

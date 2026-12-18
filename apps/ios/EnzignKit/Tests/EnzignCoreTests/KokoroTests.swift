@@ -25,6 +25,17 @@ final class KokoroTests: XCTestCase {
         }
     }
 
+    func testBritishPronunciationsOverrideTheCommonDictionary() throws {
+        let british = EnglishPronunciation(
+            lexicon: ["car": "kˈɑɹ", "blue": "blˈu"],
+            regionalLexicon: ["car": "kˈɑː"]
+        )
+        let text = "blue car"
+        let ranges = readerWords(text)
+        let spoken = try ranges.indices.map { try british.word(at: $0, in: text as NSString, ranges: ranges).phones }
+        XCTAssertEqual(spoken, ["blˈu", "kˈɑː"])
+    }
+
     func testTimingIncludesBoundaryFramesAndSkipsSilentWords() throws {
         let input = KokoroInput(ids: [0, 1, 2, 3, 4, 0], offsets: [-1, 0, -1, 4, 8, -1])
         let samples = [Float](repeating: 0, count: 4800)

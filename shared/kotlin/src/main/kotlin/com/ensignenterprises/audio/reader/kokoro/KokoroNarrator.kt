@@ -30,7 +30,8 @@ internal class KokoroNarrator(
     private val available by lazy { runCatching(model::voices).getOrDefault(emptyList()) }
     private var disabled = false
     private var slowChunks = 0
-    private val pronunciation by lazy(model::pronunciation)
+    private val american by lazy { model.pronunciation(british = false) }
+    private val british by lazy { model.pronunciation(british = true) }
     private val vocabulary by lazy(model::vocabulary)
 
     override var fallbackNotice: String? by mutableStateOf(null)
@@ -108,6 +109,7 @@ internal class KokoroNarrator(
         val (chunks, style) =
             withContext(Dispatchers.Default) {
                 model.prepare()
+                val pronunciation = if (voice.startsWith('b')) british else american
                 kokoroChunks(pronunciation.words(text), vocabulary) to model.voice(voice)
             }
 

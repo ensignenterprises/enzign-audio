@@ -67,22 +67,24 @@ private final class KokoroSessionHandle {
 
 actor KokoroModel {
     private var session: KokoroSessionHandle?
-    private var pronunciation: EnglishPronunciation?
+    private var americanLexicon: [String: String]?
+    private var britishLexicon: [String: String]?
     private var vocab: [Character: Int64]?
     private var slowChunks = 0
 
-    func chunks(_ text: String) throws -> KokoroChunks {
+    func chunks(_ text: String, british: Bool) throws -> KokoroChunks {
         if session == nil { session = try KokoroSessionHandle() }
-        if pronunciation == nil {
-            pronunciation = EnglishPronunciation(lexicon: try table("lexicon.tsv"))
-        }
+        if americanLexicon == nil { americanLexicon = try table("lexicon.tsv") }
+        if british && britishLexicon == nil { britishLexicon = try table("lexicon-uk.tsv") }
         if vocab == nil {
             vocab = try Dictionary(uniqueKeysWithValues: table("vocab.tsv").map { key, value in
                 guard key.count == 1, let token = Int64(value) else { throw KokoroError.invalidOutput }
                 return (Character(key), token)
             })
         }
-        guard let pronunciation, let vocab else { throw KokoroError.invalidOutput }
+        guard let americanLexicon, let vocab else { throw KokoroError.invalidOutput }
+        let regionalLexicon = british ? britishLexicon ?? [:] : [:]
+        let pronunciation = EnglishPronunciation(lexicon: americanLexicon, regionalLexicon: regionalLexicon)
         return KokoroChunks(text, pronunciation: pronunciation, vocab: vocab)
     }
 
@@ -103,7 +105,8 @@ actor KokoroModel {
 
     func release() {
         session = nil
-        pronunciation = nil
+        americanLexicon = nil
+        britishLexicon = nil
         vocab = nil
     }
 

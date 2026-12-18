@@ -220,7 +220,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/kokoro/ort-native
-          key: android-ort-${{ runner.arch }}-${{ hashFiles('tools/build-kokoro-ort.py', 'tools/prepare-kokoro.py', 'tools/kokoro-pins.txt') }}
+          key: android-ort-${{ runner.arch }}-${{ hashFiles('tools/build-kokoro-ort.py') }}
       # Draft PRs skip the release bundle and the instrumented-test APK.
       - run: mise run ${{ needs.changes.outputs.full == 'true' && 'android:check' || 'android:quick' }}
         if: steps.passed.outputs.passed != 'true'

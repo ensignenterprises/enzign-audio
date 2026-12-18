@@ -26,7 +26,7 @@ internal interface KokoroAssets {
 }
 
 internal interface KokoroSynthesis : Closeable {
-    fun pronunciation(): EnglishPronunciation
+    fun pronunciation(british: Boolean = false): EnglishPronunciation
 
     fun vocabulary(): Map<Char, Long>
 
@@ -49,7 +49,13 @@ internal class KokoroModel(
     private var environment: OrtEnvironment? = null
     private var session: OrtSession? = null
 
-    override fun pronunciation(): EnglishPronunciation = EnglishPronunciation(table("lexicon.tsv").toMap())
+    private val americanLexicon by lazy { table("lexicon.tsv").toMap() }
+    private val britishLexicon by lazy { table("lexicon-uk.tsv").toMap() }
+
+    override fun pronunciation(british: Boolean): EnglishPronunciation {
+        val regional = if (british) britishLexicon else emptyMap()
+        return EnglishPronunciation(americanLexicon, regional)
+    }
 
     override fun vocabulary(): Map<Char, Long> =
         table("vocab.tsv").associate { (symbol, id) ->

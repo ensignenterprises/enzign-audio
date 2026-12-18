@@ -24,9 +24,14 @@ class KokoroSmokeTest {
             assertEquals(8, voiceNames.count { it.region == "UK" })
             val load = measureTime { model.prepare() }
             println("ORT session load: $load")
-            val inputs = kokoroChunks(model.pronunciation().words(text), model.vocabulary()).asSequence().toList()
-            assertEquals(1, inputs.size)
+            val americanCar = model.pronunciation(british = false).words("car").single().phones
+            val britishCar = model.pronunciation(british = true).words("car").single().phones
+            assertEquals("kˈɑɹ", americanCar)
+            assertEquals("kˈɑː", britishCar)
             for (name in listOf("af_heart", "bf_emma")) {
+                val pronunciation = model.pronunciation(british = name.startsWith('b'))
+                val inputs = kokoroChunks(pronunciation.words(text), model.vocabulary()).asSequence().toList()
+                assertEquals(1, inputs.size)
                 val style = model.voice(name)
                 val (audio, compute) = measureTimedValue { model.render(inputs.single(), style, 1f) }
                 val seconds = audio.samples.size.toDouble() / KOKORO_RATE
