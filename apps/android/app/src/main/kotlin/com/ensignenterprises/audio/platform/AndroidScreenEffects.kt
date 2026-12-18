@@ -35,6 +35,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
             { name -> AndroidPreferences(context.getSharedPreferences(name, 0)) }
         }
     val reader = remember(context) { AndroidReader(context) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (reader.narration.playing) reader.narration.persist() }
     CompositionLocalProvider(
         LocalPreferences provides preferences,
         LocalBackHandler provides { enabled, back -> BackHandler(enabled, back) },

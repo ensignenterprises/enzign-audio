@@ -3,7 +3,9 @@
 package com.ensignenterprises.audio.reader
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,10 +13,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,106 +25,130 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.models.EbookMark
-import com.ensignenterprises.audio.platform.OnStop
-import com.ensignenterprises.audio.playback.PlaybackEngine
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 internal class ReadingTools(
     val document: ReaderDocument,
+    private val shared: SharedReading? = null,
 ) {
-    var marks by mutableStateOf(document.book.marks)
+    private var localMarks by mutableStateOf(document.book.marks)
+    var marks: List<EbookMark>
+        get() = shared?.marks ?: localMarks
+        set(value) {
+            if (shared == null) localMarks = value else shared.marks = value
+        }
     var editing by mutableStateOf<EbookMark?>(null)
-    var spoken by mutableStateOf<ReaderPosition?>(null)
     var jump by mutableStateOf<ReaderPosition?>(null)
-    var voice by mutableStateOf<String?>(null)
-    var playing by mutableStateOf(false)
+    var picked by mutableStateOf<ReaderPosition?>(null)
+}
 
-    fun navigate(
-        chapter: Int,
-        item: Int,
-    ) {
-        playing = false
-        jump = ReaderPosition(chapter, item)
+@Composable
+@Suppress("LongMethod", "CyclomaticComplexMethod")
+internal fun ReadingActions(
+    tools: ReadingTools,
+    narration: ReaderNarration,
+    position: ReaderPosition,
+    onMarks: (List<EbookMark>) -> Unit,
+    onPosition: suspend (ReaderPosition) -> Unit,
+    shared: SharedReading?,
+    onNavigate: (ReaderPosition) -> Unit,
+    onStarted: (ReaderPosition) -> Unit,
+) {
+    var choice by remember { mutableStateOf<String?>(null) }
+    var voices by remember { mutableStateOf<List<String>?>(null) }
+    var pending by remember { mutableStateOf<ReaderPosition?>(null) }
+    val active = narration.document?.key == tools.document.key
+    val playing = active && narration.playing
+
+    fun read(at: ReaderPosition) {
+        if (narration.voice == null) {
+            pending = at
+            choice = "Voice"
+        } else {
+            onStarted(at)
+            narration.start(tools.document, at, onPosition, shared)
+        }
     }
 
-    suspend fun read(
-        engine: Narrator,
-        start: ReaderPosition,
-    ) {
-        for (index in start.chapter..document.chapters.lastIndex) {
-            val chapter = document.chapters[index]
-            val first = if (index == start.chapter) start.item else 0
-            for (item in first..chapter.blocks.size) {
-                currentCoroutineContext().ensureActive()
-                val text = if (item == 0) chapter.title else chapter.blocks[item - 1]
-                if (text.isBlank()) continue
-                spoken = ReaderPosition(index, item)
-                jump = spoken
-                engine.speak(checkNotNull(voice), text)
+    LaunchedEffect(tools.picked) {
+        tools.picked?.let { read(it) }
+        tools.picked = null
+    }
+    LaunchedEffect(choice) {
+        if (choice == "Voice") voices = runCatching { narration.voices() }.getOrDefault(emptyList())
+    }
+    FlowRow {
+        TextButton(onClick = {
+            if (playing) narration.pause() else read(narration.position?.takeIf { active } ?: position)
+        }) {
+            Text(if (playing) "Pause" else "Read aloud", color = ReaderColors.Accent)
+        }
+        listOf("Voice", "Speed", "Sleep", "Highlights").forEach { label ->
+            TextButton(onClick = { choice = label }) {
+                Text(
+                    if (label == "Speed") "${narration.speed}×" else label,
+                    color = ReaderColors.Accent,
+                )
+            }
+        }
+    }
+    if (active && narration.failed) Text("Narration stopped. Check the installed voice.", color = ReaderColors.Accent)
+    val close = {
+        choice = null
+        pending = null
+    }
+    when (choice) {
+        "Voice" ->
+            VoicePicker(voices, close) { name ->
+                narration.voice = name
+                val at = pending ?: narration.position?.takeIf { playing }
+                close()
+                if (at != null) read(at)
+            }
+        "Speed" -> NarrationSpeed(narration, close)
+        "Sleep" -> NarrationSleep(narration, close)
+        "Highlights" -> HighlightList(tools, close, onNavigate)
+    }
+    tools.editing?.let { mark -> EditMark(mark, tools, onMarks) }
+}
+
+@Composable
+private fun NarrationSpeed(
+    narration: ReaderNarration,
+    close: () -> Unit,
+) {
+    ReaderChoices("Narration speed", close) {
+        Text("${narration.speed}×")
+        var speed by remember(narration.speed) { mutableStateOf(narration.speed) }
+        Slider(
+            value = speed,
+            onValueChange = { speed = it },
+            onValueChangeFinished = { narration.rate(speed) },
+            valueRange = 0.5f..3f,
+            steps = 9,
+        )
+        Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(1f, 1.25f, 1.5f, 2f).forEach {
+                TextButton(onClick = { narration.rate(it) }) { Text("$it×") }
             }
         }
     }
 }
 
 @Composable
-@Suppress("LongMethod")
-internal fun ReadingActions(
-    tools: ReadingTools,
-    position: ReaderPosition,
-    onMarks: (List<EbookMark>) -> Unit,
-    player: PlaybackEngine?,
+private fun NarrationSleep(
+    narration: ReaderNarration,
+    close: () -> Unit,
 ) {
-    val platform = LocalReader.current
-    var showVoices by remember { mutableStateOf(false) }
-    var showMarks by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
-    var voices by remember { mutableStateOf<List<String>?>(null) }
-    val engine = remember { lazy { platform.narrator() } }
-    DisposableEffect(engine) { onDispose { if (engine.isInitialized()) engine.value.close() } }
-    OnStop { tools.playing = false }
-    LaunchedEffect(showVoices) {
-        if (showVoices) voices = runCatching { engine.value.voices() }.getOrDefault(emptyList())
-    }
-    LaunchedEffect(tools.playing) {
-        if (tools.playing) {
-            try {
-                withSpeechOwner(player) { tools.read(engine.value, position) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                error = true
-            } finally {
-                tools.playing = false
-                tools.spoken = null
+    ReaderChoices("Sleep timer", close) {
+        ReaderSleep.entries.forEach { option ->
+            TextButton(onClick = {
+                narration.setSleepTimer(option)
+                close()
+            }) {
+                Text(if (option == narration.sleep) "${option.label} ✓" else option.label)
             }
         }
     }
-    Row {
-        TextButton(onClick = {
-            if (tools.playing) {
-                tools.playing = false
-            } else if (tools.voice == null) {
-                showVoices = true
-            } else {
-                tools.playing = true
-            }
-        }) { Text(if (tools.playing) "Stop" else "Read aloud", color = ReaderColors.Accent) }
-        TextButton(onClick = { showVoices = true }) { Text("Voice", color = ReaderColors.Accent) }
-        TextButton(onClick = { showMarks = true }) { Text("Highlights", color = ReaderColors.Accent) }
-    }
-    if (error) Text("Narration stopped. Check the installed voice.", color = ReaderColors.Accent)
-    if (showVoices) {
-        VoicePicker(voices, { showVoices = false }) { name ->
-            tools.voice = name
-            showVoices = false
-            error = false
-            tools.playing = true
-        }
-    }
-    if (showMarks) HighlightList(tools) { showMarks = false }
-    tools.editing?.let { mark -> EditMark(mark, tools, onMarks) }
 }
 
 @Composable
@@ -149,8 +175,8 @@ private fun EditMark(
     val others = tools.marks.filterNot { it.chapter == mark.chapter && it.item == mark.item }
 
     fun save(marks: List<EbookMark>) {
-        onMarks(marks)
         tools.marks = marks
+        onMarks(marks)
         tools.editing = null
     }
     AlertDialog(
@@ -180,9 +206,10 @@ private fun EditMark(
 private fun HighlightList(
     tools: ReadingTools,
     close: () -> Unit,
+    navigate: (ReaderPosition) -> Unit,
 ) {
     ReaderChoices("Highlights", { close() }) {
-        if (tools.marks.isEmpty()) Text("Tap a paragraph to highlight it or add a note.")
+        if (tools.marks.isEmpty()) Text("Touch and hold a paragraph to highlight it or add a note.")
         LazyColumn {
             items(tools.marks) { mark ->
                 val chapter = tools.document.chapters.getOrNull(mark.chapter)
@@ -190,7 +217,9 @@ private fun HighlightList(
                 ListItem(
                     modifier =
                         Modifier.clickable {
-                            chapter?.let { tools.navigate(mark.chapter, mark.item.coerceAtMost(it.blocks.size)) }
+                            if (chapter != null) {
+                                navigate(tools.document.words.position(mark.chapter, mark.item))
+                            }
                             close()
                             tools.editing = mark
                         },

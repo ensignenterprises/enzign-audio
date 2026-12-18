@@ -35,11 +35,14 @@ import com.ensignenterprises.audio.playback.PlaybackSession
 import com.ensignenterprises.audio.playback.SleepControl
 import com.ensignenterprises.audio.playlists.PlaylistsScreen
 import com.ensignenterprises.audio.profile.ProfileMenu
+import com.ensignenterprises.audio.reader.LocalReader
 import com.ensignenterprises.audio.reader.ReaderLibrary
+import com.ensignenterprises.audio.reader.ReaderNavigation
+import com.ensignenterprises.audio.reader.ReadingMiniPlayer
 import com.ensignenterprises.audio.streaming.StreamingPages
 
 @Composable
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 internal fun LibraryScreen(
     connection: DeviceConnection,
     profileMenu: ProfileMenu,
@@ -53,6 +56,8 @@ internal fun LibraryScreen(
     val player = playback.engine
     val nav = rememberNavigation()
     val holder = rememberSaveableStateHolder()
+    val narration = LocalReader.current.narration
+    ReaderNavigation(narration, player) { nav.navigate(Destination.READER) }
     val page = nav.page
     val detail = nav.selected
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
@@ -76,7 +81,6 @@ internal fun LibraryScreen(
                     onBack = (nav::back).takeIf { wideNavigation },
                     api = connection.ebooks,
                     owner = folders.isOwner,
-                    player = player,
                 )
             }
             Destination.SPOTIFY -> streaming.spotify
@@ -92,7 +96,11 @@ internal fun LibraryScreen(
             header = { LibraryHeader(nav) },
             player = {
                 if (playback.failed) LibraryMessage(LibraryText.PLAYBACK_UNAVAILABLE, retryPlayback)
-                if (player != null) NowPlayingBar(player, connection, timer, nav::open)
+                if (narration.document != null) {
+                    ReadingMiniPlayer(narration)
+                } else if (player != null) {
+                    NowPlayingBar(player, connection, timer, nav::open)
+                }
             },
         ) {
             if (detail != null) {

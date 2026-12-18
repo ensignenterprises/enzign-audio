@@ -7,11 +7,11 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
-internal const val MAX_BOOK_BYTES = 1024 * 1024
+internal const val MAX_BOOK_BYTES = 8 * 1024 * 1024
 internal const val MAX_READER_BOOKS = 100
 private const val MAX_TITLE_LENGTH = 120
+private const val BYLINE_SEARCH_LINES = 12
 private const val MAX_BLOCK_LENGTH = 960
-private const val COMPLETE_PERCENT = 100
 
 internal data class ReaderChapter(
     val title: String,
@@ -31,18 +31,16 @@ internal data class ReaderBook(
     val position: ReaderPosition,
     val lastOpened: Long,
     val marks: List<EbookMark> = emptyList(),
+    val sizeBytes: Long = 0,
 )
 
 internal data class ReaderDocument(
     val book: ReaderBook,
     val chapters: List<ReaderChapter>,
+    val key: String = book.id.toString(),
 ) {
-    private val chapterStarts = chapters.runningFold(0) { index, chapter -> index + chapter.blocks.size + 1 }
-
-    fun percentage(
-        chapter: Int,
-        item: Int,
-    ): Int = (chapterStarts[chapter] + item) * COMPLETE_PERCENT / chapterStarts.last()
+    val words = ReaderWordIndex(chapters)
+    val author = readerAuthor(chapters.firstOrNull()?.blocks.orEmpty())
 }
 
 internal enum class ReaderFont { SERIF, SANS_SERIF }
@@ -60,6 +58,7 @@ internal enum class ReaderTextSize(
 internal data class ReaderSettings(
     val font: ReaderFont = ReaderFont.SERIF,
     val size: ReaderTextSize = ReaderTextSize.MEDIUM,
+    val dimRead: Boolean = true,
 )
 
 internal sealed class ReaderImportException : IOException() {
@@ -141,10 +140,10 @@ private fun MutableList<String>.appendLineBlocks(line: String) {
     var start = 0
     while (line.length - start > MAX_BLOCK_LENGTH) {
         val limit = start + MAX_BLOCK_LENGTH
-        val space = line.lastIndexOf(' ', limit)
+        val space = (limit downTo start + MAX_BLOCK_LENGTH / 2).firstOrNull { line[it] == ' ' }
         val end =
             when {
-                space > start && space - start >= MAX_BLOCK_LENGTH / 2 -> space + 1
+                space != null -> space + 1
                 line[limit].isLowSurrogate() -> limit - 1
                 else -> limit
             }
@@ -154,10 +153,19 @@ private fun MutableList<String>.appendLineBlocks(line: String) {
     add(line.substring(start))
 }
 
+private val byline = Regex("""(?:author:\s*|by\s+)(.{1,120})""", RegexOption.IGNORE_CASE)
+
+internal fun readerAuthor(opening: List<String>): String? =
+    opening
+        .asSequence()
+        .take(BYLINE_SEARCH_LINES)
+        .mapNotNull { byline.matchEntire(it.trim())?.groupValues?.get(1) }
+        .firstOrNull()
+
 internal fun ReaderDocument.selectChapter(
     current: ReaderPosition,
     index: Int,
 ): ReaderPosition {
     if (current.chapter == index) return current
-    return ReaderPosition(chapter = index, percent = percentage(index, 0))
+    return words.position(index, 0)
 }

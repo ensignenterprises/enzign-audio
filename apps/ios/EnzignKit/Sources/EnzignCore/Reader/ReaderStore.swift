@@ -33,7 +33,7 @@ public final class ReaderStore: @unchecked Sendable {
         return try lock.withLock {
             var index = try read()
             guard index.books.count < maxReaderBooks else { throw ReaderImportError.libraryFull }
-            let book = ReaderBook(id: UUID(), title: readerTitle(name), position: ReaderPosition(), lastOpened: now())
+            let book = ReaderBook(id: UUID(), title: readerTitle(name), position: ReaderPosition(), lastOpened: .distantPast, sizeBytes: Int64(text.utf8.count))
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try Data(text.utf8).write(to: textFile(book.id), options: .atomic)
             index.books.append(book)
@@ -42,14 +42,12 @@ public final class ReaderStore: @unchecked Sendable {
         }
     }
 
-    /** Opens a book: its chapters, marked as just opened. */
+    /** Opens a book: its chapters and saved reading position. */
     public func document(_ id: UUID) throws -> ReaderDocument? {
         try lock.withLock {
-            var index = try read()
+            let index = try read()
             guard let at = index.books.firstIndex(where: { $0.id == id }) else { return nil }
             let text = try String(contentsOf: textFile(id), encoding: .utf8)
-            index.books[at].lastOpened = now()
-            try write(index)
             return ReaderDocument(book: index.books[at], chapters: readerChapters(text))
         }
     }
@@ -59,6 +57,7 @@ public final class ReaderStore: @unchecked Sendable {
             var index = try read()
             guard let at = index.books.firstIndex(where: { $0.id == id }) else { return }
             index.books[at].position = position
+            index.books[at].lastOpened = now()
             if let marks { index.books[at].marks = marks }
             try write(index)
         }

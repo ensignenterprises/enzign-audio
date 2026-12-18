@@ -1,12 +1,20 @@
+@file:Suppress("MagicNumber")
+
 package com.ensignenterprises.audio.reader
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlinx.coroutines.runInterruptible
 import java.io.IOException
 
 /** Local system voices only. Passage text goes through stdin, never process arguments. */
 internal class DesktopNarrator : Narrator {
     private val windows = System.getProperty("os.name").startsWith("Windows")
+    override val reportsWords get() = windows
+
     private val init = """
         Add-Type -AssemblyName System.Speech
         ${'$'}speaker = New-Object System.Speech.Synthesis.SpeechSynthesizer
@@ -28,18 +36,48 @@ internal class DesktopNarrator : Narrator {
         }
     }
 
-    override suspend fun speak(voice: String, text: String) = runInterruptible(Dispatchers.IO) {
-        val builder = if (windows) powershell("""
-            ${'$'}ErrorActionPreference = 'Stop'
-            ${'$'}speaker.SelectVoice([Console]::ReadLine())
-            ${'$'}speaker.Speak([Console]::ReadToEnd())
-        """.trimIndent()) else ProcessBuilder("espeak-ng", "-v", voice, "--stdin")
-        val process = builder.redirectError(ProcessBuilder.Redirect.DISCARD).start()
+    override suspend fun speak(voice: String, text: String, speed: Float, onWord: (Int) -> Unit) = coroutineScope {
+        val offsets = Channel<Int>(Channel.UNLIMITED)
+        val listener = launch { for (offset in offsets) onWord(offset) }
         try {
-            process.outputStream.bufferedWriter().use { it.write(if (windows) "$voice\n$text" else text) }
-            if (process.waitFor() != 0) throw IOException()
+            runInterruptible(Dispatchers.IO) {
+                val builder = if (windows) powershell("""
+                    ${'$'}ErrorActionPreference = 'Stop'
+                    ${'$'}speaker.SelectVoice([Console]::ReadLine())
+                    ${'$'}speaker.Rate = ${((speed - 1) * 6).roundToInt().coerceIn(-10, 10)}
+                    Register-ObjectEvent ${'$'}speaker SpeakProgress -SourceIdentifier word | Out-Null
+                    Register-ObjectEvent ${'$'}speaker SpeakCompleted -SourceIdentifier finished | Out-Null
+                    ${'$'}speaker.SpeakAsync([Console]::ReadToEnd()) | Out-Null
+                    while (${'$'}true) {
+                        ${'$'}speechEvent = Wait-Event
+                        Remove-Event -EventIdentifier ${'$'}speechEvent.EventIdentifier
+                        if (${'$'}speechEvent.SourceIdentifier -eq 'finished') {
+                            if (${'$'}speechEvent.SourceEventArgs.Error) { throw ${'$'}speechEvent.SourceEventArgs.Error }
+                            break
+                        }
+                        [Console]::WriteLine(${'$'}speechEvent.SourceEventArgs.CharacterPosition)
+                    }
+                """.trimIndent()) else ProcessBuilder("espeak-ng", "-v", voice, "-s", (175 * speed).roundToInt().toString(), "--stdin")
+                val process = builder.redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                try {
+                    process.outputStream.bufferedWriter().use { it.write(if (windows) "$voice\n$text" else text) }
+                    val line = process.inputStream.bufferedReader()
+                    while (process.isAlive || line.ready()) {
+                        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                        if (line.ready()) {
+                            line.readLine()?.toIntOrNull()?.let { offsets.trySend(it) }
+                        } else {
+                            Thread.sleep(15)
+                        }
+                    }
+                    if (process.waitFor() != 0) throw IOException()
+                } finally {
+                    process.destroyForcibly()
+                }
+            }
         } finally {
-            process.destroyForcibly()
+            offsets.close()
+            listener.join()
         }
     }
 

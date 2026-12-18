@@ -36,7 +36,7 @@ internal interface ReaderStorage {
 internal interface ReaderPlatform {
     val storage: ReaderStorage
 
-    fun narrator(): Narrator
+    val narration: ReaderNarration
 
     @Composable
     fun rememberImport(

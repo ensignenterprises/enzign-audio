@@ -55,6 +55,11 @@
         </activity>
 
         <service
+            android:name=".reader.ReaderPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
             android:name=".playback.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">

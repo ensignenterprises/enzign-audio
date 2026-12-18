@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio
 
 import android.app.Application
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
@@ -13,14 +14,45 @@ import com.ensignenterprises.audio.pairing.PairingRepository
 import com.ensignenterprises.audio.playback.AudibleOwner
 import com.ensignenterprises.audio.playback.SleepTimer
 import com.ensignenterprises.audio.spotify.SpotifyServices
+import com.ensignenterprises.audio.playback.AudibleSource
+import com.ensignenterprises.audio.reader.AndroidNarrator
+import com.ensignenterprises.audio.reader.ReaderNarration
+import com.ensignenterprises.audio.reader.ReaderPlaybackService
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class AudioApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val audible = AudibleOwner()
+    internal var readerAudioReady: CompletableDeferred<Boolean>? = null
+    internal val narration by lazy {
+        ReaderNarration(
+            scope, { AndroidNarrator(this) },
+            onPlay = {
+                val ready = CompletableDeferred<Boolean>()
+                readerAudioReady = ready
+                try {
+                    audible.claim(AudibleSource.READER)
+                    startForegroundService(Intent(this, ReaderPlaybackService::class.java))
+                    val started = withTimeoutOrNull(READER_AUDIO_TIMEOUT) { ready.await() }
+                    check(started == true) { "Reader lost audio focus" }
+                } finally {
+                    if (readerAudioReady === ready) readerAudioReady = null
+                }
+            },
+        ).also { reader ->
+            scope.launch {
+                audible.claims.collect { claim ->
+                    if (claim?.source != AudibleSource.READER) reader.stop()
+                }
+            }
+        }
+    }
     internal val sleepTimer = SleepTimer()
     internal val spotify by lazy { SpotifyServices.create(this, scope, audible) }
     internal val appleMusic by lazy { AppleMusicServices.create(this, scope, audible) }
@@ -28,6 +60,7 @@ class AudioApplication : Application() {
     internal val pairing by lazy {
         PairingRepository(KeystoreCredentialStore(this), scope, TailcatTunnels, stopPlayback = { connection ->
             withContext(Dispatchers.Main.immediate) {
+                narration.stopShared()
                 stopLibraryPlayback(connection)
                 appleMusic.playback?.stop()
             }
@@ -55,6 +88,7 @@ class AudioApplication : Application() {
     }
 
     private companion object {
+        const val READER_AUDIO_TIMEOUT = 5_000L
         const val MAX_DEVICE_NAME_LENGTH = 64
     }
 }

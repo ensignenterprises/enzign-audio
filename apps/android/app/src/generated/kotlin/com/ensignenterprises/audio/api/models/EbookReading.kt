@@ -32,8 +32,8 @@ import com.squareup.moshi.JsonClass
  * @param revision
  * @param chapter
  * @param item
- * @param offset
- * @param percent
+ * @param offset Zero-based word index within the block identified by item.
+ * @param percent Percentage of book words before this position rounded down.
  * @param marks
  */
 
@@ -49,9 +49,11 @@ data class EbookReading (
     @Json(name = "item")
     val item: kotlin.Int,
 
+    /* Zero-based word index within the block identified by item. */
     @Json(name = "offset")
     val offset: kotlin.Int,
 
+    /* Percentage of book words before this position rounded down. */
     @Json(name = "percent")
     val percent: kotlin.Int,
 

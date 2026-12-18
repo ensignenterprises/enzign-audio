@@ -1,0 +1,110 @@
+package com.ensignenterprises.audio.reader
+
+// Word offsets are shared with Swift. The expressions use the same Unicode categories.
+private const val COMPLETE_PERCENT = 100
+
+private val wordPattern = Regex("""[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*""")
+private val sentenceEnd = Regex("""[.!?。！？]+["'’”)]*\s*$""")
+
+internal fun readerWords(text: String): List<IntRange> = wordPattern.findAll(text).map(MatchResult::range).toList()
+
+internal fun List<IntRange>.wordAt(character: Int): Int {
+    val index = binarySearchBy(character) { it.first }
+    return if (index >= 0) index else (-index - 2).coerceAtLeast(0)
+}
+
+internal fun List<IntRange>.boundaryWord(character: Int): Int? {
+    val index = wordAt(character)
+    return index.takeIf { getOrNull(it)?.contains(character) == true }
+}
+
+/** Only cumulative word counts are retained. Character ranges are computed for visible or spoken blocks. */
+internal class ReaderWordIndex(
+    private val chapters: List<ReaderChapter>,
+) {
+    private val starts =
+        chapters.map { chapter ->
+            IntArray(chapter.blocks.size + 2).apply {
+                this[1] = wordPattern.findAll(chapter.title).count()
+                chapter.blocks.forEachIndexed { index, text ->
+                    this[index + 2] = this[index + 1] + wordPattern.findAll(text).count()
+                }
+            }
+        }
+    private val chapterStarts = starts.runningFold(0) { total, blocks -> total + blocks.last() }
+
+    fun text(
+        chapter: Int,
+        item: Int,
+    ): String = if (item == 0) chapters[chapter].title else chapters[chapter].blocks[item - 1]
+
+    fun position(
+        chapter: Int,
+        item: Int,
+        offset: Int = 0,
+    ): ReaderPosition {
+        val safeChapter = chapter.coerceIn(chapters.indices)
+        val blocks = starts[safeChapter]
+        val safeItem = item.coerceIn(0, blocks.lastIndex - 1)
+        val safeOffset = offset.coerceIn(0, (blocks[safeItem + 1] - blocks[safeItem] - 1).coerceAtLeast(0))
+        val before = chapterStarts[safeChapter] + blocks[safeItem] + safeOffset
+        val percent = (before.toLong() * COMPLETE_PERCENT / chapterStarts.last().coerceAtLeast(1)).toInt()
+        return ReaderPosition(safeChapter, safeItem, safeOffset, percent)
+    }
+
+    fun position(saved: ReaderPosition): ReaderPosition =
+        position(saved.chapter, saved.item, saved.offset).let {
+            if (saved.percent == COMPLETE_PERCENT) it.copy(percent = COMPLETE_PERCENT) else it
+        }
+
+    fun nextBlock(at: ReaderPosition): ReaderPosition? =
+        if (at.item < chapters[at.chapter].blocks.size) {
+            position(at.chapter, at.item + 1)
+        } else if (at.chapter < chapters.lastIndex) {
+            position(at.chapter + 1, 0)
+        } else {
+            null
+        }
+
+    private fun previousBlock(at: ReaderPosition): ReaderPosition? =
+        if (at.item > 0) {
+            position(at.chapter, at.item - 1)
+        } else if (at.chapter > 0) {
+            position(at.chapter - 1, chapters[at.chapter - 1].blocks.size)
+        } else {
+            null
+        }
+
+    fun skipSentence(
+        at: ReaderPosition,
+        forward: Boolean,
+    ): ReaderPosition {
+        var block = at
+        while (true) {
+            val text = text(block.chapter, block.item)
+            val words = readerWords(text)
+            val boundaries =
+                words.indices.filter { index ->
+                    if (index == 0) {
+                        true
+                    } else {
+                        val gap = text.substring(words[index - 1].last + 1, words[index].first)
+                        sentenceEnd.containsMatchIn(gap)
+                    }
+                }
+            val offset =
+                if (block == at) {
+                    if (forward) boundaries.firstOrNull { it > at.offset } else boundaries.lastOrNull { it < at.offset }
+                } else {
+                    if (forward) boundaries.firstOrNull() else boundaries.lastOrNull()
+                }
+            if (offset != null) return position(block.chapter, block.item, offset)
+            block = (if (forward) nextBlock(block) else previousBlock(block)) ?: return at
+        }
+    }
+}
+
+// Old device books stored a pixel offset. The sign distinguishes persisted word indexes from those offsets.
+internal fun ReaderPosition.toLocalStorage(): ReaderPosition = copy(offset = -1 - offset)
+
+internal fun ReaderPosition.fromLocalStorage(): ReaderPosition = copy(offset = if (offset < 0) -1 - offset else 0)

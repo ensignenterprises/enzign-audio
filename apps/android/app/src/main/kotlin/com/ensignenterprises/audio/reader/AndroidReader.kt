@@ -14,7 +14,7 @@ internal class AndroidReader(
     init { com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context.applicationContext) }
 
     override val storage = ReaderStore(context)
-    override fun narrator(): Narrator = AndroidNarrator(context.applicationContext as AudioApplication)
+    override val narration = (context.applicationContext as AudioApplication).narration
 
     @Composable
     override fun rememberImport(

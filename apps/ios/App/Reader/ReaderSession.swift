@@ -10,13 +10,14 @@ final class ReaderSession {
     private(set) var document: ReaderDocument?
     private(set) var marks: [ReaderMark] = []
     private(set) var position = ReaderPosition()
+    private(set) var percent = 0
     var failure: String?
     private var revision = 0
     private var saving = false
     private var dirty = false
     private(set) var conflict = false
-    private var origin: ReaderOrigin?
-    private var shelf: ReaderModel?
+    private(set) var origin: ReaderOrigin?
+    private(set) var shelf: ReaderModel?
 
     func open(_ source: ReaderOrigin, model: ReaderModel) async {
         guard document == nil else { return }
@@ -28,17 +29,22 @@ final class ReaderSession {
             let loaded: ReaderDocument
             switch source {
             case let .local(id):
-                guard let local = try model.store.document(id) else { throw ReaderImportError.invalidText }
+                let store = model.store
+                guard let local = try await Task.detached(priority: .userInitiated, operation: { try store.document(id) }).value
+                else { throw ReaderImportError.invalidText }
                 loaded = local
             case let .shared(book, client):
                 let data = try await client.readerSource(book)
                 let text = try await ReaderSource.extract(data, format: book.format.rawValue)
                 let reading = try await client.getEbookReading(path: .init(ebookId: book.id)).ok.body.json
                 revision = reading.revision
-                loaded = try ReaderDocument(sharedTitle: book.title, data: text, reading: reading)
+                loaded = try await Task.detached(priority: .userInitiated) {
+                    try ReaderDocument(sharedTitle: book.title, data: text, reading: reading)
+                }.value
             }
             guard !Task.isCancelled else { return }
-            position = loaded.book.position
+            position = loaded.words.position(loaded.book.position)
+            percent = position.percent
             marks = loaded.book.marks ?? []
             document = loaded
         } catch {
@@ -46,16 +52,20 @@ final class ReaderSession {
         }
     }
 
-    func move(chapter: Int, block: Int) {
-        guard let document, document.chapters.indices.contains(chapter) else { return }
-        let next = ReaderPosition(chapter: chapter, block: block, percent: document.percentage(chapter: chapter, block: block))
+    func move(to next: ReaderPosition) {
         guard position != next else { return }
         position = next
+        if percent != next.percent { percent = next.percent }
         dirty = true
     }
 
-    func mark(at block: Int) -> ReaderMark? {
-        marks.first { $0.chapter == position.chapter && $0.item == block + 1 }
+    func opened() {
+        dirty = true
+        save()
+    }
+
+    func mark(chapter: Int, block: Int) -> ReaderMark? {
+        marks.first { $0.chapter == chapter && $0.item == block + 1 }
     }
 
     func annotate(_ mark: ReaderMark, remove: Bool = false) {
@@ -92,7 +102,7 @@ final class ReaderSession {
                 while dirty {
                     dirty = false
                     let reading = SharedReading(revision: revision, chapter: position.chapter, item: position.block + 1,
-                                                offset: 0, percent: position.percent, marks: marks)
+                                                offset: position.offset, percent: position.percent, marks: marks)
                     do {
                         let saved = try await client.saveEbookReading(path: .init(ebookId: book.id), body: .json(reading)).ok.body.json
                         revision = saved.revision

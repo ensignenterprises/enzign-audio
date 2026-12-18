@@ -50,21 +50,37 @@ class ReaderTextTest {
     fun computesProgressAcrossChapterHeadingAndTextBlocks() {
         val book = ReaderBook(1, "Fiction", ReaderPosition(), 0)
         val document = ReaderDocument(book, readerChapters("Chapter 1\nOne\nTwo\nChapter 2\nThree"))
-        assertEquals(0, document.percentage(0, 0))
-        assertEquals(40, document.percentage(0, 2))
-        assertEquals(60, document.percentage(1, 0))
-        assertEquals(80, document.percentage(1, 1))
+        assertEquals(0, document.words.position(0, 0).percent)
+        assertEquals(42, document.words.position(0, 2).percent)
+        assertEquals(57, document.words.position(1, 0).percent)
+        assertEquals(85, document.words.position(1, 1).percent)
     }
 
     @Test
     fun groupsNumberedVolumesInNumericOrderAndKeepsStandaloneBooks() {
-        val titles = listOf("Fiction Vol. 10", "Solo", "fiction - Volume 2", "Another story")
+        val titles = listOf("Vol. X — Fiction", "Solo", "fiction, Volume II", "Another story")
         val books = titles.mapIndexed { index, title -> ReaderBook(index.toLong(), title, ReaderPosition(), 0) }
         val shelves = readerShelves(books)
-        assertEquals(listOf("Bookshelf", "Fiction"), shelves.map { it.title })
-        assertEquals(listOf("Another story", "Solo"), shelves.first().books.map { it.book.title })
-        assertEquals(listOf(2, 10), shelves.last().books.map { it.volume })
+        assertEquals(listOf("Fiction", "Books"), shelves.map { it.title })
+        assertEquals(listOf("Solo", "Another story"), shelves.last().books.map { it.book.title })
+        assertEquals(listOf(2, 10), shelves.first().books.map { it.volume })
         assertEquals("Fiction", readerTitle("  Fiction.TXT  "))
+    }
+
+    @Test
+    fun wordPositionsRoundTripAndSentenceSkipsPreserveUtf16Boundaries() {
+        val book = ReaderBook(1, "Fiction", ReaderPosition(), 0)
+        val body = "🌲 First isn't hard. Second is here! Last."
+        val words = readerWords(body)
+        assertEquals(listOf("First", "isn't", "hard", "Second", "is", "here", "Last"), words.map { body.substring(it) })
+        val index = ReaderDocument(book, readerChapters(body)).words
+        val at = index.position(0, 1, 3)
+        assertEquals(50, at.percent)
+        assertEquals(0, index.skipSentence(at, false).offset)
+        assertEquals(6, index.skipSentence(at, true).offset)
+        assertEquals(at, at.toLocalStorage().fromLocalStorage())
+        assertEquals(0, at.copy(offset = 120).fromLocalStorage().offset)
+        assertEquals(0x28742158u, coverHash("Book"))
     }
 
     @Test

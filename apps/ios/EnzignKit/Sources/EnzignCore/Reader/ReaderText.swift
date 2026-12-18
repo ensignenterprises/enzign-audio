@@ -3,7 +3,7 @@ import Foundation
 
 public typealias ReaderMark = Components.Schemas.EbookMark
 
-public let maxReaderBookBytes = 1024 * 1024
+public let maxReaderBookBytes = 8 * 1024 * 1024
 public let maxReaderBooks = 100
 private let maxTitleLength = 120
 private let maxBlockLength = 960
@@ -18,11 +18,20 @@ public struct ReaderPosition: Codable, Equatable, Sendable {
     public var chapter: Int
     public var block: Int
     public var percent: Int
+    private var savedWord: Int?
 
-    public init(chapter: Int = 0, block: Int = 0, percent: Int = 0) {
+    public var offset: Int { savedWord ?? 0 }
+
+    private enum CodingKeys: String, CodingKey {
+        case chapter, block, percent
+        case savedWord = "offset"
+    }
+
+    public init(chapter: Int = 0, block: Int = 0, offset: Int = 0, percent: Int = 0) {
         self.chapter = chapter
         self.block = block
         self.percent = percent
+        self.savedWord = offset == 0 ? nil : offset
     }
 }
 
@@ -32,55 +41,53 @@ public struct ReaderBook: Codable, Equatable, Sendable, Identifiable {
     public var position: ReaderPosition
     public var lastOpened: Date
     public var marks: [ReaderMark]?
+    public var sizeBytes: Int64?
+
+    public init(id: UUID, title: String, position: ReaderPosition, lastOpened: Date,
+                marks: [ReaderMark]? = nil, sizeBytes: Int64? = nil) {
+        self.id = id
+        self.title = title
+        self.position = position
+        self.lastOpened = lastOpened
+        self.marks = marks
+        self.sizeBytes = sizeBytes
+    }
 }
 
 public struct ReaderDocument: Equatable, Sendable {
     public let book: ReaderBook
     public let chapters: [ReaderChapter]
 
+    public let words: ReaderWordIndex
+    public let author: String?
+
     public init(book: ReaderBook, chapters: [ReaderChapter]) {
         self.book = book
         self.chapters = chapters
+        self.words = ReaderWordIndex(chapters: chapters)
+        self.author = readerAuthor(chapters.first?.blocks ?? [])
     }
 
     public init(sharedTitle: String, data: Data, reading: Components.Schemas.EbookReading) throws {
         let chapters = readerChapters(try readBookText(data))
         guard !chapters.isEmpty else { throw ReaderImportError.invalidText }
-        let chapter = min(max(reading.chapter, 0), chapters.count - 1)
-        let block = min(max(reading.item, 1) - 1, max(0, chapters[chapter].blocks.count - 1))
-        let position = ReaderPosition(chapter: chapter, block: block, percent: reading.percent)
+        let position = ReaderPosition(chapter: max(0, reading.chapter), block: max(0, reading.item) - 1,
+                                      offset: reading.offset, percent: reading.percent)
         self.init(book: ReaderBook(id: UUID(), title: sharedTitle, position: position,
-                                   lastOpened: Date(), marks: reading.marks), chapters: chapters)
+                                   lastOpened: Date(), marks: reading.marks, sizeBytes: Int64(data.count)), chapters: chapters)
     }
 
-    /** A read-along step skips blank lines and continues into the next chapter. */
-    public func spokenPosition(startingAt start: ReaderPosition) -> ReaderPosition? {
-        guard chapters.indices.contains(start.chapter) else { return nil }
-        for chapter in start.chapter..<chapters.count {
-            let first = chapter == start.chapter ? max(0, start.block) : 0
-            let blocks = chapters[chapter].blocks
-            if first >= blocks.count { continue }
-            if let block = blocks[first...].firstIndex(where: isNotBlank) {
-                return ReaderPosition(chapter: chapter, block: block, percent: percentage(chapter: chapter, block: block))
-            }
-        }
-        return nil
+    public static func == (left: ReaderDocument, right: ReaderDocument) -> Bool {
+        left.book == right.book && left.chapters == right.chapters
     }
 
-    /** How far through the book [block] of [chapter] is, from 0 to 100. */
     public func percentage(chapter: Int, block: Int) -> Int {
-        var starts = [0]
-        for item in chapters { starts.append(starts.last! + item.blocks.count + 1) }
-        guard let total = starts.last, total > 0, chapters.indices.contains(chapter) else { return 0 }
-        let last = max(0, chapters[chapter].blocks.count - 1)
-        if chapter == chapters.count - 1 && block >= last { return 100 }
-        return min(99, (starts[chapter] + block + 1) * 100 / total)
+        words.position(chapter: chapter, block: block).percent
     }
 
-    /** The position at the start of chapter [index], or [current] if it is already there. */
     public func select(chapter index: Int, from current: ReaderPosition) -> ReaderPosition {
         if current.chapter == index { return current }
-        return ReaderPosition(chapter: index, block: 0, percent: percentage(chapter: index, block: 0))
+        return words.position(chapter: index, block: -1)
     }
 }
 
@@ -99,6 +106,12 @@ public enum ReaderTextSize: Int, Codable, CaseIterable, Sendable {
 public struct ReaderSettings: Codable, Equatable, Sendable {
     public var font: ReaderFont
     public var size: ReaderTextSize
+    private var dimPreviouslyRead: Bool?
+
+    public var dimRead: Bool {
+        get { dimPreviouslyRead ?? true }
+        set { dimPreviouslyRead = newValue ? nil : false }
+    }
 
     public init(font: ReaderFont = .serif, size: ReaderTextSize = .medium) {
         self.font = font
@@ -154,7 +167,8 @@ public func readerChapters(_ text: String) -> [ReaderChapter] {
     var title = "Beginning"
     var body: [String] = []
     var hasHeading = false
-    let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
+    let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: "\r", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
     for rawLine in lines {
         let line = String(rawLine).trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
         let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -187,74 +201,33 @@ private func trimmingTrailingBlank(_ blocks: [String]) -> [String] {
 
 /** Splits a long line into blocks at a space near the limit, never inside a character. */
 private func appendBlocks(_ line: String, to body: inout [String]) {
-    var rest = Substring(line)
-    while rest.prefix(maxBlockLength + 1).count > maxBlockLength {
-        let limit = rest.index(rest.startIndex, offsetBy: maxBlockLength)
-        let head = rest[..<limit]
-        var end = limit
-        if let space = head.lastIndex(of: " "), head.distance(from: head.startIndex, to: space) >= maxBlockLength / 2 {
-            end = rest.index(after: space)
+    let utf16 = line as NSString
+    var start = 0
+    while utf16.length - start > maxBlockLength {
+        let limit = start + maxBlockLength
+        let space = utf16.range(of: " ", options: .backwards, range: NSRange(location: start, length: maxBlockLength + 1))
+        let end: Int
+        if space.location != NSNotFound && space.location - start >= maxBlockLength / 2 {
+            end = space.location + 1
+        } else {
+            let unit = utf16.character(at: limit)
+            end = (0xDC00...0xDFFF).contains(unit) ? limit - 1 : limit
         }
-        body.append(String(rest[..<end]))
-        rest = rest[end...]
+        body.append(utf16.substring(with: NSRange(location: start, length: end - start)))
+        start = end
     }
-    body.append(String(rest))
+    body.append(utf16.substring(from: start))
 }
 
-/** A book on a shelf, with its volume number when it belongs to a series. */
-public struct ReaderSpine: Equatable, Sendable {
-    public let book: ReaderBook
-    public let volume: Int?
-}
+private let byline = try! NSRegularExpression(pattern: #"(?:author:\s*|by\s+)(.{1,120})"#, options: [.caseInsensitive])
 
-public struct ReaderShelfGroup: Equatable, Sendable, Identifiable {
-    public let id: String
-    public let title: String
-    public let books: [ReaderSpine]
-}
-
-private let seriesName = try! NSRegularExpression(
-    pattern: #"^(.+?)[\s_.-]+(?:vol(?:ume)?\.?|book|part)[\s_.-]+(\d+)(?:$|[\s_.:-])"#,
-    options: [.caseInsensitive]
-)
-
-/** Groups books into one shelf of standalone books and one shelf per series. */
-public func readerShelves(_ books: [ReaderBook]) -> [ReaderShelfGroup] {
-    var series: [String: [ReaderSpine]] = [:]
-    var names: [String: String] = [:]
-    var standalone: [ReaderSpine] = []
-    for book in books {
-        let range = NSRange(book.title.startIndex..., in: book.title)
-        guard let match = seriesName.firstMatch(in: book.title, range: range),
-              let nameRange = Range(match.range(at: 1), in: book.title),
-              let volumeRange = Range(match.range(at: 2), in: book.title),
-              let volume = Int(book.title[volumeRange])
-        else {
-            standalone.append(ReaderSpine(book: book, volume: nil))
-            continue
+public func readerAuthor(_ opening: [String]) -> String? {
+    for line in opening.prefix(12) {
+        let text = line.trimmingCharacters(in: .whitespacesAndNewlines) as NSString
+        let range = NSRange(location: 0, length: text.length)
+        if let match = byline.firstMatch(in: text as String, range: range), match.range == range {
+            return text.substring(with: match.range(at: 1))
         }
-        let name = book.title[nameRange]
-            .trimmingCharacters(in: .whitespaces)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-._"))
-            .trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else {
-            standalone.append(ReaderSpine(book: book, volume: nil))
-            continue
-        }
-        let key = name.lowercased()
-        if names[key] == nil { names[key] = name }
-        series[key, default: []].append(ReaderSpine(book: book, volume: volume))
     }
-    var groups: [ReaderShelfGroup] = []
-    if !standalone.isEmpty {
-        groups.append(ReaderShelfGroup(
-            id: "", title: "Bookshelf",
-            books: standalone.sorted { $0.book.title.lowercased() < $1.book.title.lowercased() }
-        ))
-    }
-    for key in series.keys.sorted() {
-        let spines = series[key]!.sorted { ($0.volume ?? 0) < ($1.volume ?? 0) }
-        groups.append(ReaderShelfGroup(id: key, title: names[key]!, books: spines))
-    }
-    return groups
+    return nil
 }

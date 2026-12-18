@@ -24,6 +24,7 @@ internal class ReaderStore(
     private val directory: File = context.noBackupFilesDir,
 ) : ReaderStorage {
     private val lock = Mutex()
+    private val appearance = context.getSharedPreferences("reader-appearance", 0)
 
     override suspend fun books(): List<ReaderBook> =
         withDatabase { database ->
@@ -75,7 +76,7 @@ internal class ReaderStore(
             database
                 .query(
                     "books",
-                    bookColumns + "body",
+                    bookColumns,
                     "id = ?",
                     arrayOf(id.toString()),
                     null,
@@ -83,8 +84,9 @@ internal class ReaderStore(
                     null,
                 ).use { cursor ->
                     if (cursor.moveToFirst()) {
-                        val text = cursor.getBlob(cursor.getColumnIndexOrThrow("body")).decodeToString()
-                        ReaderDocument(cursor.readBook().copy(marks = database.readMarks(id)), readerChapters(text))
+                        val book = cursor.readBook()
+                        val text = database.readBody(id, book.sizeBytes.toInt())
+                        ReaderDocument(book.copy(marks = database.readMarks(id)), readerChapters(text))
                     } else {
                         null
                     }
@@ -102,12 +104,12 @@ internal class ReaderStore(
                 ContentValues().apply {
                     put("chapter", position.chapter)
                     put("item", position.item)
-                    put("offset", position.offset)
+                    put("offset", position.toLocalStorage().offset)
                     put("percent", position.percent)
                     put("last_opened", opened)
                 },
-                "id = ?",
-                arrayOf(id.toString()),
+                "id = ? AND last_opened <= ?",
+                arrayOf(id.toString(), opened.toString()),
             )
         }
     }
@@ -140,7 +142,8 @@ internal class ReaderStore(
         withDatabase { database ->
             database.rawQuery("SELECT font, text_size FROM settings WHERE id = 1", null).use { cursor ->
                 if (cursor.moveToFirst()) {
-                    ReaderSettings(ReaderFont.valueOf(cursor.getString(0)), ReaderTextSize.valueOf(cursor.getString(1)))
+                    ReaderSettings(ReaderFont.valueOf(cursor.getString(0)), ReaderTextSize.valueOf(cursor.getString(1)),
+                        appearance.getBoolean("dimRead", true))
                 } else {
                     ReaderSettings()
                 }
@@ -148,6 +151,7 @@ internal class ReaderStore(
         }
 
     override suspend fun saveSettings(settings: ReaderSettings) {
+        appearance.edit().putBoolean("dimRead", settings.dimRead).apply()
         withDatabase { database ->
             database.replaceOrThrow(
                 "settings",
@@ -173,7 +177,10 @@ internal class ReaderStore(
         }
 }
 
-private val bookColumns = arrayOf("id", "title", "chapter", "item", "offset", "percent", "last_opened")
+private val bookColumns =
+    arrayOf("id", "title", "chapter", "item", "offset", "percent", "last_opened", "length(body) AS body_bytes")
+
+private const val BODY_CHUNK_BYTES = 262_144
 
 private fun Cursor.readBook(): ReaderBook =
     ReaderBook(
@@ -185,9 +192,23 @@ private fun Cursor.readBook(): ReaderBook =
                 item = getInt(getColumnIndexOrThrow("item")),
                 offset = getInt(getColumnIndexOrThrow("offset")),
                 percent = getInt(getColumnIndexOrThrow("percent")),
-            ),
+            ).fromLocalStorage(),
         lastOpened = getLong(getColumnIndexOrThrow("last_opened")),
+        sizeBytes = getLong(getColumnIndexOrThrow("body_bytes")),
     )
+
+// CursorWindow cannot hold a multi-megabyte row. Read the UTF-8 blob in bounded pieces.
+private fun SQLiteDatabase.readBody(id: Long, bytes: Int): String {
+    val body = ByteArray(bytes)
+    for (offset in 0 until bytes step BODY_CHUNK_BYTES) {
+        rawQuery("SELECT substr(body, ?, ?) FROM books WHERE id = ?",
+            arrayOf((offset + 1).toString(), BODY_CHUNK_BYTES.toString(), id.toString())).use {
+            if (!it.moveToFirst()) throw IOException("Book no longer exists")
+            it.getBlob(0).copyInto(body, offset)
+        }
+    }
+    return body.decodeToString()
+}
 
 private fun ContentResolver.displayName(uri: Uri): String =
     query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->

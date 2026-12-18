@@ -7,8 +7,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.DialogProperties
+import com.ensignenterprises.audio.controls.MediaCommand
 import com.ensignenterprises.audio.playback.LocalPlayerDialog
 import com.ensignenterprises.audio.profile.LocalProfileRemovalMenu
 import com.ensignenterprises.audio.reader.DesktopReader
@@ -20,6 +23,7 @@ import java.nio.file.Path
 
 internal class DesktopBack {
     private val handlers = LinkedHashMap<Any, () -> Unit>()
+    var mediaKey: (Key) -> Boolean = { false }
 
     @Composable
     fun Handler(enabled: Boolean, back: () -> Unit) {
@@ -54,7 +58,28 @@ internal fun DesktopScreenEffects(
         provider
     }
     val uriHandler = LocalUriHandler.current
-    val reader = remember(frame, directory) { DesktopReader(frame, directory.resolve("reader")) }
+    val scope = rememberCoroutineScope()
+    val reader = remember(frame, directory) { DesktopReader(frame, directory.resolve("reader"), scope) }
+    DisposableEffect(reader) {
+        val narration = reader.narration
+        back.mediaKey = { key ->
+            val command = when (key) {
+                Key.MediaPlayPause -> MediaCommand.TOGGLE
+                Key.MediaPlay -> MediaCommand.PLAY
+                Key.MediaPause -> MediaCommand.PAUSE
+                Key.MediaStop -> MediaCommand.STOP
+                Key.MediaNext, Key.MediaSkipForward -> MediaCommand.NEXT
+                Key.MediaPrevious, Key.MediaSkipBackward -> MediaCommand.PREVIOUS
+                else -> null
+            }
+            command?.handle(narration) == true
+        }
+        onDispose {
+            back.mediaKey = { false }
+            narration.close()
+        }
+    }
+    OnWindowStop(frame) { if (reader.narration.playing) reader.narration.persist() }
     CompositionLocalProvider(
         LocalPreferences provides preferences,
         LocalBackHandler provides { enabled, handler -> back.Handler(enabled, handler) },

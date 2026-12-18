@@ -1,14 +1,15 @@
 package com.ensignenterprises.audio.reader
 
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.CoroutineScope
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import java.nio.file.Path
 
-internal class DesktopReader(private val frame: Frame, directory: Path) : ReaderPlatform {
+internal class DesktopReader(private val frame: Frame, directory: Path, scope: CoroutineScope) : ReaderPlatform {
     override val storage: ReaderStorage = DesktopReaderStore(directory)
-    override fun narrator(): Narrator = DesktopNarrator()
+    override val narration = ReaderNarration(scope, ::DesktopNarrator)
 
     @Composable
     override fun rememberImport(onImport: (suspend () -> Unit) -> Unit,

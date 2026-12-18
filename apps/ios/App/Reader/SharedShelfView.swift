@@ -13,33 +13,53 @@ struct SharedShelfView: View {
     @State private var source: URL?
     @State private var error: String?
 
+    @State private var selected: UUID?
+    @State private var ids: [String: UUID] = [:]
+    @State private var progress: [String: SharedReading] = [:]
+
+    private var metadata: [ReaderBook] {
+        books.compactMap { book in
+            guard let id = ids[book.id] else { return nil }
+            let progress = progress[book.id]
+            return ReaderBook(id: id, title: book.title, position: ReaderPosition(
+                chapter: progress?.chapter ?? 0, block: (progress?.item ?? 0) - 1,
+                offset: progress?.offset ?? 0, percent: progress?.percent ?? 0
+            ), lastOpened: (progress?.revision ?? 0) > 0 ? Date(timeIntervalSince1970: 0) : .distantPast, sizeBytes: book.sizeBytes)
+        }
+    }
+
     var body: some View {
-        List {
-            if let error { Text(error).foregroundStyle(Theme.error) }
-            if let failure = model.failure { Text(failure).foregroundStyle(Theme.error) }
-            if books.isEmpty && !loading && error == nil {
-                Text("No shared books. The server owner can set up an ebook folder.")
-            }
-            ForEach(books, id: \.id) { book in
-                NavigationLink {
-                    ReaderPageView(model: model, source: .shared(book, session.client))
-                } label: {
-                    VStack(alignment: .leading) {
-                        Text(book.title)
-                        Text(book.format.rawValue.uppercased()).font(.caption).foregroundStyle(Theme.muted)
-                    }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 24) {
+                if let error { Text(error).foregroundStyle(Theme.error).padding(.horizontal, 24) }
+                if let failure = model.failure { Text(failure).foregroundStyle(Theme.error).padding(.horizontal, 24) }
+                if books.isEmpty && !loading && error == nil {
+                    Text("No shared books yet").padding(.horizontal, 24)
                 }
-            }
-            if loading {
-                ProgressView()
-            } else if next != nil {
-                Button("Load more") { Task { await load() } }
+                ReaderBookshelves(books: metadata) { selected = $0.id }
+                if loading {
+                    ProgressView().padding(.horizontal, 24)
+                } else if next != nil {
+                    Button("Load more") { Task { await load() } }.padding(.horizontal, 24)
+                }
+            }.padding(.vertical, 16)
+        }
+        .background(Theme.background)
+        .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
+            if let entry = metadata.first(where: { $0.id == selected }),
+               let book = books.first(where: { ids[$0.id] == entry.id }) {
+                ReaderBookPreview(book: entry, source: .shared(book, session.client), model: model, close: {
+                    selected = nil
+                    Task { await readProgress(for: [book]) }
+                })
             }
         }
         .navigationTitle("Shared books")
         .toolbar {
             if session.folders.access.isOwner {
-                Button("Upload", systemImage: "square.and.arrow.up") { uploading = true }.disabled(loading)
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Upload", systemImage: "square.and.arrow.up") { uploading = true }.disabled(loading)
+                }
             }
         }
         .fileImporter(isPresented: $uploading, allowedContentTypes: ReaderModel.types) { result in
@@ -52,6 +72,7 @@ struct SharedShelfView: View {
             Button("Cancel", role: .cancel) {}
         }
         .task { if books.isEmpty { await load() } }
+        .task(id: books.map(\.id)) { await readProgress(for: books.filter { progress[$0.id] == nil }) }
         .refreshable { await load(refresh: true) }
     }
 
@@ -61,11 +82,30 @@ struct SharedShelfView: View {
         defer { loading = false }
         do {
             let page = try await session.client.listEbooks(query: .init(offset: offset)).ok.body.json
+            for book in page.items where ids[book.id] == nil { ids[book.id] = UUID() }
+            if refresh { progress = [:] }
             books = (refresh ? [] : books) + page.items
             next = page.nextOffset
             error = nil
         } catch {
             self.error = "Couldn’t load shared books. Pull to refresh."
+        }
+    }
+
+    private func readProgress(for entries: [SharedBook]) async {
+        let client = session.client
+        for start in stride(from: 0, to: entries.count, by: 4) {
+            if Task.isCancelled { return }
+            let batch = entries[start..<min(start + 4, entries.count)]
+            await withTaskGroup(of: (String, SharedReading?).self) { tasks in
+                for book in batch {
+                    tasks.addTask {
+                        let reading = try? await client.getEbookReading(path: .init(ebookId: book.id)).ok.body.json
+                        return (book.id, reading)
+                    }
+                }
+                for await (id, reading) in tasks { if let reading { progress[id] = reading } }
+            }
         }
     }
 
@@ -88,4 +128,12 @@ struct SharedShelfView: View {
 enum ReaderOrigin {
     case local(UUID)
     case shared(SharedBook, Client)
+
+    func matches(_ other: ReaderOrigin) -> Bool {
+        switch (self, other) {
+        case let (.local(left), .local(right)): left == right
+        case let (.shared(left, _), .shared(right, _)): left.id == right.id
+        default: false
+        }
+    }
 }

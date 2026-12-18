@@ -10,6 +10,7 @@ final class AppModel {
     let pairing: PairingModel
     let playback: PlaybackModel
     let narrator = ReaderNarrator()
+    var readerPageVisible = false
     /** Streaming services this build has keys for (ADR 0017); nil hides them. */
     let spotify = SpotifyModel.fromBundle()
     let appleMusic: AppleMusicModel?
@@ -38,6 +39,12 @@ final class AppModel {
         // Only one player is audible: each pauses the other as it starts.
         let narrator = self.narrator
         let remote = spotify?.remote
+        playback.attachNarrator(narrator)
+        narrator.willPlay = { [weak playback, weak appleMusic, weak remote] in
+            playback?.pause()
+            remote?.pause()
+            appleMusic?.pauseForOtherPlayback()
+        }
         remote?.willPlay = { [weak playback, weak appleMusic, weak narrator] in
             narrator?.stop()
             if playback?.isPlaying == true { playback?.pause() }
@@ -66,6 +73,7 @@ final class AppModel {
     func sync() {
         let connection = pairing.connection
         if session?.connection !== connection {
+            narrator.stopShared()
             session = connection.map { LibrarySession(connection: $0, defaults: defaults) }
             playback.attach(connection, positions: connection.map { PositionLog(store: defaults, pairingKey: $0.storageKey) })
         }

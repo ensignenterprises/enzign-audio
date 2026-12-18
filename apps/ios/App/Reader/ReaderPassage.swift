@@ -1,0 +1,131 @@
+import EnzignCore
+import SwiftUI
+import UIKit
+
+struct ReaderPassage: UIViewRepresentable {
+    let text: String
+    let words: [NSRange]
+    let font: UIFont
+    let active: Int?
+    let dimRead: Bool
+    let marked: Bool
+    let read: (Int) -> Void
+    let annotate: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView(usingTextLayoutManager: false)
+        view.isScrollEnabled = false
+        view.isEditable = false
+        view.isSelectable = false
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
+        let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPress(_:)))
+        tap.require(toFail: longPress)
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(longPress)
+        view.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "Read from here") { [weak coordinator = context.coordinator] _ in
+                coordinator?.passage.read(0)
+                return true
+            },
+            UIAccessibilityCustomAction(name: "Highlight paragraph") { [weak coordinator = context.coordinator] _ in
+                coordinator?.passage.annotate()
+                return true
+            },
+        ]
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.passage = self
+        view.backgroundColor = marked ? UIColor.systemOrange.withAlphaComponent(0.18) : .clear
+        // Replace attributes in place for playback updates, keeping the TextKit layout intact.
+        if view.text == text, view.textStorage.length > 0, context.coordinator.font == font {
+            guard context.coordinator.active != active || context.coordinator.dimRead != dimRead else { return }
+            view.textStorage.beginEditing()
+            style(view.textStorage)
+            view.textStorage.endEditing()
+        } else {
+            let content = NSMutableAttributedString(string: text, attributes: [.font: font])
+            style(content)
+            view.attributedText = content
+            context.coordinator.font = font
+        }
+        context.coordinator.active = active
+        context.coordinator.dimRead = dimRead
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0 else { return nil }
+        return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+
+    private func style(_ content: NSMutableAttributedString) {
+        let range = NSRange(location: 0, length: content.length)
+        content.removeAttribute(.backgroundColor, range: range)
+        content.addAttribute(.foregroundColor, value: UIColor(Theme.ivory), range: range)
+        guard let active else { return }
+        if dimRead && active > 0 {
+            let end = words.indices.contains(active) ? words[active].location : content.length
+            content.addAttribute(.foregroundColor, value: UIColor(Theme.muted), range: NSRange(location: 0, length: end))
+        }
+        if words.indices.contains(active) {
+            content.addAttributes([.backgroundColor: UIColor(Theme.gold), .foregroundColor: UIColor.black], range: words[active])
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var passage: ReaderPassage
+        var font: UIFont?
+        var active: Int?
+        var dimRead = true
+
+        init(_ passage: ReaderPassage) { self.passage = passage }
+
+        @objc func tap(_ gesture: UITapGestureRecognizer) {
+            guard let view = gesture.view as? UITextView, !passage.words.isEmpty else { return }
+            let character = view.layoutManager.characterIndex(for: gesture.location(in: view),
+                                                               in: view.textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
+            passage.read(readerWord(at: character, in: passage.words))
+        }
+
+        @objc func longPress(_ gesture: UILongPressGestureRecognizer) {
+            if gesture.state == .began { passage.annotate() }
+        }
+    }
+}
+
+@MainActor
+struct ReaderLineLayout {
+    private let container: NSTextContainer
+    private let manager = NSLayoutManager()
+    private let storage: NSTextStorage
+    private let words: [NSRange]
+
+    init(text: String, width: CGFloat, font: UIFont) {
+        words = readerWords(text)
+        container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        storage = NSTextStorage(string: text, attributes: [.font: font])
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+    }
+
+    func y(word: Int) -> CGFloat {
+        guard words.indices.contains(word) else { return 0 }
+        let glyph = manager.glyphIndexForCharacter(at: words[word].location)
+        return manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+    }
+
+    func word(y: CGFloat) -> Int {
+        let character = manager.characterIndex(for: CGPoint(x: 0, y: max(0, y)), in: container,
+                                               fractionOfDistanceBetweenInsertionPoints: nil)
+        return readerWord(at: character, in: words)
+    }
+}

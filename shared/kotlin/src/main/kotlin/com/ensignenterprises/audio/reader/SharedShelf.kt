@@ -2,14 +2,10 @@
 
 package com.ensignenterprises.audio.reader
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,120 +21,232 @@ import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.api.models.Ebook
 import com.ensignenterprises.audio.api.models.EbookReading
 import com.ensignenterprises.audio.platform.BackHandler
-import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
+import java.io.InputStream
 
 @Composable
 internal fun SharedShelf(
     api: EbooksApi,
     owner: Boolean,
     state: ReaderLibraryState,
-    player: PlaybackEngine?,
+    close: () -> Unit,
+) {
+    val narration = LocalReader.current.narration
+    val shelf = remember(api, state) { SharedShelfState(api, state, narration) }
+    LaunchedEffect(shelf) { shelf.browse(0) }
+    LaunchedEffect(shelf.books) { shelf.loadProgress() }
+    LaunchedEffect(narration.openRequest) {
+        if (narration.openRequest) shelf.reopenNarration()
+    }
+
+    val opened = shelf.selected
+    BackHandler { if (opened == null) close() else shelf.dismiss() }
+    when {
+        opened == null -> SharedShelfBrowse(shelf, owner, close)
+        shelf.reading -> SharedBookPage(shelf, opened)
+        else -> ReaderBookPreview(opened.document, { shelf.reading = true }, shelf::dismiss)
+    }
+}
+
+@Composable
+private fun SharedBookPage(
+    shelf: SharedShelfState,
+    opened: SharedReading,
+) {
+    val scope = rememberCoroutineScope()
+    ReaderPage(
+        opened.document,
+        shelf.library.settings,
+        { scope.launch { shelf.library.changeSettings(it) } },
+        onPosition = { position ->
+            shelf.save(opened) {
+                it.copy(
+                    chapter = position.chapter,
+                    item = position.item,
+                    offset = position.offset,
+                    percent = position.percent,
+                )
+            }
+        },
+        onMarks = { marks ->
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                withContext(NonCancellable) { shelf.save(opened) { it.copy(marks = marks) } }
+            }
+        },
+        onClose = shelf::dismiss,
+        shared = opened,
+    )
+}
+
+@Composable
+private fun SharedShelfBrowse(
+    shelf: SharedShelfState,
+    owner: Boolean,
     close: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val identity = System.identityHashCode(api)
-    var books by remember(identity) { mutableStateOf(emptyList<Ebook>()) }
-    var next by remember(identity) { mutableStateOf<Int?>(0) }
-    var reading by remember(identity) { mutableStateOf<SharedReading?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    suspend fun browse(offset: Int) {
-        busy = true
-        try {
-            state.attempt("Couldn’t load shared books") {
-                val page = api.listEbooks(offset)
-                books = if (offset == 0) page.items else books + page.items
-                next = page.nextOffset
-            }
-        } finally {
-            busy = false
-        }
-    }
-    LaunchedEffect(identity) { browse(0) }
-    val selected = reading
-    BackHandler { if (selected != null) reading = null else close() }
-    if (selected != null) {
-        fun save(change: (EbookReading) -> EbookReading) {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                withContext(NonCancellable) {
-                    state.attempt("Couldn’t save to the server") { selected.save(change) }
-                }
-            }
-        }
-        ReaderPage(
-            selected.document,
-            state.settings,
-            { scope.launch { state.changeSettings(it) } },
-            onPosition = { p -> save { it.copy(chapter = p.chapter, item = p.item, offset = 0, percent = p.percent) } },
-            onMarks = { marks -> save { it.copy(marks = marks) } },
-            player = player,
-            onClose = { reading = null },
-        )
-        return
-    }
     Column(Modifier.fillMaxSize()) {
         ReaderToolbar("Shared books", close) {
-            TextButton(enabled = !busy, onClick = { scope.launch { browse(0) } }) { Text("Refresh") }
+            TextButton(enabled = !shelf.busy, onClick = { scope.launch { shelf.browse(0) } }) { Text("Refresh") }
         }
         if (owner) {
             val upload =
                 LocalReader.current.rememberImport(
-                    onImport = { action ->
-                        scope.launch {
-                            busy = true
-                            try {
-                                state.attempt("Couldn’t upload this book") {
-                                    action()
-                                    browse(0)
-                                }
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    },
-                    consume = { name, input ->
-                        withContext(Dispatchers.IO) {
-                            val data = input.boundedBytes(MAX_SOURCE)
-                            api.uploadEbook(name, data.toRequestBody("application/octet-stream".toMediaType()))
-                        }
-                    },
-                    onUnavailable = { state.error = "File picker unavailable" },
+                    onImport = { action -> scope.launch { shelf.upload(action) } },
+                    consume = shelf::uploadFile,
+                    onUnavailable = { shelf.library.error = "File picker unavailable" },
                 )
-            TextButton(enabled = !busy, onClick = upload) { Text("Upload a book for everyone") }
+            TextButton(enabled = !shelf.busy, onClick = upload) { Text("Upload a book for everyone") }
         }
-        if (busy) CircularProgressIndicator()
-        if (!busy && books.isEmpty()) Text("No books shared yet", Modifier.padding(16.dp))
-        LazyColumn {
-            items(books) { book ->
-                ListItem(
-                    modifier =
-                        Modifier.clickable(enabled = !busy) {
-                            scope.launch {
-                                busy = true
+        if (shelf.busy) LinearProgressIndicator()
+        if (!shelf.busy && shelf.books.isEmpty()) Text("No books shared yet", Modifier.padding(16.dp))
+        val books = remember(shelf.books, shelf.progress) { shelf.metadata() }
+        Bookshelves(
+            books,
+            onOpen = { id -> scope.launch { shelf.open(id) } },
+            footer =
+                shelf.next?.let { offset ->
+                    {
+                        val load = {
+                            scope.launch { shelf.browse(offset) }
+                            Unit
+                        }
+                        TextButton(enabled = !shelf.busy, onClick = load) { Text("Load more") }
+                    }
+                },
+        )
+    }
+}
+
+private class SharedShelfState(
+    private val api: EbooksApi,
+    val library: ReaderLibraryState,
+    private val narration: ReaderNarration,
+) {
+    var books by mutableStateOf(emptyList<Ebook>())
+        private set
+    var progress by mutableStateOf(emptyMap<String, EbookReading>())
+        private set
+    var next by mutableStateOf<Int?>(0)
+        private set
+    var selected by mutableStateOf<SharedReading?>(null)
+        private set
+    var reading by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+        private set
+
+    suspend fun browse(offset: Int) =
+        attempt("Couldn’t load shared books") {
+            val page = api.listEbooks(offset)
+            books = if (offset == 0) page.items else books + page.items
+            next = page.nextOffset
+        }
+
+    suspend fun open(id: Long) =
+        attempt("Couldn’t open this book") {
+            val book = books[id.toInt()]
+            selected = narration.sharedReading?.takeIf { it.api === api && it.id == book.id } ?: api.openShared(book)
+        }
+
+    fun reopenNarration() {
+        val attached = narration.sharedReading?.takeIf { it.api === api } ?: return
+        selected = attached
+        reading = true
+        narration.bookOpened()
+    }
+
+    fun dismiss() {
+        selected = null
+        reading = false
+    }
+
+    suspend fun save(
+        opened: SharedReading,
+        change: (EbookReading) -> EbookReading,
+    ) {
+        library.attempt("Couldn’t save to the server") {
+            try {
+                progress = progress + (opened.id to opened.save(change))
+            } catch (failure: HttpException) {
+                if (failure.code() == 409 && narration.sharedReading === opened) {
+                    narration.stop(rememberSpot = false)
+                }
+                throw failure
+            }
+        }
+    }
+
+    suspend fun upload(action: suspend () -> Unit) {
+        attempt("Couldn’t upload this book", action)
+        browse(0)
+    }
+
+    suspend fun uploadFile(
+        name: String,
+        input: InputStream,
+    ) {
+        withContext(Dispatchers.IO) {
+            val data = input.boundedBytes(MAX_SOURCE)
+            api.uploadEbook(name, data.toRequestBody("application/octet-stream".toMediaType()))
+        }
+    }
+
+    suspend fun loadProgress() {
+        books.filterNot { it.id in progress }.chunked(4).forEach { group ->
+            val batch =
+                coroutineScope {
+                    group
+                        .map { book ->
+                            async {
                                 try {
-                                    state.attempt("Couldn’t open this book") { reading = api.openShared(book) }
-                                } finally {
-                                    busy = false
+                                    book.id to api.getEbookReading(book.id)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    null
                                 }
                             }
-                        },
-                    supportingContent = { Text(book.format.value.uppercase()) },
-                ) { Text(book.title) }
-            }
-            next?.let { offset ->
-                item {
-                    TextButton(enabled = !busy, onClick = { scope.launch { browse(offset) } }) { Text("Load more") }
+                        }.awaitAll()
+                        .filterNotNull()
                 }
-            }
+            // A slow shelf request must not overwrite the progress just saved by the open book.
+            progress = batch.toMap() + progress
+        }
+    }
+
+    fun metadata(): List<ReaderBook> =
+        books.mapIndexed { index, book ->
+            val spot = progress[book.id]
+            ReaderBook(
+                index.toLong(),
+                book.title,
+                ReaderPosition(spot?.chapter ?: 0, spot?.item ?: 0, spot?.offset ?: 0, spot?.percent ?: 0),
+                if ((spot?.revision ?: 0) > 0) 1 else 0,
+                sizeBytes = book.sizeBytes,
+            )
+        }
+
+    private suspend fun attempt(
+        failure: String,
+        action: suspend () -> Unit,
+    ) {
+        if (busy) return
+        busy = true
+        try {
+            library.attempt(failure, action)
+        } finally {
+            busy = false
         }
     }
 }
@@ -152,9 +260,9 @@ private suspend fun ReaderLibraryState.attempt(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (exception: HttpException) {
-        error = if (exception.code() == 409) "Conflict. Refresh and check the server copy." else failure
+        error = if (exception.code() == 409) "Conflict. Reopen to check the server copy." else failure
     } catch (_: ReaderImportException.TooLarge) {
-        error = "Limit: 32 MiB source and 1 MiB of readable text."
+        error = "Limit: 32 MiB source and 8 MiB of readable text."
     } catch (_: Exception) {
         error = failure
     }

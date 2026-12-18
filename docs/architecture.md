@@ -365,8 +365,8 @@ One worker serializes queue commands and advances when a track ends. libmpv
 reads through JNA stream callbacks over the paired HTTPS client, which
 validates partial responses on byte seeks. No listening port is opened.
 Linux publishes MPRIS playback state and metadata on the session bus. Windows
-registers available media keys while playing and releases them on pause or
-stop. Desktop imports TXT, EPUB and PDF books through a native file dialog, with copies,
+registers available media keys during library playback or while a narration
+session is open. Desktop imports TXT, EPUB and PDF books through a native file dialog, with copies,
 reading positions and typography settings stored locally in the app's data
 directory.
 
@@ -722,20 +722,44 @@ The welcome screen and Stories open the device shelf. A local import saves
 extracted text on the device, with its position, highlights and notes.
 Removing a copy leaves the original alone. Android keeps the shelf in a
 private SQLite database excluded from backups. Each shelf holds 100 books.
-Readers accept up to 1 MiB of UTF-8 text, including text extracted from an
-unprotected EPUB or selectable PDF of up to 32 MiB. They reflow text and
+Readers accept up to 8 MiB of UTF-8 text from a source file up to 32 MiB,
+including unprotected EPUBs and selectable PDFs. Android reads large
+local books in chunks to fit SQLite’s cursor window. They reflow text and
 do not render embedded media or run scripts. Scans need OCR elsewhere.
 
-Paired readers open shared books in memory. GET and PUT on
-`/api/v1/me/ebooks/{ebookId}` load and save chapter, block, percentage and
-up to 100 annotated highlights per profile and file version. Migration 15
-adds this state. A stale revision returns 409. Reopen the book to reload.
-PDF text extraction can split paragraphs differently on different devices.
+Both shelves render generated covers and spines on wooden shelves, group
+numbered volumes, and show started books in Continue reading. Opening a
+book shows a title page with chapter count and progress.
 
-Read aloud follows each passage with a highlight. Android uses installed
-offline text-to-speech voices, iOS uses system speech and Windows uses
-System.Speech. Linux calls a separately installed `espeak-ng` process over
-standard input. Voice availability and quality depend on the device.
+Paired readers open shared books in memory. GET and PUT on
+`/api/v1/me/ebooks/{ebookId}` load and save chapter, block, word offset,
+percentage and up to 100 annotated highlights per profile and file version.
+The existing offset field holds the zero-based word index within the block.
+Percentage comes from the word count. Migration 15 provides the stored state.
+A stale revision returns 409. Reopen the book to reload. PDF text extraction
+can split paragraphs differently on different devices.
+
+The reader renders blocks lazily and restores the saved word. Initial layout
+reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
+highlight or note. Narration follows the spoken word until the reader
+scrolls away. Android, iOS and Windows use timing events from local system
+voices. Linux calls an installed `espeak-ng` process over standard input
+and estimates word timing. The reader also estimates timing when a voice
+provides no word events.
+
+Narration continues when leaving the reader. On Android a media playback
+foreground service supplies the media session and keeps the CPU awake
+during speech. On iOS narration shares the spoken-audio session and
+lock-screen controls with the library player. On desktop, Linux MPRIS and
+Windows media keys target the active narration session. A connection or
+profile change stops desktop narration before the replacement library
+player takes over. The controls pause, resume and skip sentences,
+and the app can reopen the active book. Readers can set narration speed
+and a sleep timer. Word progress is saved periodically during speech and
+on pauses, chapter changes, backgrounding and leaving the page. A narration
+seek supersedes any pending scroll save. Shared highlights stay in the open
+reading session, and a detached narration bookmark applies only to the
+server revision it came from.
 
 Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same client and

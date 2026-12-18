@@ -1,13 +1,12 @@
 package com.ensignenterprises.audio.reader
 
+import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.speech.tts.UtteranceProgressListener
 import com.ensignenterprises.audio.AudioApplication
-import com.ensignenterprises.audio.playback.AudibleSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.Locale
@@ -16,7 +15,6 @@ import java.util.UUID
 internal class AndroidNarrator(
     application: AudioApplication,
 ) : Narrator {
-    private val owner = application.audible
     private val ready = CompletableDeferred<Boolean>()
     private val engine = TextToSpeech(application) { ready.complete(it == TextToSpeech.SUCCESS) }
     private val offline by lazy {
@@ -29,11 +27,15 @@ internal class AndroidNarrator(
 
     override suspend fun voices(): List<String> = if (ready.await()) offline.keys.toList() else emptyList()
 
-    override suspend fun speak(voice: String, text: String) = coroutineScope {
+    override suspend fun speak(voice: String, text: String, speed: Float, onWord: (Int) -> Unit) = coroutineScope {
+        val events = this
         val done = CompletableDeferred<Unit>()
         val id = UUID.randomUUID().toString()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String) = Unit
+            override fun onRangeStart(utteranceId: String, start: Int, end: Int, frame: Int) {
+                if (id == utteranceId) events.launch { if (!done.isCompleted) onWord(start) }
+            }
             override fun onDone(utteranceId: String) {
                 if (id == utteranceId) done.complete(Unit)
             }
@@ -46,17 +48,15 @@ internal class AndroidNarrator(
             }
         })
         if (engine.setVoice(offline.getValue(voice)) != TextToSpeech.SUCCESS) throw IOException()
-        owner.claim(AudibleSource.READER)
-        val watch = launch {
-            owner.claims.first { it?.source != AudibleSource.READER }
-            done.completeExceptionally(IOException())
-        }
+        engine.setSpeechRate(speed)
+        engine.setAudioAttributes(AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         try {
             if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) throw IOException()
             done.await()
         } finally {
-            watch.cancel()
-            if (!done.isCompleted || owner.claims.value?.source != AudibleSource.READER) engine.stop()
+            if (!done.isCompleted) engine.stop()
         }
     }
 

@@ -61,8 +61,12 @@ extension Components {
             public var chapter: Swift.Int
             /// - Remark: Generated from `#/components/schemas/EbookReading/item`.
             public var item: Swift.Int
+            /// Zero-based word index within the block identified by item.
+            ///
             /// - Remark: Generated from `#/components/schemas/EbookReading/offset`.
             public var offset: Swift.Int
+            /// Percentage of book words before this position rounded down.
+            ///
             /// - Remark: Generated from `#/components/schemas/EbookReading/percent`.
             public var percent: Swift.Int
             /// - Remark: Generated from `#/components/schemas/EbookReading/marks`.
@@ -73,8 +77,8 @@ extension Components {
             ///   - revision:
             ///   - chapter:
             ///   - item:
-            ///   - offset:
-            ///   - percent:
+            ///   - offset: Zero-based word index within the block identified by item.
+            ///   - percent: Percentage of book words before this position rounded down.
             ///   - marks:
             public init(
                 revision: Swift.Int,

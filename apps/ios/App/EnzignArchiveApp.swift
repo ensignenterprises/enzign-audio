@@ -23,6 +23,7 @@ struct RootView: View {
     @State private var invite: URL?
     @State private var confirmInvite = false
     @State private var inviteFailed = false
+    @State private var readingPlayer = false
 
     var body: some View {
         Group {
@@ -47,11 +48,34 @@ struct RootView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !app.readerPageVisible, let book = app.narrator.session?.document?.book {
+                HStack {
+                    Button { readingPlayer = true } label: {
+                        Label(book.title, systemImage: "book").lineLimit(1)
+                    }
+                    Spacer()
+                    Button(app.narrator.isPlaying ? "Pause reading" : "Resume reading",
+                           systemImage: app.narrator.isPlaying ? "pause.fill" : "play.fill") { app.narrator.toggle() }
+                        .labelStyle(.iconOnly)
+                }.padding(.horizontal, 16).padding(.vertical, 10).background(Theme.background)
+            }
+        }
+        .sheet(isPresented: $readingPlayer) {
+            if let session = app.narrator.session, let source = session.origin, let model = session.shelf {
+                NavigationStack {
+                    ReaderPageView(model: model, source: source, session: session, dismissPlayer: { readingPlayer = false })
+                }
+            }
+        }
         .background(Theme.background.ignoresSafeArea())
         .onChange(of: app.pairing.connection.map(ObjectIdentifier.init)) { app.sync() }
         .onAppear { app.sync() }
         .onChange(of: scenePhase) {
-            if scenePhase == .background { app.spotify?.remote.background() }
+            if scenePhase == .background {
+                app.spotify?.remote.background()
+                app.narrator.session?.save()
+            }
             if scenePhase == .active, app.pairing.identity == nil { app.pairing.refreshIdentity() }
         }
         .onOpenURL { url in

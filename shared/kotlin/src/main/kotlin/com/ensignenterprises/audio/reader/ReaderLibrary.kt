@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.platform.BackHandler
-import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -34,10 +33,10 @@ internal fun ReaderLibrary(
     onBack: (() -> Unit)? = null,
     api: EbooksApi? = null,
     owner: Boolean = false,
-    player: PlaybackEngine? = null,
 ) {
     val platform = LocalReader.current
     val scope = rememberCoroutineScope()
+    val narration = platform.narration
     val state = remember(platform) { ReaderLibraryState(platform.storage) }
     val snackbar = remember { SnackbarHostState() }
     val shelfState = rememberSaveableStateHolder()
@@ -52,6 +51,19 @@ internal fun ReaderLibrary(
         )
 
     LaunchedEffect(state) { state.load() }
+    LaunchedEffect(narration.openRequest, api) {
+        if (narration.openRequest) {
+            val attached = narration.sharedReading
+            if (attached != null && attached.api === api) {
+                shared = true
+            } else if (attached == null) {
+                selectedId = narration.document?.book?.id
+                isReading = true
+                shared = false
+                narration.bookOpened()
+            }
+        }
+    }
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbar.showSnackbar(it)
@@ -67,7 +79,7 @@ internal fun ReaderLibrary(
         Box {
             val selected = selectedId
             if (shared && api != null) {
-                SharedShelf(api, owner, state, player) { shared = false }
+                SharedShelf(api, owner, state) { shared = false }
             } else if (selected == null) {
                 shelfState.SaveableStateProvider("shelf") {
                     ReaderShelf(
@@ -84,7 +96,6 @@ internal fun ReaderLibrary(
                 key(selected) {
                     ReaderSelection(
                         state = state,
-                        player = player,
                         id = selected,
                         reading = isReading,
                         onRead = { isReading = true },
@@ -98,16 +109,15 @@ internal fun ReaderLibrary(
 }
 
 @Composable
-@Suppress("LongParameterList")
 private fun ReaderSelection(
     state: ReaderLibraryState,
-    player: PlaybackEngine?,
     id: Long,
     reading: Boolean,
     onRead: () -> Unit,
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val platformNarration = LocalReader.current.narration
     val document by produceState<ReaderDocument?>(null, id) {
         value = state.loadBook(id)
         if (value == null) onClose()
@@ -122,7 +132,6 @@ private fun ReaderSelection(
             val opened = remember { System.currentTimeMillis() }
             ReaderPage(
                 document = openBook,
-                player = player,
                 onMarks = { marks ->
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         withContext(NonCancellable) {
@@ -136,11 +145,7 @@ private fun ReaderSelection(
                         withContext(NonCancellable) { state.changeSettings(settings) }
                     }
                 },
-                onPosition = { position ->
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        withContext(NonCancellable) { state.savePosition(openBook.book.id, position, opened) }
-                    }
-                },
+                onPosition = { position -> state.savePosition(openBook.book.id, position, opened) },
                 onClose = onClose,
             )
         }
@@ -151,7 +156,11 @@ private fun ReaderSelection(
                 onClose = onClose,
                 onRemove = {
                     scope.launch {
-                        if (state.changeLibrary("Couldn’t remove this book") { remove(id) }) onClose()
+                        if (state.changeLibrary("Couldn’t remove this book") { remove(id) }) {
+                            val narration = platformNarration
+                            if (narration.document?.key == openBook.key) narration.stop()
+                            onClose()
+                        }
                     }
                 },
             )

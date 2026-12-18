@@ -1,0 +1,258 @@
+@file:Suppress("MagicNumber", "LongParameterList")
+
+package com.ensignenterprises.audio.reader
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ensignenterprises.audio.api.models.EbookMark
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private class ReaderScrollInteraction(
+    val seek: ReaderSeek?,
+)
+
+private data class PositionedText(
+    val layout: TextLayoutResult,
+    val words: List<IntRange>,
+) {
+    fun lineTop(word: Int): Int =
+        words.getOrNull(word)?.let {
+            layout.getLineTop(layout.getLineForOffset(it.first)).roundToInt()
+        } ?: 0
+
+    fun wordAtHeight(y: Int): Int = words.wordAt(layout.getLineStart(layout.getLineForVerticalPosition(y.toFloat())))
+}
+
+@Composable
+@Suppress("LongMethod", "CyclomaticComplexMethod")
+internal fun ChapterBody(
+    tools: ReadingTools,
+    chapter: Int,
+    position: ReaderPosition,
+    settings: ReaderSettings,
+    narration: ReaderNarration,
+    follow: Boolean,
+    onUserScroll: () -> Unit,
+    onLocation: (ReaderPosition) -> Unit,
+) {
+    val document = tools.document
+    val content = document.chapters[chapter]
+    val initial = remember { document.words.position(position) }
+    val list = rememberLazyListState(initial.item)
+    val layouts = remember { mutableStateMapOf<Int, PositionedText>() }
+    val report by rememberUpdatedState(onLocation)
+    val userScroll by rememberUpdatedState(onUserScroll)
+    val interacted = remember { androidx.compose.runtime.mutableStateOf<ReaderScrollInteraction?>(null) }
+    val connection =
+        remember {
+            object : NestedScrollConnection {
+                override fun onPreScroll(
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                        interacted.value = ReaderScrollInteraction(narration.latestSeek)
+                        userScroll()
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+
+    suspend fun scroll(
+        to: ReaderPosition,
+        center: Boolean,
+    ) {
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == to.item }) list.scrollToItem(to.item)
+        if (to.offset > 0) snapshotFlow { layouts[to.item] }.first { it != null }
+        val y = layouts[to.item]?.lineTop(to.offset) ?: 0
+        val viewport = list.layoutInfo.viewportSize.height
+        val rowY =
+            list.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == to.item }
+                ?.offset
+        if (!center || rowY == null || abs(rowY + y - viewport / 2) > viewport / 5) {
+            list.scrollToItem(to.item, y - if (center) viewport / 2 else 0)
+        }
+    }
+
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
+        if (initial.offset > 0) snapshotFlow { layouts[initial.item] }.first { it != null }
+        scroll(initial, center = false)
+        // Layout can clamp the scroll near the chapter end. Only a user scroll can supersede the restored word.
+        snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { (item, y) ->
+            if (interacted.value?.let { it.seek === narration.latestSeek } == true) {
+                report(document.words.position(chapter, item, layouts[item]?.wordAtHeight(y) ?: 0))
+            }
+        }
+    }
+    LaunchedEffect(tools.jump) {
+        tools.jump?.takeIf { it.chapter == chapter }?.let {
+            snapshotFlow { list.layoutInfo.totalItemsCount }.first { count -> count > 0 }
+            interacted.value = null
+            scroll(it, center = true)
+            tools.jump = null
+        }
+    }
+    LaunchedEffect(narration, follow) {
+        if (follow) {
+            snapshotFlow {
+                narration.position?.takeIf {
+                    narration.playing && narration.document?.key == document.key && it.chapter == chapter
+                }
+            }.conflate().collect { at ->
+                if (at != null) {
+                    interacted.value = null
+                    scroll(at, center = true)
+                    delay(140)
+                }
+            }
+        }
+    }
+    LazyColumn(
+        Modifier.widthIn(max = 680.dp).fillMaxSize().nestedScroll(connection),
+        state = list,
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
+    ) {
+        item {
+            Passage(tools, chapter, 0, content.title, settings, narration, layouts)
+        }
+        itemsIndexed(content.blocks) { index, block ->
+            if (block.isBlank()) {
+                Spacer(Modifier.height((settings.size.points / 2).dp))
+            } else {
+                Passage(tools, chapter, index + 1, block, settings, narration, layouts)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Passage(
+    tools: ReadingTools,
+    chapter: Int,
+    item: Int,
+    block: String,
+    settings: ReaderSettings,
+    narration: ReaderNarration,
+    layouts: MutableMap<Int, PositionedText>,
+) {
+    val words = remember(block) { readerWords(block) }
+    val mark = tools.marks.find { it.chapter == chapter && it.item == item }
+    val highlight by remember(tools, narration, chapter, item) {
+        derivedStateOf {
+            val at = narration.position?.takeIf { narration.document?.key == tools.document.key }
+            spokenWord(at, chapter, item, words.size)
+        }
+    }
+    val text =
+        remember(block, highlight, settings.dimRead) {
+            styledPassage(block, words, highlight, settings.dimRead)
+        }
+    DisposableEffect(item) { onDispose { layouts.remove(item) } }
+    val pick = { offset: Int ->
+        val at = tools.document.words.position(chapter, item, offset)
+        tools.picked = at
+    }
+    val edit = { tools.editing = mark ?: EbookMark(chapter, item, "") }
+    val heading = item == 0
+    val fontSize = settings.size.points + if (heading) 8 else 0
+    Text(
+        text,
+        Modifier
+            .background(ReaderColors.Accent.copy(alpha = if (mark != null) 0.22f else 0f))
+            .semantics {
+                if (heading) heading()
+                onClick("Read from here") {
+                    pick(0)
+                    true
+                }
+                onLongClick("Highlight paragraph") {
+                    edit()
+                    true
+                }
+            }.pointerInput(block, mark) {
+                detectTapGestures(
+                    onTap = { point ->
+                        layouts[item]?.layout?.getOffsetForPosition(point)?.let { pick(words.wordAt(it)) }
+                    },
+                    onLongPress = { edit() },
+                )
+            }.padding(bottom = if (heading) 20.dp else 0.dp),
+        color = ReaderColors.Ivory,
+        fontFamily = if (heading || settings.font == ReaderFont.SERIF) FontFamily.Serif else FontFamily.SansSerif,
+        fontSize = fontSize.sp,
+        lineHeight = (fontSize * 1.48f).sp,
+        onTextLayout = { layouts[item] = PositionedText(it, words) },
+    )
+}
+
+private fun styledPassage(
+    block: String,
+    words: List<IntRange>,
+    highlight: Int,
+    dimRead: Boolean,
+) = buildAnnotatedString {
+    append(block)
+    words.getOrNull(highlight)?.let {
+        val style = SpanStyle(background = ReaderColors.Accent, color = ReaderColors.Ink)
+        addStyle(style, it.first, it.last + 1)
+    }
+    if (dimRead && highlight > 0) {
+        val end = words.getOrNull(highlight)?.first ?: block.length
+        addStyle(SpanStyle(color = ReaderColors.Muted), 0, end)
+    }
+}
+
+private fun spokenWord(
+    at: ReaderPosition?,
+    chapter: Int,
+    item: Int,
+    wordCount: Int,
+): Int =
+    when {
+        at == null -> -1
+        at.chapter > chapter || (at.chapter == chapter && at.item > item) -> wordCount
+        at.chapter == chapter && at.item == item -> at.offset
+        else -> -1
+    }
