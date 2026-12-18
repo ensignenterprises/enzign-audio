@@ -257,10 +257,6 @@ val prepareOrtNative =
         outputs.dir(repoRoot.resolve("out/kokoro/ort-native/android-jni"))
     }
 
-tasks.matching { it.name.matches(Regex("merge(Debug|Release)JniLibFolders")) }.configureEach {
-    dependsOn(prepareOrtNative)
-}
-
 val prepareKokoro by tasks.registering(Exec::class) {
     workingDir = repoRoot
     commandLine("python3", "tools/prepare-kokoro.py", "assets")
@@ -268,8 +264,11 @@ val prepareKokoro by tasks.registering(Exec::class) {
     outputs.dir(repoRoot.resolve("out/kokoro/resources"))
 }
 
-tasks.matching { it.name.matches(Regex("merge(Debug|Release)Assets")) }.configureEach {
-    dependsOn(prepareKokoro)
+// Merging and lint (including release lint-vital model tasks) read the generated
+// asset and JNI folders, so each of them must run after the tasks that write them.
+val kokoroConsumers = Regex("merge\\w*(Assets|JniLibFolders)|\\w*[Ll]int\\w*")
+tasks.matching { it.name.matches(kokoroConsumers) }.configureEach {
+    dependsOn(prepareKokoro, prepareOrtNative)
 }
 
 tasks.withType<Test>().configureEach {
