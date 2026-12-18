@@ -15,7 +15,7 @@ enum ReaderSleep: String, CaseIterable {
 final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
     private let speech = AVSpeechSynthesizer()
     private let kokoro = KokoroModel()
-    private lazy var pcm = KokoroPlayback()
+    @ObservationIgnored private lazy var pcm = KokoroPlayback()
     private var naturalTask: Task<Void, Never>?
     private var memoryWatch: Task<Void, Never>?
     private var naturalDisabled = false

@@ -1,5 +1,6 @@
 import AVFoundation
 import EnzignCore
+import Foundation
 
 @MainActor
 final class KokoroPlayback {
