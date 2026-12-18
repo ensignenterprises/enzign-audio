@@ -35,6 +35,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.controls.DesktopMediaControls
 import com.ensignenterprises.audio.controls.platformControls
 import com.ensignenterprises.audio.library.LibraryScreen
 import com.ensignenterprises.audio.library.WithLibraryArtwork
@@ -63,12 +64,12 @@ import com.ensignenterprises.audio.profile.rememberProfileMenu
 import com.ensignenterprises.audio.theme.ArchiveTheme
 import com.ensignenterprises.audio.welcome.WelcomeScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.awt.Dimension
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
-import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
 
 private const val APP_NAME = "Enzign Archive"
@@ -78,11 +79,11 @@ private val icon by lazy {
 
 fun main() = application {
     val scope = rememberCoroutineScope()
-    val playback = remember { AtomicReference<DesktopPlaybackEngine?>() }
+    val playback = remember { MutableStateFlow<DesktopPlaybackEngine?>(null) }
     val repository = remember {
         PairingRepository(
             DesktopCredentials(), scope, HomeOnlyTunnels,
-            stopPlayback = { connection -> playback.get()?.closeFor(connection) },
+            stopPlayback = { connection -> playback.value?.closeFor(connection) },
         )
     }
     val actions = remember(repository) { PairingActions(repository, scope, "$APP_NAME Desktop") }
@@ -121,9 +122,12 @@ internal fun Wordmark() {
 }
 
 @Composable
-private fun DesktopSession(actions: PairingActions, playback: AtomicReference<DesktopPlaybackEngine?>) {
+private fun DesktopSession(actions: PairingActions, playback: MutableStateFlow<DesktopPlaybackEngine?>) {
     val state by actions.state.collectAsState()
     val narration = LocalReader.current.narration
+    LaunchedEffect(playback, narration) {
+        platformControls(DesktopMediaControls(this, playback, narration))
+    }
     val connection = (state as? PairingState.Connected)?.connection
     DisposableEffect(connection) {
         onDispose { if (connection != null) narration.stopShared() }
@@ -174,19 +178,20 @@ private fun DesktopSession(actions: PairingActions, playback: AtomicReference<De
 private fun ConnectedLibrary(
     connection: DeviceConnection,
     actions: PairingActions,
-    playback: AtomicReference<DesktopPlaybackEngine?>,
+    playback: MutableStateFlow<DesktopPlaybackEngine?>,
     add: () -> Unit,
 ) {
     val preferencesFor = LocalPreferences.current
     val engine = remember(connection) { DesktopPlaybackEngine(connection, preferencesFor("shelf-" + connection.libraryKey)) }
+    val narration = LocalReader.current.narration
     DisposableEffect(engine) {
-        playback.set(engine)
+        narration.attachPlayback(engine)
+        playback.value = engine
         onDispose {
-            playback.compareAndSet(engine, null)
+            if (playback.compareAndSet(engine, null)) narration.attachPlayback(null)
             engine.close()
         }
     }
-    LaunchedEffect(engine) { platformControls(engine) }
     LaunchedEffect(engine) {
         while (isActive) {
             engine.progressUploader.flush()

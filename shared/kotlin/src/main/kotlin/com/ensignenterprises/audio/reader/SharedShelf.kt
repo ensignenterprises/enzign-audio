@@ -21,7 +21,6 @@ import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.api.models.Ebook
 import com.ensignenterprises.audio.api.models.EbookReading
 import com.ensignenterprises.audio.platform.BackHandler
-import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +40,6 @@ internal fun SharedShelf(
     api: EbooksApi,
     owner: Boolean,
     state: ReaderLibraryState,
-    player: PlaybackEngine?,
     close: () -> Unit,
 ) {
     val narration = LocalReader.current.narration
@@ -56,7 +54,7 @@ internal fun SharedShelf(
     BackHandler { if (opened == null) close() else shelf.dismiss() }
     when {
         opened == null -> SharedShelfBrowse(shelf, owner, close)
-        shelf.reading -> SharedBookPage(shelf, opened, player)
+        shelf.reading -> SharedBookPage(shelf, opened)
         else -> ReaderBookPreview(opened.document, { shelf.reading = true }, shelf::dismiss)
     }
 }
@@ -65,7 +63,6 @@ internal fun SharedShelf(
 private fun SharedBookPage(
     shelf: SharedShelfState,
     opened: SharedReading,
-    player: PlaybackEngine?,
 ) {
     val scope = rememberCoroutineScope()
     ReaderPage(
@@ -87,7 +84,6 @@ private fun SharedBookPage(
                 withContext(NonCancellable) { shelf.save(opened) { it.copy(marks = marks) } }
             }
         },
-        player = player,
         onClose = shelf::dismiss,
         shared = opened,
     )

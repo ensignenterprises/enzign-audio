@@ -1,5 +1,6 @@
 import AVFoundation
 import EnzignCore
+import Foundation
 import Observation
 
 enum ReaderSleep: String, CaseIterable {

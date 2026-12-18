@@ -11,44 +11,49 @@ final class NowPlayingControls {
 
     func attach(_ playback: PlaybackModel) {
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.addTarget { [weak self, weak playback] _ in
-            if let reader = self?.narrator, reader.session != nil { reader.play() }
-            else { playback?.resume() }
-            return .success
+        register(center.playCommand, playback) { reader, player in
+            if let reader { reader.play() } else { player.resume() }
         }
-        center.pauseCommand.addTarget { [weak self, weak playback] _ in
-            if let reader = self?.narrator, reader.session != nil { reader.pause() }
-            else { playback?.pause() }
-            return .success
+        register(center.pauseCommand, playback) { reader, player in
+            if let reader { reader.pause() } else { player.pause() }
         }
-        center.togglePlayPauseCommand.addTarget { [weak self, weak playback] _ in
-            if let reader = self?.narrator, reader.session != nil { reader.toggle() }
-            else { playback?.togglePlay() }
-            return .success
+        register(center.togglePlayPauseCommand, playback) { reader, player in
+            if let reader { reader.toggle() } else { player.togglePlay() }
         }
-        center.nextTrackCommand.addTarget { [weak self, weak playback] _ in
-            if let reader = self?.narrator, reader.session != nil { reader.skip(forward: true) }
-            else { playback?.next() }
-            return .success
+        register(center.nextTrackCommand, playback) { reader, player in
+            if let reader { reader.skip(forward: true) } else { player.next() }
         }
-        center.previousTrackCommand.addTarget { [weak self, weak playback] _ in
-            if let reader = self?.narrator, reader.session != nil { reader.skip(forward: false) }
-            else { playback?.previous() }
-            return .success
+        register(center.previousTrackCommand, playback) { reader, player in
+            if let reader { reader.skip(forward: false) } else { player.previous() }
         }
         center.skipForwardCommand.preferredIntervals = [30]
-        center.skipForwardCommand.addTarget { [weak playback] _ in
-            playback?.skip(seconds: 30)
-            return .success
+        register(center.skipForwardCommand, playback) { reader, player in
+            if reader == nil { player.skip(seconds: 30) }
         }
         center.skipBackwardCommand.preferredIntervals = [15]
-        center.skipBackwardCommand.addTarget { [weak playback] _ in
-            playback?.skip(seconds: -15)
+        register(center.skipBackwardCommand, playback) { reader, player in
+            if reader == nil { player.skip(seconds: -15) }
+        }
+        center.changePlaybackPositionCommand.addTarget { [weak self, weak playback] event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let position = Int64(event.positionTime * 1000)
+            Task { @MainActor [weak self, weak playback] in
+                if self?.narrator?.session == nil { playback?.seek(to: position) }
+            }
             return .success
         }
-        center.changePlaybackPositionCommand.addTarget { [weak playback] event in
-            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            playback?.seek(to: Int64(event.positionTime * 1000))
+    }
+
+    private func register(
+        _ command: MPRemoteCommand, _ playback: PlaybackModel,
+        perform: @escaping @MainActor @Sendable (ReaderNarrator?, PlaybackModel) -> Void
+    ) {
+        command.addTarget { [weak self, weak playback] _ in
+            Task { @MainActor [weak self, weak playback] in
+                guard let self, let playback else { return }
+                let reader = narrator.flatMap { $0.session != nil ? $0 : nil }
+                perform(reader, playback)
+            }
             return .success
         }
     }

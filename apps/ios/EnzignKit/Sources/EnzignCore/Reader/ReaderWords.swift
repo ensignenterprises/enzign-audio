@@ -97,25 +97,24 @@ public struct ReaderWordIndex: Sendable {
     }
 }
 
-/** Scroll observations may replace a bookmark only after the restored block has landed and the user scrolls. */
-public struct ReaderScrollRestore: Equatable, Sendable {
-    private var target: Int?
+/** Only a deliberate scroll can supersede the requested word. */
+public struct ReaderScrollRestore: Sendable {
+    private var request: UUID?
     private var userScrolled = false
 
-    public init(block: Int) { target = block }
+    public init() {}
 
-    public mutating func request(block: Int) {
-        target = block
+    public mutating func begin(_ id: UUID) -> Bool {
+        guard request != id else { return false }
+        request = id
         userScrolled = false
+        return true
     }
 
-    public mutating func landed(block: Int) {
-        if target == block { target = nil }
+    public mutating func userDidScroll(canceling id: UUID) {
+        request = id
+        userScrolled = true
     }
 
-    public mutating func userDidScroll() {
-        if target == nil { userScrolled = true }
-    }
-
-    public var acceptsScrollPosition: Bool { target == nil && userScrolled }
+    public func acceptsScrollPosition(for id: UUID) -> Bool { request == id && userScrolled }
 }

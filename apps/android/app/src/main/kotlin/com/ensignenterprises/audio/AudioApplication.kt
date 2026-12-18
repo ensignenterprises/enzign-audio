@@ -45,7 +45,6 @@ class AudioApplication : Application() {
                     if (readerAudioReady === ready) readerAudioReady = null
                 }
             },
-            platformOwnsAudio = true,
         ).also { reader ->
             scope.launch {
                 audible.claims.collect { claim ->

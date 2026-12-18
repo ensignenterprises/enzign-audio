@@ -25,12 +25,22 @@ internal enum class ReaderSleep(
     CHAPTER("End of chapter"),
 }
 
+// Identity distinguishes repeated seeks to the same word.
+internal class ReaderSeek(
+    val bookKey: String,
+    val position: ReaderPosition,
+)
+
+internal data class ReaderScroll(
+    val position: ReaderPosition,
+    val precedingSeek: ReaderSeek?,
+)
+
 @Suppress("TooManyFunctions")
 internal class ReaderNarration(
     private val scope: CoroutineScope,
     engine: () -> Narrator,
     private val onPlay: suspend () -> Unit = {},
-    private val platformOwnsAudio: Boolean = false,
 ) {
     private val engine = lazy(engine)
     private val saveLock = Mutex()
@@ -38,7 +48,16 @@ internal class ReaderNarration(
     private var speech: Job? = null
     private var timer: Job? = null
     private var player: PlaybackEngine? = null
-    private var detachedSpot: Pair<String, ReaderPosition>? = null
+
+    private data class DetachedSpot(
+        val bookKey: String,
+        val revision: Int?,
+        val position: ReaderPosition,
+    )
+
+    private var detachedSpot: DetachedSpot? = null
+    var latestSeek by mutableStateOf<ReaderSeek?>(null)
+        private set
     private var save: (suspend (ReaderPosition) -> Unit)? = null
 
     var openRequest by mutableStateOf(false)
@@ -70,10 +89,15 @@ internal class ReaderNarration(
 
     suspend fun voices(): List<String> = engine.value.voices()
 
+    fun attachPlayback(playback: PlaybackEngine?) {
+        if (player === playback) return
+        stop()
+        player = playback
+    }
+
     fun start(
         book: ReaderDocument,
         at: ReaderPosition,
-        playback: PlaybackEngine?,
         persist: suspend (ReaderPosition) -> Unit,
         shared: SharedReading? = null,
     ) {
@@ -83,8 +107,10 @@ internal class ReaderNarration(
         document = book
         sharedReading = shared
         save = persist
-        player = playback
-        position = book.words.position(at)
+        val start = book.words.position(at)
+        position = start
+        latestSeek = ReaderSeek(book.key, start)
+        if (detachedSpot?.bookKey == book.key) detachedSpot = null
         play()
     }
 
@@ -101,8 +127,7 @@ internal class ReaderNarration(
                     val interrupted =
                         speechLock.withLock {
                             onPlay()
-                            val library = player.takeUnless { platformOwnsAudio }
-                            withSpeechOwner(library) { read(book, at, selectedVoice) }
+                            withSpeechOwner(player) { read(book, at, selectedVoice) }
                         }
                     if (interrupted) {
                         stop()
@@ -131,7 +156,9 @@ internal class ReaderNarration(
         pause()
         val key = document?.key
         val at = position
-        if (key != null && at != null) detachedSpot = if (rememberSpot) key to at else null
+        if (key != null && at != null) {
+            detachedSpot = if (rememberSpot) DetachedSpot(key, sharedReading?.revision, at) else null
+        }
         timer?.cancel()
         sleep = ReaderSleep.OFF
         document = null
@@ -139,7 +166,6 @@ internal class ReaderNarration(
         openRequest = false
         position = null
         save = null
-        player = null
     }
 
     fun updateSave(
@@ -149,9 +175,18 @@ internal class ReaderNarration(
         if (document?.key == book.key) save = persist
     }
 
-    fun spotFor(book: ReaderDocument): ReaderPosition? {
-        if (document?.key == book.key) return position
-        return detachedSpot?.takeIf { it.first == book.key }?.second
+    fun spotFor(
+        book: ReaderDocument,
+        shared: SharedReading? = null,
+    ): ReaderPosition? {
+        if (document?.key == book.key && sharedReading === shared) return position
+        val spot = detachedSpot?.takeIf { it.bookKey == book.key }
+        return if (spot == null || spot.revision == shared?.revision) {
+            spot?.position
+        } else {
+            detachedSpot = null
+            null
+        }
     }
 
     fun updateWhenPaused(
@@ -159,7 +194,7 @@ internal class ReaderNarration(
         at: ReaderPosition,
     ) {
         if (!playing && document?.key == book.key) position = at
-        if (detachedSpot?.first == book.key) detachedSpot = null
+        if (detachedSpot?.bookKey == book.key) detachedSpot = null
     }
 
     fun stopShared() {
@@ -170,12 +205,14 @@ internal class ReaderNarration(
         at: ReaderPosition,
         play: Boolean = playing,
     ) {
+        val book = document ?: return
+        latestSeek = ReaderSeek(book.key, at)
         if (position != at) {
             speech?.cancel()
             playing = false
             position = at
-            persist()
         }
+        persist()
         if (play) play()
     }
 
@@ -218,6 +255,20 @@ internal class ReaderNarration(
         write: suspend (ReaderPosition) -> Unit,
     ) {
         scope.launch { saveLock.withLock { write(at) } }
+    }
+
+    fun persistScroll(
+        book: ReaderDocument,
+        scroll: ReaderScroll,
+        write: suspend (ReaderPosition) -> Unit,
+    ) {
+        scope.launch {
+            saveLock.withLock {
+                if (latestSeek === scroll.precedingSeek && (document?.key != book.key || !playing)) {
+                    write(scroll.position)
+                }
+            }
+        }
     }
 
     fun close() {

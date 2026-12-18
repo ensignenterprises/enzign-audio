@@ -109,7 +109,7 @@ class BookImportTest {
         }
         narration = ReaderNarration(this, { engine })
         narration.voice = "Offline"
-        narration.start(document, document.words.position(0, 2, 1), playback = null, persist = {
+        narration.start(document, document.words.position(0, 2, 1), persist = {
             positions.add(it)
             if (it.percent == 100) saved.complete(it)
         })
@@ -138,7 +138,7 @@ class BookImportTest {
         val narration = ReaderNarration(this, { engine })
         narration.voice = "Offline"
         val initial = document.words.position(0, 1)
-        narration.start(document, initial, playback = null, persist = { saved.complete(it) })
+        narration.start(document, initial, persist = { saved.complete(it) })
         withTimeout(2000) { speaking.await() }
         narration.stop()
         val expected = document.words.position(0, 1, 1)
@@ -177,10 +177,10 @@ class BookImportTest {
         }
         val narrator = ReaderNarration(this, { engine })
         narrator.voice = "Offline"
-        narrator.start(document, document.words.position(0, 1), playback = null, persist = {})
+        narrator.start(document, document.words.position(0, 1), persist = {})
         withTimeout(2000) { began.await() }
         try {
-            narrator.start(document, document.words.position(0, 1, 1), playback = null, persist = {})
+            narrator.start(document, document.words.position(0, 1, 1), persist = {})
             yield()
             assertTrue(!spoken.isCompleted)
         } finally {

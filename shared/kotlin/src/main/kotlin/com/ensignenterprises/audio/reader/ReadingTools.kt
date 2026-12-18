@@ -25,12 +25,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.models.EbookMark
-import com.ensignenterprises.audio.playback.PlaybackEngine
 
 internal class ReadingTools(
     val document: ReaderDocument,
+    private val shared: SharedReading? = null,
 ) {
-    var marks by mutableStateOf(document.book.marks)
+    private var localMarks by mutableStateOf(document.book.marks)
+    var marks: List<EbookMark>
+        get() = shared?.marks ?: localMarks
+        set(value) {
+            if (shared == null) localMarks = value else shared.marks = value
+        }
     var editing by mutableStateOf<EbookMark?>(null)
     var jump by mutableStateOf<ReaderPosition?>(null)
     var picked by mutableStateOf<ReaderPosition?>(null)
@@ -44,7 +49,6 @@ internal fun ReadingActions(
     position: ReaderPosition,
     onMarks: (List<EbookMark>) -> Unit,
     onPosition: suspend (ReaderPosition) -> Unit,
-    player: PlaybackEngine?,
     shared: SharedReading?,
     onNavigate: (ReaderPosition) -> Unit,
     onStarted: (ReaderPosition) -> Unit,
@@ -61,7 +65,7 @@ internal fun ReadingActions(
             choice = "Voice"
         } else {
             onStarted(at)
-            narration.start(tools.document, at, player, onPosition, shared)
+            narration.start(tools.document, at, onPosition, shared)
         }
     }
 
@@ -171,8 +175,8 @@ private fun EditMark(
     val others = tools.marks.filterNot { it.chapter == mark.chapter && it.item == mark.item }
 
     fun save(marks: List<EbookMark>) {
-        onMarks(marks)
         tools.marks = marks
+        onMarks(marks)
         tools.editing = null
     }
     AlertDialog(

@@ -57,7 +57,9 @@ struct SharedShelfView: View {
         .navigationTitle("Shared books")
         .toolbar {
             if session.folders.access.isOwner {
-                Button("Upload", systemImage: "square.and.arrow.up") { uploading = true }.disabled(loading)
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Upload", systemImage: "square.and.arrow.up") { uploading = true }.disabled(loading)
+                }
             }
         }
         .fileImporter(isPresented: $uploading, allowedContentTypes: ReaderModel.types) { result in

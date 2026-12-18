@@ -58,17 +58,28 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(readerCoverHash("Book"), 678699352)
     }
 
-    func testScrollRestoreRejectsTransientTopAndOnlySavesAfterUserScroll() {
-        var restore = ReaderScrollRestore(block: 81)
-        restore.landed(block: 0)
-        restore.userDidScroll()
-        XCTAssertFalse(restore.acceptsScrollPosition)
-        restore.landed(block: 81)
-        XCTAssertFalse(restore.acceptsScrollPosition)
-        restore.userDidScroll()
-        XCTAssertTrue(restore.acceptsScrollPosition)
-        restore.request(block: 112)
-        XCTAssertFalse(restore.acceptsScrollPosition)
+    func testDragCancelsUnlandedRestoreAndAllowsProgressSaving() {
+        var restore = ReaderScrollRestore()
+        let first = UUID()
+        XCTAssertFalse(restore.acceptsScrollPosition(for: first))
+        XCTAssertTrue(restore.begin(first))
+        XCTAssertFalse(restore.acceptsScrollPosition(for: first))
+        restore.userDidScroll(canceling: first)
+        XCTAssertTrue(restore.acceptsScrollPosition(for: first))
+        XCTAssertFalse(restore.begin(first))
+        XCTAssertTrue(restore.acceptsScrollPosition(for: first))
+        let next = UUID()
+        XCTAssertFalse(restore.acceptsScrollPosition(for: next))
+        XCTAssertTrue(restore.begin(next))
+        XCTAssertFalse(restore.acceptsScrollPosition(for: next))
+    }
+
+    func testDragCanCancelRestoreBeforeItsLayoutTaskRuns() {
+        var restore = ReaderScrollRestore()
+        let request = UUID()
+        restore.userDidScroll(canceling: request)
+        XCTAssertFalse(restore.begin(request))
+        XCTAssertTrue(restore.acceptsScrollPosition(for: request))
     }
 
     func testAcceptsWholeLongTextBook() throws {

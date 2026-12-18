@@ -66,8 +66,10 @@ struct ReaderPageView: View {
             if let dismissPlayer {
                 ToolbarItem(placement: .cancellationAction) { Button("Done", action: dismissPlayer) }
             }
-            Button("Contents and highlights", systemImage: "list.bullet") { showContents = true }
-            Button("Text and voice", systemImage: "textformat.size") { showAppearance = true }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("Contents and highlights", systemImage: "list.bullet") { showContents = true }
+                Button("Text and voice", systemImage: "textformat.size") { showAppearance = true }
+            }
         }
         .sheet(isPresented: $showContents) { contents }
         .sheet(isPresented: $showAppearance) { appearance }

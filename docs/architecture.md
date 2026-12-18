@@ -365,8 +365,8 @@ One worker serializes queue commands and advances when a track ends. libmpv
 reads through JNA stream callbacks over the paired HTTPS client, which
 validates partial responses on byte seeks. No listening port is opened.
 Linux publishes MPRIS playback state and metadata on the session bus. Windows
-registers available media keys while playing and releases them on pause or
-stop. Desktop imports TXT, EPUB and PDF books through a native file dialog, with copies,
+registers available media keys during library playback or while a narration
+session is open. Desktop imports TXT, EPUB and PDF books through a native file dialog, with copies,
 reading positions and typography settings stored locally in the app's data
 directory.
 
@@ -739,8 +739,8 @@ Percentage comes from the word count. Migration 15 provides the stored state.
 A stale revision returns 409. Reopen the book to reload. PDF text extraction
 can split paragraphs differently on different devices.
 
-The reader renders blocks lazily and restores the saved word before it
-records scrolling. Tap a word to read from it, or hold a paragraph to add a
+The reader renders blocks lazily and restores the saved word. Initial layout
+reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
 highlight or note. Narration follows the spoken word until the reader
 scrolls away. Android, iOS and Windows use timing events from local system
 voices. Linux calls an installed `espeak-ng` process over standard input
@@ -750,11 +750,16 @@ provides no word events.
 Narration continues when leaving the reader. On Android a media playback
 foreground service supplies the media session and keeps the CPU awake
 during speech. On iOS narration shares the spoken-audio session and
-lock-screen controls with the library player. Desktop handles media keys
-delivered to the app window. The controls pause, resume and skip sentences,
+lock-screen controls with the library player. On desktop, Linux MPRIS and
+Windows media keys target the active narration session. A connection or
+profile change stops desktop narration before the replacement library
+player takes over. The controls pause, resume and skip sentences,
 and the app can reopen the active book. Readers can set narration speed
 and a sleep timer. Word progress is saved periodically during speech and
-on pauses, chapter changes, backgrounding and leaving the page.
+on pauses, chapter changes, backgrounding and leaving the page. A narration
+seek supersedes any pending scroll save. Shared highlights stay in the open
+reading session, and a detached narration bookmark applies only to the
+server revision it came from.
 
 Media3 plays the original audio from the API's relative media URL, including
 byte-range requests for seeking. The service uses the same client and

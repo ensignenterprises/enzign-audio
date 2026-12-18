@@ -81,7 +81,6 @@ internal fun LibraryScreen(
                     onBack = (nav::back).takeIf { wideNavigation },
                     api = connection.ebooks,
                     owner = folders.isOwner,
-                    player = player,
                 )
             }
             Destination.SPOTIFY -> streaming.spotify

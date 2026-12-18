@@ -42,10 +42,8 @@ import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.OnStop
-import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
 
 private val positionSaver =
     listSaver<ReaderPosition, Int>(
@@ -61,17 +59,17 @@ internal fun ReaderPage(
     onSettings: (ReaderSettings) -> Unit,
     onPosition: suspend (ReaderPosition) -> Unit,
     onMarks: (List<EbookMark>) -> Unit,
-    player: PlaybackEngine?,
     onClose: () -> Unit,
     shared: SharedReading? = null,
 ) {
-    val tools = remember(document) { ReadingTools(document) }
+    val tools = remember(document, shared) { ReadingTools(document, shared) }
     val narration = LocalReader.current.narration
     var position by rememberSaveable(document.key, stateSaver = positionSaver) {
-        val initial = narration.spotFor(document) ?: document.book.position
+        val initial = narration.spotFor(document, shared) ?: document.book.position
         mutableStateOf(document.words.position(initial))
     }
-    var scrollPosition by remember { mutableStateOf<ReaderPosition?>(null) }
+    var scrollPosition by remember { mutableStateOf<ReaderScroll?>(null) }
+    val initialSeek = remember { narration.latestSeek }
     var follow by remember { mutableStateOf(true) }
     var showContents by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -83,9 +81,12 @@ internal fun ReaderPage(
         follow = true
         position = target
         scrollPosition = null
-        narration.updateWhenPaused(document, target)
-        if (belongs) narration.seek(target)
-        narration.persist(target, savePosition)
+        if (belongs) {
+            narration.seek(target)
+        } else {
+            narration.updateWhenPaused(document, target)
+            narration.persist(target, savePosition)
+        }
         tools.jump = target
     }
 
@@ -96,10 +97,20 @@ internal fun ReaderPage(
             }
         }
     }
+    LaunchedEffect(document.key) {
+        snapshotFlow { narration.latestSeek }.collect { seek ->
+            if (seek != null && seek !== initialSeek && seek.bookKey == document.key) {
+                scrollPosition = null
+                position = seek.position
+                follow = true
+                tools.jump = seek.position
+            }
+        }
+    }
     ReaderProgressEffects(document, narration, { position }, { scrollPosition }, savePosition)
     BackHandler(onBack = onClose)
     LaunchedEffect(playing) {
-        if (!playing && follow) narration.spotFor(document)?.let { position = it }
+        if (!playing && follow) narration.spotFor(document, shared)?.let { position = it }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -120,7 +131,6 @@ internal fun ReaderPage(
             position,
             onMarks,
             savePosition,
-            player,
             shared,
             onNavigate = goTo,
             onStarted = { at ->
@@ -145,9 +155,10 @@ internal fun ReaderPage(
                 ChapterBody(tools, chapter, position, settings, narration, follow, onUserScroll = {
                     if (playing) follow = false
                 }) {
-                    if (!playing && position.chapter == it.chapter) {
+                    val speaking = narration.playing && narration.document?.key == document.key
+                    if (!speaking && position.chapter == it.chapter) {
                         position = it
-                        scrollPosition = it
+                        scrollPosition = ReaderScroll(it, narration.latestSeek)
                         narration.updateWhenPaused(document, it)
                     }
                 }
@@ -170,15 +181,15 @@ private fun ReaderProgressEffects(
     document: ReaderDocument,
     narration: ReaderNarration,
     position: () -> ReaderPosition,
-    scrolled: () -> ReaderPosition?,
+    scrolled: () -> ReaderScroll?,
     onPosition: suspend (ReaderPosition) -> Unit,
 ) {
     val savePosition by rememberUpdatedState(onPosition)
-    val flush by rememberUpdatedState {
+    val flush by rememberUpdatedState<() -> Unit> {
         if (narration.document?.key == document.key && narration.playing) {
             narration.persist()
         } else {
-            scrolled()?.let { narration.persist(it, savePosition) }
+            scrolled()?.let { narration.persistScroll(document, it, savePosition) }
         }
     }
     LaunchedEffect(document.key) {
@@ -188,9 +199,10 @@ private fun ReaderProgressEffects(
     OnStop { flush() }
     DisposableEffect(document.key) { onDispose { flush() } }
     LaunchedEffect(document.key) {
-        snapshotFlow(scrolled).filterNotNull().collectLatest { at ->
+        snapshotFlow(scrolled).collectLatest { scroll ->
+            if (scroll == null) return@collectLatest
             delay(350)
-            if (scrolled() == at) narration.persist(at, savePosition)
+            if (scrolled() == scroll) narration.persistScroll(document, scroll, savePosition)
         }
     }
 }

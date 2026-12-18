@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.DialogProperties
+import com.ensignenterprises.audio.controls.MediaCommand
 import com.ensignenterprises.audio.playback.LocalPlayerDialog
 import com.ensignenterprises.audio.profile.LocalProfileRemovalMenu
 import com.ensignenterprises.audio.reader.DesktopReader
@@ -62,15 +63,16 @@ internal fun DesktopScreenEffects(
     DisposableEffect(reader) {
         val narration = reader.narration
         back.mediaKey = { key ->
-            if (narration.document == null) false else when (key) {
-                Key.MediaPlayPause -> true.also { narration.toggle() }
-                Key.MediaPlay -> true.also { narration.play() }
-                Key.MediaPause -> true.also { narration.pause() }
-                Key.MediaStop -> true.also { narration.stop() }
-                Key.MediaNext, Key.MediaSkipForward -> true.also { narration.skip(true) }
-                Key.MediaPrevious, Key.MediaSkipBackward -> true.also { narration.skip(false) }
-                else -> false
+            val command = when (key) {
+                Key.MediaPlayPause -> MediaCommand.TOGGLE
+                Key.MediaPlay -> MediaCommand.PLAY
+                Key.MediaPause -> MediaCommand.PAUSE
+                Key.MediaStop -> MediaCommand.STOP
+                Key.MediaNext, Key.MediaSkipForward -> MediaCommand.NEXT
+                Key.MediaPrevious, Key.MediaSkipBackward -> MediaCommand.PREVIOUS
+                else -> null
             }
+            command?.handle(narration) == true
         }
         onDispose {
             back.mediaKey = { false }

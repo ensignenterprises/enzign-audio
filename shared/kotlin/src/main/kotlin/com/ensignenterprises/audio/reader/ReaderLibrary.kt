@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.platform.BackHandler
-import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -34,7 +33,6 @@ internal fun ReaderLibrary(
     onBack: (() -> Unit)? = null,
     api: EbooksApi? = null,
     owner: Boolean = false,
-    player: PlaybackEngine? = null,
 ) {
     val platform = LocalReader.current
     val scope = rememberCoroutineScope()
@@ -81,7 +79,7 @@ internal fun ReaderLibrary(
         Box {
             val selected = selectedId
             if (shared && api != null) {
-                SharedShelf(api, owner, state, player) { shared = false }
+                SharedShelf(api, owner, state) { shared = false }
             } else if (selected == null) {
                 shelfState.SaveableStateProvider("shelf") {
                     ReaderShelf(
@@ -98,7 +96,6 @@ internal fun ReaderLibrary(
                 key(selected) {
                     ReaderSelection(
                         state = state,
-                        player = player,
                         id = selected,
                         reading = isReading,
                         onRead = { isReading = true },
@@ -112,10 +109,8 @@ internal fun ReaderLibrary(
 }
 
 @Composable
-@Suppress("LongParameterList")
 private fun ReaderSelection(
     state: ReaderLibraryState,
-    player: PlaybackEngine?,
     id: Long,
     reading: Boolean,
     onRead: () -> Unit,
@@ -137,7 +132,6 @@ private fun ReaderSelection(
             val opened = remember { System.currentTimeMillis() }
             ReaderPage(
                 document = openBook,
-                player = player,
                 onMarks = { marks ->
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         withContext(NonCancellable) {

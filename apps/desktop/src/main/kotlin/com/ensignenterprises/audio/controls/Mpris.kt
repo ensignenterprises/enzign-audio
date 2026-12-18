@@ -1,7 +1,6 @@
 package com.ensignenterprises.audio.controls
 
 import com.ensignenterprises.audio.playback.NowPlaying
-import com.ensignenterprises.audio.playback.DesktopPlaybackEngine
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
@@ -36,21 +35,25 @@ interface MprisPlayer : DBusInterface {
 
 internal fun sameTrack(remote: DBusPath, local: DBusPath) = remote.path == local.path
 
-internal class Mpris(private val queue: DesktopPlaybackEngine) : MprisRoot, MprisPlayer, Properties {
-    private val current get() = queue.state.value
+internal class Mpris(private val controls: DesktopMediaControls) : MprisRoot, MprisPlayer, Properties {
+    private val current get() = controls.state.value
     override fun getObjectPath() = PATH
     override fun Raise() = Unit
     override fun Quit() = Unit
-    override fun Next() = queue.seekToNextMediaItem()
-    override fun Previous() = queue.seekToPreviousMediaItem()
-    override fun PlayPause() = queue.togglePlayback()
-    override fun Pause() = queue.toggle(true)
-    override fun Play() = queue.toggle(false)
-    override fun Stop() = queue.stop()
-    override fun Seek(offset: Long) = queue.seek(current.progress.position + offset / 1000)
-    override fun SetPosition(track: DBusPath, position: Long) {
-        val state = current
-        if (sameTrack(track, trackId(state)) && position >= 0) queue.seek(position / 1000, state.track?.id)
+    override fun Next() = controls.send(MediaCommand.NEXT)
+    override fun Previous() = controls.send(MediaCommand.PREVIOUS)
+    override fun PlayPause() = controls.send(MediaCommand.TOGGLE)
+    override fun Pause() = controls.send(MediaCommand.PAUSE)
+    override fun Play() = controls.send(MediaCommand.PLAY)
+    override fun Stop() = controls.send(MediaCommand.STOP)
+    override fun Seek(offset: Long) = controls.seekLibrary {
+        val state = state.value
+        seek(state.progress.position + offset / 1000, state.track?.id)
+    }
+
+    override fun SetPosition(track: DBusPath, position: Long) = controls.seekLibrary {
+        val state = state.value
+        if (sameTrack(track, trackId(state)) && position >= 0) seek(position / 1000, state.track?.id)
     }
 
     private fun trackId(state: NowPlaying) = DBusPath("$PATH/track/${state.track?.id?.encodeToByteArray()?.toHexString() ?: "none"}")
@@ -66,7 +69,7 @@ internal class Mpris(private val queue: DesktopPlaybackEngine) : MprisRoot, Mpri
         return Variant(fields, "a{sv}")
     }
 
-    fun playback(state: NowPlaying): Map<String, Variant<*>> = mapOf(
+    private fun libraryPlayback(state: NowPlaying): Map<String, Variant<*>> = mapOf(
         "PlaybackStatus" to Variant(if (!state.active) "Stopped" else if (state.paused) "Paused" else "Playing"),
         "Metadata" to metadata(state),
         "CanGoNext" to Variant(state.hasNext),
@@ -80,6 +83,30 @@ internal class Mpris(private val queue: DesktopPlaybackEngine) : MprisRoot, Mpri
         "MaximumRate" to Variant(1.0),
     )
 
+    private fun readerPlayback(reading: ReadingMedia): Map<String, Variant<*>> {
+        val fields = mutableMapOf<String, Variant<*>>(
+            "mpris:trackid" to Variant(DBusPath("$PATH/reading/" + reading.key.encodeToByteArray().toHexString())),
+            "xesam:title" to Variant(reading.title),
+        )
+        reading.chapter?.let { fields["xesam:album"] = Variant(it) }
+        return mapOf(
+            "PlaybackStatus" to Variant(if (reading.playing) "Playing" else "Paused"),
+            "Metadata" to Variant(fields, "a{sv}"),
+            "CanGoNext" to Variant(true),
+            "CanGoPrevious" to Variant(true),
+            "CanPlay" to Variant(true),
+            "CanPause" to Variant(true),
+            "CanSeek" to Variant(false),
+            "CanControl" to Variant(true),
+            "Rate" to Variant(reading.speed.toDouble()),
+            "MinimumRate" to Variant(0.5),
+            "MaximumRate" to Variant(3.0),
+        )
+    }
+
+    fun playback(state: DesktopMediaState): Map<String, Variant<*>> =
+        state.reading?.let(::readerPlayback) ?: libraryPlayback(state.library)
+
     override fun GetAll(name: String): Map<String, Variant<*>> = when (name) {
         ROOT -> mapOf(
             "Identity" to Variant("Enzign Audio"),
@@ -89,7 +116,11 @@ internal class Mpris(private val queue: DesktopPlaybackEngine) : MprisRoot, Mpri
             "SupportedUriSchemes" to Variant(emptyList<String>(), "as"),
             "SupportedMimeTypes" to Variant(emptyList<String>(), "as"),
         )
-        PLAYER -> playback(current) + ("Position" to Variant(current.progress.position * 1000))
+        PLAYER -> {
+            val state = current
+            val position = if (state.reading == null) state.library.progress.position else 0L
+            playback(state) + ("Position" to Variant(position * 1000))
+        }
         else -> emptyMap()
     }
 
@@ -98,16 +129,23 @@ internal class Mpris(private val queue: DesktopPlaybackEngine) : MprisRoot, Mpri
     override fun <A> Set(name: String, key: String, value: A) = throw UnsupportedOperationException()
 }
 
-internal suspend fun serveMpris(queue: DesktopPlaybackEngine) {
+internal suspend fun serveMpris(controls: DesktopMediaControls) {
     DBusConnectionBuilder.forSessionBus().withShared(false).build().use { bus ->
-        val service = Mpris(queue)
+        val service = Mpris(controls)
         bus.exportObject(PATH, service)
         bus.requestBusName("$ROOT.EnzignAudio")
-        var last: NowPlaying? = null
-        queue.state.collect { state ->
-            val status = state.copy(progress = state.progress.copy(position = 0))
-            if (state.progress.seeks > (last?.progress?.seeks ?: 0)) {
-                bus.sendMessage(MprisPlayer.Seeked(PATH, state.progress.position * 1000))
+        var last: DesktopMediaState? = null
+        var seeks = 0L
+        controls.state.collect { state ->
+            val library = state.library
+            if (state.reading == null && library.progress.seeks > seeks) {
+                bus.sendMessage(MprisPlayer.Seeked(PATH, library.progress.position * 1000))
+            }
+            seeks = library.progress.seeks
+            val status = if (state.reading != null) {
+                DesktopMediaState(reading = state.reading)
+            } else {
+                state.copy(library = library.copy(progress = library.progress.copy(position = 0)))
             }
             if (last != status) {
                 bus.sendMessage(Properties.PropertiesChanged(PATH, PLAYER, service.playback(state), emptyList()))

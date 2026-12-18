@@ -99,13 +99,16 @@ struct ReaderShelfView: View {
         .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
             if let book = model.books.first(where: { $0.id == selected }) {
                 ReaderBookPreview(book: book, source: .local(book.id), model: model, close: {
-                selected = nil
-                model.load()
-            }, remove: { model.remove(book) })
+                    selected = nil
+                    model.load()
+                }, remove: { model.remove(book) })
             }
         }
         .toolbar {
-            Button { importing = true } label: { Image(systemName: "plus").accessibilityLabel("Import a book") }.disabled(model.busy)
+            ToolbarItem(placement: .primaryAction) {
+                Button("Import a book", systemImage: "plus") { importing = true }
+                    .labelStyle(.iconOnly).disabled(model.busy)
+            }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: ReaderModel.types) { result in
             if case let .success(url) = result { Task { await model.importFile(url) } }

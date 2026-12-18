@@ -46,6 +46,10 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private class ReaderScrollInteraction(
+    val seek: ReaderSeek?,
+)
+
 private data class PositionedText(
     val layout: TextLayoutResult,
     val words: List<IntRange>,
@@ -77,7 +81,7 @@ internal fun ChapterBody(
     val layouts = remember { mutableStateMapOf<Int, PositionedText>() }
     val report by rememberUpdatedState(onLocation)
     val userScroll by rememberUpdatedState(onUserScroll)
-    val interacted = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val interacted = remember { androidx.compose.runtime.mutableStateOf<ReaderScrollInteraction?>(null) }
     val connection =
         remember {
             object : NestedScrollConnection {
@@ -86,7 +90,7 @@ internal fun ChapterBody(
                     source: NestedScrollSource,
                 ): Offset {
                     if (source == NestedScrollSource.UserInput && available.y != 0f) {
-                        interacted.value = true
+                        interacted.value = ReaderScrollInteraction(narration.latestSeek)
                         userScroll()
                     }
                     return Offset.Zero
@@ -117,13 +121,15 @@ internal fun ChapterBody(
         scroll(initial, center = false)
         // Layout can clamp the scroll near the chapter end. Only a user scroll can supersede the restored word.
         snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { (item, y) ->
-            if (interacted.value) report(document.words.position(chapter, item, layouts[item]?.wordAtHeight(y) ?: 0))
+            if (interacted.value?.let { it.seek === narration.latestSeek } == true) {
+                report(document.words.position(chapter, item, layouts[item]?.wordAtHeight(y) ?: 0))
+            }
         }
     }
     LaunchedEffect(tools.jump) {
         tools.jump?.takeIf { it.chapter == chapter }?.let {
             snapshotFlow { list.layoutInfo.totalItemsCount }.first { count -> count > 0 }
-            interacted.value = false
+            interacted.value = null
             scroll(it, center = true)
             tools.jump = null
         }
@@ -136,7 +142,7 @@ internal fun ChapterBody(
                 }
             }.conflate().collect { at ->
                 if (at != null) {
-                    interacted.value = false
+                    interacted.value = null
                     scroll(at, center = true)
                     delay(140)
                 }

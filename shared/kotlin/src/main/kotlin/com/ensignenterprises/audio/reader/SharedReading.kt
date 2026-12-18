@@ -1,5 +1,8 @@
 package com.ensignenterprises.audio.reader
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.api.models.Ebook
 import com.ensignenterprises.audio.api.models.EbookReading
@@ -16,6 +19,8 @@ internal class SharedReading(
 ) {
     private val lock = Mutex()
     private var pending = current
+    val revision: Int get() = current.revision
+    var marks by mutableStateOf(current.marks)
 
     suspend fun save(change: (EbookReading) -> EbookReading): EbookReading =
         lock.withLock {

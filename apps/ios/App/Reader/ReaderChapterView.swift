@@ -29,9 +29,8 @@ struct ReaderChapterView: View {
     let read: (ReaderPosition) -> Void
     let annotate: (ReaderMark, Bool) -> Void
     @State private var frames: [Int: CGRect] = [:]
-    @State private var restore: ReaderScrollRestore
+    @State private var restore = ReaderScrollRestore()
     @State private var pending: ReaderScrollRequest?
-    @State private var alignedBlock: Int?
     @State private var lastFollow = Date.distantPast
     @Namespace private var pageSpace
 
@@ -50,7 +49,6 @@ struct ReaderChapterView: View {
         self.scrolled = scrolled
         self.read = read
         self.annotate = annotate
-        _restore = State(initialValue: ReaderScrollRestore(block: request.position.block))
     }
 
     var body: some View {
@@ -69,19 +67,18 @@ struct ReaderChapterView: View {
                 }
                 .coordinateSpace(name: pageSpace)
                 .simultaneousGesture(DragGesture(minimumDistance: 5).onChanged { _ in
-                    restore.userDidScroll()
+                    restore.userDidScroll(canceling: request.id)
+                    pending = nil
                     onUserScroll()
                 })
                 .onPreferenceChange(ReaderBlockFrames.self) { next in
                     frames = next
-                    if let block = alignedBlock, let frame = next[block], frame.intersects(CGRect(origin: .zero, size: geometry.size)) {
-                        restore.landed(block: block)
-                    }
                     align(proxy, height: geometry.size.height)
                     reportScroll()
                 }
                 .task(id: request) {
                     await Task.yield()
+                    guard !Task.isCancelled else { return }
                     seek(request, proxy: proxy, height: geometry.size.height)
                 }
                 .background {
@@ -102,8 +99,7 @@ struct ReaderChapterView: View {
     }
 
     private func seek(_ target: ReaderScrollRequest, proxy: ScrollViewProxy, height: CGFloat) {
-        restore.request(block: target.position.block)
-        alignedBlock = nil
+        guard restore.begin(target.id) else { return }
         pending = target
         if frames[target.position.block] == nil {
             proxy.scrollTo(target.position.block, anchor: .top)
@@ -120,13 +116,10 @@ struct ReaderChapterView: View {
         let difference = frame.height - height
         let anchor = abs(difference) < 1 ? .top : UnitPoint(x: 0.5, y: (point - destination) / difference)
         proxy.scrollTo(target.position.block, anchor: anchor)
-        alignedBlock = target.position.block
-        // An already visible target may keep exactly the same frame.
-        if frame.minY >= 0 && frame.minY < height { restore.landed(block: target.position.block) }
     }
 
     private func reportScroll() {
-        guard restore.acceptsScrollPosition, !narrator.isPlaying || narrator.session !== session,
+        guard restore.acceptsScrollPosition(for: request.id), !narrator.isPlaying || narrator.session !== session,
               let first = frames.filter({ $0.value.maxY > 0 }).min(by: { $0.value.minY < $1.value.minY })
         else { return }
         let offset = layout(first.key, width: first.value.width).word(y: -first.value.minY)

@@ -51,7 +51,9 @@ struct ReaderBookPreview: View {
                 Button("Back to shelf", systemImage: "chevron.left", action: dismiss)
             }
             if remove != nil {
-                Button("Remove book", systemImage: "trash") { confirmRemove = true }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Remove book", systemImage: "trash") { confirmRemove = true }
+                }
             }
         }
         .confirmationDialog("Remove this copy from the device?", isPresented: $confirmRemove) {
