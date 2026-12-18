@@ -122,7 +122,11 @@ private fun SharedShelfBrowse(
             footer =
                 shelf.next?.let { offset ->
                     {
-                        TextButton(enabled = !shelf.busy, onClick = { scope.launch { shelf.browse(offset) } }) { Text("Load more") }
+                        val load = {
+                            scope.launch { shelf.browse(offset) }
+                            Unit
+                        }
+                        TextButton(enabled = !shelf.busy, onClick = load) { Text("Load more") }
                     }
                 },
         )
@@ -179,7 +183,9 @@ private class SharedShelfState(
             try {
                 progress = progress + (opened.id to opened.save(change))
             } catch (failure: HttpException) {
-                if (failure.code() == 409 && narration.sharedReading === opened) narration.stop()
+                if (failure.code() == 409 && narration.sharedReading === opened) {
+                    narration.stop(rememberSpot = false)
+                }
                 throw failure
             }
         }

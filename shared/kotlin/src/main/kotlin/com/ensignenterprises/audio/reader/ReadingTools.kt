@@ -34,17 +34,10 @@ internal class ReadingTools(
     var editing by mutableStateOf<EbookMark?>(null)
     var jump by mutableStateOf<ReaderPosition?>(null)
     var picked by mutableStateOf<ReaderPosition?>(null)
-
-    fun navigate(
-        chapter: Int,
-        item: Int,
-    ) {
-        jump = document.words.position(chapter, item)
-    }
 }
 
 @Composable
-@Suppress("LongMethod")
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 internal fun ReadingActions(
     tools: ReadingTools,
     narration: ReaderNarration,
@@ -53,6 +46,7 @@ internal fun ReadingActions(
     onPosition: suspend (ReaderPosition) -> Unit,
     player: PlaybackEngine?,
     shared: SharedReading?,
+    onNavigate: (ReaderPosition) -> Unit,
     onStarted: (ReaderPosition) -> Unit,
 ) {
     var choice by remember { mutableStateOf<String?>(null) }
@@ -108,7 +102,7 @@ internal fun ReadingActions(
             }
         "Speed" -> NarrationSpeed(narration, close)
         "Sleep" -> NarrationSleep(narration, close)
-        "Highlights" -> HighlightList(tools, close)
+        "Highlights" -> HighlightList(tools, close, onNavigate)
     }
     tools.editing?.let { mark -> EditMark(mark, tools, onMarks) }
 }
@@ -208,6 +202,7 @@ private fun EditMark(
 private fun HighlightList(
     tools: ReadingTools,
     close: () -> Unit,
+    navigate: (ReaderPosition) -> Unit,
 ) {
     ReaderChoices("Highlights", { close() }) {
         if (tools.marks.isEmpty()) Text("Touch and hold a paragraph to highlight it or add a note.")
@@ -218,7 +213,9 @@ private fun HighlightList(
                 ListItem(
                     modifier =
                         Modifier.clickable {
-                            chapter?.let { tools.navigate(mark.chapter, mark.item.coerceAtMost(it.blocks.size)) }
+                            if (chapter != null) {
+                                navigate(tools.document.words.position(mark.chapter, mark.item))
+                            }
                             close()
                             tools.editing = mark
                         },

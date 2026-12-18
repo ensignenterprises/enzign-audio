@@ -34,9 +34,11 @@ internal class ReaderNarration(
 ) {
     private val engine = lazy(engine)
     private val saveLock = Mutex()
+    private val speechLock = Mutex()
     private var speech: Job? = null
     private var timer: Job? = null
     private var player: PlaybackEngine? = null
+    private var detachedSpot: Pair<String, ReaderPosition>? = null
     private var save: (suspend (ReaderPosition) -> Unit)? = null
 
     var openRequest by mutableStateOf(false)
@@ -96,9 +98,12 @@ internal class ReaderNarration(
         speech =
             scope.launch {
                 try {
-                    onPlay()
-                    val library = player.takeUnless { platformOwnsAudio }
-                    val interrupted = withSpeechOwner(library) { read(book, at, selectedVoice) }
+                    val interrupted =
+                        speechLock.withLock {
+                            onPlay()
+                            val library = player.takeUnless { platformOwnsAudio }
+                            withSpeechOwner(library) { read(book, at, selectedVoice) }
+                        }
                     if (interrupted) {
                         stop()
                         return@launch
@@ -122,8 +127,11 @@ internal class ReaderNarration(
 
     fun toggle() = if (playing) pause() else play()
 
-    fun stop() {
+    fun stop(rememberSpot: Boolean = true) {
         pause()
+        val key = document?.key
+        val at = position
+        if (key != null && at != null) detachedSpot = if (rememberSpot) key to at else null
         timer?.cancel()
         sleep = ReaderSleep.OFF
         document = null
@@ -141,15 +149,21 @@ internal class ReaderNarration(
         if (document?.key == book.key) save = persist
     }
 
+    fun spotFor(book: ReaderDocument): ReaderPosition? {
+        if (document?.key == book.key) return position
+        return detachedSpot?.takeIf { it.first == book.key }?.second
+    }
+
     fun updateWhenPaused(
         book: ReaderDocument,
         at: ReaderPosition,
     ) {
         if (!playing && document?.key == book.key) position = at
+        if (detachedSpot?.first == book.key) detachedSpot = null
     }
 
     fun stopShared() {
-        if (document?.key?.startsWith("shared:") == true) stop()
+        if (document?.key?.startsWith("shared:") == true) stop(rememberSpot = false)
     }
 
     fun seek(

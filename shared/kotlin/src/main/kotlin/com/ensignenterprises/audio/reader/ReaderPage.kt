@@ -45,7 +45,7 @@ import com.ensignenterprises.audio.platform.OnStop
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 
 private val positionSaver =
     listSaver<ReaderPosition, Int>(
@@ -54,7 +54,7 @@ private val positionSaver =
     )
 
 @Composable
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 internal fun ReaderPage(
     document: ReaderDocument,
     settings: ReaderSettings,
@@ -68,9 +68,10 @@ internal fun ReaderPage(
     val tools = remember(document) { ReadingTools(document) }
     val narration = LocalReader.current.narration
     var position by rememberSaveable(document.key, stateSaver = positionSaver) {
-        val initial = narration.position?.takeIf { narration.document?.key == document.key } ?: document.book.position
+        val initial = narration.spotFor(document) ?: document.book.position
         mutableStateOf(document.words.position(initial))
     }
+    var scrollPosition by remember { mutableStateOf<ReaderPosition?>(null) }
     var follow by remember { mutableStateOf(true) }
     var showContents by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -81,14 +82,13 @@ internal fun ReaderPage(
     val goTo = { target: ReaderPosition ->
         follow = true
         position = target
+        scrollPosition = null
+        narration.updateWhenPaused(document, target)
         if (belongs) narration.seek(target)
         narration.persist(target, savePosition)
         tools.jump = target
     }
 
-    LaunchedEffect(tools.jump) {
-        tools.jump?.let { position = it }
-    }
     LaunchedEffect(playing, follow) {
         if (playing && follow) {
             snapshotFlow { narration.position?.chapter }.collect { index ->
@@ -96,12 +96,10 @@ internal fun ReaderPage(
             }
         }
     }
-    ReaderProgressEffects(document, narration, { position }, savePosition)
+    ReaderProgressEffects(document, narration, { position }, { scrollPosition }, savePosition)
     BackHandler(onBack = onClose)
     LaunchedEffect(playing) {
-        if (!playing && narration.document?.key == document.key && follow) {
-            narration.position?.let { position = it }
-        }
+        if (!playing && follow) narration.spotFor(document)?.let { position = it }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -116,11 +114,23 @@ internal fun ReaderPage(
                 Text("Aa", fontFamily = FontFamily.Serif, fontSize = 20.sp)
             }
         }
-        ReadingActions(tools, narration, position, onMarks, savePosition, player, shared) { at ->
-            position = at
-            follow = true
-            tools.jump = at
-        }
+        ReadingActions(
+            tools,
+            narration,
+            position,
+            onMarks,
+            savePosition,
+            player,
+            shared,
+            onNavigate = goTo,
+            onStarted = { at ->
+                position = at
+                scrollPosition = null
+                follow = true
+                tools.jump = at
+                narration.persist(at, savePosition)
+            },
+        )
         if (!follow && playing) {
             TextButton(onClick = {
                 narration.position?.let {
@@ -137,18 +147,19 @@ internal fun ReaderPage(
                 }) {
                     if (!playing && position.chapter == it.chapter) {
                         position = it
+                        scrollPosition = it
                         narration.updateWhenPaused(document, it)
                     }
                 }
             }
         }
-        ChapterNavigation(chapter, document.chapters.size) { goTo(document.words.position(it, 0)) }
+        ChapterNavigation(chapter, document.chapters.size) { goTo(document.selectChapter(position, it)) }
     }
 
     if (showContents) {
         ReaderContents(document.chapters, chapter, { showContents = false }) {
             showContents = false
-            goTo(document.words.position(it, 0))
+            goTo(document.selectChapter(position, it))
         }
     }
     if (showSettings) ReaderAppearance(settings, onSettings) { showSettings = false }
@@ -159,6 +170,7 @@ private fun ReaderProgressEffects(
     document: ReaderDocument,
     narration: ReaderNarration,
     position: () -> ReaderPosition,
+    scrolled: () -> ReaderPosition?,
     onPosition: suspend (ReaderPosition) -> Unit,
 ) {
     val savePosition by rememberUpdatedState(onPosition)
@@ -166,21 +178,20 @@ private fun ReaderProgressEffects(
         if (narration.document?.key == document.key && narration.playing) {
             narration.persist()
         } else {
-            narration.persist(position(), savePosition)
+            scrolled()?.let { narration.persist(it, savePosition) }
         }
     }
-    LaunchedEffect(document.key) { narration.updateSave(document, savePosition) }
+    LaunchedEffect(document.key) {
+        narration.updateSave(document, savePosition)
+        if (narration.document?.key != document.key) narration.persist(position(), savePosition)
+    }
     OnStop { flush() }
     DisposableEffect(document.key) { onDispose { flush() } }
     LaunchedEffect(document.key) {
-        snapshotFlow { position() to (narration.document?.key == document.key && narration.playing) }
-            .drop(1)
-            .collectLatest { (at, speaking) ->
-                if (!speaking) {
-                    delay(350)
-                    narration.persist(at, savePosition)
-                }
-            }
+        snapshotFlow(scrolled).filterNotNull().collectLatest { at ->
+            delay(350)
+            if (scrolled() == at) narration.persist(at, savePosition)
+        }
     }
 }
 

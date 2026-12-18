@@ -42,7 +42,7 @@ import com.ensignenterprises.audio.reader.ReadingMiniPlayer
 import com.ensignenterprises.audio.streaming.StreamingPages
 
 @Composable
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 internal fun LibraryScreen(
     connection: DeviceConnection,
     profileMenu: ProfileMenu,

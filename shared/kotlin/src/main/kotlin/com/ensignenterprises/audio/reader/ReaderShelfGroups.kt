@@ -78,7 +78,10 @@ internal enum class ReaderCoverStyle { CLOTH, PAPER, BANDS, LEATHER }
 private const val FNV_OFFSET = 2166136261u
 private const val FNV_PRIME = 16777619u
 
-internal fun coverHash(title: String): UInt = title.fold(FNV_OFFSET) { hash, char -> (hash xor char.code.toUInt()) * FNV_PRIME }
+internal fun coverHash(title: String): UInt =
+    title.fold(FNV_OFFSET) { hash, char ->
+        (hash xor char.code.toUInt()) * FNV_PRIME
+    }
 
 internal fun coverStyle(title: String): ReaderCoverStyle = ReaderCoverStyle.entries[(coverHash(title) % 4u).toInt()]
 

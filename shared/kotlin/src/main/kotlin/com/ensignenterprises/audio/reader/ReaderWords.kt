@@ -13,7 +13,10 @@ internal fun List<IntRange>.wordAt(character: Int): Int {
     return if (index >= 0) index else (-index - 2).coerceAtLeast(0)
 }
 
-internal fun List<IntRange>.boundaryWord(character: Int): Int? = wordAt(character).takeIf { character in (getOrNull(it) ?: IntRange.EMPTY) }
+internal fun List<IntRange>.boundaryWord(character: Int): Int? {
+    val index = wordAt(character)
+    return index.takeIf { getOrNull(it)?.contains(character) == true }
+}
 
 /** Only cumulative word counts are retained. Character ranges are computed for visible or spoken blocks. */
 internal class ReaderWordIndex(

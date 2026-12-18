@@ -187,7 +187,6 @@ private fun Passage(
     val pick = { offset: Int ->
         val at = tools.document.words.position(chapter, item, offset)
         tools.picked = at
-        tools.jump = at
     }
     val edit = { tools.editing = mark ?: EbookMark(chapter, item, "") }
     val heading = item == 0
