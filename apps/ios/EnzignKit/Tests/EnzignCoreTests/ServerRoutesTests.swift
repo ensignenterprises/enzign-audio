@@ -129,6 +129,68 @@ final class ServerRoutesTests: XCTestCase {
         XCTAssertThrowsError(try routes.mediaRequest(path: "https://evil.example/x", route: .home))
     }
 
+    func testAwayFailureReopensForNextRequest() async throws {
+        for status in [502, nil] as [Int?] {
+            let networking = FakeNetworking()
+            let record = try PairingRecord(remote: RemoteConnection(address: "server", deviceKey: "key"))
+            let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
+            let healthy = networking.loopback.respond
+            networking.loopback.respond = { _ in
+                if let status { return (status, "{}") }
+                throw NetworkDown()
+            }
+            _ = try? await connection.client.getHealth()
+            XCTAssertEqual(networking.fakeTunnels.opened.map(\.closed), [true])
+            networking.loopback.respond = healthy
+            _ = try await connection.client.getHealth().ok
+            _ = try await connection.client.getHealth().ok
+            XCTAssertEqual(networking.fakeTunnels.opened.map(\.closed), [true, false])
+            connection.close()
+        }
+    }
+
+    func testMediaReusesHealthyBridgeAndReopensAfterNetworkChangeAndFailure() throws {
+        for status in [502, nil] as [Int?] {
+            let networking = FakeNetworking()
+            let record = try PairingRecord(remote: RemoteConnection(address: "server", deviceKey: "key"))
+            let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
+            let routes = connection.routes
+            let path = "/api/v1/media/tracks/t1"
+            let first = try routes.mediaRequest(path: path, route: .away)
+            XCTAssertEqual(first.url, try routes.mediaRequest(path: path, route: .away).url)
+
+            connection.networkChanged()
+            let second = try routes.mediaRequest(path: path, route: .away)
+            XCTAssertNotEqual(first.url, second.url)
+            routes.mediaFinished(route: .away, url: first.url, status: status)
+            XCTAssertEqual(second.url, try routes.mediaRequest(path: path, route: .away).url)
+
+            routes.mediaFinished(route: .away, url: second.url, status: status)
+            let third = try routes.mediaRequest(path: path, route: .away)
+            XCTAssertNotEqual(second.url, third.url)
+            XCTAssertEqual(networking.fakeTunnels.opened.map(\.closed), [true, true, false])
+            connection.close()
+        }
+    }
+
+    func testRepeatedAwayFailuresBackOffUntilNetworkChanges() throws {
+        let networking = FakeNetworking()
+        let record = try PairingRecord(remote: RemoteConnection(address: "server", deviceKey: "key"))
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
+        let routes = connection.routes
+        let path = "/api/v1/media/tracks/t1"
+        for _ in 0..<2 {
+            let request = try routes.mediaRequest(path: path, route: .away)
+            routes.mediaFinished(route: .away, url: request.url, status: 502)
+        }
+        XCTAssertThrowsError(try routes.mediaRequest(path: path, route: .away))
+        XCTAssertEqual(networking.fakeTunnels.opened.count, 2)
+        connection.networkChanged()
+        _ = try routes.mediaRequest(path: path, route: .away)
+        XCTAssertEqual(networking.fakeTunnels.opened.count, 3)
+        connection.close()
+    }
+
     func testNetworkChangeTriesHomeAgain() async throws {
         let probe = ProbeResults([false, true])
         let selector = RouteSelector(hasHome: true, hasAway: true) { await probe.next() }

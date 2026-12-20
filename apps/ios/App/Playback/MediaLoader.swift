@@ -211,7 +211,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         guard let load = loads[ObjectIdentifier(dataTask)], let http = response as? HTTPURLResponse else {
             return completionHandler(.cancel)
         }
-        routes.mediaFinished(route: load.route, status: http.statusCode)
+        routes.mediaFinished(route: load.route, url: dataTask.originalRequest?.url, status: http.statusCode)
         guard http.statusCode == 200 || http.statusCode == 206 else {
             loads[ObjectIdentifier(dataTask)] = nil
             load.request.finishLoading(with: MediaHTTPError(errorCode: http.statusCode))
@@ -271,7 +271,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let load = loads.removeValue(forKey: ObjectIdentifier(task)) else { return }
         if load.transcode != nil {
-            if error != nil { routes.mediaFinished(route: load.route, status: nil) }
+            if error != nil { routes.mediaFinished(route: load.route, url: task.originalRequest?.url, status: nil) }
             finishTranscode(load, error: error)
             return
         }
@@ -279,7 +279,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         // Loads AVFoundation cancelled were removed above, so this failure is real, including a
         // refused TLS pin, which URLSession reports as cancelled.
         guard !load.request.isCancelled else { return }
-        routes.mediaFinished(route: load.route, status: nil)
+        routes.mediaFinished(route: load.route, url: task.originalRequest?.url, status: nil)
         // Retry once on whichever route the selector now picks, unless bytes already went out.
         if !load.retried, !load.delivered {
             start(load.request, path: load.path, retried: true)
