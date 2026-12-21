@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okio.Buffer
 import okio.BufferedSource
 import okio.ForwardingSource
 import okio.buffer
@@ -16,6 +17,9 @@ import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * One HTTP client for a paired server that reaches it at home over pinned
@@ -33,6 +37,8 @@ internal class ServerRoutes(
     private val away = record.remote
     private val lock = Any()
     private var tunnel: Tunnel? = null
+    private var lastTunnelFailure: TimeMark? = null
+    private var reopenAfter: TimeMark? = null
 
     @Volatile private var closed = false
 
@@ -61,48 +67,83 @@ internal class ServerRoutes(
         val original = chain.request()
         if (!PairedOrigin.sameOrigin(original.url)) throw IOException("Request outside the paired server")
         val first = selector.select()
-        val response =
-            try {
-                chain.proceed(target(original, first))
-            } catch (error: IOException) {
-                val retry = retryRoute(chain, first, error)
-                return finish(chain.proceed(target(original, retry)), retry)
-            }
-        return finish(response, first)
+        return try {
+            sendVia(chain, original, first)
+        } catch (error: IOException) {
+            sendVia(chain, original, retryRoute(chain, first, error))
+        }
     }
 
-    /** The route to retry a failed request on, or [error] if it must not be retried. */
     private fun retryRoute(
         chain: Interceptor.Chain,
-        failed: Route,
+        first: Route,
         error: IOException,
     ): Route {
-        if (chain.call().isCanceled()) throw error
-        selector.failed(failed)
+        val cancelled = chain.call().isCanceled() || Thread.currentThread().isInterrupted
+        if (cancelled || chain.request().method !in IDEMPOTENT) throw error
         val retry = selector.select()
-        if (retry == failed || chain.request().method !in IDEMPOTENT) throw error
+        if (retry == first) throw error
         return retry
     }
 
-    private fun finish(
-        response: Response,
+    private fun sendVia(
+        chain: Interceptor.Chain,
+        original: Request,
         route: Route,
     ): Response {
-        // The bridge answers 502 when the tunnel can't reach the server.
-        if (route == Route.AWAY && response.code == HTTP_BAD_GATEWAY) selector.failed(route)
+        val bridge = if (route == Route.AWAY) tunnel() else null
+        val target = original.newBuilder().removeHeader("Authorization")
+        if (bridge != null) {
+            target.url(bridge.baseUrl.rebase(original.url))
+        } else {
+            val home = checkNotNull(home)
+            target.url(home.server.origin.rebase(original.url)).header("Authorization", "Bearer ${home.credential}")
+        }
+        val response =
+            try {
+                chain.proceed(target.build())
+            } catch (error: IOException) {
+                if (!chain.call().isCanceled() && !Thread.currentThread().isInterrupted) {
+                    if (bridge == null) selector.failed(Route.HOME) else failedTunnel(bridge)
+                }
+                throw error
+            }
+        return finish(chain, response, bridge)
+    }
+
+    private fun finish(
+        chain: Interceptor.Chain,
+        response: Response,
+        bridge: Tunnel?,
+    ): Response {
+        if (bridge != null && response.code == HTTP_BAD_GATEWAY) failedTunnel(bridge)
         val body = response.body
-        if (response.code != HTTP_UNAUTHORIZED || body == null) {
+        if (body == null) {
             if (response.code == HTTP_UNAUTHORIZED) unauthorized()
             return response
         }
-        // Revocation closes these routes, which cancels every call. Report it once the
-        // caller has closed this response, or the 401 itself arrives as "Canceled".
-        return response.newBuilder().body(AfterClose(body, unauthorized)).build()
+        // Revocation cancels calls. Wait for the caller to close the body so it can receive the 401.
+        val onClose = if (response.code == HTTP_UNAUTHORIZED) unauthorized else null
+        val onReadFailure: (() -> Unit)? =
+            if (bridge == null || response.code == HTTP_BAD_GATEWAY) {
+                null
+            } else {
+                {
+                    // Media3 interrupts its loader on seek or skip without cancelling the OkHttp call.
+                    if (!chain.call().isCanceled() && !Thread.currentThread().isInterrupted) failedTunnel(bridge)
+                }
+            }
+        return if (onClose == null && onReadFailure == null) {
+            response
+        } else {
+            response.newBuilder().body(RoutedBody(body, onClose, onReadFailure)).build()
+        }
     }
 
-    private class AfterClose(
+    private class RoutedBody(
         private val delegate: ResponseBody,
-        private val action: () -> Unit,
+        private val onClose: (() -> Unit)?,
+        private val onReadFailure: (() -> Unit)?,
     ) : ResponseBody() {
         private val done = AtomicBoolean()
 
@@ -113,6 +154,17 @@ internal class ServerRoutes(
         // string() and bytes() close only the source, so closing it must count too.
         private val source by lazy {
             object : ForwardingSource(delegate.source()) {
+                override fun read(
+                    sink: Buffer,
+                    byteCount: Long,
+                ): Long =
+                    try {
+                        super.read(sink, byteCount)
+                    } catch (error: IOException) {
+                        onReadFailure?.invoke()
+                        throw error
+                    }
+
                 override fun close() {
                     try {
                         super.close()
@@ -134,32 +186,56 @@ internal class ServerRoutes(
         }
 
         private fun finished() {
-            if (done.compareAndSet(false, true)) action()
+            if (done.compareAndSet(false, true)) onClose?.invoke()
         }
     }
 
-    private fun target(
-        request: Request,
-        route: Route,
-    ): Request {
-        val logical = request.url
-        val builder = request.newBuilder().removeHeader("Authorization")
-        return when (route) {
-            Route.HOME -> {
-                val home = checkNotNull(home)
-                builder
-                    .url(home.server.origin.rebase(logical))
-                    .header("Authorization", "Bearer ${home.credential}")
-                    .build()
+    fun networkChanged() {
+        synchronized(lock) {
+            dropTunnel()
+            lastTunnelFailure = null
+            reopenAfter = null
+            selector.networkChanged()
+        }
+    }
+
+    private fun failedTunnel(failed: Tunnel) {
+        synchronized(lock) {
+            if (tunnel !== failed) return
+            dropTunnel()
+            selector.failed(Route.AWAY)
+            val now = TimeSource.Monotonic.markNow()
+            if (lastTunnelFailure?.elapsedNow()?.let { it < REOPEN_DELAY } == true) {
+                reopenAfter = now + REOPEN_DELAY
             }
-            Route.AWAY -> builder.url(tunnel().baseUrl.rebase(logical)).build()
+            lastTunnelFailure = now
+        }
+    }
+
+    // Called with the lock held, so the old bridge closes before a replacement opens.
+    private fun dropTunnel() {
+        val open = tunnel
+        tunnel = null
+        try {
+            open?.close()
+        } catch (_: IOException) {
+            // The bridge has already stopped its listener before reporting a close error.
         }
     }
 
     private fun tunnel(): Tunnel =
         synchronized(lock) {
             if (closed) throw IOException("Connection closed")
-            tunnel ?: tunnels.open(checkNotNull(away).address, away.deviceKey).also { tunnel = it }
+            tunnel?.let { return it }
+            if (reopenAfter?.hasNotPassedNow() == true) throw IOException("Tunnel reconnect delayed")
+            val remote = checkNotNull(away)
+            try {
+                tunnels.open(remote.address, remote.deviceKey).also { tunnel = it }
+            } catch (error: IOException) {
+                reopenAfter = TimeSource.Monotonic.markNow() + REOPEN_DELAY
+                selector.failed(Route.AWAY)
+                throw error
+            }
         }
 
     private fun probeHome(): Boolean {
@@ -200,6 +276,7 @@ internal class ServerRoutes(
         const val READ_TIMEOUT_SECONDS = 30L
         const val PROBE_CONNECT_MILLIS = 1500L
         const val PROBE_CALL_MILLIS = 3000L
+        val REOPEN_DELAY = 1.seconds
         val IDEMPOTENT = setOf("GET", "HEAD")
     }
 }

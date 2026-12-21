@@ -52,7 +52,7 @@ final class NetworkMonitor {
 
     func start(onChange: @escaping @MainActor () -> Void) {
         monitor.pathUpdateHandler = { [weak self] path in
-            let interfaces = path.availableInterfaces.map(\.type)
+            let interfaces = path.availableInterfaces.map(\.type).filter { path.usesInterfaceType($0) }
             Task { @MainActor in
                 guard let self else { return }
                 defer {
