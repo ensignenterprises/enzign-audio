@@ -42,7 +42,7 @@ public final class DeviceConnection: Sendable {
     }
 
     /** The device changed networks, so the next request tries home first. */
-    public func networkChanged() { routes.selector.networkChanged() }
+    public func networkChanged() { routes.networkChanged() }
 
     public func close() { routes.close() }
 }

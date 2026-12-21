@@ -41,7 +41,8 @@ final class FakeTransport: ClientTransport, @unchecked Sendable {
 }
 
 final class FakeTunnel: Tunnel, @unchecked Sendable {
-    let baseURL = URL(string: "http://127.0.0.1:4000/secret/")!
+    let baseURL: URL
+    init(port: Int) { baseURL = URL(string: "http://127.0.0.1:\(port)/secret/")! }
     private(set) var closed = false
     func close() { closed = true }
 }
@@ -58,7 +59,7 @@ final class FakeTunnels: Tunnels, @unchecked Sendable {
 
     func open(address _: String, deviceKey _: String) throws -> Tunnel {
         lock.withLock {
-            let tunnel = FakeTunnel()
+            let tunnel = FakeTunnel(port: 4000 + opened.count)
             opened.append(tunnel)
             return tunnel
         }

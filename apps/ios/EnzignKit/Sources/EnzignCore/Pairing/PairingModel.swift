@@ -209,8 +209,13 @@ public final class PairingModel {
     }
 
     public func networkChanged() {
-        current?.networkChanged()
-        if identity == nil, let connection, let activeID { refreshIdentity(connection, id: activeID) }
+        guard let current else { return }
+        Task {
+            await Task.detached { current.networkChanged() }.value
+            if self.current === current, identity == nil, let connection, let activeID {
+                refreshIdentity(connection, id: activeID)
+            }
+        }
     }
 
     public func refreshIdentity() {

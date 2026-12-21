@@ -57,6 +57,8 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
     private let unauthorized: @Sendable () -> Void
     private let lock = NSLock()
     private var tunnel: Tunnel?
+    private var lastTunnelFailure: ContinuousClock.Instant?
+    private var reopenAfter: ContinuousClock.Instant?
     private var closed = false
     private let health = RouteHealthLog()
     public private(set) var selector: RouteSelector!
@@ -86,17 +88,16 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
     ) async throws -> (HTTPResponse, HTTPBody?) {
         let first = await selector.select()
         do {
-            return try await finish(sendVia(first, request, body, operationID), route: first)
+            return try await sendVia(first, request, body, operationID)
         } catch {
             if Task.isCancelled || error is CancellationError { throw error }
-            health.failed(first, failureReason(error))
-            selector.failed(first)
+            if first == .home { failedHome(error) }
             let retry = await selector.select()
             guard retry != first, request.method == .get || request.method == .head else { throw error }
             do {
-                return try await finish(sendVia(retry, request, nil, operationID), route: retry)
+                return try await sendVia(retry, request, nil, operationID)
             } catch {
-                if !Task.isCancelled, !(error is CancellationError) { health.failed(retry, failureReason(error)) }
+                if retry == .home, !Task.isCancelled, !(error is CancellationError) { failedHome(error) }
                 throw error
             }
         }
@@ -127,14 +128,26 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
     }
 
     /** Reports a media response, so failures and revocations count as for API calls. */
-    public func mediaFinished(route: Route, status: Int?) {
+    public func mediaFinished(route: Route, url: URL?, status: Int?) {
+        if route == .away, status == nil || status == 502 {
+            let reason = status == 502 ? "the tunnel could not reach the server" : "media request failed"
+            if let url { failedTunnel(url: url, reason: reason) }
+            return
+        }
         guard let status else {
             health.failed(route, "media request failed")
             return selector.failed(route)
         }
         record(route, status: status)
-        if route == .away, status == 502 { selector.failed(route) }
-        if status == 401 { unauthorized() }
+    }
+
+    public func networkChanged() {
+        lock.withLock {
+            dropTunnel()
+            lastTunnelFailure = nil
+            reopenAfter = nil
+            selector.networkChanged()
+        }
     }
 
     public func close() {
@@ -167,39 +180,80 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
         case .home:
             guard let home, let credential, let transport = transports.home else { throw URLError(.cannotFindHost) }
             routed.headerFields[.authorization] = "Bearer \(credential)"
-            return try await transport.send(routed, body: body, baseURL: home.apiBase, operationID: operationID)
+            let result = try await transport.send(routed, body: body, baseURL: home.apiBase, operationID: operationID)
+            record(.home, status: result.0.status.code)
+            return result
         case .away:
-            let base = try await Task.detached { try self.openTunnel().baseURL }.value
-            return try await transports.away.send(
-                routed, body: body, baseURL: base.appendingPathComponent("api/v1"), operationID: operationID
-            )
+            let base: URL
+            do {
+                base = try await Task.detached { try self.openTunnel().baseURL }.value
+            } catch {
+                if !Task.isCancelled, !(error is CancellationError) {
+                    health.failed(.away, failureReason(error))
+                }
+                throw error
+            }
+            do {
+                let result = try await transports.away.send(
+                    routed, body: body, baseURL: base.appendingPathComponent("api/v1"), operationID: operationID
+                )
+                mediaFinished(route: .away, url: base, status: result.0.status.code)
+                return result
+            } catch {
+                if !Task.isCancelled, !(error is CancellationError) {
+                    failedTunnel(url: base, reason: failureReason(error))
+                }
+                throw error
+            }
         }
-    }
-
-    private func finish(_ result: (HTTPResponse, HTTPBody?), route: Route) -> (HTTPResponse, HTTPBody?) {
-        // The bridge answers 502 when the tunnel can't reach the server.
-        record(route, status: result.0.status.code)
-        if route == .away, result.0.status.code == 502 { selector.failed(route) }
-        if result.0.status.code == 401 { unauthorized() }
-        return result
     }
 
     private func record(_ route: Route, status: Int) {
-        if route == .away, status == 502 {
-            health.failed(route, "the tunnel could not reach the server")
-        } else {
-            health.worked(route)
+        health.worked(route)
+        if status == 401 { unauthorized() }
+    }
+
+    private func failedHome(_ error: Error) {
+        health.failed(.home, failureReason(error))
+        selector.failed(.home)
+    }
+
+    private func failedTunnel(url: URL, reason: String) {
+        lock.withLock {
+            guard let tunnel, url.absoluteString.hasPrefix(tunnel.baseURL.absoluteString) else { return }
+            health.failed(.away, reason)
+            dropTunnel()
+            selector.failed(.away)
+            let now = ContinuousClock().now
+            if let lastTunnelFailure, now - lastTunnelFailure < .seconds(1) {
+                reopenAfter = now + .seconds(1)
+            }
+            lastTunnelFailure = now
         }
+    }
+
+    // Called with the lock held, so the old bridge closes before a replacement opens.
+    private func dropTunnel() {
+        tunnel?.close()
+        tunnel = nil
     }
 
     private func openTunnel() throws -> Tunnel {
         try lock.withLock {
-            if closed { throw URLError(.cancelled) }
+            if closed { throw CancellationError() }
             if let tunnel { return tunnel }
             guard let away else { throw URLError(.cannotFindHost) }
-            let opened = try tunnels.open(address: away.address, deviceKey: away.deviceKey)
-            tunnel = opened
-            return opened
+            let now = ContinuousClock().now
+            if let reopenAfter, now < reopenAfter { throw URLError(.cannotConnectToHost) }
+            do {
+                let opened = try tunnels.open(address: away.address, deviceKey: away.deviceKey)
+                tunnel = opened
+                return opened
+            } catch {
+                reopenAfter = ContinuousClock().now + .seconds(1)
+                selector.failed(.away)
+                throw error
+            }
         }
     }
 

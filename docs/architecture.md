@@ -1109,11 +1109,12 @@ first sends the bearer credential to the pinned home server's health
 endpoint, with a 1.5-second connect timeout, and uses the home server if it
 answers. Otherwise it starts the bridge to the main tailcat address and uses
 that. A GET or HEAD that fails at home is retried once through the tunnel.
-A 502 from the bridge or a tunnel failure makes the next request try home
-again. While away, the app rechecks home in the background at most once a
-minute, and any network change starts again at home. The credential is
-never sent through the tunnel. The bridge runs in the app's process until
-the pairing is removed; during playback, Media3's foreground service keeps
+A 502 from the bridge or a tunnel failure closes the bridge and resets route
+selection. A network change also closes the bridge and rechecks home. The
+next request routed away opens a fresh bridge, with a short delay after
+rapid failures. While away, the app rechecks home in the background at
+most once a minute. The credential is never sent through the tunnel. The
+bridge runs in the app's process, and during playback, Media3's foreground service keeps
 the process and its network running.
 
 **Restart and revocation.** The TLS key persists in `lan_identity` and

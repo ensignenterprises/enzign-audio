@@ -58,7 +58,7 @@ internal class DeviceConnection(
     }
 
     /** The device changed networks, so the next request tries home first. */
-    fun networkChanged() = routes.selector.networkChanged()
+    fun networkChanged() = routes.networkChanged()
 
     override fun close() = routes.close()
 }
