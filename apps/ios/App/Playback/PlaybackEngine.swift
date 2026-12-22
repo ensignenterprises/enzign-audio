@@ -77,6 +77,7 @@ final class PlaybackEngine {
         seeking = false
         source = newSource
         next = nil
+        loader?.prefetch(nil)
         if let prepared, prepared.source == newSource, prepared.item.status != .failed {
             self.prepared = nil
             player.volume = prepared.source.playbackVolume
@@ -93,6 +94,7 @@ final class PlaybackEngine {
         next = source
         if let prepared { player.remove(prepared.item) }
         prepared = nil
+        loader?.prefetch(nil)
         prepareIfPlaying()
     }
 
@@ -241,7 +243,8 @@ final class PlaybackEngine {
     private func prepareIfPlaying() {
         guard let current = player.currentItem, player.timeControlStatus == .playing, desiredRate != nil,
               prepared == nil, let next, hasHeadStart(current), let item = makeItem(next), player.canInsert(item, after: current) else { return }
-        loader?.prefetch(MediaFormats.path(next.mediaPath))
+        // A long audiobook part streams instead; its transcode has no length to check a limit against.
+        if next.durationMs <= 3_600_000 { loader?.prefetch(MediaFormats.path(next.mediaPath)) }
         player.insert(item, after: current)
         prepared = (next, item)
     }
@@ -281,7 +284,7 @@ final class PlaybackEngine {
         tick()
         guard desiredRate != nil else { return }
         // AVPlayer also reports an end where an interrupted download stopped. Reconnect there instead of skipping.
-        if let source, let error = loader?.failure(MediaFormats.path(source.mediaPath)) {
+        if let asset = player.currentItem?.asset as? AVURLAsset, let error = loader?.failures.error(for: asset.resourceLoader) {
             recoverIfPlaying(error: error)
             return
         }

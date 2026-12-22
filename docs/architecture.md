@@ -718,7 +718,7 @@ reports MP3, FLAC and ADTS tracks as finished when their requests keep
 failing, so the engine treats an end after a failed load as an interruption
 and reconnects at that position. Once the current track is 30 seconds ahead
 or fully loaded, iOS downloads the next one to a temporary file, unless it is
-known to be over 100 MiB. It keeps the last four completed downloads.
+over an hour long or known to be over 100 MiB. It keeps the last four completed downloads.
 
 In Stories each iOS destination occupies its own list row. **Play series**
 loads the complete series in volume order, even during a search. It starts

@@ -57,6 +57,20 @@ final class InterruptedPlaybackTests: XCTestCase {
         XCTAssertNil(requests.first?.range)
     }
 
+    /** With repeat-one the successor is the same track, and loading it must not hide the current item's gap. */
+    func testAnotherItemsBytesDoNotHideAGap() {
+        let failures = MediaFailures()
+        let playing = AVURLAsset(url: URL(string: "enzign-media://media/one")!).resourceLoader
+        let successor = AVURLAsset(url: URL(string: "enzign-media://media/one")!).resourceLoader
+        failures.record(URLError(.networkConnectionLost), at: 500, for: playing)
+        failures.recovered(0..<1000, for: successor)
+        failures.recovered(0..<500, for: playing)
+        XCTAssertNotNil(failures.error(for: playing))
+        XCTAssertNil(failures.error(for: successor))
+        failures.recovered(500..<501, for: playing)
+        XCTAssertNil(failures.error(for: playing))
+    }
+
     private func start(_ server: FlakyMediaServer) async throws -> PlaybackEngine {
         await server.start()
         let routes = ServerRoutes(
@@ -78,7 +92,7 @@ final class InterruptedPlaybackTests: XCTestCase {
 
     private func item(_ id: String) throws -> QueueItem {
         QueueItem(track: LibraryTrack(
-            id: id, mediaUrl: "/api/v1/media/tracks/\(id)", title: id, durationMs: Self.seconds * 1000,
+            id: id, mediaUrl: "/api/v1/media/tracks/\(id)", title: id, durationMs: Int64(Self.seconds) * 1000,
             codec: "flac", hasCover: false, chapters: []
         ), artist: nil, collection: nil)
     }
