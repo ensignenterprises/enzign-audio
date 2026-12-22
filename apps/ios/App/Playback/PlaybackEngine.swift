@@ -77,6 +77,7 @@ final class PlaybackEngine {
         seeking = false
         source = newSource
         next = nil
+        downloadAhead(nil)
         if let prepared, prepared.source == newSource, prepared.item.status != .failed {
             self.prepared = nil
             player.volume = prepared.source.playbackVolume
@@ -93,6 +94,7 @@ final class PlaybackEngine {
         next = source
         if let prepared { player.remove(prepared.item) }
         prepared = nil
+        downloadAhead(nil)
         prepareIfPlaying()
     }
 
@@ -240,9 +242,23 @@ final class PlaybackEngine {
 
     private func prepareIfPlaying() {
         guard let current = player.currentItem, player.timeControlStatus == .playing, desiredRate != nil,
-              prepared == nil, let next, let item = makeItem(next), player.canInsert(item, after: current) else { return }
+              prepared == nil, let next, hasHeadStart(current), let item = makeItem(next), player.canInsert(item, after: current) else { return }
+        // A long audiobook part streams instead; its transcode has no length to check a limit against.
+        if next.durationMs <= 3_600_000 { downloadAhead(next) }
         player.insert(item, after: current)
         prepared = (next, item)
+    }
+
+    private func downloadAhead(_ next: QueueItem?) {
+        loader?.prefetch(next.map { MediaFormats.path($0.mediaPath) }, playing: source.map { MediaFormats.path($0.mediaPath) })
+    }
+
+    /** On a slow connection the current track gets the bandwidth until it is well ahead. */
+    private func hasHeadStart(_ item: AVPlayerItem) -> Bool {
+        let now = item.currentTime()
+        guard let range = item.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(now) }) else { return false }
+        let remaining = item.duration.isNumeric ? max(0, (item.duration - now).seconds - 1) : .infinity
+        return (range.end - now).seconds >= min(30, remaining)
     }
 
     private func reportBuffering() {
@@ -271,6 +287,11 @@ final class PlaybackEngine {
         guard desiredRate != nil else { return }
         tick()
         guard desiredRate != nil else { return }
+        // AVPlayer also reports an end where an interrupted download stopped. Reconnect there instead of skipping.
+        if let asset = player.currentItem?.asset as? AVURLAsset, let error = loader?.failures.error(for: asset.resourceLoader) {
+            recoverIfPlaying(error: error)
+            return
+        }
         pause()
         onEvent(.ended)
     }
