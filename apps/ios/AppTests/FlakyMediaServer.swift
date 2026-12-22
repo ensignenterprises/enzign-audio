@@ -29,12 +29,16 @@ final class FlakyMediaServer: Tunnels, @unchecked Sendable {
         listener.newConnectionHandler = { [weak self] in self?.accept($0) }
     }
 
-    func start() async {
-        await withCheckedContinuation { ready in
+    func start() async throws {
+        try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, Error>) in
             listener.stateUpdateHandler = { [listener] state in
-                guard case .ready = state else { return }
+                switch state {
+                case .ready: ready.resume()
+                case let .failed(error): ready.resume(throwing: error)
+                case .cancelled: ready.resume(throwing: CancellationError())
+                default: return
+                }
                 listener.stateUpdateHandler = nil
-                ready.resume()
             }
             listener.start(queue: queue)
         }

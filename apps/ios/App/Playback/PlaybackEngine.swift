@@ -77,7 +77,7 @@ final class PlaybackEngine {
         seeking = false
         source = newSource
         next = nil
-        loader?.prefetch(nil)
+        downloadAhead(nil)
         if let prepared, prepared.source == newSource, prepared.item.status != .failed {
             self.prepared = nil
             player.volume = prepared.source.playbackVolume
@@ -94,7 +94,7 @@ final class PlaybackEngine {
         next = source
         if let prepared { player.remove(prepared.item) }
         prepared = nil
-        loader?.prefetch(nil)
+        downloadAhead(nil)
         prepareIfPlaying()
     }
 
@@ -244,9 +244,13 @@ final class PlaybackEngine {
         guard let current = player.currentItem, player.timeControlStatus == .playing, desiredRate != nil,
               prepared == nil, let next, hasHeadStart(current), let item = makeItem(next), player.canInsert(item, after: current) else { return }
         // A long audiobook part streams instead; its transcode has no length to check a limit against.
-        if next.durationMs <= 3_600_000 { loader?.prefetch(MediaFormats.path(next.mediaPath)) }
+        if next.durationMs <= 3_600_000 { downloadAhead(next) }
         player.insert(item, after: current)
         prepared = (next, item)
+    }
+
+    private func downloadAhead(_ next: QueueItem?) {
+        loader?.prefetch(next.map { MediaFormats.path($0.mediaPath) }, playing: source.map { MediaFormats.path($0.mediaPath) })
     }
 
     /** On a slow connection the current track gets the bandwidth until it is well ahead. */

@@ -40,8 +40,8 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     private var downloads: [String: MediaDownload] = [:]
     /** Completed downloads, oldest first. */
     private var finished: [String] = []
-    /** The next track in the queue, the only one worth downloading ahead. */
-    private var upcoming: String?
+    /** The playing track and the next one, the only ones worth downloading whole. */
+    private var wanted: Set<String> = []
     private let directory: URL
     private var closed = false
     private let activityLock = NSLock()
@@ -113,11 +113,11 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         }
     }
 
-    /** Downloads the next track, or nothing, and stops an earlier one unless the player is using it. */
-    func prefetch(_ path: String?) {
+    /** Downloads the next track, or nothing, and stops others except the one [playing]. */
+    func prefetch(_ path: String?, playing: String?) {
         queue.async {
             guard !self.closed else { return }
-            self.upcoming = path
+            self.wanted = Set([path, playing].compactMap { $0 })
             self.cancelUnwanted()
             guard let path, self.downloads[path] == nil, let file = try? MediaDownload(directory: self.directory) else { return }
             self.downloads[path] = file
@@ -130,7 +130,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
 
     private func cancelUnwanted() {
         for (task, load) in loads {
-            guard let file = load.download, !file.isWanted, load.request != nil || load.path != upcoming else { continue }
+            guard let file = load.download, !file.isWanted, load.request != nil || !wanted.contains(load.path) else { continue }
             loads[task] = nil
             _ = remove(file, path: load.path)
             load.task?.cancel()
@@ -195,7 +195,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     private func beginPrefetch(_ path: String, file: MediaDownload, route: Route) {
         guard !closed, downloads[path] === file else { return }
         // The queue may have changed while the route was chosen.
-        guard path == upcoming || file.isWanted else {
+        guard wanted.contains(path) || file.isWanted else {
             _ = remove(file, path: path)
             return
         }
@@ -296,7 +296,6 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
 
     func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let load = loads[ObjectIdentifier(dataTask)] else { return }
-        load.delivered = true
         if let file = load.download {
             if file.length == nil { activityLock.withLock { transcodeActivity[load.path] = ContinuousClock().now } }
             do {
@@ -318,6 +317,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         if let remaining = load.remaining, Int64(chunk.count) > remaining {
             chunk = chunk.prefix(Int(remaining))
         }
+        if !chunk.isEmpty { load.delivered = true }
         request.respond(with: chunk)
         load.remaining = load.remaining.map { $0 - Int64(chunk.count) }
         // A server that ignored the range keeps sending; stop once the request has its bytes.

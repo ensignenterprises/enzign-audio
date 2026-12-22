@@ -40,9 +40,12 @@ final class InterruptedPlaybackTests: XCTestCase {
         let ended = expectation(description: "Both tracks ended")
         ended.expectedFulfillmentCount = 2
         let second = try item("second")
+        var advanced = false
         engine.onEvent = { event in
             guard case .ended = event else { return }
             ended.fulfill()
+            guard !advanced else { return }
+            advanced = true
             engine.select(second, at: 0)
             engine.play(at: 1)
         }
@@ -72,7 +75,7 @@ final class InterruptedPlaybackTests: XCTestCase {
     }
 
     private func start(_ server: FlakyMediaServer) async throws -> PlaybackEngine {
-        await server.start()
+        try await server.start()
         let routes = ServerRoutes(
             record: try PairingRecord(remote: RemoteConnection(address: "synthetic-server", deviceKey: "synthetic-key")),
             tunnels: server,
