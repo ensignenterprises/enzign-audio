@@ -240,9 +240,18 @@ final class PlaybackEngine {
 
     private func prepareIfPlaying() {
         guard let current = player.currentItem, player.timeControlStatus == .playing, desiredRate != nil,
-              prepared == nil, let next, let item = makeItem(next), player.canInsert(item, after: current) else { return }
+              prepared == nil, let next, hasHeadStart(current), let item = makeItem(next), player.canInsert(item, after: current) else { return }
+        loader?.prefetch(MediaFormats.path(next.mediaPath))
         player.insert(item, after: current)
         prepared = (next, item)
+    }
+
+    /** On a slow connection the current track gets the bandwidth until it is well ahead. */
+    private func hasHeadStart(_ item: AVPlayerItem) -> Bool {
+        let now = item.currentTime()
+        guard let range = item.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(now) }) else { return false }
+        let remaining = item.duration.isNumeric ? max(0, (item.duration - now).seconds - 1) : .infinity
+        return (range.end - now).seconds >= min(30, remaining)
     }
 
     private func reportBuffering() {
@@ -271,6 +280,11 @@ final class PlaybackEngine {
         guard desiredRate != nil else { return }
         tick()
         guard desiredRate != nil else { return }
+        // AVPlayer also reports an end where an interrupted download stopped. Reconnect there instead of skipping.
+        if let source, let error = loader?.failure(MediaFormats.path(source.mediaPath)) {
+            recoverIfPlaying(error: error)
+            return
+        }
         pause()
         onEvent(.ended)
     }
