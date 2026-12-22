@@ -120,16 +120,17 @@ report_uploads() {
 # 29.6 cannot publish the port, as at boot before the LAN address is up, it
 # takes the container off its network. Later starts then succeed without one:
 # the server runs and reports healthy, but nothing can reach it. A restart
-# keeps it that way; a new container gets the network back.
+# keeps it that way; a new container gets the network back. So check that the
+# port it should publish is published, and recreate only the server if not.
 # The boot job gets a copy of this function, so it must not call other ones.
 start_server() {
-  local id networks
+  local id ports
   docker compose up -d "$@" || return
   id=$(docker compose ps -q server) && [ -n "$id" ] || return
-  networks=$(docker inspect -f '{{len .NetworkSettings.Networks}}' "$id") || return
-  [ "$networks" = 0 ] || return 0
-  echo "the server started without a network; recreating its container"
-  docker compose up -d --force-recreate "$@"
+  ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$id") || return
+  if [ "$ports" = 0 ] || [ -n "$(docker port "$id")" ]; then return 0; fi
+  echo "the server started without its network; recreating its container"
+  docker compose up -d --force-recreate "$@" server
 }
 
 has_systemd() { [ -d /run/systemd/system ] && command -v systemctl >/dev/null; }

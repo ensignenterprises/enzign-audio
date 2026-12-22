@@ -128,18 +128,24 @@ echo "ok: FFmpeg transcoded $transcoded track(s) to AAC"
 # port, as at boot before a NAS has its LAN address, and a plain `up` then
 # starts the server without one. Other versions don't, so take it off by hand
 # after the plain `up`. nas-update.sh's own start function, which its boot job
-# also runs, must notice and make the server reachable again.
+# also runs, must notice and make the server reachable again, and must leave a
+# server that has its network alone.
 (
   eval "$(sed -n '/^start_server() {$/,/^}$/p' deploy/nas-update.sh)"
+  detach=false
   # shellcheck disable=SC2329 # start_server calls it
   docker() {
     [ "$1" = compose ] || { command docker "$@"; return; }
     compose "${@:2}" || return
-    case " $* " in
-      *" --force-recreate "*) ;;
+    case "$detach $* " in
+      false* | *" --force-recreate "*) ;;
       *" up "*) command docker network disconnect enzign-archive-smoke_default "$(compose ps -q server)" ;;
     esac
   }
+  before=$(compose ps -q server)
+  start_server --wait --wait-timeout 120
+  [ "$(compose ps -q server)" = "$before" ] || { echo "a healthy server was recreated" >&2; exit 1; }
+  detach=true
   start_server --wait --wait-timeout 120
 )
 code=$(curl -sk -o /dev/null -w '%{http_code}' "https://$ip:$port/api/v1/system/health" || true)
