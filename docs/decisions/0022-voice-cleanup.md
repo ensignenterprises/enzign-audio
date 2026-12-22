@@ -1,6 +1,6 @@
 # 0022. Clean up old speech recordings on the server
 
-Status: Proposed
+Status: Accepted (2026-12-22)
 Date: 2026-12-22
 
 ## Context
