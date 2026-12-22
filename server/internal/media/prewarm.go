@@ -55,10 +55,12 @@ func (s *Service) prewarm(id string) {
 		done := make(chan struct{})
 		go func() { defer close(done); watchTranscodeInput(run, source.File, stop) }()
 		cmd := transcodeCommand(run, s.ffmpeg, input, source.AudioStream, audioproc.DescriptorPath())
+		var length transcodeLength
+		cmd.Stderr = &length
 		err = s.runPreparation(cmd, out)
 		stop(nil)
 		<-done
-		out.finish(err == nil && ctx.Err() == nil && source.File.Unchanged())
+		out.finish(err == nil && ctx.Err() == nil && source.File.Unchanged() && !length.ruined(source.Duration))
 	}()
 }
 

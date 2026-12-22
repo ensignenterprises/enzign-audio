@@ -58,9 +58,14 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 	go watchTranscodeProgress(ctx, output, s.writeTimeout, cancel)
 	cmd := transcodeCommand(ctx, binary, input, source.AudioStream, descriptor)
 	cmd.Stdout = output
+	var length transcodeLength
+	cmd.Stderr = &length
 	err = cmd.Run()
 	if err == nil {
 		err = ctx.Err()
+	}
+	if err == nil && length.ruined(source.Duration) {
+		err = errTranscode
 	}
 	cancel(nil)
 	<-watchDone
@@ -84,12 +89,14 @@ func transcodeCommand(ctx context.Context, binary string, file *os.File, audioSt
 	return decodeCommand(ctx, binary, file, audioStream, descriptor, nil, []string{
 		"-c:a", "aac", "-profile:a", "aac_low", "-ac", "2", "-b:a", "128k", "-threads:a", "1",
 		"-f", "mp4", "-movflags", "+empty_moov+default_base_moof",
-		"-frag_duration", "500000", "-flush_packets", "1", "pipe:1",
+		"-frag_duration", "500000", "-flush_packets", "1", "-progress", "pipe:2", "pipe:1",
 	})
 }
 
 // decodeCommand restricts both playback and analysis to the selected stream
 // of the verified, inherited file. Neither operation reopens a library path.
+// Both decode past damage, as players do: stopping at the first error cut
+// songs off at one bad packet.
 func decodeCommand(ctx context.Context, binary string, file *os.File, audioStream int, descriptor string, seek, output []string) *exec.Cmd {
 	input := []string{"-protocol_whitelist", "file", "-i", descriptor}
 	if descriptor == "" {
@@ -98,7 +105,7 @@ func decodeCommand(ctx context.Context, binary string, file *os.File, audioStrea
 		input = []string{"-protocol_whitelist", "fd", "-fd", "0", "-i", "fd:"}
 	}
 	args := []string{
-		"-hide_banner", "-loglevel", "error", "-nostdin", "-xerror",
+		"-hide_banner", "-loglevel", "quiet", "-nostats", "-nostdin",
 		"-format_whitelist", audioproc.StandaloneFormats, "-threads", "1",
 	}
 	args = append(args, seek...)

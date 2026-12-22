@@ -896,6 +896,12 @@ timeout is cancelled even if a write is blocked below the HTTP layer, and
 transcoding requires HTTP/1.1 or newer, because an HTTP/1.0 client would read
 an aborted stream as complete.
 
+FFmpeg decodes past damaged packets, so a song with a glitch plays on, and a
+file that was cut short plays as far as it goes. It also reports success on a
+ruined file after writing a moment of sound, which a player would take for the
+whole track and skip. A transcode that ends with less than a tenth of the
+track's length is therefore aborted and never cached.
+
 Edit detection relies on file metadata (size, modification time, change
 time and identity). A writer that changes bytes without updating any of these,
 such as a second write through an already-dirty shared memory mapping, is not

@@ -39,6 +39,7 @@ type Source struct {
 	Container, Codec string
 	Brand            string
 	AudioStream      int
+	Duration         time.Duration
 	Size             int64
 	Stamp            string
 	Modified         time.Time
