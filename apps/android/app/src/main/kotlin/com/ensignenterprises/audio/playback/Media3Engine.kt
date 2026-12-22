@@ -121,6 +121,14 @@ internal class Media3Engine(
         player.play()
     }
 
+    /** The service applies [CleanVoices] to every file it is given. */
+    override fun reload(positionMs: Long) {
+        val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+        if (items.isEmpty()) return
+        player.setMediaItems(items, player.currentMediaItemIndex, positionMs)
+        player.prepare()
+    }
+
     override fun insertMusic(
         entry: QueueEntry,
         next: Boolean,

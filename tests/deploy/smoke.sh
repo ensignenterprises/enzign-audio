@@ -124,6 +124,23 @@ done < <(admin "http://admin/api/v1/library/albums/$album" | jq -r '.tracks[] | 
 [ "$transcoded" -gt 0 ] || { echo "no track needed transcoding" >&2; exit 1; }
 echo "ok: FFmpeg transcoded $transcoded track(s) to AAC"
 
+# The denoiser and its model must work on the read-only root filesystem too.
+admin http://admin/api/v1/system/info | jq -e '.capabilities | index("voice-cleanup")' >/dev/null ||
+  { echo "the image can't clean voices" >&2; exit 1; }
+cleaned=$(admin http://admin/api/v1/library/books | jq -r '.items[0].id')
+story=$(admin "http://admin/api/v1/library/books/$cleaned" | jq -r '.parts[0].mediaUrl')
+ready=false
+for _ in $(seq 12); do
+  ready=$(admin -X POST -H 'Content-Type: application/json' -d '{"positionMs":0}' "http://admin$story/voice" | jq -r .ready)
+  [ "$ready" = false ] || break
+done
+[ "$ready" = true ] || { echo "cleaning a story did not finish" >&2; exit 1; }
+got=$(compose exec -T server sh -c 'curl -fsS --unix-socket /data/admin.sock -o /tmp/clean.wav "$1" &&
+  ffprobe -v error -show_entries stream=codec_name,sample_rate,channels -of csv=p=0 /tmp/clean.wav;
+  status=$?; rm -f /tmp/clean.wav; exit $status' sh "http://admin$story?voice=clean" </dev/null)
+[ "$got" = pcm_s16le,16000,1 ] || { echo "a cleaned story came back as: $got" >&2; exit 1; }
+echo "ok: a story was cleaned"
+
 # Docker 29.6 takes the container off its network when it cannot publish the
 # port, as at boot before a NAS has its LAN address, and a plain `up` then
 # starts the server without one. Other versions don't, so take it off by hand

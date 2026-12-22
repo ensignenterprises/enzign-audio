@@ -92,7 +92,9 @@ and the reasons in [decisions/](decisions/).
     The server stages audio in a hidden directory inside the selected root,
     validates it with FFprobe, assigns an unused filename and schedules a
     library scan. Ebook uploads use the shared reader shelf.
-  - `internal/media` serves original and transcoded audio under `/api/v1/media`.
+  - `internal/media` serves original, transcoded and cleaned audio under
+    `/api/v1/media`. `internal/platform/voiceclean` holds the signal
+    processing for cleaned speech and runs `cmd/voice-denoise`.
   - `internal/profiles` stores household profiles with opaque IDs, display names
     unique under Unicode case folding, timestamps, and `admin` or `member`
     roles. Profile operations preserve at least one admin once a profile exists.
@@ -922,6 +924,39 @@ On Windows and systems without that descriptor path, FFmpeg needs the seekable
 local input protocol in use and only standalone audio containers. Its
 diagnostic output is discarded.
 
+### Cleaned speech
+
+The full player offers **Clean up voice** for stories when `GET
+/api/v1/system/info` lists the `voice-cleanup` capability. The story pauses and
+the app asks `POST /api/v1/media/tracks/{trackId}/voice` about a position three
+seconds earlier until the server answers that it is ready. Then the player
+opens the same media URL with `voice=clean` there. **Keep listening** plays the
+original until then. Turning it off returns to the original in place. The app
+remembers the choice for each story and pairing on the device. When the server
+can't clean a recording, the original goes on playing.
+
+`voice=clean` returns 16 kHz mono WAV with a fixed length, a strong ETag and
+byte ranges. The server cleans ten-second sections as they are read, up to two
+at a time, and goes on through the rest of the recording in the background.
+Sections being listened to come first. A section takes in the audio around it,
+so that neighbors join without a seam. The first request for a recording reads
+all of its packets for the exact length and measures three 20-second
+stretches for volume and tape speed.
+
+FFmpeg mixes to mono and repairs clicks. The server then corrects slow tape
+waver if a steady tone such as mains hum proves it, removes rumble, runs
+`voice-denoise` with the DPDFNet-2 model and evens out the volume. Noise is
+turned down by at most 16 dB. The original is only read, and a changed file
+gets 409 as elsewhere ([ADR 0022](decisions/0022-voice-cleanup.md)).
+
+Cleaned sections stay in `voice/` in the data directory across restarts, named
+by hashes. `-voice-cache-mib` or `ENZIGN_AUDIO_VOICE_CACHE_MIB` sets the limit
+(default 4096, minimum 64, maximum 1048576, zero turns cleaning off). The
+sections played longest ago go first. `ENZIGN_AUDIO_VOICE_DENOISER` and
+`ENZIGN_AUDIO_VOICE_MODEL` (or `-voice-denoiser` and `-voice-model`) name the
+program and the model. The Docker image sets both. Without them the server
+leaves out the capability and `voice=clean` plays the original.
+
 ## Streaming services
 
 [ADR 0017](decisions/0017-streaming-sign-in-in-apps.md) lets the apps sign in
@@ -1232,8 +1267,8 @@ The lab bridge is disconnected from the host network.
 ## Running in Docker
 
 `deploy/Dockerfile` builds a static server binary (no cgo) into an Alpine
-image with FFmpeg, FFprobe, curl and time zone data, for `linux/amd64` and
-`linux/arm64`. The image runs as UID 10001, keeps state in `/data` and
+image with FFmpeg, FFprobe, `voice-denoise` with ONNX Runtime and its model,
+curl and time zone data, for `linux/amd64` and `linux/arm64`. The image runs as UID 10001, keeps state in `/data` and
 listens on `0.0.0.0:4533`. Its health check calls `/api/v1/system/health`
 over the admin socket with curl, because the HTTPS port answers 401 to
 anything but a paired device.
@@ -1254,7 +1289,7 @@ therefore point apps at `https://LAN_IP:APP_PORT`. `LIBRARY_ROOTS` becomes
 `mise run deploy:smoke` builds the image, starts the Compose project on
 loopback with synthetic audio, and checks health, the 401 on the HTTPS
 port, a home-only pairing through `docker compose exec` whose pin matches
-the served key, a library scan and an FFmpeg transcode. CI runs it, and
+the served key, a library scan, an FFmpeg transcode and a cleaned story. CI runs it, and
 also builds the arm64 image, when server, deploy or fixture files change.
 
 ### Install on a NAS

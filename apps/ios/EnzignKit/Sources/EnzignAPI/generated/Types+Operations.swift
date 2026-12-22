@@ -5668,12 +5668,33 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/query/formats`.
                 public var formats: Swift.String?
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/query/voice`.
+                @frozen public enum VoicePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case clean = "clean"
+                }
+                /// Set to clean for a version of a speech recording that is easier to
+                /// understand, with less crackle, tape warble and background noise and
+                /// an even volume. It has the same timing as the original, which is
+                /// never changed. The response is 16 kHz mono WAV with a fixed length,
+                /// validators and byte ranges, and formats is ignored. The server
+                /// cleans the parts a client reads as it reads them, so bytes can take
+                /// several seconds to arrive the first time. Servers without the
+                /// voice-cleanup capability ignore this parameter.
+                ///
+                ///
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/query/voice`.
+                public var voice: Operations.GetTrackMedia.Input.Query.VoicePayload?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - formats: Comma-separated container:codec pairs the client can play, using the
-                public init(formats: Swift.String? = nil) {
+                ///   - voice: Set to clean for a version of a speech recording that is easier to
+                public init(
+                    formats: Swift.String? = nil,
+                    voice: Operations.GetTrackMedia.Input.Query.VoicePayload? = nil
+                ) {
                     self.formats = formats
+                    self.voice = voice
                 }
             }
             public var query: Operations.GetTrackMedia.Input.Query
@@ -5865,7 +5886,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Full original, cached AAC or live transcode.
+            /// Full original, cached AAC, live transcode or cleaned voice.
             ///
             /// - Remark: Generated from `#/paths//media/tracks/{trackId}/get(getTrackMedia)/responses/200`.
             ///
@@ -6315,7 +6336,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// FFmpeg is unavailable or all transcode slots are occupied.
+            /// FFmpeg is unavailable, all transcode slots are occupied or the voice could not be cleaned.
             ///
             /// - Remark: Generated from `#/paths//media/tracks/{trackId}/get(getTrackMedia)/responses/503`.
             ///
@@ -6426,12 +6447,33 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/query/formats`.
                 public var formats: Swift.String?
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/query/voice`.
+                @frozen public enum VoicePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case clean = "clean"
+                }
+                /// Set to clean for a version of a speech recording that is easier to
+                /// understand, with less crackle, tape warble and background noise and
+                /// an even volume. It has the same timing as the original, which is
+                /// never changed. The response is 16 kHz mono WAV with a fixed length,
+                /// validators and byte ranges, and formats is ignored. The server
+                /// cleans the parts a client reads as it reads them, so bytes can take
+                /// several seconds to arrive the first time. Servers without the
+                /// voice-cleanup capability ignore this parameter.
+                ///
+                ///
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/query/voice`.
+                public var voice: Operations.HeadTrackMedia.Input.Query.VoicePayload?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - formats: Comma-separated container:codec pairs the client can play, using the
-                public init(formats: Swift.String? = nil) {
+                ///   - voice: Set to clean for a version of a speech recording that is easier to
+                public init(
+                    formats: Swift.String? = nil,
+                    voice: Operations.HeadTrackMedia.Input.Query.VoicePayload? = nil
+                ) {
                     self.formats = formats
+                    self.voice = voice
                 }
             }
             public var query: Operations.HeadTrackMedia.Input.Query
@@ -6840,6 +6882,271 @@ public enum Operations {
             }
             public static var allCases: [Self] {
                 [
+                    .applicationProblemJson
+                ]
+            }
+        }
+    }
+    /// Clean a speech recording around a listening position
+    ///
+    /// Starts cleaning at the position and waits up to ten seconds for enough
+    /// audio to play from there. Ask again while ready is false. The server
+    /// then continues through the rest of the recording and keeps the result.
+    /// Play it with voice=clean on the track's media URL. Needs the
+    /// voice-cleanup capability.
+    ///
+    ///
+    /// - Remark: HTTP `POST /media/tracks/{trackId}/voice`.
+    /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)`.
+    public enum PrepareCleanVoice {
+        public static let id: Swift.String = "prepareCleanVoice"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/media/tracks/{trackId}/voice/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/voice/POST/path/trackId`.
+                public var trackId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - trackId:
+                public init(trackId: Swift.String) {
+                    self.trackId = trackId
+                }
+            }
+            public var path: Operations.PrepareCleanVoice.Input.Path
+            /// - Remark: Generated from `#/paths/media/tracks/{trackId}/voice/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.PrepareCleanVoice.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.PrepareCleanVoice.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.PrepareCleanVoice.Input.Headers
+            /// - Remark: Generated from `#/paths/media/tracks/{trackId}/voice/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/voice/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.CleanVoiceRequest)
+            }
+            public var body: Operations.PrepareCleanVoice.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.PrepareCleanVoice.Input.Path,
+                headers: Operations.PrepareCleanVoice.Input.Headers = .init(),
+                body: Operations.PrepareCleanVoice.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/voice/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/media/tracks/{trackId}/voice/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.CleanVoice)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.CleanVoice {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.PrepareCleanVoice.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.PrepareCleanVoice.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Whether playback can start at the position.
+            ///
+            /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.PrepareCleanVoice.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.PrepareCleanVoice.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// The LAN HTTPS request did not provide a valid device credential.
+            ///
+            /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.LANUnauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Components.Responses.LANUnauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            public var serviceUnavailable: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case applicationProblemJson
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                case "application/problem+json":
+                    self = .applicationProblemJson
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                case .applicationProblemJson:
+                    return "application/problem+json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json,
                     .applicationProblemJson
                 ]
             }

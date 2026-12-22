@@ -32,6 +32,9 @@ internal interface PlaybackEngine {
 
     fun switchQueue(kind: QueueKind) = Unit
 
+    /** Opens the current file again at a position, after its story changed in [CleanVoices]. */
+    fun reload(positionMs: Long)
+
     fun insertMusic(
         entry: QueueEntry,
         next: Boolean,

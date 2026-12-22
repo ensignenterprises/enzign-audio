@@ -14,6 +14,8 @@ final class PlaybackEngine {
 
     var onEvent: (Event) -> Void = { _ in }
     var loader: MediaLoader?
+    /** Stories to play cleaned up. */
+    var cleanVoices: CleanVoices?
 
     private var player = AVQueuePlayer()
     private var timeObserver: Any?
@@ -149,7 +151,8 @@ final class PlaybackEngine {
     }
 
     private func path(_ source: QueueItem) -> String {
-        MediaFormats.path(source.mediaPath, converted: converted.contains(source.mediaPath))
+        let clean = source.bookId.map { cleanVoices?.contains($0) == true } ?? false
+        return MediaFormats.path(source.mediaPath, converted: converted.contains(source.mediaPath), cleanVoice: clean)
     }
 
     private func makeItem(_ source: QueueItem) -> AVPlayerItem? {

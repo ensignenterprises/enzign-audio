@@ -7,6 +7,7 @@ import androidx.media3.common.MediaMetadata
 import com.ensignenterprises.audio.api.models.LibraryChapter
 import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.connection.PairedOrigin
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal fun QueueEntry.media3Item(): MediaItem {
@@ -57,6 +58,17 @@ internal fun QueueEntry.media3Item(): MediaItem {
                 .setMediaUri(Uri.parse(url.toString()))
                 .build(),
         ).build()
+}
+
+internal val MediaItem.bookId: String? get() = mediaMetadata.extras?.getString(BOOK_ID)
+
+/** Also updates the request, which the saved queue and the controllers see. */
+internal fun MediaItem.withMediaUrl(url: HttpUrl): MediaItem {
+    val uri = Uri.parse(url.toString())
+    return buildUpon()
+        .setUri(uri)
+        .setRequestMetadata(requestMetadata.buildUpon().setMediaUri(uri).build())
+        .build()
 }
 
 internal const val AAC_FORMAT = "mp4:aac"

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/ebooks"
@@ -21,6 +22,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/voiceclean"
 	"github.com/ensignenterprises/enzign-audio/server/internal/playlists"
 	"github.com/ensignenterprises/enzign-audio/server/internal/profiles"
 	"github.com/ensignenterprises/enzign-audio/server/internal/progress"
@@ -87,7 +89,6 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 		}
 	}
 
-	sys := system.New(buildinfo.Name, buildinfo.Version, nil, database)
 	catalog, err := library.New(ctx, database, cfg.LibraryRoots, probe.Prober{Path: cfg.FFprobe, FFmpeg: cfg.FFmpeg}, cfg.LibraryWorkers, log)
 	if err != nil {
 		return nil, err
@@ -100,6 +101,15 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	trackURL := func(id string) string { return media.TrackURL(APIBase, id) }
 	streaming := media.New(libraryTracks{catalog}, cfg.FFmpeg)
 	streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)
+	voices := voiceclean.New(cfg.VoiceDenoiser, cfg.VoiceModel)
+	if err := streaming.ConfigureVoice(ctx, voices, filepath.Join(cfg.DataDir, "voice"), int64(cfg.VoiceCacheMiB)<<20); err != nil {
+		return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))
+	}
+	var capabilities []string
+	if streaming.CleansVoices() {
+		capabilities = append(capabilities, media.VoiceCapability)
+	}
+	sys := system.New(buildinfo.Name, buildinfo.Version, capabilities, database)
 	strict := apigen.NewStrictHandlerWithOptions(api{
 		ShelfHandlers:     ebooks.NewHandlers(ebooks.New(cfg.EbookDir, database)),
 		Handlers:          system.NewHandlers(sys),

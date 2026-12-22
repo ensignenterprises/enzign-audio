@@ -17,7 +17,8 @@ internal class DesktopPlaybackEngine(
 ) : PlaybackEngine, Closeable {
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private var native: MpvTrack? = null
-    private val nextTrack = DesktopNextTrack(connection)
+    private val cleanVoices = CleanVoices(queuePreferences)
+    private val nextTrack = DesktopNextTrack(connection, cleanVoices)
     private val local = DesktopLocalQueue(queuePreferences)
     private val recovery = PlaybackRecovery()
     private var retryAt: Long? = null
@@ -116,7 +117,7 @@ internal class DesktopPlaybackEngine(
     private fun open(state: NowPlaying, position: Long, paused: Boolean) {
         val entry = state.entry ?: return
         val prepared = nextTrack.take(entry, position, state.speed)
-        native = prepared ?: Preparation(entry, position, state.speed).open(connection, paused)
+        native = prepared ?: Preparation(entry, position, state.speed).open(connection, cleanVoices, paused)
         if (prepared != null && !paused) prepared.pause(false)
     }
 
@@ -163,6 +164,12 @@ internal class DesktopPlaybackEngine(
         sleep.cancel()
         nextTrack.clear()
         start(restored, local.resumePosition(restored))
+    }
+
+    override fun reload(positionMs: Long) = submit {
+        nextTrack.clear()
+        val duration = current.track?.durationMs ?: return@submit
+        start(current, positionMs.coerceIn(0, duration), current.paused)
     }
 
     override fun seekToNextMediaItem() = submit { skip(1) }

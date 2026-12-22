@@ -59,6 +59,7 @@ type TrackOpener interface {
 // Service selects representations and limits concurrent transcoding.
 type Service struct {
 	cache         *audioCache
+	voice         *voiceService
 	tracks        TrackOpener
 	ffmpeg        string
 	slots         chan struct{}

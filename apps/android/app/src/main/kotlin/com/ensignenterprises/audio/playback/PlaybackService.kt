@@ -39,6 +39,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
     private var localQueue: Media3LocalQueue? = null
+    private var cleanVoices: CleanVoices? = null
     private var recovery: Media3Recovery? = null
     private var prewarm: Job? = null
     private var positions: BookPositions? = null
@@ -116,12 +117,10 @@ class PlaybackService : MediaSessionService() {
         val preferences = paired?.let { AndroidPreferences(getSharedPreferences("shelf-" + it.libraryKey, 0)) }
         val upload = paired?.let { ProgressUploader(it.progress, requireNotNull(preferences)) }
         uploader = upload
-        localQueue =
-            paired?.let {
-                val name = playbackPreferencesKey(it.libraryKey)
-                val queuePreferences = AndroidPreferences(getSharedPreferences(name, 0))
-                Media3LocalQueue(engine, queuePreferences)
-            }
+        val queuePreferences =
+            paired?.let { AndroidPreferences(getSharedPreferences(playbackPreferencesKey(it.libraryKey), 0)) }
+        localQueue = queuePreferences?.let { Media3LocalQueue(engine, it) }
+        cleanVoices = queuePreferences?.let(::CleanVoices)
         engine.addListener(LibraryAudioAttributes(engine))
         engine.addListener(TrackLevel(engine))
         localQueue?.let {
@@ -238,7 +237,7 @@ class PlaybackService : MediaSessionService() {
                             ?.toHttpUrlOrNull()
                     url
                         ?.takeIf { server.sameOrigin(it) && it.fragment == null }
-                        ?.let { item.buildUpon().setUri(it.toString()).build() }
+                        ?.let { item.withMediaUrl(cleanVoices?.url(it, item.bookId) ?: it) }
                 }
             return if (resolved.size == mediaItems.size) {
                 Futures.immediateFuture(resolved)
@@ -269,7 +268,8 @@ internal class NextTrackHint(
         val id =
             next
                 ?.takeIf {
-                    it.requestMetadata.mediaUri?.getQueryParameter("formats") == AAC_FORMAT
+                    val uri = it.requestMetadata.mediaUri
+                    uri?.getQueryParameter("formats") == AAC_FORMAT && uri.getQueryParameter("voice") == null
                 }?.mediaId
         if (id != last) {
             last = id

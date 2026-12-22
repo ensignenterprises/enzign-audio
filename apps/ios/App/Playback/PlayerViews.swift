@@ -16,7 +16,7 @@ struct NowPlayingBar: View {
                         .frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.subheadline).foregroundStyle(Theme.ivory).lineLimit(1)
-                        Text(playback.failed ? "Couldn’t play this track" : item.artist ?? item.collection ?? "")
+                        Text(status(item))
                             .font(.caption).foregroundStyle(playback.failed ? Theme.error : Theme.muted).lineLimit(1)
                     }
                     Spacer()
@@ -35,6 +35,12 @@ struct NowPlayingBar: View {
             .contentShape(Rectangle())
             .onTapGesture { playback.showPlayer = true }
         }
+    }
+
+    private func status(_ item: QueueItem) -> String {
+        if playback.failed { return "Couldn’t play this track" }
+        if playback.voice?.preparing != nil { return VoiceCleanupControl.preparing }
+        return item.artist ?? item.collection ?? ""
     }
 }
 
@@ -109,6 +115,9 @@ struct FullPlayerView: View {
                         }
                         seekBar
                         controls(queue)
+                        if let voice = playback.voice, let book = queue.item.bookId {
+                            VoiceCleanupControl(voice: voice, book: book, isPlaying: playback.isPlaying)
+                        }
                         if playback.isBook { QuickAudioBookmark() }
                         SwitchPlaybackQueue()
                         HStack(spacing: 20) {

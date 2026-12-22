@@ -30,7 +30,7 @@ final class AppModel {
             credentials: KeychainCredentialStore(), settings: defaults, redeemer: Redeemer(networking: networking),
             adminAuthentication: DeviceAuthentication(),
             beforeDisconnect: { [weak playback, weak appleMusic] in
-                playback?.attach(nil, positions: nil)
+                playback?.attach(nil, positions: nil, cleanVoices: nil)
                 appleMusic?.pauseForOtherPlayback()
             }
         ) { record, id, revoked in
@@ -77,7 +77,10 @@ final class AppModel {
             showReadingPlayer = false
             narrator.stopShared()
             session = connection.map { LibrarySession(connection: $0, defaults: defaults) }
-            playback.attach(connection, positions: connection.map { PositionLog(store: defaults, pairingKey: $0.storageKey) })
+            playback.attach(
+                connection, positions: connection.map { PositionLog(store: defaults, pairingKey: $0.storageKey) },
+                cleanVoices: connection.map { CleanVoices(store: defaults, pairingKey: $0.storageKey) }
+            )
         }
     }
 

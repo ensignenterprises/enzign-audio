@@ -10,10 +10,11 @@ typealias LibraryBookDetail = Components.Schemas.LibraryBookDetail
 /** Coordinates the queue, player, position saving and system controls. */
 @MainActor
 @Observable
-final class PlaybackModel {
+final class PlaybackModel: StoryPlayer {
     private(set) var queue: PlaybackQueue?
     private(set) var repeatMode: QueueRepeat = .off
     let sleep = PlayerSleep()
+    private(set) var voice: VoiceCleanup?
     private(set) var isPlaying = false
     private(set) var buffering = false
     private(set) var failed = false
@@ -65,17 +66,36 @@ final class PlaybackModel {
     }
 
     /** Restores this pairing's last queue paused, with no media request until play. */
-    func attach(_ connection: DeviceConnection?, positions: PositionLog?) {
+    func attach(_ connection: DeviceConnection?, positions: PositionLog?, cleanVoices: CleanVoices?) {
         guard connection !== self.connection else { return }
         stop()
         showPlayer = false
         engine.loader?.close()
         engine.loader = connection.map { MediaLoader(routes: $0.routes) }
+        engine.cleanVoices = cleanVoices
+        voice?.cancel()
+        voice = connection.flatMap { connection in
+            cleanVoices.map { VoiceCleanup(player: self, voices: $0, server: VoiceServer(client: connection.client)) }
+        }
         self.connection = connection
         progress.attach(connection, positions: positions)
         history = persistence.attach(pairingKey: connection?.storageKey)
         otherQueueKind = nil
         if let entry = history.current { select(entry, autoplay: false, persist: false) }
+    }
+
+    var story: (book: String, part: String)? { queue.flatMap { queue in queue.item.bookId.map { ($0, queue.item.id) } } }
+
+    func reload(at positionMs: Int64) {
+        guard let queue else { return }
+        self.positionMs = clampedPosition(positionMs)
+        // The successor may be from the same story.
+        engine.prepareNext(nil)
+        engine.select(queue.item, at: self.positionMs)
+        updateNext()
+        if isPlaying { engine.play(at: rate) }
+        controls.update(self)
+        checkpoint(force: true)
     }
 
     var isBook: Bool { queue?.isBook ?? false }

@@ -41,6 +41,12 @@ type Config struct {
 	// ScanInterval is the idle time between automatic library scans. Zero disables them.
 	ScanInterval      time.Duration
 	TranscodeCacheMiB int
+	// VoiceDenoiser and VoiceModel are the program and model that clean
+	// speech recordings. Without both, voice cleanup is off.
+	VoiceDenoiser, VoiceModel string
+	// VoiceCacheMiB limits the cleaned audio kept in DataDir. Zero turns
+	// voice cleanup off.
+	VoiceCacheMiB int
 	// OwnerName is the display name used when creating the first profile.
 	OwnerName string
 	// Remote allows tailcat pairing and away-from-home access (ADR 0006).
@@ -67,6 +73,7 @@ func Defaults() Config {
 		OwnerName:         "Owner",
 		Remote:            true,
 		TranscodeCacheMiB: 512,
+		VoiceCacheMiB:     4096,
 	}
 }
 
@@ -136,6 +143,15 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		}
 		c.TranscodeCacheMiB = n
 	}
+	c.VoiceDenoiser = getenv(envPrefix + "VOICE_DENOISER")
+	c.VoiceModel = getenv(envPrefix + "VOICE_MODEL")
+	if v := getenv(envPrefix + "VOICE_CACHE_MIB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, errors.New("config: voice cache must be an integer in MiB")
+		}
+		c.VoiceCacheMiB = n
+	}
 	c.EbookDir = getenv(envPrefix + "EBOOK_DIR")
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -153,6 +169,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")
 	fs.IntVar(&c.TranscodeCacheMiB, "transcode-cache-mib", c.TranscodeCacheMiB, "temporary AAC cache in MiB (0 disables, maximum 65536)")
+	fs.StringVar(&c.VoiceDenoiser, "voice-denoiser", c.VoiceDenoiser, "voice-denoise program for cleaning speech recordings (disabled by default)")
+	fs.StringVar(&c.VoiceModel, "voice-model", c.VoiceModel, "DPDFNet model file for voice-denoise")
+	fs.IntVar(&c.VoiceCacheMiB, "voice-cache-mib", c.VoiceCacheMiB, "cleaned speech kept on disk in MiB (0 disables cleaning, maximum 1048576)")
 	fs.IntVar(&c.LibraryWorkers, "library-workers", c.LibraryWorkers, "maximum concurrent FFprobe calls (1–8)")
 	fs.DurationVar(&c.ScanInterval, "scan-interval", c.ScanInterval, "time between library scans (at least 1m, 0 to disable)")
 	var roots []string
@@ -257,6 +276,9 @@ func (c *Config) validate(advertise string) error {
 	}
 	if c.TranscodeCacheMiB < 0 || c.TranscodeCacheMiB > 65536 {
 		return errors.New("config: transcode cache must be between 0 and 65536 MiB")
+	}
+	if c.VoiceCacheMiB != 0 && (c.VoiceCacheMiB < 64 || c.VoiceCacheMiB > 1048576) {
+		return errors.New("config: voice cache must be zero or between 64 and 1048576 MiB")
 	}
 	if c.LibraryWorkers < 1 || c.LibraryWorkers > 8 {
 		return errors.New("config: library workers must be between 1 and 8")

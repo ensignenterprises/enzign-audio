@@ -215,12 +215,16 @@ public enum MediaFormats {
         "caf:aac", "caf:alac", "caf:pcm_s16le", "caf:opus",
     ].joined(separator: ",")
 
-    /** [mediaPath] with the formats this device plays, or only the server's conversion. */
-    public static func path(_ mediaPath: String, converted: Bool = false) -> String {
+    /**
+     * [mediaPath] with the formats this device plays, or only the server's
+     * conversion. [cleanVoice] asks for the cleaned version of a story.
+     */
+    public static func path(_ mediaPath: String, converted: Bool = false, cleanVoice: Bool = false) -> String {
         guard var parts = URLComponents(string: mediaPath) else { return mediaPath }
         var query = parts.queryItems ?? []
-        query.removeAll { $0.name == "formats" }
+        query.removeAll { $0.name == "formats" || $0.name == "voice" }
         query.append(URLQueryItem(name: "formats", value: converted ? "mp4:aac" : playable))
+        if cleanVoice { query.append(URLQueryItem(name: "voice", value: "clean")) }
         parts.queryItems = query
         // Commas and colons are safe in a query; keep the path readable in logs.
         return parts.string ?? mediaPath
