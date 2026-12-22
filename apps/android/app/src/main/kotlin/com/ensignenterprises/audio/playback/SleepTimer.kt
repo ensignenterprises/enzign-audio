@@ -28,7 +28,7 @@ internal class SleepTimer(
     private var chapter = false
 
     /** The file whose chapter or end the timer waits for. */
-    private var file: String? = null
+    private var file: MediaItem? = null
     override var label by mutableStateOf<String?>(null)
         private set
 
@@ -69,7 +69,7 @@ internal class SleepTimer(
         cancel()
         boundary = true
         chapter = book
-        file = player.currentMediaItem?.mediaId
+        file = player.currentMediaItem
         label = if (book) "Chapter end" else "Track end"
         player.pauseAtEndOfMediaItems = true
         if (book) watchChapter(player)
@@ -92,9 +92,8 @@ internal class SleepTimer(
         mediaItem: MediaItem?,
         reason: Int,
     ) {
-        val reopened = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && mediaItem?.mediaId == file
-        val kept = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK || reopened
-        if (mediaItem == null || (boundary && !kept)) cancel() else file = mediaItem.mediaId
+        val kept = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK || mediaItem.isOtherVersionOf(file)
+        if (mediaItem == null || (boundary && !kept)) cancel() else file = mediaItem
     }
 
     override fun onPositionDiscontinuity(
@@ -123,4 +122,10 @@ internal class SleepTimer(
         const val SECOND = 1000L
         const val CHAPTER_CHECK = 100L
     }
+}
+
+/** Clean up voice reopens a file in place. Choosing a chapter opens the same version of it, somewhere else. */
+private fun MediaItem?.isOtherVersionOf(other: MediaItem?): Boolean {
+    if (this == null || mediaId != other?.mediaId) return false
+    return localConfiguration?.uri != other.localConfiguration?.uri
 }

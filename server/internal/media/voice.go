@@ -29,7 +29,9 @@ const (
 	voiceReadyWait    = 10 * time.Second
 	// Playback starts smoothly with this much cleaned audio ahead.
 	voiceHeadStart = 5 * voiceclean.Rate
-	maxUnheard     = 100
+	// An app that is still waiting asks again well within this time.
+	voiceRecent = 30 * time.Second
+	maxUnheard  = 100
 )
 
 // voiceService cleans speech recordings, the parts being listened to first.
@@ -46,8 +48,9 @@ type voiceService struct {
 	mu   sync.Mutex
 	jobs map[string]*voiceJob
 	// unheard holds failures that came after every listener had stopped
-	// waiting. The next one to ask gets them, instead of waiting in vain.
-	unheard map[string]error
+	// waiting. One who asks again right away gets them, instead of waiting
+	// in vain for the next try.
+	unheard map[string]voiceFailure
 	rest    *voiceRest
 	wait    sync.WaitGroup
 }
@@ -81,6 +84,11 @@ type voiceJob struct {
 	err                error
 }
 
+type voiceFailure struct {
+	err error
+	at  time.Time
+}
+
 // ConfigureVoice turns on voice cleanup if its program and model are
 // installed, keeping up to limit bytes of cleaned audio in dir. Call once
 // before serving.
@@ -98,7 +106,7 @@ func (s *Service) ConfigureVoice(parent context.Context, cleaner *voiceclean.Cle
 		// Two sections at a time keep up on slow processors, and leave
 		// room for everything else on small ones.
 		slots: make(chan struct{}, min(2, max(1, runtime.NumCPU()/2))),
-		ctx:   ctx, cancel: cancel, jobs: make(map[string]*voiceJob), unheard: make(map[string]error),
+		ctx:   ctx, cancel: cancel, jobs: make(map[string]*voiceJob), unheard: make(map[string]voiceFailure),
 	}
 	return nil
 }
@@ -152,7 +160,8 @@ func (v *voiceService) prepare(ctx context.Context, id string, position time.Dur
 	return err == nil, err
 }
 
-// cleanAll makes several sections at once and returns the first error.
+// cleanAll makes several sections at once and returns the first error. It
+// waits for all of them, so that no failure is left for a later request.
 func (v *voiceService) cleanAll(ctx context.Context, recording *voiceRecording, sections []int) error {
 	results := make(chan error, len(sections))
 	for _, section := range sections {
@@ -161,12 +170,13 @@ func (v *voiceService) cleanAll(ctx context.Context, recording *voiceRecording, 
 			results <- err
 		}()
 	}
+	var first error
 	for range sections {
-		if err := <-results; err != nil {
-			return err
+		if err := <-results; first == nil {
+			first = err
 		}
 	}
-	return nil
+	return first
 }
 
 func voiceStamp(source Source) string {
@@ -228,10 +238,12 @@ func (v *voiceService) share(ctx context.Context, name string, urgent bool, work
 		v.mu.Unlock()
 		return nil, errVoice
 	}
-	if err := v.unheard[name]; err != nil && urgent {
+	if failure, ok := v.unheard[name]; ok && urgent {
 		delete(v.unheard, name)
-		v.mu.Unlock()
-		return nil, voiceError(err)
+		if time.Since(failure.at) < voiceRecent {
+			v.mu.Unlock()
+			return nil, voiceError(failure.err)
+		}
 	}
 	job := v.jobs[name]
 	if job == nil {
@@ -258,7 +270,7 @@ func (v *voiceService) share(ctx context.Context, name string, urgent bool, work
 				if len(v.unheard) >= maxUnheard {
 					clear(v.unheard)
 				}
-				v.unheard[name] = err
+				v.unheard[name] = voiceFailure{err, time.Now()}
 			}
 			job.err = err
 			close(job.done)

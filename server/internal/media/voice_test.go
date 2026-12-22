@@ -11,7 +11,7 @@ import (
 func newVoiceJobs(t *testing.T, slots int) *voiceService {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	v := &voiceService{ctx: ctx, cancel: cancel, slots: make(chan struct{}, slots), jobs: make(map[string]*voiceJob), unheard: make(map[string]error)}
+	v := &voiceService{ctx: ctx, cancel: cancel, slots: make(chan struct{}, slots), jobs: make(map[string]*voiceJob), unheard: make(map[string]voiceFailure)}
 	t.Cleanup(func() { _ = v.close(context.WithoutCancel(t.Context())) })
 	return v
 }
@@ -98,13 +98,29 @@ func TestFailureReachesTheNextListener(t *testing.T) {
 		if err := wait(v, player, "section", true, job); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("the first listener got %v", err)
 		}
-		time.Sleep(voiceTimeout) // The job runs out of time with nobody there.
+		time.Sleep(voiceTimeout - voiceReadyWait) // The job runs out of time with nobody there.
+		synctest.Wait()
 		if err := wait(v, t.Context(), "section", true, job); !errors.Is(err, errVoice) {
 			t.Fatalf("the next listener got %v", err)
 		}
 		close(job.release)
 		if err := wait(v, t.Context(), "section", true, &blocked{release: job.release}); err != nil {
 			t.Fatalf("asking again did not try again: %v", err)
+		}
+	})
+}
+
+func TestOldFailureIsForgotten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := newVoiceJobs(t, 1)
+		job := &blocked{release: make(chan struct{})}
+		player, leave := context.WithTimeout(t.Context(), voiceReadyWait)
+		defer leave()
+		_ = wait(v, player, "section", true, job)
+		time.Sleep(voiceTimeout + voiceRecent)
+		close(job.release)
+		if err := wait(v, t.Context(), "section", true, &blocked{release: job.release}); err != nil {
+			t.Fatalf("a listener got an old failure: %v", err)
 		}
 	})
 }

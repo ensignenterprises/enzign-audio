@@ -125,17 +125,20 @@ class PlayerOptionsTest {
     }
 
     @Test
-    fun reopeningTheSameFileKeepsTheSleepTimer() {
+    fun onlyTheCleanedVersionOfAFileKeepsTheSleepTimer() {
+        val file = MediaItem.Builder().setMediaId("First").setUri("asset:///tagged.wav")
+        val cleaned = MediaItem.Builder().setMediaId("First").setUri("asset:///tagged.wav?voice=clean")
         rule.runOnUiThread {
+            player.setMediaItem(file.build())
             timer.endOfChapter(book = false)
-            Media3Engine(player).reload(500)
+            player.setMediaItem(cleaned.build(), 500)
         }
         rule.runOnIdle {
             assertEquals("Track end", timer.label)
             assertEquals(true, player.pauseAtEndOfMediaItems)
         }
-        val other = MediaItem.Builder().setMediaId("Other").setUri("asset:///tagged.wav")
-        rule.runOnUiThread { player.setMediaItem(other.build()) }
+        // Another chapter of the same file replaces the queue as well.
+        rule.runOnUiThread { player.setMediaItem(cleaned.build(), 900) }
         rule.runOnIdle { assertNull(timer.label) }
     }
 
