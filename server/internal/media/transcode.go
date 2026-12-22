@@ -64,7 +64,7 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 	if err == nil {
 		err = ctx.Err()
 	}
-	if err == nil && length.ruined(source.Duration) {
+	if err == nil && !length.whole(ctx, source) {
 		err = errTranscode
 	}
 	cancel(nil)
@@ -95,8 +95,8 @@ func transcodeCommand(ctx context.Context, binary string, file *os.File, audioSt
 
 // decodeCommand restricts both playback and analysis to the selected stream
 // of the verified, inherited file. Neither operation reopens a library path.
-// Both decode past damage, as players do: stopping at the first error cut
-// songs off at one bad packet.
+// FFmpeg decodes past damage, as players do. With -xerror one bad packet would
+// cut a song off there.
 func decodeCommand(ctx context.Context, binary string, file *os.File, audioStream int, descriptor string, seek, output []string) *exec.Cmd {
 	input := []string{"-protocol_whitelist", "file", "-i", descriptor}
 	if descriptor == "" {

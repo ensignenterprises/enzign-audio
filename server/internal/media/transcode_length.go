@@ -2,14 +2,17 @@ package media
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"io"
 	"strconv"
 	"time"
 )
 
 // transcodeLength follows FFmpeg's -progress report to learn how much audio
-// it wrote. FFmpeg decodes past damage, so it also succeeds on a ruined file
-// after writing only a moment of sound, which a player would take for the
-// whole track and skip.
+// it wrote. FFmpeg decodes past damage, so it also succeeds when it could not
+// read or decode most of a file, and a player would take what it wrote for the
+// whole track.
 type transcodeLength struct {
 	line    []byte
 	written time.Duration
@@ -37,8 +40,31 @@ func (l *transcodeLength) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// ruined reports whether a finished transcode holds under a tenth of the
-// track. A file that was cut short still plays as far as it goes.
-func (l *transcodeLength) ruined(track time.Duration) bool {
-	return l.ended && l.written < track/10
+// whole reports whether a finished transcode holds all the audio in its file.
+// The cataloged length can be a poor estimate and a file can be cut short, so
+// a shorter transcode counts when the file can be read to its end, unless it
+// is only a moment long.
+func (l *transcodeLength) whole(ctx context.Context, source Source) bool {
+	if !l.ended || (source.Duration > 0 && l.written >= source.Duration-time.Second) {
+		return true
+	}
+	if l.written < 2*time.Second && l.written < source.Duration/10 {
+		return false
+	}
+	return readable(ctx, source.File)
+}
+
+// readable reads a file to its end, because FFmpeg treats a read error as the
+// end of its input.
+func readable(ctx context.Context, file io.ReadSeeker) bool {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return false
+	}
+	buf := make([]byte, 1<<20)
+	for ctx.Err() == nil {
+		if _, err := file.Read(buf); err != nil {
+			return errors.Is(err, io.EOF)
+		}
+	}
+	return false
 }

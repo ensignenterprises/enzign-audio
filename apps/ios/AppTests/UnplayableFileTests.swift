@@ -30,13 +30,29 @@ final class UnplayableFileTests: XCTestCase {
         XCTAssertLessThan(result.position, 2000)
     }
 
+    /** A saved place must survive the switch, including in the events the app saves it from. */
+    func testAResumedTrackKeepsItsPlace() async throws {
+        let result = try await play(Data(repeating: 0x55, count: 200_000), converted: InterruptedPlaybackTests.flac(), at: 8000)
+        XCTAssertFalse(result.failed)
+        XCTAssertGreaterThan(result.position, Int64(Self.seconds - 1) * 1000)
+        XCTAssertGreaterThanOrEqual(result.earliest, 7900)
+    }
+
+    /** Playing for a while and then ending is a real end: don't play the track again. */
+    func testATrackThatPlaysForAWhileIsNotRepeated() async throws {
+        let result = try await play(InterruptedPlaybackTests.flac(seconds: 4), converted: InterruptedPlaybackTests.flac(), length: 60)
+        XCTAssertFalse(result.failed)
+        XCTAssertFalse(result.askedForConversion)
+    }
+
     private struct Outcome {
         var position: Int64 = 0
+        var earliest = Int64.max
         var failed = false
         var askedForConversion = false
     }
 
-    private func play(_ body: Data, converted: Data) async throws -> Outcome {
+    private func play(_ body: Data, converted: Data, at start: Int64 = 0, length: Int = 16) async throws -> Outcome {
         let server = try FlakyMediaServer(body: body, converted: converted)
         try await server.start()
         let routes = ServerRoutes(
@@ -57,7 +73,9 @@ final class UnplayableFileTests: XCTestCase {
         var result = Outcome()
         engine.onEvent = { event in
             switch event {
-            case let .time(now, _): result.position = now
+            case let .time(now, _):
+                result.position = now
+                result.earliest = min(result.earliest, now)
             case .ended: ended.fulfill()
             case .failed:
                 result.failed = true
@@ -66,9 +84,9 @@ final class UnplayableFileTests: XCTestCase {
             }
         }
         engine.select(QueueItem(track: LibraryTrack(
-            id: "odd", mediaUrl: "/api/v1/media/tracks/odd", title: "odd", durationMs: Int64(Self.seconds) * 1000,
+            id: "odd", mediaUrl: "/api/v1/media/tracks/odd", title: "odd", durationMs: Int64(length) * 1000,
             codec: "flac", hasCover: false, chapters: []
-        ), artist: nil, collection: nil), at: 0)
+        ), artist: nil, collection: nil), at: start)
         engine.play(at: 1)
         await fulfillment(of: [ended], timeout: 60)
         engine.onEvent = { _ in }

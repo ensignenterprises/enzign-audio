@@ -722,9 +722,9 @@ over an hour long or known to be over 100 MiB. It keeps the last four completed 
 
 AVPlayer also reports some intact files as finished at once, such as 32-bit
 FLAC or an MP3 with other data in front, and rejects others. When a track ends
-within the first tenth of its cataloged length, or AVFoundation can't decode
-it, iOS reopens it once with `formats=mp4:aac` and keeps doing so for that
-track until the app restarts. AAC already in MP4 matches that request, so it
+within two seconds of starting and before a tenth of its cataloged length, or
+AVFoundation can't decode it, iOS reopens it once with `formats=mp4:aac` and
+keeps doing so for that track until it fails or the app restarts. AAC already in MP4 matches that request, so it
 comes back unconverted and an unplayable one is still skipped.
 
 In Stories each iOS destination occupies its own list row. **Play series**
@@ -904,10 +904,12 @@ transcoding requires HTTP/1.1 or newer, because an HTTP/1.0 client would read
 an aborted stream as complete.
 
 FFmpeg decodes past damaged packets, so a song with a glitch plays on, and a
-file that was cut short plays as far as it goes. It also reports success on a
-ruined file after writing a moment of sound, which a player would take for the
-whole track and skip. A transcode that ends with less than a tenth of the
-track's length is therefore aborted and never cached.
+file that was cut short plays as far as it goes. It also reports success after
+a read error, or on a ruined file after a moment of sound, and a player would
+take that for the whole track. A transcode shorter than its cataloged length
+therefore counts as complete only if the server can read the file to its end
+and the result is at least two seconds or a tenth of that length. Otherwise the
+response is aborted and never cached. Waveforms still stop at the first error.
 
 Edit detection relies on file metadata (size, modification time, change
 time and identity). A writer that changes bytes without updating any of these,

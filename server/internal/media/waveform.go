@@ -52,7 +52,8 @@ func (s *Service) waveform(ctx context.Context, id string, minuteMs int64) (apig
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	cmd := decodeCommand(ctx, s.ffmpeg, input, source.AudioStream, audioproc.DescriptorPath(),
-		[]string{"-ss", strconv.FormatInt(result.StartMs/1000, 10)},
+		// Unlike playback, an incomplete waveform is not worth showing.
+		[]string{"-xerror", "-ss", strconv.FormatInt(result.StartMs/1000, 10)},
 		[]string{"-t", strconv.Itoa(seconds), "-filter_threads", "1", "-ac", "1", "-ar", strconv.Itoa(waveformRate), "-f", "s16le", "pipe:1"})
 	out, err := cmd.StdoutPipe()
 	if err != nil {

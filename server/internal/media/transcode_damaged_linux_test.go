@@ -12,12 +12,18 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
-// A few bad packets must not end a song early, and a ruined file must not
-// pass for a complete track a fraction of a second long.
+// unreadableFile fails like a bad disk sector when the server checks it.
+type unreadableFile struct{ verifiedTestFile }
+
+func (unreadableFile) Read([]byte) (int, error) { return 0, syscall.EIO }
+
+// A few bad packets must not end a song early. A ruined file, or one the disk
+// can't read to its end, must not pass for a complete track.
 func TestDamagedSourceTranscodes(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
@@ -53,14 +59,22 @@ func TestDamagedSourceTranscodes(t *testing.T) {
 		return data
 	}
 
+	half := clean[:audio+(len(clean)-audio)/2]
 	for _, test := range []struct {
-		name     string
-		data     []byte
-		complete bool
+		name       string
+		data       []byte
+		cataloged  time.Duration
+		unreadable bool
+		complete   bool
+		seconds    float64
 	}{
-		{"clean", clean, true},
-		{"glitches", damage((len(clean) - audio) / 40), true},
-		{"ruined", damage(16), false},
+		{"clean", clean, 20 * time.Second, false, true, 19},
+		{"glitches", damage((len(clean) - audio) / 40), 20 * time.Second, false, true, 19},
+		{"ruined", damage(16), 20 * time.Second, false, false, 0},
+		{"cataloged too long", clean, time.Hour, false, true, 19},
+		{"length unknown", clean, 0, false, true, 19},
+		{"cut short", half, 20 * time.Second, false, true, 9},
+		{"read error", half, 20 * time.Second, true, false, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if err := os.WriteFile(filename, test.data, 0o600); err != nil {
@@ -71,7 +85,11 @@ func TestDamagedSourceTranscodes(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = input.Close() }()
-			source := Source{File: verifyTestFile(t, input), Duration: 20 * time.Second}
+			file := verifyTestFile(t, input)
+			source := Source{File: file, Duration: test.cataloged}
+			if test.unreadable {
+				source.File = unreadableFile{file}
+			}
 			w := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 			complete := func() (ok bool) {
@@ -93,8 +111,8 @@ func TestDamagedSourceTranscodes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if seconds, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64); err != nil || seconds < 19 {
-				t.Fatalf("transcode plays for %q s, want about 20 (%v)", data, err)
+			if seconds, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64); err != nil || seconds < test.seconds {
+				t.Fatalf("transcode plays for %q s, want at least %v (%v)", data, test.seconds, err)
 			}
 		})
 	}

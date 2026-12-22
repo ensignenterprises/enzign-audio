@@ -295,6 +295,8 @@ final class PlaybackEngine {
 
     private func ended() {
         guard desiredRate != nil else { return }
+        // AVPlayer ends some files at once, such as 32-bit FLAC or an MP3 with other data in front.
+        if loadFailure == nil, endedAtOnce, playConverted(from: startMs) { return }
         tick()
         guard desiredRate != nil else { return }
         // AVPlayer also reports an end where an interrupted download stopped. Reconnect there instead of skipping.
@@ -302,10 +304,15 @@ final class PlaybackEngine {
             recoverIfPlaying(error: error)
             return
         }
-        // It also ends some files at once, such as 32-bit FLAC or an MP3 with other data in front.
-        if let source, positionMs < source.durationMs / 10, playConverted(from: startMs) { return }
         pause()
         onEvent(.ended)
+    }
+
+    /** A track that played for a while and ended early really is short. */
+    private var endedAtOnce: Bool {
+        guard let source else { return false }
+        let position = milliseconds(player.currentTime()) ?? positionMs
+        return position < startMs + 2000 && position < source.durationMs / 10
     }
 
     private var loadFailure: Error? {
@@ -317,6 +324,8 @@ final class PlaybackEngine {
         guard let source, converted.insert(source.mediaPath).inserted else { return false }
         positionMs = position
         pendingSeek = position > 0 ? position : nil
+        // AVPlayer may already have reported a position or length that the original doesn't have.
+        onEvent(.time(position: position, duration: source.durationMs))
         startWatchdog()
         openItem()
         reportBuffering()
@@ -347,6 +356,7 @@ final class PlaybackEngine {
     }
 
     private func fail() {
+        if let source { converted.remove(source.mediaPath) }
         pause()
         discardItems()
         pendingSeek = positionMs > 0 ? positionMs : nil
