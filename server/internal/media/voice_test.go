@@ -174,3 +174,34 @@ func TestNextFileWaitsForTheOneBeingHeard(t *testing.T) {
 		}
 	})
 }
+
+func TestReadingTheStartDoesNotMoveTheWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := newVoiceJobs(t, 1)
+		v.slots <- struct{}{} // Keep the workers from starting on a section.
+		store, err := openVoiceStore(t.TempDir(), 1<<40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.store = store
+		recording := &voiceRecording{key: "recording", voiceDetails: voiceDetails{Samples: 30 * voiceSection}}
+		for _, section := range []int{0, 20} {
+			store.save(recording, section, make([]byte, voiceSectionBytes))
+		}
+		next := func(section int) int {
+			if _, err := v.read(t.Context(), recording, section); err != nil {
+				t.Fatal(err)
+			}
+			v.mu.Lock()
+			defer v.mu.Unlock()
+			return v.rest.next
+		}
+		v.cleanRest(recording, 14, true)
+		if got := next(0); got != 14 {
+			t.Fatalf("a player that read the header moved the work to section %d", got)
+		}
+		if got := next(20); got != 21 {
+			t.Fatalf("a listener at section 20 gets section %d next", got)
+		}
+	})
+}

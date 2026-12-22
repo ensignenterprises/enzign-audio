@@ -86,7 +86,7 @@ func (v *voiceService) read(ctx context.Context, recording *voiceRecording, sect
 	// A stored section can be evicted between the two steps.
 	for range 3 {
 		if audio, ok := v.store.load(recording, section); ok {
-			v.cleanRest(recording, section+1, false)
+			v.follow(recording, section)
 			return audio, nil
 		}
 		audio, err := v.clean(ctx, recording, section, true)
@@ -94,11 +94,20 @@ func (v *voiceService) read(ctx context.Context, recording *voiceRecording, sect
 			return nil, err
 		}
 		if audio != nil {
-			v.cleanRest(recording, section+1, false)
+			v.follow(recording, section)
 			return audio, nil
 		}
 	}
 	return nil, errVoice
+}
+
+// follow cleans what comes after a section that a player has read. Players
+// read the first one before they seek elsewhere, so it says nothing about
+// where the listener is.
+func (v *voiceService) follow(recording *voiceRecording, section int) {
+	if section > 0 {
+		v.cleanRest(recording, section+1, false)
+	}
 }
 
 func wavHeader(samples int64) []byte {
