@@ -930,8 +930,9 @@ The full player offers **Clean up voice** for stories when `GET
 /api/v1/system/info` lists the `voice-cleanup` capability. The story pauses and
 the app asks `POST /api/v1/media/tracks/{trackId}/voice` about a position three
 seconds earlier until the server answers that it is ready. Then the player
-opens the same media URL with `voice=clean` there. **Keep listening** plays the
-original until then. Turning it off returns to the original in place. The app
+opens the same media URL with `voice=clean` there. Ready covers the start of
+the file as well, which players read before they seek. **Keep listening** plays
+the original until then. Turning it off returns to the original in place. The app
 remembers the choice for each story and pairing on the device. When the server
 can't clean a recording, the original goes on playing.
 
@@ -950,7 +951,8 @@ turned down by at most 16 dB. The original is only read, and a changed file
 gets 409 as elsewhere ([ADR 0022](decisions/0022-voice-cleanup.md)).
 
 Cleaned sections stay in `voice/` in the data directory across restarts, named
-by hashes. `-voice-cache-mib` or `ENZIGN_AUDIO_VOICE_CACHE_MIB` sets the limit
+by hashes. If they can't be written, such as on a full disk, listeners still
+hear them but nothing is cleaned ahead for a minute. `-voice-cache-mib` or `ENZIGN_AUDIO_VOICE_CACHE_MIB` sets the limit
 (default 4096, minimum 64, maximum 1048576, zero turns cleaning off). The
 sections played longest ago go first. `ENZIGN_AUDIO_VOICE_DENOISER` and
 `ENZIGN_AUDIO_VOICE_MODEL` (or `-voice-denoiser` and `-voice-model`) name the

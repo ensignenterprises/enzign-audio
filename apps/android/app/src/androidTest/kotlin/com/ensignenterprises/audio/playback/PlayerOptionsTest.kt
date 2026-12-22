@@ -125,6 +125,21 @@ class PlayerOptionsTest {
     }
 
     @Test
+    fun reopeningTheSameFileKeepsTheSleepTimer() {
+        rule.runOnUiThread {
+            timer.endOfChapter(book = false)
+            Media3Engine(player).reload(500)
+        }
+        rule.runOnIdle {
+            assertEquals("Track end", timer.label)
+            assertEquals(true, player.pauseAtEndOfMediaItems)
+        }
+        val other = MediaItem.Builder().setMediaId("Other").setUri("asset:///tagged.wav")
+        rule.runOnUiThread { player.setMediaItem(other.build()) }
+        rule.runOnIdle { assertNull(timer.label) }
+    }
+
+    @Test
     fun deadlinePausesPlaybackWithoutAPlayerScreen() {
         var time = 0L
         rule.runOnUiThread {

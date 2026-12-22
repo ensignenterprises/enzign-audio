@@ -20,7 +20,13 @@ type voiceStore struct {
 	limit int64
 	mu    sync.Mutex
 	used  int64
+	// known holds details in memory, in case they can't be written.
+	known map[string]voiceDetails
+	// failed is when a write last failed, such as on a full disk.
+	failed time.Time
 }
+
+const maxKnown = 1000
 
 type voiceFile struct {
 	path     string
@@ -32,7 +38,7 @@ func openVoiceStore(dir string, limit int64) (*voiceStore, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &voiceStore{dir: dir, limit: limit}
+	s := &voiceStore{dir: dir, limit: limit, known: make(map[string]voiceDetails)}
 	for _, file := range s.files() {
 		if filepath.Ext(file.path) == ".tmp" {
 			_ = os.Remove(file.path)
@@ -46,7 +52,21 @@ func openVoiceStore(dir string, limit int64) (*voiceStore, error) {
 	return s, nil
 }
 
+// writable is false for a minute after a failed write. Cleaning ahead would
+// only be thrown away then.
+func (s *voiceStore) writable() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Since(s.failed) > time.Minute
+}
+
 func (s *voiceStore) details(key string) (details voiceDetails, ok bool) {
+	s.mu.Lock()
+	details, ok = s.known[key]
+	s.mu.Unlock()
+	if ok {
+		return details, true
+	}
 	data, err := os.ReadFile(filepath.Join(s.dir, key, "details.json")) // #nosec G304 -- key is a hash.
 	if err != nil {
 		return voiceDetails{}, false
@@ -55,12 +75,16 @@ func (s *voiceStore) details(key string) (details voiceDetails, ok bool) {
 	return details, err == nil && details.Samples > 0 && details.Samples <= maxVoiceSamples
 }
 
-func (s *voiceStore) saveDetails(key string, details voiceDetails) error {
-	data, err := json.Marshal(details)
-	if err != nil {
-		return err
+func (s *voiceStore) saveDetails(key string, details voiceDetails) {
+	s.mu.Lock()
+	if len(s.known) >= maxKnown {
+		clear(s.known)
 	}
-	return s.write(filepath.Join(s.dir, key, "details.json"), data)
+	s.known[key] = details
+	s.mu.Unlock()
+	if data, err := json.Marshal(details); err == nil {
+		s.write(filepath.Join(s.dir, key, "details.json"), data)
+	}
 }
 
 func (s *voiceStore) path(recording *voiceRecording, section int) string {
@@ -84,12 +108,20 @@ func (s *voiceStore) load(recording *voiceRecording, section int) ([]byte, bool)
 	return data, true
 }
 
-func (s *voiceStore) save(recording *voiceRecording, section int, audio []byte) error {
-	return s.write(s.path(recording, section), audio)
+func (s *voiceStore) save(recording *voiceRecording, section int, audio []byte) {
+	s.write(s.path(recording, section), audio)
 }
 
-// write replaces a file whole, so a crash can't leave part of a section.
-func (s *voiceStore) write(path string, data []byte) error {
+func (s *voiceStore) write(path string, data []byte) {
+	if err := s.replace(path, data); err != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.failed = time.Now()
+	}
+}
+
+// replace writes a file whole, so a crash can't leave part of a section.
+func (s *voiceStore) replace(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

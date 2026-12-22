@@ -6,13 +6,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.models.CleanVoiceRequest
-import com.ensignenterprises.audio.library.loadLibrary
+import com.squareup.moshi.JsonDataException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import retrofit2.HttpException
+import java.io.IOException
 import kotlin.math.abs
 
 /**
@@ -35,6 +37,8 @@ internal class VoiceCleanup(
     var failed by mutableStateOf<String?>(null)
         private set
     private var job: Job? = null
+
+    /** The story was playing, and only cleaning paused it. */
     private var resume = false
 
     fun isOn(book: String): Boolean = book in voices
@@ -52,39 +56,58 @@ internal class VoiceCleanup(
             scope.launch {
                 // The desktop player pauses on its own thread. Its old state would look like a press of play.
                 if (resume) withTimeoutOrNull(PAUSE_MS) { player.progress.first { it.showPlay } }
+                val listener =
+                    launch {
+                        player.progress.first { !it.showPlay }
+                        takeOver()
+                    }
                 prepare(book)
+                listener.cancel()
                 preparing = null
             }
     }
 
     /** Plays the original until the cleaned recording is ready. */
     fun keepListening() {
+        takeOver()
         if (player.currentProgress().showPlay) player.togglePlayback()
+    }
+
+    /** Once a listener has pressed play, pausing again is up to them. */
+    private fun takeOver() {
+        resume = false
     }
 
     /** Plays the original again, or stops waiting for the cleaned recording. */
     fun turnOff() {
-        job?.cancel()
-        failed = null
-        val waiting = preparing != null
-        preparing = null
         val now = player.currentProgress()
-        val book = now.item?.bookId ?: return
-        if (waiting) {
-            if (resume && now.showPlay) player.togglePlayback()
-        } else if (book in voices) {
+        val book = now.item?.bookId
+        failed = null
+        if (preparing != null && (book == null || preparing == book)) {
+            stopWaiting()
+        } else if (book != null && book in voices) {
             voices.set(book, false)
             player.reload(now.positionMs)
         }
+    }
+
+    /** Goes on with the original if the story is still paused for cleaning. */
+    fun stopWaiting() {
+        val book = preparing ?: return
+        job?.cancel()
+        preparing = null
+        val now = player.currentProgress()
+        if (resume && now.showPlay && now.item?.bookId == book) player.togglePlayback()
     }
 
     private suspend fun prepare(book: String) {
         var misses = 0
         while (misses < MAX_MISSES && player.currentProgress().item?.bookId == book) {
             when (switchIfReady(book)) {
-                true -> return
-                false -> misses = 0
-                null -> {
+                Answer.READY -> return
+                Answer.WAIT -> misses = 0
+                Answer.REFUSED -> misses = MAX_MISSES
+                Answer.MISSED -> {
                     misses++
                     delay(RETRY_MS)
                 }
@@ -97,31 +120,46 @@ internal class VoiceCleanup(
         }
     }
 
-    /** Asks about the listener's place and goes on there once it is ready. Null means no answer. */
-    private suspend fun switchIfReady(book: String): Boolean? {
+    /** Asks about the listener's place and goes on there once it is ready. */
+    private suspend fun switchIfReady(book: String): Answer {
         val asked = player.currentProgress()
         val part = asked.item?.id.orEmpty()
-        // The listener took over by pressing play, so pausing is theirs too.
-        if (!asked.showPlay) resume = false
         val from = asked.startingPoint()
-        val answer = loadLibrary { library.prepareCleanVoice(part, CleanVoiceRequest(from)) }
+        val answer = ask(part, from)
         val now = player.currentProgress()
         val at = now.startingPoint()
         val same = now.item?.bookId == book && now.item?.id == part && abs(at - from) < READY_MS
-        val ready = answer?.ready == true && same
-        if (ready) {
+        if (answer != Answer.READY) return answer
+        if (same) {
             voices.set(book, true)
             player.reload(at)
             if (resume && now.showPlay) player.togglePlayback()
         }
-        return if (answer == null) null else ready
+        return if (same) Answer.READY else Answer.WAIT
     }
+
+    private suspend fun ask(
+        part: String,
+        from: Long,
+    ): Answer =
+        try {
+            if (library.prepareCleanVoice(part, CleanVoiceRequest(from)).ready) Answer.READY else Answer.WAIT
+        } catch (_: HttpException) {
+            Answer.REFUSED
+        } catch (_: JsonDataException) {
+            Answer.REFUSED
+        } catch (_: IOException) {
+            Answer.MISSED
+        }
 
     /** After the pause, repeat the last words. Someone who kept listening doesn't need them. */
     private fun PlaybackProgress.startingPoint(): Long {
         val rewind = if (showPlay && resume) REWIND_MS else 0
         return (positionMs - rewind).coerceAtLeast(0)
     }
+
+    /** REFUSED is the server's own answer. MISSED means that none arrived. */
+    private enum class Answer { READY, WAIT, REFUSED, MISSED }
 
     private companion object {
         const val REWIND_MS = 3000L

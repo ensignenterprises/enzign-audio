@@ -30,6 +30,7 @@ final class PlaybackModel: StoryPlayer {
     private let persistence = PlaybackPersistence()
     private let controls = NowPlayingControls()
     private let audio = AudioSessionEvents()
+    private let background = BackgroundTime()
     @ObservationIgnored private var connection: DeviceConnection?
     @ObservationIgnored private var history = LocalPlaybackHistory()
     @ObservationIgnored private var backgroundObserver: NSObjectProtocol?
@@ -85,6 +86,8 @@ final class PlaybackModel: StoryPlayer {
     }
 
     var story: (book: String, part: String)? { queue.flatMap { queue in queue.item.bookId.map { ($0, queue.item.id) } } }
+
+    func keepRunning(_ on: Bool) { background.keep(on) }
 
     func reload(at positionMs: Int64) {
         guard let queue else { return }
@@ -166,6 +169,7 @@ final class PlaybackModel: StoryPlayer {
         isPlaying = true
         buffering = true
         failed = false
+        voice?.playbackStarted()
         willPlay()
         audio.activate(spoken: isBook)
         if isPlaying { engine.play(at: rate) }

@@ -40,6 +40,7 @@ internal fun NowPlayingBar(
     player: PlaybackEngine,
     connection: DeviceConnection,
     timer: SleepControl,
+    cleanup: VoiceCleanup?,
     open: (String, String) -> Unit,
 ) {
     val progress by player.progress.collectAsState()
@@ -65,7 +66,6 @@ internal fun NowPlayingBar(
             progress.timeline.playbackCues(progress.isBook, progress.shuffle)
         }
     val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
-    val cleanup = rememberVoiceCleanup(player, connection, preferences, progress.item?.bookId)
     MiniPlayer(player, progress, cues.getOrNull(activeCue + 1), cleanup?.preparing != null) { expanded = true }
 
     if (expanded) {

@@ -10,11 +10,13 @@ final class VoiceCleanupTests: XCTestCase {
 
     private func cleanup() -> VoiceCleanup {
         let server = server
-        return VoiceCleanup(
+        let cleanup = VoiceCleanup(
             player: player, voices: voices,
             server: VoiceServer(cleansVoices: { true }, prepare: { try await server.prepare($0, $1) }),
             retryDelay: .milliseconds(1)
         )
+        player.cleanup = cleanup
+        return cleanup
     }
 
     func testAPlayingStoryPausesAndGoesOnCleanedAFewSecondsEarlier() async {
@@ -22,6 +24,7 @@ final class VoiceCleanupTests: XCTestCase {
         cleanup.turnOn()
         XCTAssertFalse(player.isPlaying)
         XCTAssertEqual(cleanup.preparing, "book")
+        XCTAssertTrue(player.running)
         await server.answer(.success(false))
         XCTAssertFalse(cleanup.isOn("book"))
         await server.answer(.success(true))
@@ -29,7 +32,46 @@ final class VoiceCleanupTests: XCTestCase {
         XCTAssertEqual(server.positions, [57000, 57000])
         XCTAssertEqual(player.reloads, [57000])
         XCTAssertTrue(player.isPlaying)
+        XCTAssertFalse(player.running)
         XCTAssertTrue(cleanup.isOn("book"))
+    }
+
+    func testPausingAgainAfterKeepListeningIsUpToTheListener() async {
+        let cleanup = cleanup()
+        cleanup.turnOn()
+        await until { self.server.waiting }
+        cleanup.keepListening()
+        player.positionMs = 60500
+        player.togglePlay()
+        await server.answer(.success(true))
+        await until { cleanup.preparing == nil }
+        XCTAssertEqual(player.reloads, [60500])
+        XCTAssertFalse(player.isPlaying)
+    }
+
+    func testTurningOffAppliesToTheStoryBeingPlayed() async {
+        voices.set("other", clean: true)
+        let cleanup = cleanup()
+        cleanup.turnOn()
+        await until { self.server.waiting }
+        player.story = ("other", "part")
+        cleanup.turnOff()
+        XCTAssertFalse(cleanup.isOn("other"))
+        XCTAssertEqual(player.reloads, [60000])
+        XCTAssertFalse(player.isPlaying)
+        await server.answer(.success(true))
+        await until { cleanup.preparing == nil }
+        XCTAssertFalse(cleanup.isOn("book"))
+    }
+
+    func testARefusalEndsTheWaitAtOnce() async {
+        let cleanup = cleanup()
+        cleanup.turnOn()
+        await server.answer(.success(false))
+        await server.answer(.failure(VoiceRefused()))
+        await until { cleanup.preparing == nil }
+        XCTAssertEqual(cleanup.failed, "book")
+        XCTAssertTrue(player.isPlaying)
     }
 
     func testKeepListeningSwitchesWhereTheListenerIs() async {
@@ -135,7 +177,13 @@ private final class FakeStoryPlayer: StoryPlayer {
     private(set) var reloads: [Int64] = []
 
     nonisolated init() {}
-    func togglePlay() { isPlaying.toggle() }
+    weak var cleanup: VoiceCleanup?
+    private(set) var running = false
+    func togglePlay() {
+        isPlaying.toggle()
+        if isPlaying { cleanup?.playbackStarted() }
+    }
+    func keepRunning(_ on: Bool) { running = on }
     func reload(at positionMs: Int64) {
         reloads.append(positionMs)
         self.positionMs = positionMs

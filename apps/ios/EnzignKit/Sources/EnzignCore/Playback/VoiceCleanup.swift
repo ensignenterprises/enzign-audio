@@ -9,14 +9,21 @@ public protocol StoryPlayer: AnyObject {
     var positionMs: Int64 { get }
     var isPlaying: Bool { get }
     func togglePlay()
+    /** Asks the system to keep the app running while a paused story is being cleaned. */
+    func keepRunning(_ on: Bool)
     /** Opens the current file again at a position, after its story changed in [CleanVoices]. */
     func reload(at positionMs: Int64)
+}
+
+/** The server answered that it can't clean this recording. */
+public struct VoiceRefused: Error {
+    public init() {}
 }
 
 /** The server calls that cleaning needs. */
 public struct VoiceServer: Sendable {
     let cleansVoices: @Sendable () async throws -> Bool
-    /** Whether cleaned audio is ready at a position in a file. */
+    /** Whether cleaned audio is ready at a position in a file. Throws [VoiceRefused] if it never will be. */
     let prepare: @Sendable (_ part: String, _ positionMs: Int64) async throws -> Bool
 
     public init(
@@ -49,6 +56,7 @@ public final class VoiceCleanup {
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private weak var player: StoryPlayer?
     @ObservationIgnored private var task: Task<Void, Never>?
+    /** The story was playing, and only cleaning paused it. */
     @ObservationIgnored private var resume = false
 
     private static let rewindMs: Int64 = 3000
@@ -81,11 +89,15 @@ public final class VoiceCleanup {
         preparing = book
         resume = player.isPlaying
         if resume { player.togglePlay() }
+        player.keepRunning(true)
         task = Task { [weak self] in
             await self?.prepare(book)
-            if !Task.isCancelled { self?.preparing = nil }
+            if !Task.isCancelled { self?.finish() }
         }
     }
+
+    /** Once a listener has pressed play anywhere, pausing again is up to them. */
+    public func playbackStarted() { resume = false }
 
     /** Plays the original until the cleaned recording is ready. */
     public func keepListening() {
@@ -94,12 +106,12 @@ public final class VoiceCleanup {
 
     /** Plays the original again, or stops waiting for the cleaned recording. */
     public func turnOff() {
-        let waiting = preparing != nil
-        cancel()
-        guard let player, let book = player.story?.book else { return }
-        if waiting {
-            if resume, !player.isPlaying { player.togglePlay() }
-        } else if voices.contains(book) {
+        failed = nil
+        let book = player?.story?.book
+        if preparing != nil, book == nil || preparing == book {
+            cancel()
+            if resume, let player, book != nil, !player.isPlaying { player.togglePlay() }
+        } else if let player, let book, voices.contains(book) {
             choose(book, clean: false)
             player.reload(at: player.positionMs)
         }
@@ -107,9 +119,14 @@ public final class VoiceCleanup {
 
     public func cancel() {
         task?.cancel()
+        failed = nil
+        finish()
+    }
+
+    private func finish() {
         task = nil
         preparing = nil
-        failed = nil
+        player?.keepRunning(false)
     }
 
     private func prepare(_ book: String) async {
@@ -120,6 +137,8 @@ public final class VoiceCleanup {
             do {
                 ready = try await server.prepare(story.part, from)
                 misses = 0
+            } catch is VoiceRefused {
+                break
             } catch {
                 misses += 1
                 try? await Task.sleep(for: retryDelay)
@@ -140,14 +159,10 @@ public final class VoiceCleanup {
         if resume, !player.isPlaying { player.togglePlay() }
     }
 
-    /**
-     * After the pause, repeat the last words. A listener who pressed play
-     * doesn't need them, and pausing again is then theirs too.
-     */
+    /** After the pause, repeat the last words. Someone who kept listening doesn't need them. */
     private var startingPoint: Int64? {
         guard let player else { return nil }
-        if player.isPlaying { resume = false }
-        return resume ? max(0, player.positionMs - Self.rewindMs) : player.positionMs
+        return resume && !player.isPlaying ? max(0, player.positionMs - Self.rewindMs) : player.positionMs
     }
 
     private func choose(_ book: String, clean: Bool) {

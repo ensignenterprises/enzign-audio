@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,31 +23,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.library.loadLibrary
+import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.ShelfPreferences
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 
 private const val VOICE_CLEANUP = "voice-cleanup"
 
-/** Null until the paired server says that it can clean voices. */
+/**
+ * Null until the paired server says that it can clean voices. Keep it where it
+ * outlives the player bar, which is not on every page.
+ */
 @Composable
 internal fun rememberVoiceCleanup(
     player: PlaybackEngine,
     connection: DeviceConnection,
-    preferences: ShelfPreferences,
-    book: String?,
 ): VoiceCleanup? {
-    var capable by remember(connection) { mutableStateOf<Boolean?>(null) }
-    // Ask again with the next story if the server could not be reached.
-    LaunchedEffect(connection, book) {
-        if (book != null && capable == null) {
-            capable = loadLibrary { connection.system.getSystemInfo() }?.capabilities?.contains(VOICE_CLEANUP)
-        }
-    }
+    val preferencesFor = LocalPreferences.current
     val scope = rememberCoroutineScope()
     val cleanup =
-        remember(player, connection, preferences) {
+        remember(player, connection) {
+            val preferences = preferencesFor(playbackPreferencesKey(connection.libraryKey))
             VoiceCleanup(player, connection.library, CleanVoices(preferences), scope)
         }
+    var capable by remember(connection) { mutableStateOf<Boolean?>(null) }
+    // Ask again with the next story if the server could not be reached.
+    LaunchedEffect(player, connection) {
+        player.progress.map { it.item?.bookId }.distinctUntilChanged().filterNotNull().collect {
+            if (capable == null) {
+                capable = loadLibrary { connection.system.getSystemInfo() }?.capabilities?.contains(VOICE_CLEANUP)
+            }
+        }
+    }
+    // Android rebuilds the screen when it turns. Don't leave the story paused.
+    DisposableEffect(cleanup) { onDispose(cleanup::stopWaiting) }
     return cleanup.takeIf { capable == true }
 }
 

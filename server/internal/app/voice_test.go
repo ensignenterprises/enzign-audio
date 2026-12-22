@@ -220,6 +220,29 @@ func TestCleanVoiceIsKeptAcrossRestarts(t *testing.T) {
 	}
 }
 
+func TestReadyIncludesTheStartOfTheFile(t *testing.T) {
+	test := newVoiceTest(t, ".wav", nil, "exec cat")
+	test.prepare(t, `{"positionMs":38000}`, http.StatusOK)
+	// Players read the start before they seek, and the position runs into the next section.
+	for _, section := range []string{"0", "3", "4"} {
+		if stored, _ := filepath.Glob(filepath.Join(test.config.DataDir, "voice", "*", section+".pcm")); len(stored) != 1 {
+			t.Errorf("section %s is not ready", section)
+		}
+	}
+}
+
+func TestCleanVoicePlaysFromAFullDisk(t *testing.T) {
+	test := newVoiceTest(t, ".wav", nil, "exec cat")
+	folder := filepath.Join(test.config.DataDir, "voice")
+	if err := os.Remove(folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(folder, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checkVoiceWAV(t, mediaRequest(t, test, http.MethodGet, test.url+"?voice=clean", nil, http.StatusOK))
+}
+
 func TestCleanVoiceProblems(t *testing.T) {
 	test := newVoiceTest(t, ".wav", nil, "cat >/dev/null; exit 1")
 	assertMediaProblem(t, test.prepare(t, `{"positionMs":0}`, http.StatusServiceUnavailable), http.StatusServiceUnavailable)

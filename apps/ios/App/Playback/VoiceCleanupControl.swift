@@ -7,9 +7,11 @@ extension VoiceServer {
         self.init(
             cleansVoices: { try await client.getSystemInfo().ok.body.json.capabilities.contains("voice-cleanup") },
             prepare: { part, position in
-                try await client.prepareCleanVoice(
+                let answer = try await client.prepareCleanVoice(
                     path: .init(trackId: part), body: .json(.init(positionMs: position))
-                ).ok.body.json.ready
+                )
+                guard case let .ok(clean) = answer else { throw VoiceRefused() }
+                return try clean.body.json.ready
             }
         )
     }

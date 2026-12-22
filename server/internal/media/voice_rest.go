@@ -31,7 +31,7 @@ const voiceTurn = 30 * time.Second
 func (v *voiceService) cleanRest(recording *voiceRecording, from int, chosen bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.ctx.Err() != nil {
+	if v.ctx.Err() != nil || !v.store.writable() {
 		return
 	}
 	if rest := v.rest; rest != nil && rest.recording.key == recording.key {
@@ -70,11 +70,11 @@ func (v *voiceService) work(ctx context.Context, rest *voiceRest) {
 		if !ok {
 			return
 		}
-		err := v.clean(ctx, rest.recording, section, false)
+		_, err := v.clean(ctx, rest.recording, section, false)
 		v.mu.Lock()
 		delete(rest.claimed, section)
 		v.mu.Unlock()
-		if err != nil {
+		if err != nil || !v.store.writable() {
 			return
 		}
 	}

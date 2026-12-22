@@ -26,6 +26,9 @@ internal class SleepTimer(
     private var job: Job? = null
     private var boundary = false
     private var chapter = false
+
+    /** The file whose chapter or end the timer waits for. */
+    private var file: String? = null
     override var label by mutableStateOf<String?>(null)
         private set
 
@@ -66,6 +69,7 @@ internal class SleepTimer(
         cancel()
         boundary = true
         chapter = book
+        file = player.currentMediaItem?.mediaId
         label = if (book) "Chapter end" else "Track end"
         player.pauseAtEndOfMediaItems = true
         if (book) watchChapter(player)
@@ -88,7 +92,9 @@ internal class SleepTimer(
         mediaItem: MediaItem?,
         reason: Int,
     ) {
-        if (mediaItem == null || (boundary && reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)) cancel()
+        val reopened = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && mediaItem?.mediaId == file
+        val kept = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK || reopened
+        if (mediaItem == null || (boundary && !kept)) cancel() else file = mediaItem.mediaId
     }
 
     override fun onPositionDiscontinuity(

@@ -15,11 +15,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
 import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlin.coroutines.Continuation
@@ -63,6 +66,63 @@ class VoiceCleanupTest {
         assertEquals(listOf(57_000L, 68_000L), server.positions)
         assertEquals(listOf(68_500L), player.reloads)
         assertFalse(player.now.showPlay)
+    }
+
+    @Test
+    fun pausingAgainAfterKeepListeningIsUpToTheListener() = test { cleanup ->
+        cleanup.turnOn()
+        until { server.waiting }
+        cleanup.keepListening()
+        player.moveTo(60_500)
+        player.togglePlayback()
+        server.answer(ready = true)
+        until { cleanup.preparing == null }
+        assertEquals(listOf(60_500L), player.reloads)
+        assertTrue("The story started by itself", player.now.showPlay)
+    }
+
+    @Test
+    fun playPressedElsewhereCountsAsKeepListening() = test { cleanup ->
+        cleanup.turnOn()
+        until { server.waiting }
+        player.togglePlayback()
+        repeat(5) { yield() }
+        player.togglePlayback()
+        cleanup.turnOff()
+        assertTrue("The story started by itself", player.now.showPlay)
+    }
+
+    @Test
+    fun leavingTheScreenDoesNotLeaveTheStoryPaused() = test { cleanup ->
+        cleanup.turnOn()
+        until { server.waiting }
+        cleanup.stopWaiting()
+        assertFalse(player.now.showPlay)
+        assertNull(cleanup.preparing)
+        cleanup.stopWaiting()
+        assertFalse(player.now.showPlay)
+    }
+
+    @Test
+    fun turningOffAppliesToTheStoryBeingPlayed() = test { cleanup ->
+        voices.set("other", true)
+        cleanup.turnOn()
+        until { server.waiting }
+        player.open("other", 1000)
+        cleanup.turnOff()
+        assertFalse(cleanup.isOn("other"))
+        assertEquals(listOf(1000L), player.reloads)
+        assertFalse(player.now.showPlay)
+    }
+
+    @Test
+    fun aRefusalEndsTheWaitAtOnce() = test { cleanup ->
+        cleanup.turnOn()
+        server.answer(ready = false)
+        server.refuse()
+        until { cleanup.preparing == null }
+        assertEquals("book", cleanup.failed)
+        assertFalse("The story stayed paused", player.now.showPlay)
     }
 
     @Test
@@ -162,6 +222,11 @@ private class CleaningServer {
 
     suspend fun answer(ready: Boolean) {
         next().complete(CleanVoice(ready))
+    }
+
+    suspend fun refuse() {
+        val body = "{}".toResponseBody()
+        next().completeExceptionally(HttpException(Response.error<CleanVoice>(503, body)))
     }
 
     suspend fun fail() {

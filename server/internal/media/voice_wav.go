@@ -89,8 +89,13 @@ func (v *voiceService) read(ctx context.Context, recording *voiceRecording, sect
 			v.cleanRest(recording, section+1, false)
 			return audio, nil
 		}
-		if err := v.clean(ctx, recording, section, true); err != nil {
+		audio, err := v.clean(ctx, recording, section, true)
+		if err != nil {
 			return nil, err
+		}
+		if audio != nil {
+			v.cleanRest(recording, section+1, false)
+			return audio, nil
 		}
 	}
 	return nil, errVoice
