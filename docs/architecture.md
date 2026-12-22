@@ -1337,9 +1337,12 @@ systemd unit `enzign-archive-start.service`, or a root `@reboot` crontab
 line without systemd. That job runs beside the rest of the boot and waits up
 to 15 minutes for Docker, the data folder, each library root's folder (a
 share's mount point can exist before its volume mounts) and the LAN address,
-then runs `docker compose up -d`. The script
+then runs `docker compose up -d`. On Docker 29.6, a start that failed because
+the LAN address was missing leaves the container without its network, and later
+starts succeed without one: the server reports healthy but no device can reach
+it. The job and the updater check for this and recreate the container. The script
 ends with a status report: recent boots, the container's state, restart
-policy and last start error, Docker's start messages, the port's users,
+policy, last start error and network, Docker's start messages, the port's users,
 paired devices, remote access and scan lines from the log, and other Compose
 projects, which it never changes. `sudo bash nas-update.sh --status` prints
 only the report. Its Uploads section checks the mount and tests write access

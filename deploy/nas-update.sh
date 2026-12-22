@@ -116,6 +116,22 @@ report_uploads() {
   done < <(printf '%b\n' "$(setting LIBRARY_ROOTS)" | grep -E '^(music|spoken)=/library(/|$)' || true)
 }
 
+# Starts the server from the install folder; arguments go to `up`. When Docker
+# 29.6 cannot publish the port, as at boot before the LAN address is up, it
+# takes the container off its network. Later starts then succeed without one:
+# the server runs and reports healthy, but nothing can reach it. A restart
+# keeps it that way; a new container gets the network back.
+# The boot job gets a copy of this function, so it must not call other ones.
+start_server() {
+  local id networks
+  docker compose up -d "$@" || return
+  id=$(docker compose ps -q server) && [ -n "$id" ] || return
+  networks=$(docker inspect -f '{{len .NetworkSettings.Networks}}' "$id") || return
+  [ "$networks" = 0 ] || return 0
+  echo "the server started without a network; recreating its container"
+  docker compose up -d --force-recreate "$@"
+}
+
 has_systemd() { [ -d /run/systemd/system ] && command -v systemctl >/dev/null; }
 has_journal() { has_systemd && command -v journalctl >/dev/null; }
 
@@ -129,6 +145,7 @@ report_container() {
   docker inspect -f '    state: {{.State.Status}}, health: {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}, restart policy: {{.HostConfig.RestartPolicy.Name}}
     started: {{.State.StartedAt}}, stopped: {{.State.FinishedAt}}, exit code: {{.State.ExitCode}}, restarts: {{.RestartCount}}
     last start error: {{if .State.Error}}{{.State.Error}}{{else}}none{{end}}
+    network: {{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{else}}none, so no device can reach it{{end}}
     image: {{.Config.Image}} {{.Image}}' "$id"
 }
 
@@ -170,7 +187,8 @@ if ! $status_only; then
   say "Starting after reboots"
   # Docker starts containers once, when it starts. If the data folder, the
   # library or the LAN address isn't there yet, that start fails and Docker
-  # never tries again. This job waits for them, then starts the server.
+  # never tries again. This job waits for them, then starts the server, with a
+  # new container if the failed start left the old one without a network.
   install -d -m 0755 "$boot_dir"
   tmp=$(mktemp)
   {
@@ -182,6 +200,7 @@ if ! $status_only; then
     printf 'roots=('
     for root in "${roots[@]}"; do printf ' %q' "$root"; done
     echo ' )'
+    declare -f start_server
     cat <<'EOF'
 missing=
 for _ in $(seq 180); do
@@ -196,7 +215,7 @@ for _ in $(seq 180); do
   sleep 5
 done
 [ -z "$missing" ] || echo "still missing:$missing; starting anyway"
-cd "$dir" && docker compose up -d
+cd "$dir" && start_server
 EOF
   } >"$tmp"
   install -m 0755 "$tmp" "$boot_script"
@@ -237,7 +256,7 @@ EOF
   fi
 
   say "Restarting the server with the new settings (up to 3 minutes)"
-  if ! docker compose up -d --wait --wait-timeout 180; then
+  if ! start_server --wait --wait-timeout 180; then
     docker compose logs --no-color --tail 40 server
     die "the server did not become healthy. Send the output above."
   fi
