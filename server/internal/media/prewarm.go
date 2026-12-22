@@ -58,10 +58,9 @@ func (s *Service) prewarm(id string) {
 		var length transcodeLength
 		cmd.Stderr = &length
 		err = s.runPreparation(cmd, out)
-		whole := err == nil && length.whole(run, source)
 		stop(nil)
 		<-done
-		out.finish(whole && ctx.Err() == nil && source.File.Unchanged())
+		out.finish(err == nil && ctx.Err() == nil && source.File.Unchanged() && length.full(source.Duration))
 	}()
 }
 

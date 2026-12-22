@@ -4,6 +4,7 @@ package media
 
 import (
 	"bytes"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,36 @@ import (
 type unreadableFile struct{ verifiedTestFile }
 
 func (unreadableFile) Read([]byte) (int, error) { return 0, syscall.EIO }
+
+// slowFile takes longer to read back than the service's write timeout.
+type slowFile struct {
+	verifiedTestFile
+	reads *int
+}
+
+func (f slowFile) Read(p []byte) (int, error) {
+	if *f.reads++; *f.reads > 8 {
+		return 0, io.EOF
+	}
+	time.Sleep(400 * time.Millisecond)
+	return len(p), nil
+}
+
+func TestTranscodeLength(t *testing.T) {
+	var l transcodeLength
+	for _, part := range []string{"out_time_us=N/A\nout_ti", "me_us=9500000\n" + strings.Repeat("x", 200) + "\nprogress=e"} {
+		if n, err := l.Write([]byte(part)); n != len(part) || err != nil || l.ended {
+			t.Fatalf("wrote %d of %d bytes (%v), ended %t", n, len(part), err, l.ended)
+		}
+	}
+	_, _ = l.Write([]byte("nd\n"))
+	if !l.ended || l.written != 9500*time.Millisecond {
+		t.Fatalf("ended %t after %v", l.ended, l.written)
+	}
+	if !l.full(10*time.Second) || l.full(20*time.Second) || l.full(0) {
+		t.Fatal("only a transcode as long as its cataloged track may be cached")
+	}
+}
 
 // A few bad packets must not end a song early. A ruined file, or one the disk
 // can't read to its end, must not pass for a complete track.
@@ -65,16 +96,18 @@ func TestDamagedSourceTranscodes(t *testing.T) {
 		data       []byte
 		cataloged  time.Duration
 		unreadable bool
+		slow       bool
 		complete   bool
 		seconds    float64
 	}{
-		{"clean", clean, 20 * time.Second, false, true, 19},
-		{"glitches", damage((len(clean) - audio) / 40), 20 * time.Second, false, true, 19},
-		{"ruined", damage(16), 20 * time.Second, false, false, 0},
-		{"cataloged too long", clean, time.Hour, false, true, 19},
-		{"length unknown", clean, 0, false, true, 19},
-		{"cut short", half, 20 * time.Second, false, true, 9},
-		{"read error", half, 20 * time.Second, true, false, 0},
+		{"clean", clean, 20 * time.Second, false, false, true, 19},
+		{"glitches", damage((len(clean) - audio) / 40), 20 * time.Second, false, false, true, 19},
+		{"ruined", damage(16), 20 * time.Second, false, false, false, 0},
+		{"cataloged too long", clean, time.Hour, false, false, true, 19},
+		{"length unknown", clean, 0, false, false, true, 19},
+		{"cut short", half, 20 * time.Second, false, false, true, 9},
+		{"read error", half, 20 * time.Second, true, false, false, 0},
+		{"slow to read back", half, 20 * time.Second, false, true, true, 9},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if err := os.WriteFile(filename, test.data, 0o600); err != nil {
@@ -92,9 +125,13 @@ func TestDamagedSourceTranscodes(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			service := New(nil, ffmpeg)
+			if test.slow {
+				source.File, service.writeTimeout = slowFile{file, new(int)}, 2*time.Second
+			}
 			complete := func() (ok bool) {
 				defer func() { _ = recover() }() // A broken stream panics with http.ErrAbortHandler.
-				return New(nil, ffmpeg).transcode(w, r, source, cacheKey{}) == nil
+				return service.transcode(w, r, source, cacheKey{}) == nil
 			}()
 			if complete != test.complete {
 				t.Fatalf("transcode complete = %t, want %t", complete, test.complete)

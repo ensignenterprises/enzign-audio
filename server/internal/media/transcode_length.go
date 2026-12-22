@@ -40,23 +40,29 @@ func (l *transcodeLength) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// full reports whether a finished transcode is as long as the catalog says.
+// Only such a transcode is worth keeping for later requests.
+func (l *transcodeLength) full(track time.Duration) bool {
+	return !l.ended || (track > 0 && l.written >= track-time.Second)
+}
+
 // whole reports whether a finished transcode holds all the audio in its file.
 // The cataloged length can be a poor estimate and a file can be cut short, so
 // a shorter transcode counts when the file can be read to its end, unless it
-// is only a moment long.
-func (l *transcodeLength) whole(ctx context.Context, source Source) bool {
-	if !l.ended || (source.Duration > 0 && l.written >= source.Duration-time.Second) {
+// is only a moment long. Reading can take a while, so it calls progress.
+func (l *transcodeLength) whole(ctx context.Context, source Source, progress func()) bool {
+	if l.full(source.Duration) {
 		return true
 	}
 	if l.written < 2*time.Second && l.written < source.Duration/10 {
 		return false
 	}
-	return readable(ctx, source.File)
+	return readable(ctx, source.File, progress)
 }
 
 // readable reads a file to its end, because FFmpeg treats a read error as the
 // end of its input.
-func readable(ctx context.Context, file io.ReadSeeker) bool {
+func readable(ctx context.Context, file io.ReadSeeker, progress func()) bool {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return false
 	}
@@ -65,6 +71,7 @@ func readable(ctx context.Context, file io.ReadSeeker) bool {
 		if _, err := file.Read(buf); err != nil {
 			return errors.Is(err, io.EOF)
 		}
+		progress()
 	}
 	return false
 }

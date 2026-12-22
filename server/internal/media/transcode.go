@@ -53,7 +53,7 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 	copyOut := s.cache.capture(key)
 	defer copyOut.finish(false)
 	output := &transcodeOutput{copyOut: copyOut, stream: httpx.NewStreamWriter(w, s.writeTimeout), source: source.File, ctx: ctx, cancel: cancel}
-	output.progress.Store(time.Now().UnixNano())
+	output.touch()
 	// Cancel FFmpeg if it stops producing output or the client stalls.
 	go watchTranscodeProgress(ctx, output, s.writeTimeout, cancel)
 	cmd := transcodeCommand(ctx, binary, input, source.AudioStream, descriptor)
@@ -64,7 +64,7 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 	if err == nil {
 		err = ctx.Err()
 	}
-	if err == nil && !length.whole(ctx, source) {
+	if err == nil && !length.whole(ctx, source, output.touch) {
 		err = errTranscode
 	}
 	cancel(nil)
@@ -81,7 +81,7 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 		}
 		return errTranscode
 	}
-	copyOut.finish(true)
+	copyOut.finish(length.full(source.Duration))
 	return nil
 }
 
@@ -132,7 +132,7 @@ type transcodeOutput struct {
 	ctx      context.Context
 	cancel   context.CancelCauseFunc
 	started  bool
-	progress atomic.Int64 // UnixNano of the last write that completed
+	progress atomic.Int64 // UnixNano of the last write, or later read, that completed
 }
 
 const errStalled Error = "transcode output stalled"
@@ -153,6 +153,9 @@ func watchTranscodeProgress(ctx context.Context, o *transcodeOutput, timeout tim
 	}
 }
 
+// touch records progress, so watchTranscodeProgress does not cancel.
+func (o *transcodeOutput) touch() { o.progress.Store(time.Now().UnixNano()) }
+
 func (o *transcodeOutput) Write(p []byte) (int, error) {
 	if err := o.ctx.Err(); err != nil {
 		return 0, err
@@ -169,7 +172,7 @@ func (o *transcodeOutput) Write(p []byte) (int, error) {
 	n, err := o.stream.WriteContext(o.ctx, p, true)
 	if err == nil {
 		o.copyOut.offer(p[:n])
-		o.progress.Store(time.Now().UnixNano())
+		o.touch()
 	}
 	if err != nil {
 		o.cancel(err)

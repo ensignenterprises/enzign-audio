@@ -356,7 +356,6 @@ final class PlaybackEngine {
     }
 
     private func fail() {
-        if let source { converted.remove(source.mediaPath) }
         pause()
         discardItems()
         pendingSeek = positionMs > 0 ? positionMs : nil
