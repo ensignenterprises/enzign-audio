@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts deploy/compose.yaml with the built image, synthetic audio and a
 # temporary data folder, then checks health, the published HTTPS port, a
-# home-only pairing through `docker compose exec`, a library scan and an
-# upload into the library folder.
+# home-only pairing through `docker compose exec`, a library scan, an upload
+# into the library folder and recovery from a start without a network.
 # Needs Docker with Compose, curl, jq, openssl and out/fixtures
 # (`mise run fixtures`). Runs as its own Compose project on loopback.
 set -euo pipefail
@@ -123,3 +123,31 @@ while IFS=$'\t' read -r codec url; do
 done < <(admin "http://admin/api/v1/library/albums/$album" | jq -r '.tracks[] | [.codec, .mediaUrl] | @tsv')
 [ "$transcoded" -gt 0 ] || { echo "no track needed transcoding" >&2; exit 1; }
 echo "ok: FFmpeg transcoded $transcoded track(s) to AAC"
+
+# Docker 29.6 takes the container off its network when it cannot publish the
+# port, as at boot before a NAS has its LAN address, and a plain `up` then
+# starts the server without one. Other versions don't, so take it off by hand
+# after the plain `up`. nas-update.sh's own start function, which its boot job
+# also runs, must notice and make the server reachable again, and must leave a
+# server that has its network alone.
+(
+  eval "$(sed -n '/^start_server() {$/,/^}$/p' deploy/nas-update.sh)"
+  detach=false
+  # shellcheck disable=SC2329 # start_server calls it
+  docker() {
+    [ "$1" = compose ] || { command docker "$@"; return; }
+    compose "${@:2}" || return
+    case "$detach $* " in
+      false* | *" --force-recreate "*) ;;
+      *" up "*) command docker network disconnect enzign-archive-smoke_default "$(compose ps -q server)" ;;
+    esac
+  }
+  before=$(compose ps -q server)
+  start_server --wait --wait-timeout 120
+  [ "$(compose ps -q server)" = "$before" ] || { echo "a healthy server was recreated" >&2; exit 1; }
+  detach=true
+  start_server --wait --wait-timeout 120
+)
+code=$(curl -sk -o /dev/null -w '%{http_code}' "https://$ip:$port/api/v1/system/health" || true)
+[ "$code" = 401 ] || { echo "after losing its network the published port answered $code, want 401" >&2; exit 1; }
+echo "ok: a server that started without its network is recreated and reachable"
