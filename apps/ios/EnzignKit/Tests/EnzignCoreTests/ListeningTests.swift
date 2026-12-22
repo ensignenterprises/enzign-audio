@@ -45,6 +45,8 @@ final class ListeningTests: XCTestCase {
         let path = MediaFormats.path("/api/v1/media/tracks/t1")
         XCTAssertTrue(path.hasPrefix("/api/v1/media/tracks/t1?formats=mp3:mp3,mp4:aac"))
         XCTAssertNoThrow(try PairedOrigin.mediaURL(path))
+        XCTAssertFalse(path.contains("mp4:mp3"))
+        XCTAssertEqual(MediaFormats.path("/api/v1/media/tracks/t1", converted: true), "/api/v1/media/tracks/t1?formats=mp4:aac")
     }
 
     func testNewerPositionWins() {

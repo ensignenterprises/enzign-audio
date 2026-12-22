@@ -21,6 +21,7 @@ const (
 type playbackTrack struct {
 	root, path, codec, container, brand, identity string
 	audioStream                                   int
+	durationMs                                    int64
 	fileStamp
 }
 
@@ -30,6 +31,7 @@ type PlaybackFile struct {
 	Container, Codec string
 	Brand            string
 	AudioStream      int
+	Duration         time.Duration
 	Size             int64
 	Stamp            string
 	Modified         time.Time
@@ -70,7 +72,7 @@ func (s *Service) OpenTrack(ctx context.Context, id string) (PlaybackFile, error
 	}
 	return PlaybackFile{
 		File: reader, Container: track.container, Codec: track.codec, Brand: track.brand,
-		AudioStream: track.audioStream, Size: track.size,
+		AudioStream: track.audioStream, Duration: time.Duration(track.durationMs) * time.Millisecond, Size: track.size,
 		Stamp:    fmt.Sprintf("%d:%d:%d:%s", track.size, track.mtime, track.ctime, track.identity),
 		Modified: time.Unix(0, track.mtime),
 	}, nil
