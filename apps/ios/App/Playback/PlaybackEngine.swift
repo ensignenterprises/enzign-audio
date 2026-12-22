@@ -26,6 +26,10 @@ final class PlaybackEngine {
     private var prepared: (source: QueueItem, item: AVPlayerItem)?
     private var desiredRate: Float?
     private var positionMs: Int64 = 0
+    /** Where playback was last asked to start. A track that ends at once reports position 0 instead. */
+    private var startMs: Int64 = 0
+    /** Tracks AVPlayer can't play as they are, which the server converts instead. */
+    private var converted: Set<String> = []
     private var pendingSeek: Int64?
     private var seeking = false
     private var seekRevision = 0
@@ -73,6 +77,7 @@ final class PlaybackEngine {
         itemObserver = nil
         seekRevision &+= 1
         self.positionMs = positionMs
+        startMs = positionMs
         pendingSeek = positionMs > 0 ? positionMs : nil
         seeking = false
         source = newSource
@@ -124,6 +129,7 @@ final class PlaybackEngine {
 
     func seek(to positionMs: Int64) {
         self.positionMs = positionMs
+        startMs = positionMs
         pendingSeek = positionMs
         seekRevision &+= 1
         seeking = false
@@ -142,8 +148,12 @@ final class PlaybackEngine {
         })
     }
 
+    private func path(_ source: QueueItem) -> String {
+        MediaFormats.path(source.mediaPath, converted: converted.contains(source.mediaPath))
+    }
+
     private func makeItem(_ source: QueueItem) -> AVPlayerItem? {
-        guard let loader, let url = MediaLoader.url(for: MediaFormats.path(source.mediaPath)) else { return nil }
+        guard let loader, let url = MediaLoader.url(for: path(source)) else { return nil }
         let asset = AVURLAsset(url: url)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         let item = AVPlayerItem(asset: asset)
@@ -250,7 +260,7 @@ final class PlaybackEngine {
     }
 
     private func downloadAhead(_ next: QueueItem?) {
-        loader?.prefetch(next.map { MediaFormats.path($0.mediaPath) }, playing: source.map { MediaFormats.path($0.mediaPath) })
+        loader?.prefetch(next.map { path($0) }, playing: source.map { path($0) })
     }
 
     /** On a slow connection the current track gets the bandwidth until it is well ahead. */
@@ -276,7 +286,7 @@ final class PlaybackEngine {
                 guard lastProgress.duration(to: self.clock.now) >= .seconds(30) else { continue }
                 // A long transcode can still be making byte progress before AVFoundation can seek or play it.
                 if let source = self.source, started.duration(to: self.clock.now) < .seconds(600),
-                   self.loader?.isReceivingTranscode(MediaFormats.path(source.mediaPath)) == true { continue }
+                   self.loader?.isReceivingTranscode(self.path(source)) == true { continue }
                 self.recoverIfPlaying()
                 return
             }
@@ -288,16 +298,34 @@ final class PlaybackEngine {
         tick()
         guard desiredRate != nil else { return }
         // AVPlayer also reports an end where an interrupted download stopped. Reconnect there instead of skipping.
-        if let asset = player.currentItem?.asset as? AVURLAsset, let error = loader?.failures.error(for: asset.resourceLoader) {
+        if let error = loadFailure {
             recoverIfPlaying(error: error)
             return
         }
+        // It also ends some files at once, such as 32-bit FLAC or an MP3 with other data in front.
+        if let source, positionMs < source.durationMs / 10, playConverted(from: startMs) { return }
         pause()
         onEvent(.ended)
     }
 
+    private var loadFailure: Error? {
+        (player.currentItem?.asset as? AVURLAsset).flatMap { loader?.failures.error(for: $0.resourceLoader) }
+    }
+
+    /** Reopens the current track as the server's conversion, once per track. */
+    private func playConverted(from position: Int64) -> Bool {
+        guard let source, converted.insert(source.mediaPath).inserted else { return false }
+        positionMs = position
+        pendingSeek = position > 0 ? position : nil
+        startWatchdog()
+        openItem()
+        reportBuffering()
+        return true
+    }
+
     private func recoverIfPlaying(error: Error? = nil) {
         guard desiredRate != nil, retryTask == nil else { return }
+        if let error, loadFailure == nil, Self.isUndecodable(error), playConverted(from: max(positionMs, startMs)) { return }
         watchdog?.cancel()
         watchdog = nil
         guard Self.isRetryable(error), let delay = recovery.nextDelay() else {
@@ -323,6 +351,15 @@ final class PlaybackEngine {
         discardItems()
         pendingSeek = positionMs > 0 ? positionMs : nil
         onEvent(.failed)
+    }
+
+    /** AVFoundation rejected the audio itself, rather than losing the connection or its media service. */
+    private static func isUndecodable(_ error: Error) -> Bool {
+        let error = error as NSError
+        let interrupted = [AVError.Code.mediaServicesWereReset, .operationInterrupted].map(\.rawValue)
+        guard error.domain == AVFoundationErrorDomain, !interrupted.contains(error.code) else { return false }
+        guard let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError else { return true }
+        return ![NSURLErrorDomain, MediaHTTPError.errorDomain].contains(underlying.domain)
     }
 
     private static func isRetryable(_ error: Error?, depth: Int = 0) -> Bool {

@@ -13,14 +13,19 @@ final class FlakyMediaServer: Tunnels, @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "flaky-media-server")
     private let body: Data
+    private let converted: Data?
     private let cutAt: Int?
     private var refusals: Int
     private var cut = false
     private var seen: [Request] = []
 
-    /** Sends [cutAt] bytes of the first full response, then answers [refusals] requests with 502. */
-    init(body: Data, cutAt: Int? = nil, refusals: Int = 0) throws {
+    /**
+     * Sends [cutAt] bytes of the first full response, then answers [refusals] requests with 502.
+     * A request for only the server's conversion gets [converted], when there is one.
+     */
+    init(body: Data, converted: Data? = nil, cutAt: Int? = nil, refusals: Int = 0) throws {
         self.body = body
+        self.converted = converted
         self.cutAt = cutAt
         self.refusals = refusals
         let parameters = NWParameters.tcp
@@ -71,7 +76,9 @@ final class FlakyMediaServer: Tunnels, @unchecked Sendable {
     private func respond(_ connection: NWConnection, _ head: String) {
         let lines = head.components(separatedBy: "\r\n")
         let range = lines.first { $0.lowercased().hasPrefix("range:") }?.components(separatedBy: "bytes=").last
-        seen.append(Request(path: lines[0].components(separatedBy: " ")[1], range: range))
+        let path = lines[0].components(separatedBy: " ")[1]
+        seen.append(Request(path: path, range: range))
+        let body = path.hasSuffix("formats=mp4:aac") ? converted ?? body : body
         if cut, refusals > 0 {
             refusals -= 1
             return send(connection, Data("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8))

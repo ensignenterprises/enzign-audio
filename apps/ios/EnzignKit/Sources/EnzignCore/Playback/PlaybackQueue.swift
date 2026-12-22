@@ -205,21 +205,22 @@ struct SplitMix64: RandomNumberGenerator {
 /**
  * The container:codec pairs AVFoundation plays, for the media API's
  * formats parameter. The server sends the original when it matches one and
- * otherwise transcodes to fragmented MP4 with AAC (mp4:aac).
+ * otherwise transcodes to fragmented MP4 with AAC (mp4:aac). MP3 in MP4 is
+ * left out: AVPlayer reports it as finished at once.
  */
 public enum MediaFormats {
     public static let playable = [
-        "mp3:mp3", "mp4:aac", "mp4:alac", "mp4:mp3", "mov:aac", "mov:alac", "aac:aac", "flac:flac",
+        "mp3:mp3", "mp4:aac", "mp4:alac", "mov:aac", "mov:alac", "aac:aac", "flac:flac",
         "wav:pcm_s16le", "wav:pcm_s24le", "wav:pcm_f32le", "aiff:pcm_s16be", "aiff:pcm_s24be",
         "caf:aac", "caf:alac", "caf:pcm_s16le", "caf:opus",
     ].joined(separator: ",")
 
-    /** [mediaPath] with the formats this device plays. */
-    public static func path(_ mediaPath: String) -> String {
+    /** [mediaPath] with the formats this device plays, or only the server's conversion. */
+    public static func path(_ mediaPath: String, converted: Bool = false) -> String {
         guard var parts = URLComponents(string: mediaPath) else { return mediaPath }
         var query = parts.queryItems ?? []
         query.removeAll { $0.name == "formats" }
-        query.append(URLQueryItem(name: "formats", value: playable))
+        query.append(URLQueryItem(name: "formats", value: converted ? "mp4:aac" : playable))
         parts.queryItems = query
         // Commas and colons are safe in a query; keep the path readable in logs.
         return parts.string ?? mediaPath

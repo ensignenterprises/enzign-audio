@@ -101,7 +101,7 @@ final class InterruptedPlaybackTests: XCTestCase {
     }
 
     /** Synthetic noise, so the encoded size follows time. */
-    private static func flac() throws -> Data {
+    static func flac(seconds: Int = 16) throws -> Data {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".flac")
         defer { try? FileManager.default.removeItem(at: url) }
         let rate = 44100.0

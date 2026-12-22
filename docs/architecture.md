@@ -720,6 +720,13 @@ and reconnects at that position. Once the current track is 30 seconds ahead
 or fully loaded, iOS downloads the next one to a temporary file, unless it is
 over an hour long or known to be over 100 MiB. It keeps the last four completed downloads.
 
+AVPlayer also reports some intact files as finished at once, such as 32-bit
+FLAC or an MP3 with other data in front, and rejects others. When a track ends
+within the first tenth of its cataloged length, or AVFoundation can't decode
+it, iOS reopens it once with `formats=mp4:aac` and keeps doing so for that
+track until the app restarts. AAC already in MP4 matches that request, so it
+comes back unconverted and an unplayable one is still skipped.
+
 In Stories each iOS destination occupies its own list row. **Play series**
 loads the complete series in volume order, even during a search. It starts
 with the most recently played unfinished volume or the first unplayed one,
