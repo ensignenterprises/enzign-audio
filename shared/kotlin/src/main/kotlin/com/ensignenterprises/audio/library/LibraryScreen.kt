@@ -34,6 +34,7 @@ import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import com.ensignenterprises.audio.playback.PlaybackSession
 import com.ensignenterprises.audio.playback.SleepControl
+import com.ensignenterprises.audio.playback.rememberVoiceCleanup
 import com.ensignenterprises.audio.playlists.PlaylistsScreen
 import com.ensignenterprises.audio.profile.ProfileMenu
 import com.ensignenterprises.audio.reader.LocalReader
@@ -59,6 +60,7 @@ internal fun LibraryScreen(
 ) {
     val listening = rememberListening(connection)
     val player = playback.engine
+    val cleanup = player?.let { rememberVoiceCleanup(it, connection) }
     val nav = rememberNavigation()
     val holder = rememberSaveableStateHolder()
     val narration = LocalReader.current.narration
@@ -109,7 +111,7 @@ internal fun LibraryScreen(
                 if (playback.failed) LibraryMessage(LibraryText.PLAYBACK_UNAVAILABLE, retryPlayback)
                 Column {
                     if (narration.document != null) ReadingMiniPlayer(narration)
-                    if (player != null) NowPlayingBar(player, connection, timer, nav::open)
+                    if (player != null) NowPlayingBar(player, connection, timer, cleanup, nav::open)
                 }
             },
         ) {

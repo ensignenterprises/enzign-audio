@@ -98,3 +98,10 @@ Sonderegger, Montreal Forced Aligner. Adapted for Kokoro's phone inventory.
 https://github.com/MontrealCorpusTools/mfa-models/releases/tag/dictionary-english_uk_mfa-v3.1.0
 See kokoro/licenses in the installed app for the full notices, credits and
 license terms, including the third-party notices for ONNX Runtime.
+
+Speech cleanup in the server image
+
+DPDFNet-2 (Apache-2.0), by Ceva, Inc., based on DeepFilterNet2 by Hendrik
+Schröter and contributors. The unmodified model and its license are in
+/usr/local/share/enzign-audio. ONNX Runtime (MIT) comes from Alpine Linux.
+https://github.com/ceva-ip/DPDFNet

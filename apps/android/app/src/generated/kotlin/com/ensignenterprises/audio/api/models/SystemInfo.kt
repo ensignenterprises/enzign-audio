@@ -31,7 +31,7 @@ import com.squareup.moshi.JsonClass
  * @param name Product name.
  * @param version Server build version (SemVer, or \"dev\").
  * @param apiVersions Supported API major versions, such as \"v1\".
- * @param capabilities Optional features this server has enabled. Apps hide features whose capability is missing. Unknown values must be ignored.
+ * @param capabilities Optional features this server has enabled. Apps hide features whose capability is missing. Unknown values must be ignored. voice-cleanup means the server can clean speech recordings.
  */
 
 
@@ -49,7 +49,7 @@ data class SystemInfo (
     @Json(name = "apiVersions")
     val apiVersions: kotlin.collections.List<kotlin.String>,
 
-    /* Optional features this server has enabled. Apps hide features whose capability is missing. Unknown values must be ignored.  */
+    /* Optional features this server has enabled. Apps hide features whose capability is missing. Unknown values must be ignored. voice-cleanup means the server can clean speech recordings.  */
     @Json(name = "capabilities")
     val capabilities: kotlin.collections.List<kotlin.String>
 

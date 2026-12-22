@@ -251,6 +251,18 @@ func (e ListProgressParamsState) Valid() bool {
 	}
 }
 
+// CleanVoice defines model for CleanVoice.
+type CleanVoice struct {
+	// Ready Cleaned audio is available from the requested position.
+	Ready bool `json:"ready"`
+}
+
+// CleanVoiceRequest defines model for CleanVoiceRequest.
+type CleanVoiceRequest struct {
+	// PositionMs Where in the file playback will start.
+	PositionMs int64 `json:"positionMs"`
+}
+
 // Device defines model for Device.
 type Device struct {
 	// Fingerprint Short code derived from the device's tailcat key, shown by the app
@@ -1001,6 +1013,7 @@ type SystemInfo struct {
 
 	// Capabilities Optional features this server has enabled. Apps hide features
 	// whose capability is missing. Unknown values must be ignored.
+	// voice-cleanup means the server can clean speech recordings.
 	Capabilities []string `json:"capabilities"`
 
 	// Name Product name.
@@ -1243,7 +1256,17 @@ type GetTrackMediaParams struct {
 	// If listed, the original takes priority. Otherwise, mp4:aac enables
 	// fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
 	Formats *string `form:"formats,omitempty" json:"formats,omitempty"`
-	Range   *string `json:"Range,omitempty"`
+
+	// Voice Set to clean for a version of a speech recording that is easier to
+	// understand, with less crackle, tape warble and background noise and
+	// an even volume. It has the same timing as the original, which is
+	// never changed. The response is 16 kHz mono WAV with a fixed length,
+	// validators and byte ranges, and formats is ignored. The server
+	// cleans the parts a client reads as it reads them, so bytes can take
+	// several seconds to arrive the first time. Servers without the
+	// voice-cleanup capability ignore this parameter.
+	Voice *string `form:"voice,omitempty" json:"voice,omitempty"`
+	Range *string `json:"Range,omitempty"`
 
 	// IfModifiedSince Revalidate the original with its Last-Modified date.
 	IfModifiedSince *string `json:"If-Modified-Since,omitempty"`
@@ -1260,6 +1283,16 @@ type HeadTrackMediaParams struct {
 	// If listed, the original takes priority. Otherwise, mp4:aac enables
 	// fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
 	Formats *string `form:"formats,omitempty" json:"formats,omitempty"`
+
+	// Voice Set to clean for a version of a speech recording that is easier to
+	// understand, with less crackle, tape warble and background noise and
+	// an even volume. It has the same timing as the original, which is
+	// never changed. The response is 16 kHz mono WAV with a fixed length,
+	// validators and byte ranges, and formats is ignored. The server
+	// cleans the parts a client reads as it reads them, so bytes can take
+	// several seconds to arrive the first time. Servers without the
+	// voice-cleanup capability ignore this parameter.
+	Voice *string `form:"voice,omitempty" json:"voice,omitempty"`
 
 	// IfModifiedSince Revalidate the original with its Last-Modified date.
 	IfModifiedSince *string `json:"If-Modified-Since,omitempty"`
@@ -1308,6 +1341,9 @@ type SavePlaybackQueueJSONRequestBody = QueueSnapshot
 
 // MarkPlayedJSONRequestBody defines body for MarkPlayed for application/json ContentType.
 type MarkPlayedJSONRequestBody = PlayedUpdate
+
+// PrepareCleanVoiceJSONRequestBody defines body for PrepareCleanVoice for application/json ContentType.
+type PrepareCleanVoiceJSONRequestBody = CleanVoiceRequest
 
 // CreateProfileJSONRequestBody defines body for CreateProfile for application/json ContentType.
 type CreateProfileJSONRequestBody = ProfileRequest
@@ -1482,6 +1518,9 @@ type ServerInterface interface {
 	// HeadTrackMedia Inspect the selected audio representation
 	// (HEAD /media/tracks/{trackId})
 	HeadTrackMedia(w http.ResponseWriter, r *http.Request, trackId string, params HeadTrackMediaParams)
+	// PrepareCleanVoice Clean a speech recording around a listening position
+	// (POST /media/tracks/{trackId}/voice)
+	PrepareCleanVoice(w http.ResponseWriter, r *http.Request, trackId string)
 	// ListProfiles List household profiles
 	// (GET /profiles)
 	ListProfiles(w http.ResponseWriter, r *http.Request)
@@ -3184,6 +3223,19 @@ func (siw *ServerInterfaceWrapper) GetTrackMedia(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ------------- Optional query parameter "voice" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "voice", r.URL.Query(), &params.Voice, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "voice"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "voice", Err: err})
+		}
+		return
+	}
+
 	headers := r.Header
 
 	// ------------- Optional header parameter "Range" -------------
@@ -3285,6 +3337,19 @@ func (siw *ServerInterfaceWrapper) HeadTrackMedia(w http.ResponseWriter, r *http
 		return
 	}
 
+	// ------------- Optional query parameter "voice" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "voice", r.URL.Query(), &params.Voice, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "voice"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "voice", Err: err})
+		}
+		return
+	}
+
 	headers := r.Header
 
 	// ------------- Optional header parameter "If-Modified-Since" -------------
@@ -3327,6 +3392,32 @@ func (siw *ServerInterfaceWrapper) HeadTrackMedia(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.HeadTrackMedia(w, r, trackId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PrepareCleanVoice operation middleware
+func (siw *ServerInterfaceWrapper) PrepareCleanVoice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "trackId" -------------
+	var trackId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "trackId", r.PathValue("trackId"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "trackId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PrepareCleanVoice(w, r, trackId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3752,6 +3843,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/prewarm/{trackId}", wrapper.PrewarmTrack)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.GetTrackMedia)
 	m.HandleFunc(http.MethodHead+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.HeadTrackMedia)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/media/tracks/{trackId}/voice", wrapper.PrepareCleanVoice)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices", wrapper.ListDevices)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/devices/{deviceId}", wrapper.RevokeDevice)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/{deviceId}/approval", wrapper.ApproveDevice)
@@ -8718,6 +8810,112 @@ func (response HeadTrackMedia503Response) VisitHeadTrackMediaResponse(w http.Res
 	return nil
 }
 
+type PrepareCleanVoiceRequestObject struct {
+	TrackId string `json:"trackId"`
+	Body    *PrepareCleanVoiceJSONRequestBody
+}
+
+type PrepareCleanVoiceResponseObject interface {
+	VisitPrepareCleanVoiceResponse(w http.ResponseWriter) error
+}
+
+type PrepareCleanVoice200JSONResponse CleanVoice
+
+func (response PrepareCleanVoice200JSONResponse) VisitPrepareCleanVoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrepareCleanVoice400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response PrepareCleanVoice400ApplicationProblemPlusJSONResponse) VisitPrepareCleanVoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrepareCleanVoice401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PrepareCleanVoice401ApplicationProblemPlusJSONResponse) VisitPrepareCleanVoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrepareCleanVoice404ApplicationProblemPlusJSONResponse Problem
+
+func (response PrepareCleanVoice404ApplicationProblemPlusJSONResponse) VisitPrepareCleanVoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrepareCleanVoice409ApplicationProblemPlusJSONResponse Problem
+
+func (response PrepareCleanVoice409ApplicationProblemPlusJSONResponse) VisitPrepareCleanVoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrepareCleanVoice503ApplicationProblemPlusJSONResponse Problem
+
+func (response PrepareCleanVoice503ApplicationProblemPlusJSONResponse) VisitPrepareCleanVoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProfilesRequestObject struct {
 }
 
@@ -9873,6 +10071,9 @@ type StrictServerInterface interface {
 	// HeadTrackMedia Inspect the selected audio representation
 	// (HEAD /media/tracks/{trackId})
 	HeadTrackMedia(ctx context.Context, request HeadTrackMediaRequestObject) (HeadTrackMediaResponseObject, error)
+	// PrepareCleanVoice Clean a speech recording around a listening position
+	// (POST /media/tracks/{trackId}/voice)
+	PrepareCleanVoice(ctx context.Context, request PrepareCleanVoiceRequestObject) (PrepareCleanVoiceResponseObject, error)
 	// ListProfiles List household profiles
 	// (GET /profiles)
 	ListProfiles(ctx context.Context, request ListProfilesRequestObject) (ListProfilesResponseObject, error)
@@ -11432,6 +11633,39 @@ func (sh *strictHandler) HeadTrackMedia(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(HeadTrackMediaResponseObject); ok {
 		if err := validResponse.VisitHeadTrackMediaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PrepareCleanVoice operation middleware
+func (sh *strictHandler) PrepareCleanVoice(w http.ResponseWriter, r *http.Request, trackId string) {
+	var request PrepareCleanVoiceRequestObject
+
+	request.TrackId = trackId
+
+	var body PrepareCleanVoiceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PrepareCleanVoice(ctx, request.(PrepareCleanVoiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareCleanVoice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PrepareCleanVoiceResponseObject); ok {
+		if err := validResponse.VisitPrepareCleanVoiceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

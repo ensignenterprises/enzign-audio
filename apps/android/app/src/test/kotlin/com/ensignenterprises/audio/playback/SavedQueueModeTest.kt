@@ -132,6 +132,8 @@ class SavedQueueModeTest {
                 )
         }
 
+        override fun reload(positionMs: Long) = Unit
+
         override fun togglePlayback() = Unit
 
         override fun seekTo(positionMs: Long) = Unit

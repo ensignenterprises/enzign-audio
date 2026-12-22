@@ -125,6 +125,24 @@ class PlayerOptionsTest {
     }
 
     @Test
+    fun onlyTheCleanedVersionOfAFileKeepsTheSleepTimer() {
+        val file = MediaItem.Builder().setMediaId("First").setUri("asset:///tagged.wav")
+        val cleaned = MediaItem.Builder().setMediaId("First").setUri("asset:///tagged.wav?voice=clean")
+        rule.runOnUiThread {
+            player.setMediaItem(file.build())
+            timer.endOfChapter(book = false)
+            player.setMediaItem(cleaned.build(), 500)
+        }
+        rule.runOnIdle {
+            assertEquals("Track end", timer.label)
+            assertEquals(true, player.pauseAtEndOfMediaItems)
+        }
+        // Another chapter of the same file replaces the queue as well.
+        rule.runOnUiThread { player.setMediaItem(cleaned.build(), 900) }
+        rule.runOnIdle { assertNull(timer.label) }
+    }
+
+    @Test
     fun deadlinePausesPlaybackWithoutAPlayerScreen() {
         var time = 0L
         rule.runOnUiThread {

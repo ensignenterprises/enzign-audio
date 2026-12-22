@@ -7,6 +7,8 @@ import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import com.squareup.moshi.Json
 
+import com.ensignenterprises.audio.api.models.CleanVoice
+import com.ensignenterprises.audio.api.models.CleanVoiceRequest
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryAlbumPage
 import com.ensignenterprises.audio.api.models.LibraryArtistPage
@@ -281,6 +283,25 @@ interface LibraryApi {
      */
     @GET("library/roots")
     suspend fun listLibraryRoots(): LibraryRootList
+
+    /**
+     * POST media/tracks/{trackId}/voice
+     * Clean a speech recording around a listening position
+     * Starts cleaning at the position and waits up to ten seconds for enough audio to play from there. Ask again while ready is false. The server then continues through the rest of the recording and keeps the result. Play it with voice&#x3D;clean on the track&#39;s media URL. Needs the voice-cleanup capability.
+     * Responses:
+     *  - 200: Whether playback can start at the position.
+     *  - 400: RFC 9457 problem details.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 404: RFC 9457 problem details.
+     *  - 409: RFC 9457 problem details.
+     *  - 503: RFC 9457 problem details.
+     *
+     * @param trackId
+     * @param cleanVoiceRequest
+     * @return [CleanVoice]
+     */
+    @POST("media/tracks/{trackId}/voice")
+    suspend fun prepareCleanVoice(@Path("trackId") trackId: kotlin.String, @Body cleanVoiceRequest: CleanVoiceRequest): CleanVoice
 
     /**
      * POST library/prewarm/{trackId}

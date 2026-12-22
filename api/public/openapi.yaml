@@ -580,6 +580,18 @@ paths:
           asf, caf, flac, mov, mp4, mp3, ogg, wav and wv. Omit to request the original.
           If listed, the original takes priority. Otherwise, mp4:aac enables
           fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
+      - name: voice
+        in: query
+        schema: {type: string, enum: [clean]}
+        description: |
+          Set to clean for a version of a speech recording that is easier to
+          understand, with less crackle, tape warble and background noise and
+          an even volume. It has the same timing as the original, which is
+          never changed. The response is 16 kHz mono WAV with a fixed length,
+          validators and byte ranges, and formats is ignored. The server
+          cleans the parts a client reads as it reads them, so bytes can take
+          several seconds to arrive the first time. Servers without the
+          voice-cleanup capability ignore this parameter.
       - name: If-Modified-Since
         in: header
         schema: {type: string}
@@ -609,7 +621,7 @@ paths:
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
-          description: Full original, cached AAC or live transcode.
+          description: Full original, cached AAC, live transcode or cleaned voice.
           headers:
             Accept-Ranges: {$ref: "#/components/headers/MediaAcceptRanges"}
             Content-Length: {$ref: "#/components/headers/MediaContentLength"}
@@ -652,7 +664,7 @@ paths:
               schema: {$ref: "#/components/schemas/Problem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
         "503":
-          description: FFmpeg is unavailable or all transcode slots are occupied.
+          description: FFmpeg is unavailable, all transcode slots are occupied or the voice could not be cleaned.
           headers:
             Retry-After:
               description: Seconds to wait before retrying when all transcode slots are occupied.
@@ -688,6 +700,35 @@ paths:
         "412": {$ref: "#/components/responses/MediaProblemHeaders"}
         "500": {$ref: "#/components/responses/MediaProblemHeaders"}
         "503": {$ref: "#/components/responses/MediaProblemHeaders"}
+  /media/tracks/{trackId}/voice:
+    post:
+      operationId: prepareCleanVoice
+      tags: [library]
+      summary: Clean a speech recording around a listening position
+      description: |
+        Starts cleaning at the position and waits up to ten seconds for enough
+        audio to play from there. Ask again while ready is false. The server
+        then continues through the rest of the recording and keeps the result.
+        Play it with voice=clean on the track's media URL. Needs the
+        voice-cleanup capability.
+      parameters:
+        - {in: path, name: trackId, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CleanVoiceRequest"}
+      responses:
+        "200":
+          description: Whether playback can start at the position.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CleanVoice"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "409": {$ref: "#/components/responses/LibraryProblem"}
+        "503": {$ref: "#/components/responses/LibraryProblem"}
   /devices:
     get:
       operationId: listDevices
@@ -2005,8 +2046,25 @@ components:
           description: |
             Optional features this server has enabled. Apps hide features
             whose capability is missing. Unknown values must be ignored.
+            voice-cleanup means the server can clean speech recordings.
           items:
             type: string
+    CleanVoiceRequest:
+      type: object
+      required: [positionMs]
+      properties:
+        positionMs:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Where in the file playback will start.
+    CleanVoice:
+      type: object
+      required: [ready]
+      properties:
+        ready:
+          type: boolean
+          description: Cleaned audio is available from the requested position.
     LibraryScan:
       type: object
       required: [id, state, startedAt, added, updated, removed, unchanged, skipped, failedRoots]

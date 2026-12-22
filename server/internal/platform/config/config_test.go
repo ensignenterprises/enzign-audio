@@ -271,6 +271,23 @@ func TestCacheBudget(t *testing.T) {
 	}
 }
 
+func TestVoiceCleanupSettings(t *testing.T) {
+	if d := Defaults(); d.VoiceDenoiser != "" || d.VoiceModel != "" || d.VoiceCacheMiB != 4096 {
+		t.Fatalf("unexpected defaults %+v", d)
+	}
+	for _, v := range []string{"invalid", "-1", "63", "1048577"} {
+		if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_VOICE_CACHE_MIB": v})); err == nil {
+			t.Errorf("accepted %q", v)
+		}
+	}
+	c, err := Load([]string{"-voice-model=/flag.onnx", "-voice-cache-mib=0"}, env(map[string]string{
+		"ENZIGN_AUDIO_VOICE_DENOISER": "/env/voice-denoise", "ENZIGN_AUDIO_VOICE_MODEL": "/env.onnx",
+	}))
+	if err != nil || c.VoiceDenoiser != "/env/voice-denoise" || c.VoiceModel != "/flag.onnx" || c.VoiceCacheMiB != 0 {
+		t.Fatalf("got %+v, %v", c, err)
+	}
+}
+
 func TestEbookFolderIsExplicit(t *testing.T) {
 	if Defaults().EbookDir != "" {
 		t.Fatal("enabled by default")

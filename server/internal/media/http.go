@@ -40,20 +40,20 @@ func (h *StreamingHandlers) PrewarmTrack(_ context.Context, req apigen.PrewarmTr
 
 // GetTrackMedia streams the selected representation.
 func (h *StreamingHandlers) GetTrackMedia(ctx context.Context, req apigen.GetTrackMediaRequestObject) (apigen.GetTrackMediaResponseObject, error) {
-	return h.response(ctx, req.TrackId, req.Params.Formats)
+	return h.response(ctx, req.TrackId, req.Params.Formats, req.Params.Voice)
 }
 
 // HeadTrackMedia reports the selected representation's headers.
 func (h *StreamingHandlers) HeadTrackMedia(ctx context.Context, req apigen.HeadTrackMediaRequestObject) (apigen.HeadTrackMediaResponseObject, error) {
-	return h.response(ctx, req.TrackId, req.Params.Formats)
+	return h.response(ctx, req.TrackId, req.Params.Formats, req.Params.Voice)
 }
 
-func (h *StreamingHandlers) response(ctx context.Context, id string, formats *string) (mediaResponse, error) {
+func (h *StreamingHandlers) response(ctx context.Context, id string, formats, voice *string) (mediaResponse, error) {
 	r, ok := ctx.Value(playbackRequestKey{}).(*http.Request)
 	if !ok {
 		return nil, errors.New("media router did not provide the HTTP request")
 	}
-	return func(w http.ResponseWriter) { h.serve(w, r.WithContext(ctx), id, formats) }, nil
+	return func(w http.ResponseWriter) { h.serve(w, r.WithContext(ctx), id, formats, voice) }, nil
 }
 
 // mediaResponse runs ServeContent or FFmpeg when the generated strict router
@@ -70,7 +70,7 @@ func (f mediaResponse) VisitHeadTrackMediaResponse(w http.ResponseWriter) error 
 	return nil
 }
 
-func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id string, formats *string) {
+func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id string, formats, voice *string) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	// An unread body could stall an HTTP/1 response before the first audio write.
 	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
@@ -91,6 +91,12 @@ func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 
+	if voice != nil && *voice == cleanVoice && h.service.CleansVoices() {
+		if err := h.service.serveVoice(w, r, id, source); err != nil {
+			writeMediaError(w, r, err)
+		}
+		return
+	}
 	contentType, transcode, err := representation(source, formats)
 	if err != nil {
 		writeMediaError(w, r, err)
@@ -130,7 +136,7 @@ func writeMediaError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errBusy):
 		status = http.StatusServiceUnavailable
 		w.Header().Set("Retry-After", "1")
-	case errors.Is(err, errFFmpegMissing):
+	case errors.Is(err, errFFmpegMissing), errors.Is(err, errVoice):
 		status = http.StatusServiceUnavailable
 	}
 	problem := httpx.NewProblem(status, "", "")

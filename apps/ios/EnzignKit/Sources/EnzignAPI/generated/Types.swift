@@ -226,6 +226,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `HEAD /media/tracks/{trackId}`.
     /// - Remark: Generated from `#/paths//media/tracks/{trackId}/head(headTrackMedia)`.
     func headTrackMedia(_ input: Operations.HeadTrackMedia.Input) async throws -> Operations.HeadTrackMedia.Output
+    /// Clean a speech recording around a listening position
+    ///
+    /// Starts cleaning at the position and waits up to ten seconds for enough
+    /// audio to play from there. Ask again while ready is false. The server
+    /// then continues through the rest of the recording and keeps the result.
+    /// Play it with voice=clean on the track's media URL. Needs the
+    /// voice-cleanup capability.
+    ///
+    ///
+    /// - Remark: HTTP `POST /media/tracks/{trackId}/voice`.
+    /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)`.
+    func prepareCleanVoice(_ input: Operations.PrepareCleanVoice.Input) async throws -> Operations.PrepareCleanVoice.Output
     /// List paired devices
     ///
     /// Requires an admin. Devices are ordered by pairing time.
@@ -949,6 +961,28 @@ extension APIProtocol {
             path: path,
             query: query,
             headers: headers
+        ))
+    }
+    /// Clean a speech recording around a listening position
+    ///
+    /// Starts cleaning at the position and waits up to ten seconds for enough
+    /// audio to play from there. Ask again while ready is false. The server
+    /// then continues through the rest of the recording and keeps the result.
+    /// Play it with voice=clean on the track's media URL. Needs the
+    /// voice-cleanup capability.
+    ///
+    ///
+    /// - Remark: HTTP `POST /media/tracks/{trackId}/voice`.
+    /// - Remark: Generated from `#/paths//media/tracks/{trackId}/voice/post(prepareCleanVoice)`.
+    public func prepareCleanVoice(
+        path: Operations.PrepareCleanVoice.Input.Path,
+        headers: Operations.PrepareCleanVoice.Input.Headers = .init(),
+        body: Operations.PrepareCleanVoice.Input.Body
+    ) async throws -> Operations.PrepareCleanVoice.Output {
+        try await prepareCleanVoice(Operations.PrepareCleanVoice.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// List paired devices

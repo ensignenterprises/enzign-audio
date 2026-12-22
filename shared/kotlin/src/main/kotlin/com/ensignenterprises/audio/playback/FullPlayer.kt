@@ -54,6 +54,7 @@ internal fun FullPlayer(
     library: LibraryApi? = null,
     onOpen: ((String, String) -> Unit)? = null,
     alternateQueue: QueueKind? = null,
+    voice: @Composable () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
@@ -83,7 +84,7 @@ internal fun FullPlayer(
                             alternateQueue?.let { ResumeQueueButton(player, it) }
                         }
                         if (api != null && progress.isBook) BookmarkButton(api, player, progress, library)
-                        ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen, library)
+                        ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen, library, voice)
                     }
                 }
             }
@@ -145,6 +146,7 @@ private fun ExpandedPlayback(
     timer: SleepControl,
     onOpen: ((String, String) -> Unit)?,
     library: LibraryApi?,
+    voice: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val coverHeight = (maxHeight * COVER_HEIGHT_FRACTION).coerceIn(140.dp, 420.dp)
@@ -168,6 +170,7 @@ private fun ExpandedPlayback(
             }
             PlaybackSeekBar(player, progress)
             PlaybackTransport(player, progress, cues, activeCue, timer)
+            if (progress.isBook) voice()
             PlaybackStatus(progress)
         }
     }

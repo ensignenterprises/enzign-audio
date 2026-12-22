@@ -7,6 +7,7 @@ import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.api.apis.ProfilesApi
 import com.ensignenterprises.audio.api.apis.ProgressApi
+import com.ensignenterprises.audio.api.apis.SystemApi
 import com.ensignenterprises.audio.api.apis.UploadsApi
 import java.io.Closeable
 import java.security.MessageDigest
@@ -39,6 +40,8 @@ internal class DeviceConnection(
     val playlists: PlaylistsApi by lazy { server.api(client).createService(PlaylistsApi::class.java) }
     val progress: ProgressApi by lazy { server.api(client).createService(ProgressApi::class.java) }
     val profiles: ProfilesApi by lazy { server.api(client).createService(ProfilesApi::class.java) }
+
+    val system: SystemApi by lazy { server.api(client).createService(SystemApi::class.java) }
 
     val uploads: UploadsApi by lazy {
         val timeout = Duration.ofMinutes(2)

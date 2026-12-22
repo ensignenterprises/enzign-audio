@@ -40,6 +40,7 @@ internal fun NowPlayingBar(
     player: PlaybackEngine,
     connection: DeviceConnection,
     timer: SleepControl,
+    cleanup: VoiceCleanup?,
     open: (String, String) -> Unit,
 ) {
     val progress by player.progress.collectAsState()
@@ -65,7 +66,7 @@ internal fun NowPlayingBar(
             progress.timeline.playbackCues(progress.isBook, progress.shuffle)
         }
     val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
-    MiniPlayer(player, progress, cues.getOrNull(activeCue + 1)) { expanded = true }
+    MiniPlayer(player, progress, cues.getOrNull(activeCue + 1), cleanup?.preparing != null) { expanded = true }
 
     if (expanded) {
         FullPlayer(
@@ -80,6 +81,7 @@ internal fun NowPlayingBar(
                 open(key, label)
             },
             alternateQueue = kind.other.takeIf { it in available },
+            voice = { cleanup?.let { VoiceCleanupControl(it, preferences, progress) } },
             onDismiss = { expanded = false },
         )
     }
@@ -90,6 +92,7 @@ private fun MiniPlayer(
     player: PlaybackEngine,
     progress: PlaybackProgress,
     nextCue: PlaybackCue?,
+    cleaning: Boolean,
     onOpen: () -> Unit,
 ) {
     Surface(
@@ -131,6 +134,13 @@ private fun MiniPlayer(
                 PlaybackSkipButton(player, progress, nextCue, forward = true)
             }
             PlaybackStatus(progress, Modifier.padding(start = 12.dp, bottom = 8.dp))
+            if (cleaning) {
+                Text(
+                    CLEANING_UP,
+                    Modifier.padding(start = 12.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             MiniProgress(progress)
         }
     }

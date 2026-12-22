@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -50,7 +51,10 @@ func (s *Service) ConfigureCache(parent context.Context, dir string, limit int64
 
 // Close stops preparation. Active HTTP streams retain their files until release.
 func (s *Service) Close(ctx context.Context) error {
-	c := s.cache
+	return errors.Join(s.voice.close(ctx), s.cache.close(ctx))
+}
+
+func (c *audioCache) close(ctx context.Context) error {
 	if c == nil {
 		return nil
 	}

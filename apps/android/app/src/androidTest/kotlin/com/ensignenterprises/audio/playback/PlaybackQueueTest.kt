@@ -105,6 +105,27 @@ class PlaybackQueueTest {
         }
 
     @Test
+    fun aCleanedStoryReopensInPlaceAndTheSavedQueueRemembersIt() =
+        withPlayer { player ->
+            val part = track("part", "Part")
+            val book = LibraryBookDetail(LibraryBook("book", "Test book", 1, 60_000, false), listOf(part))
+            Media3Engine(player).playBook(book, 0, server)
+            val item = player.items.single()
+            val clean = server.mediaUrl("/api/v1/media/part?voice=clean")
+
+            val changed = item.withMediaUrl(clean)
+            assertEquals(clean.toString(), changed.localConfiguration?.uri.toString())
+            assertEquals("/api/v1/media/part?voice=clean", changed.localTrack()?.track?.mediaUrl)
+            assertEquals("book", changed.bookId)
+            assertEquals(item.mediaMetadata, changed.mediaMetadata)
+
+            Media3Engine(player).reload(12_000)
+            assertEquals(listOf("part"), player.items.map { it.mediaId })
+            assertEquals(12_000L, player.currentPosition)
+            assertTrue(player.prepared)
+        }
+
+    @Test
     fun albumQueuesTracksInOrderAndReturnsToMusicSpeed() =
         withPlayer { player ->
             val album =

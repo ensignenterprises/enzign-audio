@@ -1527,6 +1527,7 @@ extension Components {
             public var apiVersions: [Swift.String]
             /// Optional features this server has enabled. Apps hide features
             /// whose capability is missing. Unknown values must be ignored.
+            /// voice-cleanup means the server can clean speech recordings.
             ///
             ///
             /// - Remark: Generated from `#/components/schemas/SystemInfo/capabilities`.
@@ -1554,6 +1555,40 @@ extension Components {
                 case version
                 case apiVersions
                 case capabilities
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/CleanVoiceRequest`.
+        public struct CleanVoiceRequest: Codable, Hashable, Sendable {
+            /// Where in the file playback will start.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CleanVoiceRequest/positionMs`.
+            public var positionMs: Swift.Int64
+            /// Creates a new `CleanVoiceRequest`.
+            ///
+            /// - Parameters:
+            ///   - positionMs: Where in the file playback will start.
+            public init(positionMs: Swift.Int64) {
+                self.positionMs = positionMs
+            }
+            public enum CodingKeys: String, CodingKey {
+                case positionMs
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/CleanVoice`.
+        public struct CleanVoice: Codable, Hashable, Sendable {
+            /// Cleaned audio is available from the requested position.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CleanVoice/ready`.
+            public var ready: Swift.Bool
+            /// Creates a new `CleanVoice`.
+            ///
+            /// - Parameters:
+            ///   - ready: Cleaned audio is available from the requested position.
+            public init(ready: Swift.Bool) {
+                self.ready = ready
+            }
+            public enum CodingKeys: String, CodingKey {
+                case ready
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryScan`.

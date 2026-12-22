@@ -3,7 +3,7 @@ package com.ensignenterprises.audio.playback
 import com.ensignenterprises.audio.connection.DeviceConnection
 
 /** Warms one following file, paused, once the current file has a head start. */
-internal class DesktopNextTrack(private val connection: DeviceConnection) {
+internal class DesktopNextTrack(private val connection: DeviceConnection, private val cleanVoices: CleanVoices) {
     private var target: Preparation? = null
     private var prepared: MpvTrack? = null
 
@@ -22,7 +22,7 @@ internal class DesktopNextTrack(private val connection: DeviceConnection) {
         val available = state.progress.aheadMs
         if (available < minOf(HEAD_START_MS, (remaining - BUFFER_TOLERANCE_MS).coerceAtLeast(0))) return
         target = candidate
-        prepared = runCatching { candidate.open(connection, paused = true) }.getOrNull()
+        prepared = runCatching { candidate.open(connection, cleanVoices, paused = true) }.getOrNull()
     }
 
     fun take(entry: QueueEntry, position: Long, speed: Float): MpvTrack? {
@@ -48,9 +48,9 @@ internal class DesktopNextTrack(private val connection: DeviceConnection) {
 }
 
 internal data class Preparation(val entry: QueueEntry, val position: Long, val speed: Float) {
-    fun open(connection: DeviceConnection, paused: Boolean): MpvTrack =
+    fun open(connection: DeviceConnection, cleanVoices: CleanVoices, paused: Boolean): MpvTrack =
         MpvTrack(
-            MediaStream(connection, entry.url),
+            MediaStream(connection, cleanVoices.url(entry.url, entry.item.bookId)),
             options = MpvStart(position, paused, speed, trackMultiplier(entry.track.gainDb ?: 0.0)),
         )
 }
