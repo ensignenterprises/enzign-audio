@@ -52,6 +52,7 @@ struct LibraryView: View {
         }
         .task { await session.start() }
         .onChange(of: session.folders.changes) { Task { await session.libraryChanged() } }
+        .onChange(of: session.moves) { Task { await session.libraryChanged() } }
         .sheet(isPresented: $playback.showPlayer, onDismiss: openPlayerDestination) {
             FullPlayerView(open: { route in
                 playerDestination = route

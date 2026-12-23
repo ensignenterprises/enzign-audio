@@ -38,10 +38,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.api.models.FavoriteKind
 import com.ensignenterprises.audio.api.models.LibraryAlbumDetail
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
+import com.ensignenterprises.audio.api.models.LibraryKind
 import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.api.models.Progress
 import com.ensignenterprises.audio.api.models.ProgressKind
@@ -59,11 +61,14 @@ import com.ensignenterprises.audio.progress.newerPosition
 import kotlinx.coroutines.launch
 
 @Composable
+@Suppress("LongParameterList")
 internal fun CollectionDetail(
     id: String,
     connection: DeviceConnection,
     player: PlaybackEngine?,
     listening: Listening,
+    moves: LibraryMoves?,
+    moved: (ShelfEntry) -> Unit,
 ) {
     key(id) {
         val scope = rememberCoroutineScope()
@@ -106,7 +111,9 @@ internal fun CollectionDetail(
                     book?.let { newerPosition(listening.history.position(entry.id), remote) }
                 }
                 val favorites = listening.favorites
-                TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, play)
+                TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, play) {
+                    moves?.let { MoveCollection(entry, it, moved) }
+                }
             }
         }
     }
@@ -123,6 +130,7 @@ private fun TrackList(
     player: PlaybackEngine?,
     invalid: Boolean,
     play: (Int, Long, Boolean) -> Unit,
+    moveButton: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val enabled = player != null
@@ -139,7 +147,7 @@ private fun TrackList(
     val index = tracks.indexOfFirst { it.id == savedPart }
     LazyColumn {
         item {
-            DetailHeader(entry, favorite) { scope.launch { favorites.toggle(kind, entry.id) } }
+            DetailHeader(entry, favorite, { scope.launch { favorites.toggle(kind, entry.id) } }, moveButton)
             if (invalid) Text(LibraryText.INVALID_MEDIA, Modifier.padding(16.dp))
             if (tracks.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -210,6 +218,7 @@ private fun DetailHeader(
     entry: ShelfEntry,
     favorite: Boolean,
     toggle: () -> Unit,
+    moveButton: @Composable () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(20.dp),
@@ -220,8 +229,26 @@ private fun DetailHeader(
         Column(Modifier.weight(1f)) {
             Text(entry.title, fontFamily = FontFamily.Serif, fontSize = 23.sp)
             entry.artist?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            IconButton(onClick = toggle) { FavoriteIcon(favorite) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = toggle) { FavoriteIcon(favorite) }
+                moveButton()
+            }
         }
+    }
+}
+
+@Composable
+private fun MoveCollection(
+    entry: ShelfEntry,
+    moves: LibraryMoves,
+    moved: (ShelfEntry) -> Unit,
+) {
+    val kind = if (entry.book) LibraryApi.KindMoveLibraryItem.book else LibraryApi.KindMoveLibraryItem.album
+    val to = if (entry.book) LibraryKind.music else LibraryKind.spoken
+    MoveButton(entry.title, to) {
+        val id = moves.move(kind, entry.id, to)
+        id?.let { moved(ShelfEntry(it, entry.title, entry.artist, !entry.book)) }
+        id != null
     }
 }
 

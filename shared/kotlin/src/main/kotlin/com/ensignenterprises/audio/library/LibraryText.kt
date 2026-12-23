@@ -64,4 +64,9 @@ internal object LibraryText {
     const val SCAN_INFO = "Scan %1\$s · %2\$d files found"
     const val MEASURED_COUNT = "%1\$d songs with loudness data in this scan"
     const val CANCEL = "Cancel"
+    const val MOVE_TO_STORIES = "Move to Stories"
+    const val MOVE_TO_MUSIC = "Move to Music"
+    const val MOVE_CONFIRMATION =
+        "“%1\$s” moves for everyone who uses this server. The file stays where it is, and you can move it back."
+    const val MOVE_FAILED = "Couldn’t move it. Check your connection."
 }

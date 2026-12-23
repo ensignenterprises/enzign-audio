@@ -85,6 +85,12 @@ internal class LibraryNavigation(
         title = label
     }
 
+    /** Shows another page in place of this one, for something that is no longer here. */
+    fun replace(entry: ShelfEntry) {
+        selected = entry.key
+        title = entry.title
+    }
+
     fun back() {
         when {
             selected != null -> {
