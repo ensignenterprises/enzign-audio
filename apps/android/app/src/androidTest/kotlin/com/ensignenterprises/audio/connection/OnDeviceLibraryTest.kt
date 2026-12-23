@@ -79,10 +79,13 @@ class OnDeviceLibraryTest {
     ): List<LibraryTrack> =
         withTimeout(20_000) {
             var found = emptyList<LibraryTrack>()
-            while (found.size < count || connection.library.listLibraryBooks().items.isEmpty()) {
+            var books = 0
+            while (found.size < count || books == 0) {
                 delay(50)
                 val albums = connection.library.listLibraryAlbums().items
                 found = albums.flatMap { connection.library.getLibraryAlbum(it.id).tracks }
+                val shelf = connection.library.listLibraryBooks()
+                books = shelf.items.size
             }
             found
         }
