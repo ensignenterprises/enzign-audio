@@ -77,6 +77,28 @@ func (h *HTTPHandlers) RemoveLibraryRoot(ctx context.Context, req apigen.RemoveL
 	}
 }
 
+// DeleteLibraryTrack deletes an imported file from the library inside an app.
+func (h *HTTPHandlers) DeleteLibraryTrack(ctx context.Context, req apigen.DeleteLibraryTrackRequestObject) (apigen.DeleteLibraryTrackResponseObject, error) {
+	if !adminRequest(ctx) {
+		return apigen.DeleteLibraryTrack403ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusForbidden, errAdminOnly),
+		}, nil
+	}
+	err := h.svc.deleteTrack(ctx, req.TrackId)
+	switch {
+	case err == nil:
+		return apigen.DeleteLibraryTrack204Response{}, nil
+	case errors.Is(err, errNoDeletes):
+		return apigen.DeleteLibraryTrack403ApplicationProblemPlusJSONResponse{
+			LibraryProblemApplicationProblemPlusJSONResponse: problem(http.StatusForbidden, err),
+		}, nil
+	case errors.Is(err, errNotFound):
+		return apigen.DeleteLibraryTrack404ApplicationProblemPlusJSONResponse(problem(http.StatusNotFound, err)), nil
+	default:
+		return nil, err
+	}
+}
+
 // BrowseServerFolders lists folder names on the server for the folder picker.
 func (h *HTTPHandlers) BrowseServerFolders(ctx context.Context, req apigen.BrowseServerFoldersRequestObject) (apigen.BrowseServerFoldersResponseObject, error) {
 	if !adminRequest(ctx) {

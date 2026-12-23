@@ -4,7 +4,13 @@
 // strings and errors so the generated bindings stay small and stable.
 package transport
 
-import "github.com/ensignenterprises/enzign-audio/transport/bridge"
+import (
+	// An app can hold only one Go runtime, so tools/build-transport.sh binds
+	// the on-device library engine (ADR 0020) into the same native library.
+	_ "github.com/ensignenterprises/enzign-audio/server/embedded"
+
+	"github.com/ensignenterprises/enzign-audio/transport/bridge"
+)
 
 // Bridge is a running loopback bridge to one server.
 type Bridge struct {

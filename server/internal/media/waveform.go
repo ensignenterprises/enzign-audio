@@ -21,6 +21,9 @@ const (
 
 func (s *Service) waveform(ctx context.Context, id string, minuteMs int64) (apigen.TrackWaveform, error) {
 	var result apigen.TrackWaveform
+	if s.direct() {
+		return result, errNoAnalysis
+	}
 	// Analysis must never occupy a playback or prewarm slot.
 	select {
 	case s.waveformSlots <- struct{}{}:

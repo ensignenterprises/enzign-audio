@@ -42,6 +42,7 @@ const (
 	errTooMany         Error = "Too many unfinished uploads. Finish or cancel some first"
 	errServerFull      Error = "The server is holding too many unfinished uploads. Try again later"
 	errInvalidContent  Error = "The file's contents do not match its type, or the audio is not recognized. It was discarded"
+	errUnplayable      Error = "This device can't play this kind of file, so it was not added"
 	errNameTaken       Error = "Too many files with this name in the folder"
 	errChunk           Error = "The chunk was cut short or too large. Read the upload and resend from its offset"
 )

@@ -1,4 +1,4 @@
-//go:build !android && !embedded_sqlite
+//go:build !android && !ios && !embedded_sqlite
 
 package db
 

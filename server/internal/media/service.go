@@ -14,6 +14,7 @@ type Error string
 func (e Error) Error() string { return string(e) }
 
 const (
+	errNoAnalysis Error = "This library can't analyze audio"
 	// ErrNotFound means the track is unavailable.
 	ErrNotFound Error = "Track is unavailable"
 	// ErrChanged means the catalog needs to be refreshed before playback.
@@ -79,9 +80,19 @@ func New(tracks TrackOpener, ffmpeg string) *Service {
 	}
 }
 
-// NewDirect serves original media without launching a transcoder.
+// NewDirect serves only originals, for the library inside an app. The import
+// has already checked that the device plays them (see Plays).
 func NewDirect(tracks TrackOpener) *Service {
 	return &Service{tracks: tracks, writeTimeout: streamWriteTimeout}
+}
+
+func (s *Service) direct() bool { return s.ffmpeg == "" }
+
+// Plays reports whether formats, a list of container:codec pairs, names a
+// probed file's own format.
+func Plays(detected, brand, codec, formats string) bool {
+	_, transcode, err := representation(Source{Container: detected, Brand: brand, Codec: codec}, &formats)
+	return err == nil && !transcode
 }
 
 func representation(source Source, formats *string) (contentType string, transcode bool, err error) {

@@ -50,6 +50,8 @@ type Service struct {
 	// places lists the folder browser's starting places.
 	places               func() []place
 	onlyConfiguredPlaces bool
+	// deletes lets an app delete the files it imported (see on_device.go).
+	deletes bool
 
 	// rootsMu guards roots and orders root removal against scan writes.
 	rootsMu sync.RWMutex

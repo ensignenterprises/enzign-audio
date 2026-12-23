@@ -1434,6 +1434,9 @@ type ServerInterface interface {
 	// GetLibraryStoryFolder Get the stories directly in a folder, in playback order
 	// (GET /library/story-folders/{rootId})
 	GetLibraryStoryFolder(w http.ResponseWriter, r *http.Request, rootId string, params GetLibraryStoryFolderParams)
+	// DeleteLibraryTrack Delete an imported file from the library inside an app
+	// (DELETE /library/tracks/{trackId})
+	DeleteLibraryTrack(w http.ResponseWriter, r *http.Request, trackId string)
 	// GetTrackWaveform Read the audio levels of one minute of a library track
 	// (GET /library/tracks/{trackId}/waveform)
 	GetTrackWaveform(w http.ResponseWriter, r *http.Request, trackId string, params GetTrackWaveformParams)
@@ -2442,6 +2445,32 @@ func (siw *ServerInterfaceWrapper) GetLibraryStoryFolder(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLibraryStoryFolder(w, r, rootId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteLibraryTrack operation middleware
+func (siw *ServerInterfaceWrapper) DeleteLibraryTrack(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "trackId" -------------
+	var trackId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "trackId", r.PathValue("trackId"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "trackId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteLibraryTrack(w, r, trackId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3839,6 +3868,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/books/{bookId}", wrapper.GetLibraryBook)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/story-folders/{rootId}", wrapper.GetLibraryStoryFolder)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/search", wrapper.SearchLibrary)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/library/tracks/{trackId}", wrapper.DeleteLibraryTrack)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/tracks/{trackId}/waveform", wrapper.GetTrackWaveform)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/prewarm/{trackId}", wrapper.PrewarmTrack)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/tracks/{trackId}", wrapper.GetTrackMedia)
@@ -6044,6 +6074,77 @@ func (response GetLibraryStoryFolder500ApplicationProblemPlusJSONResponse) Visit
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLibraryTrackRequestObject struct {
+	TrackId string `json:"trackId"`
+}
+
+type DeleteLibraryTrackResponseObject interface {
+	VisitDeleteLibraryTrackResponse(w http.ResponseWriter) error
+}
+
+type DeleteLibraryTrack204Response struct {
+}
+
+func (response DeleteLibraryTrack204Response) VisitDeleteLibraryTrackResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteLibraryTrack401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteLibraryTrack401ApplicationProblemPlusJSONResponse) VisitDeleteLibraryTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLibraryTrack403ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteLibraryTrack403ApplicationProblemPlusJSONResponse) VisitDeleteLibraryTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLibraryTrack404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteLibraryTrack404ApplicationProblemPlusJSONResponse) VisitDeleteLibraryTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -9987,6 +10088,9 @@ type StrictServerInterface interface {
 	// GetLibraryStoryFolder Get the stories directly in a folder, in playback order
 	// (GET /library/story-folders/{rootId})
 	GetLibraryStoryFolder(ctx context.Context, request GetLibraryStoryFolderRequestObject) (GetLibraryStoryFolderResponseObject, error)
+	// DeleteLibraryTrack Delete an imported file from the library inside an app
+	// (DELETE /library/tracks/{trackId})
+	DeleteLibraryTrack(ctx context.Context, request DeleteLibraryTrackRequestObject) (DeleteLibraryTrackResponseObject, error)
 	// GetTrackWaveform Read the audio levels of one minute of a library track
 	// (GET /library/tracks/{trackId}/waveform)
 	GetTrackWaveform(ctx context.Context, request GetTrackWaveformRequestObject) (GetTrackWaveformResponseObject, error)
@@ -10839,6 +10943,32 @@ func (sh *strictHandler) GetLibraryStoryFolder(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLibraryStoryFolderResponseObject); ok {
 		if err := validResponse.VisitGetLibraryStoryFolderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteLibraryTrack operation middleware
+func (sh *strictHandler) DeleteLibraryTrack(w http.ResponseWriter, r *http.Request, trackId string) {
+	var request DeleteLibraryTrackRequestObject
+
+	request.TrackId = trackId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteLibraryTrack(ctx, request.(DeleteLibraryTrackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteLibraryTrack")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteLibraryTrackResponseObject); ok {
+		if err := validResponse.VisitDeleteLibraryTrackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

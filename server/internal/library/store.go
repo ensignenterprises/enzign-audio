@@ -280,6 +280,33 @@ func deleteRoot(ctx context.Context, tx *sql.Tx, id string) error {
 	return err
 }
 
+// relocate points each start-up root at its kind's current folder.
+func (s store) relocate(ctx context.Context, roots []config.LibraryRoot) error {
+	for _, r := range roots {
+		if _, err := s.db.ExecContext(ctx, `UPDATE library_roots SET path = ? WHERE kind = ? AND source = ? AND path <> ?`,
+			r.Path, r.Kind, sourceConfig, r.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteTrack drops a track whose file is gone, and any group it leaves empty.
+func (s store) deleteTrack(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM library_tracks WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err := pruneGroups(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // addRoot stores an app-added root.
 func (s store) addRoot(ctx context.Context, cfg config.LibraryRoot) (root, error) {
 	r := root{LibraryRoot: cfg, id: rand.Text()}

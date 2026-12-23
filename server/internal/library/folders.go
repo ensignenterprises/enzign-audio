@@ -29,13 +29,6 @@ type place struct {
 	path, resolved string
 }
 
-// RestrictFolderPicker limits folder browsing to the app-selected local root.
-// Call it before serving HTTP requests.
-func (s *Service) RestrictFolderPicker(root string) {
-	s.places = func() []place { return []place{{name: filepath.Base(root), path: root}} }
-	s.onlyConfiguredPlaces = true
-}
-
 // startPlaces returns the starting places that exist now, resolved and
 // without duplicates. Drives can be mounted at any time, so it is not cached.
 func (s *Service) startPlaces() []place {

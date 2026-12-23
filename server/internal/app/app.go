@@ -74,7 +74,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 	return newApp(ctx, cfg, log, database, lanAddr, probe.Prober{Path: cfg.FFprobe, FFmpeg: cfg.FFmpeg}, "")
 }
 
-func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB, lanAddr netip.AddrPort, prober library.Prober, embeddedRoot string) (*App, error) {
+// newApp wires the features. A libraryDir means the engine runs inside an app:
+// it keeps imported files there and has no FFmpeg (ADR 0020).
+func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB, lanAddr netip.AddrPort, prober library.Prober, libraryDir string) (*App, error) {
 	household := profiles.New(database)
 	if err := household.EnsureOwner(ctx, cfg.OwnerName); err != nil {
 		return nil, fmt.Errorf("initialize local admin profile: %w", err)
@@ -103,8 +105,8 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 	uploader := uploads.New(uploadLibrary{catalog}, prober, uploads.Options{MemberUploads: cfg.MemberUploads, Log: log})
 	trackURL := func(id string) string { return media.TrackURL(APIBase, id) }
 	var streaming *media.Service
-	if embeddedRoot != "" {
-		catalog.RestrictFolderPicker(embeddedRoot)
+	if libraryDir != "" {
+		catalog.KeepOnDevice(libraryDir)
 		streaming = media.NewDirect(libraryTracks{catalog})
 	} else {
 		streaming = media.New(libraryTracks{catalog}, cfg.FFmpeg)

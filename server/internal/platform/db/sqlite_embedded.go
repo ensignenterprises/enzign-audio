@@ -1,4 +1,4 @@
-//go:build android || embedded_sqlite
+//go:build android || ios || embedded_sqlite
 
 package db
 
@@ -11,6 +11,7 @@ import (
 	"github.com/ncruces/go-sqlite3/ext/fts5"
 )
 
+// The engine inside the apps uses one SQLite build on every platform, because
 // Android's app sandbox blocks legacy raw Linux syscalls from modernc libc.
 // Use SQLite with a Go VFS and the same _pragma and _txlock URI settings.
 func init() {

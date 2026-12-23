@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the tailcat bridge (transport/mobile) with gomobile, for Android or iOS
-# by the output's extension. Usage:
+# Builds the apps' Go code with gomobile, for Android or iOS by the output's
+# extension: the tailcat bridge (transport/mobile) and the on-device library
+# engine (server/embedded). Usage:
 #   tools/build-transport.sh OUTPUT.aar           Android library
 #   tools/build-transport.sh OUTPUT.xcframework   iOS framework (macOS with Xcode)
 #
@@ -53,5 +54,5 @@ gomobile bind \
   "${target[@]}" \
   -tags "$tags" \
   -trimpath -ldflags "-s -w -buildid=" \
-  -o "$out" ./mobile
+  -o "$out" ./mobile github.com/ensignenterprises/enzign-audio/server/embedded
 rm -f "${out%.aar}-sources.jar"

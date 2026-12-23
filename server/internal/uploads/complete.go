@@ -19,7 +19,7 @@ func (s *Service) Complete(ctx context.Context, id string) (Upload, error) {
 		return s.release(u, nil), errIncomplete
 	}
 	placed, err := s.finish(ctx, u)
-	if errors.Is(err, errInvalidContent) {
+	if errors.Is(err, errInvalidContent) || errors.Is(err, errUnplayable) {
 		s.discard(u)
 		return Upload{}, err
 	}
