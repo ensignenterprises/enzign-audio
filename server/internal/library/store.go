@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/library/browse"
+	"github.com/ensignenterprises/enzign-audio/server/internal/library/placement"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
@@ -92,30 +94,111 @@ func (s store) pruneRoot(ctx context.Context, rootID string, generation int64) (
 	return int(count), tx.Commit()
 }
 
-func putFile(ctx context.Context, tx *sql.Tx, r root, generation int64, f indexedFile) error {
-	group := f.collection(r)
-	var artistID, albumArtistID, albumID, bookID *string
-	if r.Kind == config.Spoken {
-		if err := tx.QueryRowContext(ctx, `INSERT INTO library_books (id, root_id, group_key) VALUES (?, ?, ?)
+// fileGroup is the album or book a file belongs to, as stored with it.
+type fileGroup struct {
+	title, artist                            *string
+	artistID, albumArtistID, albumID, bookID *string
+}
+
+// putGroup finds or creates the album or book for a file, on the shelf it was
+// moved to or else on its folder's.
+func putGroup(ctx context.Context, tx *sql.Tx, r root, f indexedFile) (g fileGroup, err error) {
+	moved, err := placement.Get(ctx, tx, r.id, f.path)
+	if err != nil {
+		return g, err
+	}
+	kind, group := f.shelf(r, moved)
+	g.title, g.artist = new(norm.NFC.String(group.title)), optional(norm.NFC.String(group.artist))
+	if kind == config.Spoken {
+		err = tx.QueryRowContext(ctx, `INSERT INTO library_books (id, root_id, group_key) VALUES (?, ?, ?)
 			ON CONFLICT (root_id, group_key) DO UPDATE SET group_key = excluded.group_key RETURNING id`,
-			rand.Text(), r.id, group.key).Scan(&bookID); err != nil {
-			return err
+			rand.Text(), r.id, group.key).Scan(&g.bookID)
+		return g, err
+	}
+	if g.artistID, err = putArtist(ctx, tx, f.Tags.Artist); err != nil {
+		return g, err
+	}
+	if g.albumArtistID, err = putArtist(ctx, tx, group.artist); err != nil {
+		return g, err
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO library_albums (id, group_key) VALUES (?, ?)
+		ON CONFLICT (group_key) DO UPDATE SET group_key = excluded.group_key RETURNING id`,
+		rand.Text(), group.key).Scan(&g.albumID)
+	return g, err
+}
+
+// placedFiles lists the playable files of a track, album or book.
+func placedFiles(ctx context.Context, tx *sql.Tx, item apigen.MoveLibraryItemParamsKind, id string) ([]placedFile, error) {
+	column := map[apigen.MoveLibraryItemParamsKind]string{
+		apigen.MoveLibraryItemParamsKindAlbum: "album_id",
+		apigen.MoveLibraryItemParamsKindBook:  "book_id",
+		apigen.MoveLibraryItemParamsKindTrack: "id",
+	}[item]
+	if column == "" {
+		return nil, errNotFound
+	}
+	files, err := db.QueryRows(ctx, tx, func(row db.Scanner) (f placedFile, err error) {
+		var tags string
+		if err = row.Scan(&f.id, &f.file.path, &tags, &f.root.id, &f.root.Path, &f.root.Kind, &f.albumID, &f.bookID); err != nil {
+			return f, err
 		}
-	} else {
-		var err error
-		artistID, err = putArtist(ctx, tx, f.Tags.Artist)
+		return f, json.Unmarshal([]byte(tags), &f.file.Tags)
+	}, `SELECT t.id, t.relative_path, t.normalized_tags, r.id, r.path, r.kind, coalesce(t.album_id, ''), coalesce(t.book_id, '')
+		FROM library_tracks t JOIN library_roots r ON r.id = t.root_id
+		WHERE t.invalid_media = 0 AND t.`+column+` = ?
+		ORDER BY coalesce(t.disc_number, 1), t.track_number IS NULL, t.track_number, t.relative_path COLLATE NOCASE, t.id`, id)
+	if err == nil && len(files) == 0 {
+		err = errNotFound
+	}
+	return files, err
+}
+
+// move puts a track, album or book on a shelf and returns the album or book
+// that holds its first file afterwards.
+func (s store) move(ctx context.Context, item apigen.MoveLibraryItemParamsKind, id string, kind config.LibraryKind) (group string, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	files, err := placedFiles(ctx, tx, item, id)
+	if err != nil {
+		return "", err
+	}
+	if files[0].kind() == kind {
+		return files[0].group(), nil
+	}
+	story := ""
+	if item == apigen.MoveLibraryItemParamsKindAlbum {
+		story = "moved:" + rand.Text()
+	}
+	for i, f := range files {
+		if err := placement.Set(ctx, tx, f.root.id, f.file.path, f.placement(kind, story)); err != nil {
+			return "", err
+		}
+		g, err := putGroup(ctx, tx, f.root, f.file)
 		if err != nil {
-			return err
+			return "", err
 		}
-		albumArtistID, err = putArtist(ctx, tx, group.artist)
-		if err != nil {
-			return err
+		if _, err := tx.ExecContext(ctx, `UPDATE library_tracks SET collection = ?, collection_artist = ?,
+			artist_id = ?, album_artist_id = ?, album_id = ?, book_id = ? WHERE id = ?`,
+			g.title, g.artist, g.artistID, g.albumArtistID, g.albumID, g.bookID, f.id); err != nil {
+			return "", err
 		}
-		if err := tx.QueryRowContext(ctx, `INSERT INTO library_albums (id, group_key) VALUES (?, ?)
-			ON CONFLICT (group_key) DO UPDATE SET group_key = excluded.group_key RETURNING id`,
-			rand.Text(), group.key).Scan(&albumID); err != nil {
-			return err
+		if i == 0 {
+			group = *cmp.Or(g.albumID, g.bookID)
 		}
+	}
+	if err := pruneGroups(ctx, tx); err != nil {
+		return "", err
+	}
+	return group, tx.Commit()
+}
+
+func putFile(ctx context.Context, tx *sql.Tx, r root, generation int64, f indexedFile) error {
+	group, err := putGroup(ctx, tx, r, f)
+	if err != nil {
+		return err
 	}
 	tags, err := json.Marshal(f.Tags)
 	if err != nil {
@@ -143,8 +226,8 @@ func putFile(ctx context.Context, tx *sql.Tx, r root, generation int64, f indexe
 		has_cover = excluded.has_cover, normalized_tags = excluded.normalized_tags, raw_tags = excluded.raw_tags, chapters = excluded.chapters,
 		container = excluded.container, file_identity = excluded.file_identity, audio_stream = excluded.audio_stream`,
 		rand.Text(), r.id, f.path, f.size, f.mtime, f.ctime, generation,
-		norm.NFC.String(f.title()), optional(norm.NFC.String(f.Tags.Artist)), norm.NFC.String(group.title), optional(norm.NFC.String(group.artist)),
-		artistID, albumArtistID, albumID, bookID, optional(f.Tags.Disc), optional(f.Tags.Track), max(0, f.Duration.Milliseconds()), f.Codec,
+		norm.NFC.String(f.title()), optional(norm.NFC.String(f.Tags.Artist)), group.title, group.artist,
+		group.artistID, group.albumArtistID, group.albumID, group.bookID, optional(f.Tags.Disc), optional(f.Tags.Track), max(0, f.Duration.Milliseconds()), f.Codec,
 		f.HasCover, string(tags), string(raw), string(chapters), f.Container, f.identity, f.AudioStream)
 	return err
 }

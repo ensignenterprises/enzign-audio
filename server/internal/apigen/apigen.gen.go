@@ -233,6 +233,27 @@ func (e ListLibraryMusicParamsKind) Valid() bool {
 	}
 }
 
+// Defines values for MoveLibraryItemParamsKind.
+const (
+	MoveLibraryItemParamsKindAlbum MoveLibraryItemParamsKind = "album"
+	MoveLibraryItemParamsKindBook  MoveLibraryItemParamsKind = "book"
+	MoveLibraryItemParamsKindTrack MoveLibraryItemParamsKind = "track"
+)
+
+// Valid indicates whether the value is a known member of the MoveLibraryItemParamsKind enum.
+func (e MoveLibraryItemParamsKind) Valid() bool {
+	switch e {
+	case MoveLibraryItemParamsKindAlbum:
+		return true
+	case MoveLibraryItemParamsKindBook:
+		return true
+	case MoveLibraryItemParamsKindTrack:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListProgressParamsState.
 const (
 	ListProgressParamsStateAll      ListProgressParamsState = "all"
@@ -448,7 +469,7 @@ type LibraryBook struct {
 	// DurationMs Time in milliseconds.
 	DurationMs LibraryDuration `json:"durationMs"`
 
-	// Folder A folder below a spoken root containing at least two playable books.
+	// Folder A folder containing at least two playable books.
 	Folder   *LibraryStoryFolder `json:"folder,omitempty"`
 	HasCover bool                `json:"hasCover"`
 	Id       string              `json:"id"`
@@ -504,6 +525,21 @@ type LibraryMusicPage struct {
 
 // LibraryNextOffset Offset of the next page. Omitted on the last page.
 type LibraryNextOffset = int
+
+// LibraryPlacement defines model for LibraryPlacement.
+type LibraryPlacement struct {
+	// ItemId The book that holds the item now, or the album for music. If its tracks are in several, the first one's.
+	ItemId string `json:"itemId"`
+
+	// Kind music groups tracks into albums; spoken groups parts into audiobooks and stories.
+	Kind LibraryKind `json:"kind"`
+}
+
+// LibraryPlacementRequest defines model for LibraryPlacementRequest.
+type LibraryPlacementRequest struct {
+	// Kind music groups tracks into albums; spoken groups parts into audiobooks and stories.
+	Kind LibraryKind `json:"kind"`
+}
 
 // LibraryRoot defines model for LibraryRoot.
 type LibraryRoot struct {
@@ -621,7 +657,7 @@ type LibrarySong struct {
 	Track  LibraryTrack `json:"track"`
 }
 
-// LibraryStoryFolder A folder below a spoken root containing at least two playable books.
+// LibraryStoryFolder A folder containing at least two playable books.
 type LibraryStoryFolder struct {
 	Name string `json:"name"`
 
@@ -634,7 +670,7 @@ type LibraryStoryFolder struct {
 
 // LibraryStoryFolderDetail defines model for LibraryStoryFolderDetail.
 type LibraryStoryFolderDetail struct {
-	// Folder A folder below a spoken root containing at least two playable books.
+	// Folder A folder containing at least two playable books.
 	Folder LibraryStoryFolder `json:"folder"`
 
 	// Stories Books in folder playback order.
@@ -1203,6 +1239,9 @@ type ListLibraryMusicParams struct {
 // ListLibraryMusicParamsKind defines parameters for ListLibraryMusic.
 type ListLibraryMusicParamsKind string
 
+// MoveLibraryItemParamsKind defines parameters for MoveLibraryItem.
+type MoveLibraryItemParamsKind string
+
 // StartLibraryScanParams defines parameters for StartLibraryScan.
 type StartLibraryScanParams struct {
 	// Full Re-probe all audio files when starting a new scan.
@@ -1312,6 +1351,9 @@ type CreatePairingJSONRequestBody = PairingRequest
 // RedeemPairingJSONRequestBody defines body for RedeemPairing for application/json ContentType.
 type RedeemPairingJSONRequestBody = RedeemPairingRequest
 
+// MoveLibraryItemJSONRequestBody defines body for MoveLibraryItem for application/json ContentType.
+type MoveLibraryItemJSONRequestBody = LibraryPlacementRequest
+
 // AddLibraryRootJSONRequestBody defines body for AddLibraryRoot for application/json ContentType.
 type AddLibraryRootJSONRequestBody = LibraryRootRequest
 
@@ -1410,6 +1452,9 @@ type ServerInterface interface {
 	// ListLibraryMusic List indexed audio with folder names in stable track ID order
 	// (GET /library/music)
 	ListLibraryMusic(w http.ResponseWriter, r *http.Request, params ListLibraryMusicParams)
+	// MoveLibraryItem Move a track, album or story between music and stories (admin only)
+	// (PUT /library/placements/{kind}/{itemId})
+	MoveLibraryItem(w http.ResponseWriter, r *http.Request, kind MoveLibraryItemParamsKind, itemId string)
 	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
 	// (POST /library/prewarm/{trackId})
 	PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string)
@@ -2189,6 +2234,41 @@ func (siw *ServerInterfaceWrapper) ListLibraryMusic(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListLibraryMusic(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MoveLibraryItem operation middleware
+func (siw *ServerInterfaceWrapper) MoveLibraryItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind MoveLibraryItemParamsKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", r.PathValue("itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MoveLibraryItem(w, r, kind, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3830,6 +3910,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/library/roots/{rootId}", wrapper.RemoveLibraryRoot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/folders", wrapper.BrowseServerFolders)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/covers/{kind}/{itemId}", wrapper.GetLibraryCover)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/library/placements/{kind}/{itemId}", wrapper.MoveLibraryItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/music", wrapper.ListLibraryMusic)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums", wrapper.ListLibraryAlbums)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/albums/{albumId}", wrapper.GetLibraryAlbum)
@@ -5421,6 +5502,113 @@ func (response ListLibraryMusic401ApplicationProblemPlusJSONResponse) VisitListL
 type ListLibraryMusic500ApplicationProblemPlusJSONResponse Problem
 
 func (response ListLibraryMusic500ApplicationProblemPlusJSONResponse) VisitListLibraryMusicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLibraryItemRequestObject struct {
+	Kind   MoveLibraryItemParamsKind `json:"kind"`
+	ItemId string                    `json:"itemId"`
+	Body   *MoveLibraryItemJSONRequestBody
+}
+
+type MoveLibraryItemResponseObject interface {
+	VisitMoveLibraryItemResponse(w http.ResponseWriter) error
+}
+
+type MoveLibraryItem200JSONResponse LibraryPlacement
+
+func (response MoveLibraryItem200JSONResponse) VisitMoveLibraryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLibraryItem400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response MoveLibraryItem400ApplicationProblemPlusJSONResponse) VisitMoveLibraryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLibraryItem401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response MoveLibraryItem401ApplicationProblemPlusJSONResponse) VisitMoveLibraryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLibraryItem403ApplicationProblemPlusJSONResponse Problem
+
+func (response MoveLibraryItem403ApplicationProblemPlusJSONResponse) VisitMoveLibraryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLibraryItem404ApplicationProblemPlusJSONResponse Problem
+
+func (response MoveLibraryItem404ApplicationProblemPlusJSONResponse) VisitMoveLibraryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveLibraryItem500ApplicationProblemPlusJSONResponse Problem
+
+func (response MoveLibraryItem500ApplicationProblemPlusJSONResponse) VisitMoveLibraryItemResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -9963,6 +10151,9 @@ type StrictServerInterface interface {
 	// ListLibraryMusic List indexed audio with folder names in stable track ID order
 	// (GET /library/music)
 	ListLibraryMusic(ctx context.Context, request ListLibraryMusicRequestObject) (ListLibraryMusicResponseObject, error)
+	// MoveLibraryItem Move a track, album or story between music and stories (admin only)
+	// (PUT /library/placements/{kind}/{itemId})
+	MoveLibraryItem(ctx context.Context, request MoveLibraryItemRequestObject) (MoveLibraryItemResponseObject, error)
 	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
 	// (POST /library/prewarm/{trackId})
 	PrewarmTrack(ctx context.Context, request PrewarmTrackRequestObject) (PrewarmTrackResponseObject, error)
@@ -10627,6 +10818,40 @@ func (sh *strictHandler) ListLibraryMusic(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListLibraryMusicResponseObject); ok {
 		if err := validResponse.VisitListLibraryMusicResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MoveLibraryItem operation middleware
+func (sh *strictHandler) MoveLibraryItem(w http.ResponseWriter, r *http.Request, kind MoveLibraryItemParamsKind, itemId string) {
+	var request MoveLibraryItemRequestObject
+
+	request.Kind = kind
+	request.ItemId = itemId
+
+	var body MoveLibraryItemJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MoveLibraryItem(ctx, request.(MoveLibraryItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MoveLibraryItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MoveLibraryItemResponseObject); ok {
+		if err := validResponse.VisitMoveLibraryItemResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
