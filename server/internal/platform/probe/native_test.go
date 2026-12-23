@@ -22,7 +22,7 @@ func TestNativeMatchesFFprobe(t *testing.T) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if name == "truncated.m4a" || strings.HasSuffix(name, ".txt") {
+		if name == "truncated.m4a" || name == "longer-video.mp4" || strings.HasSuffix(name, ".txt") {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
@@ -56,6 +56,12 @@ func TestNativeMatchesFFprobe(t *testing.T) {
 			}
 		})
 	}
+	t.Run("sound shorter than the video", func(t *testing.T) {
+		// FFprobe reports the longer track. A player needs the sound's length.
+		if got := probeNative(t, filepath.Join(dir, "longer-video.mp4")); (got.Duration - 2*time.Second).Abs() > 80*time.Millisecond {
+			t.Errorf("duration got %v, want 2s", got.Duration)
+		}
+	})
 	t.Run("brand", func(t *testing.T) {
 		if got := probeNative(t, filepath.Join(dir, "tagged.m4a")); len(got.RawTags["major_brand"]) != 1 || got.RawTags["major_brand"][0] != "M4A " {
 			t.Errorf("major brand got %q", got.RawTags["major_brand"])
@@ -168,7 +174,10 @@ func nativeFixtures(t *testing.T) string {
 		"numbered.mp3":       append(tone, "-c:a", "libmp3lame", "-id3v2_version", "4", "-metadata", "genre=101", "-metadata", "artist=Fixture"),
 		"id3v1.mp3": append(tone, "-c:a", "libmp3lame", "-id3v2_version", "0", "-write_id3v1", "1", "-metadata", "title=Old tag",
 			"-metadata", "artist=Fixture", "-metadata", "album=Tape", "-metadata", "track=4", "-metadata", "genre=Speech", "-metadata", "date=1999"),
-		"dash.m4a":      append(noise, "-c:a", "aac", "-movflags", "+dash+frag_keyframe", "-metadata", "title=Fragments"),
+		"dash.m4a":        append(noise, "-c:a", "aac", "-movflags", "+dash+frag_keyframe", "-metadata", "title=Fragments"),
+		"part-length.m4a": append(noise, "-c:a", "aac", "-movflags", "+frag_keyframe", "-frag_duration", "500000"),
+		"longer-video.mp4": {"-f", "lavfi", "-i", "sine=duration=2", "-f", "lavfi", "-i", "color=s=16x16:r=5:d=4", "-c:a", "aac", "-c:v", "mpeg4",
+			"-movflags", "+frag_keyframe+empty_moov", "-g", "5"},
 		"fragments.m4a": append(noise, "-c:a", "aac", "-movflags", "+frag_keyframe+empty_moov"),
 		"stream.aac":    append(noise, "-c:a", "aac", "-f", "adts"),
 		"alac.m4a":      append(noise, "-c:a", "alac", "-metadata", "title=Lossless", "-metadata", "track=2/9"),

@@ -101,6 +101,32 @@ func TestNativeStopsWhenCancelled(t *testing.T) {
 	})
 }
 
+// A long book saved as one fragment lists every sample in a single table.
+func TestNativeReadsLongFragments(t *testing.T) {
+	const samples = 200_000 // About 77 minutes of AAC at 44.1 kHz.
+	box := func(kind string, parts ...[]byte) []byte {
+		body := bytes.Join(parts, nil)
+		return bytes.Join([][]byte{be32(uint32(len(body) + 8)), []byte(kind), body}, nil)
+	}
+	entry := make([]byte, 28)
+	entry[17], entry[19] = 2, 16 // Two channels of 16 bits.
+	binary.BigEndian.PutUint16(entry[24:], 44100)
+	track := box("trak",
+		box("tkhd", make([]byte, 12), be32(1), make([]byte, 68)),
+		box("mdia", box("mdhd", make([]byte, 12), be32(44100), be32(0), make([]byte, 4)), box("hdlr", make([]byte, 8), []byte("soun"), make([]byte, 13)),
+			box("minf", box("stbl", box("stsd", make([]byte, 4), be32(1), box("mp4a", entry))))))
+	data := bytes.Join([][]byte{
+		box("ftyp", []byte("isom"), be32(0)),
+		box("moov", box("mvhd", make([]byte, 12), be32(1000), be32(0), make([]byte, 80)), track),
+		box("moof", box("traf", box("tfhd", be32(0), be32(1)), box("tfdt", be32(0), be32(0)),
+			box("trun", be32(0x300), be32(samples), bytes.Repeat(append(be32(1024), be32(300)...), samples)))),
+	}, nil)
+	got, err := Native{}.ProbeFile(t.Context(), writeInput(t, data))
+	if want := samplesDuration(samples*1024, 44100); err != nil || got.Duration != want || got.Codec != "aac" {
+		t.Fatalf("got %+v, %v; want %v", got, err, want)
+	}
+}
+
 // Some taggers put a new tag in front of the old one. The first one counts.
 func TestNativeReadsPastTwoID3Tags(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {

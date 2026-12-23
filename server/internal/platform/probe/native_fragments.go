@@ -1,35 +1,41 @@
 package probe
 
 import (
+	"bufio"
+	"context"
 	"encoding/binary"
 	"io"
 	"slices"
 )
 
-// fragmentedLength reads the end of the last fragment of a sound track. The
-// movie header of a fragmented file, as streaming tools write, has no length.
-func (m *mp4Reader) fragmentedLength(sound *mp4Track) (samples uint64, ok bool) {
-	if m.fragment == nil {
-		return 0, false
-	}
-	err := m.eachBox(m.fragment, func(kind string, body *io.SectionReader) error {
-		if kind != "traf" {
+// fragmentedLength returns the end of the last fragment with the sound track,
+// in the track's own time, or 0 without fragments. Streaming tools write such
+// files. Another track can outlast the sound, so search from the end.
+func (m *mp4Reader) fragmentedLength(sound *mp4Track) (samples uint64) {
+	for _, moof := range slices.Backward(m.fragments) {
+		err := m.eachBox(moof, func(kind string, body *io.SectionReader) error {
+			if kind != "traf" {
+				return nil
+			}
+			part := fragment{ctx: m.ctx, sample: sound.sample}
+			if err := m.eachBox(body, part.read); err != nil {
+				return err
+			}
+			if part.track == sound.id && part.timed {
+				samples = max(samples, part.start+part.length)
+			}
 			return nil
+		})
+		if err != nil || samples > 0 {
+			return samples
 		}
-		part := fragment{sample: sound.sample}
-		if err := m.eachBox(body, part.read); err != nil {
-			return err
-		}
-		if part.track == sound.id && part.timed {
-			samples, ok = part.start+part.length, true
-		}
-		return nil
-	})
-	return samples, ok && err == nil
+	}
+	return 0
 }
 
 // fragment is one track's share of a moof box.
 type fragment struct {
+	ctx           context.Context //nolint:containedctx // scoped to one file
 	track         uint32
 	sample        uint32 // The default duration of one sample.
 	start, length uint64
@@ -40,7 +46,9 @@ func (f *fragment) read(kind string, body *io.SectionReader) error {
 	if !slices.Contains([]string{"tfhd", "tfdt", "trun"}, kind) {
 		return nil
 	}
-	b, err := readChunk(body, 8)
+	// A run lists every sample, which for a long book in one fragment is
+	// megabytes. Read only the start here.
+	b, err := readChunk(io.NewSectionReader(body, 0, min(body.Size(), 64)), 8)
 	if err != nil {
 		return err
 	}
@@ -64,19 +72,20 @@ func (f *fragment) read(kind string, body *io.SectionReader) error {
 			f.start = binary.BigEndian.Uint64(b[4:])
 		}
 	case "trun":
-		f.addRun(flags, uint64(binary.BigEndian.Uint32(b[4:])), b[8:])
+		return f.addRun(flags, uint64(binary.BigEndian.Uint32(b[4:])), io.NewSectionReader(body, 8, body.Size()-8))
 	}
 	return nil
 }
 
-func (f *fragment) addRun(flags uint32, count uint64, b []byte) {
+func (f *fragment) addRun(flags uint32, count uint64, body *io.SectionReader) error {
 	if flags&0x100 == 0 { // Every sample has the default duration.
 		f.length += count * uint64(f.sample)
-		return
+		return nil
 	}
+	in := bufio.NewReaderSize(body, 64<<10)
 	for _, flag := range []uint32{1, 4} { // The data offset and first sample's flags.
-		if flags&flag != 0 && len(b) >= 4 {
-			b = b[4:]
+		if flags&flag != 0 {
+			_, _ = in.Discard(4)
 		}
 	}
 	width := 0
@@ -85,8 +94,15 @@ func (f *fragment) addRun(flags uint32, count uint64, b []byte) {
 			width += 4
 		}
 	}
-	for ; count > 0 && len(b) >= width; count-- {
-		f.length += uint64(binary.BigEndian.Uint32(b))
-		b = b[width:]
+	row := make([]byte, width)
+	for i := range count {
+		if i%4096 == 0 && f.ctx.Err() != nil {
+			return f.ctx.Err()
+		}
+		if n, _ := io.ReadFull(in, row); n < width { // The end of a cut file.
+			break
+		}
+		f.length += uint64(binary.BigEndian.Uint32(row))
 	}
+	return nil
 }

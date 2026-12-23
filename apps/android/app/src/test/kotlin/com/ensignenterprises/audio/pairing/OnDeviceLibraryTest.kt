@@ -127,6 +127,18 @@ class OnDeviceLibraryTest {
         }
 
     @Test
+    fun removingItNeedsNoCredentialStore() =
+        withEngine { engine ->
+            val store = MemoryCredentials()
+            val repository = repository(store, engine)
+            repository.openOnDevice()
+            store.failClear = true
+            repository.remove(requireNotNull(repository.saved.value.activeId))
+            assertEquals(PairingState.Unpaired(), repository.state.value)
+            assertEquals(PairingIndex(), repository.saved.value)
+        }
+
+    @Test
     fun aRefusedRequestNeverRemovesIt() =
         withEngine { engine ->
             val repository = repository(MemoryCredentials(), engine)

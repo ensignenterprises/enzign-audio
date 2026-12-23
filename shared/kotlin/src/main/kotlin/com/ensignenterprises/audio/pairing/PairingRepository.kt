@@ -354,7 +354,7 @@ internal class PairingRepository(
         if (entry.onDevice) deleteOnDevice(id)
         val active = old.activeId == id
         val next = PairingIndex(old.records.filterNot { it.id == id }, old.activeId.takeUnless { active })
-        val cleared = attempt { store.clear(id) }
+        val cleared = attempt { if (!entry.onDevice) store.clear(id) }
         if (reason == null && cleared.isFailure) throw IOException("Could not remove profile", cleared.exceptionOrNull())
         val savedIndex = attempt { store.writeIndex(next) }
         if (active) closeCurrent()

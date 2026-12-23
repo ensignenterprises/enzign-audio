@@ -54,8 +54,8 @@ type mp4Reader struct {
 	tracks []*mp4Track
 	nero   []Chapter
 	seen   int
-	// fragment is the last moof box of a fragmented file.
-	fragment *io.SectionReader
+	// fragments are the moof boxes of a fragmented file.
+	fragments []*io.SectionReader
 }
 
 func (a *nativeAudio) parseMP4(ctx context.Context, r *io.SectionReader) error {
@@ -75,11 +75,8 @@ func (a *nativeAudio) parseMP4(ctx context.Context, r *io.SectionReader) error {
 	// Protected files (drms, enca) have no name here and are refused.
 	a.Container, a.Codec = mp4Demuxer, mp4Codecs[sound.entry]
 	a.SampleRate, a.Channels = sound.rate, sound.channels
-	if a.Duration <= 0 {
-		if samples, ok := m.fragmentedLength(sound); ok {
-			a.Duration = samplesDuration(samples, int(sound.scale))
-		}
-	}
+	// The movie header of a fragmented file covers its first part at most.
+	a.Duration = max(a.Duration, samplesDuration(m.fragmentedLength(sound), int(sound.scale)))
 	a.setBitrate(r.Size())
 	a.Chapters = m.nero
 	for _, t := range m.tracks {
@@ -109,7 +106,7 @@ func (m *mp4Reader) walk(r *io.SectionReader, depth int) error {
 			m.tracks = append(m.tracks, &mp4Track{tables: map[string]*io.SectionReader{}})
 			return m.walk(body, depth+1)
 		case kind == "moof":
-			m.fragment = body
+			m.fragments = append(m.fragments, body)
 			return nil
 		case kind == "trex":
 			return m.sampleDefault(body)
