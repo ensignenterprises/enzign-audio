@@ -52,6 +52,7 @@ type nativeAudio struct {
 	Result
 	cover []byte
 	tags  map[string]string
+	id3   []*io.SectionReader // Leading ID3v2 tags, in file order.
 }
 
 func openNative(ctx context.Context, f *os.File) (audio *nativeAudio, err error) {
@@ -91,7 +92,7 @@ func openNative(ctx context.Context, f *os.File) (audio *nativeAudio, err error)
 }
 
 func (a *nativeAudio) parse(ctx context.Context, r *io.SectionReader) error {
-	start, err := skipID3(r)
+	start, err := a.skipID3(r)
 	if err != nil {
 		return err
 	}
@@ -101,37 +102,41 @@ func (a *nativeAudio) parse(ctx context.Context, r *io.SectionReader) error {
 	}
 	switch {
 	case bytes.Equal(magic[:4], []byte("fLaC")):
-		return a.parseFLAC(io.NewSectionReader(r, start, r.Size()-start))
+		return a.parseFLAC(ctx, io.NewSectionReader(r, start, r.Size()-start))
 	case bytes.Equal(magic[:4], []byte("OggS")):
-		return a.parseOgg(r)
+		return a.parseOgg(ctx, r)
 	case bytes.Equal(magic[:4], []byte("RIFF")) && bytes.Equal(magic[8:], []byte("WAVE")):
-		return a.parseWAV(r)
+		return a.parseWAV(ctx, r)
 	case bytes.Equal(magic[:4], []byte("FORM")) && bytes.HasPrefix(magic[8:], []byte("AIF")):
-		return a.parseAIFF(r)
+		return a.parseAIFF(ctx, r)
 	case bytes.Equal(magic[4:8], []byte("ftyp")):
-		return a.parseMP4(r)
+		return a.parseMP4(ctx, r)
 	}
 	return a.parseFrames(ctx, r, start)
 }
 
-// skipID3 returns where the audio starts after a leading ID3v2 tag, if any.
-func skipID3(r *io.SectionReader) (int64, error) {
+// skipID3 returns where the audio starts after any leading ID3v2 tags. Some
+// taggers add a second tag in front of the first instead of replacing it.
+func (a *nativeAudio) skipID3(r *io.SectionReader) (int64, error) {
 	head := make([]byte, 10)
-	if _, err := r.ReadAt(head, 0); err != nil {
-		if errors.Is(err, io.EOF) {
-			return 0, ErrInvalidMedia
+	for start := int64(0); ; {
+		if _, err := r.ReadAt(head, start); err != nil {
+			if errors.Is(err, io.EOF) {
+				return 0, ErrInvalidMedia
+			}
+			return 0, err
 		}
-		return 0, err
-	}
-	if !bytes.Equal(head[:3], []byte("ID3")) {
-		return 0, nil
-	}
-	size := int64(head[6]&0x7f)<<21 | int64(head[7]&0x7f)<<14 | int64(head[8]&0x7f)<<7 | int64(head[9]&0x7f)
-	size += 10
-	if head[5]&0x10 != 0 { // A footer repeats the header.
+		if !bytes.Equal(head[:3], []byte("ID3")) || len(a.id3) == maxID3Tags {
+			return start, nil
+		}
+		size := int64(head[6]&0x7f)<<21 | int64(head[7]&0x7f)<<14 | int64(head[8]&0x7f)<<7 | int64(head[9]&0x7f)
 		size += 10
+		if head[5]&0x10 != 0 { // A footer repeats the header.
+			size += 10
+		}
+		a.id3 = append(a.id3, io.NewSectionReader(r, start, min(size, r.Size()-start)))
+		start += size
 	}
-	return size, nil
 }
 
 // samplesDuration converts a sample count without overflowing on long files.

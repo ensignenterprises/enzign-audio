@@ -116,6 +116,35 @@ func TestOnDeviceLibraryRefusesUnplayableFiles(t *testing.T) {
 	c.upload(music, "song.flac", data, http.StatusOK)
 }
 
+// Phone recorders and downloads label ordinary AAC with many MP4 brands.
+func TestOnDeviceLibraryAcceptsAnyMP4Brand(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(syntheticAudio(t), "tagged.m4a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, open(t, t.TempDir()))
+	music, _ := c.folders()
+	for _, brand := range []string{"3gp4", "dash", "M4V "} {
+		copy(data[8:12], brand)
+		c.upload(music, brand[:3]+".m4a", data, http.StatusOK)
+	}
+	var songs apigen.LibraryMusicPage
+	c.until("api/v1/library/music", &songs, func() bool { return len(songs.Items) == 3 })
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodHead, c.base+"api/v1/media/tracks/"+songs.Items[0].Track.Id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.credential)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := resp.Header.Get("Content-Type"); got != "audio/mp4" {
+		t.Fatalf("players get the type %q, want audio/mp4", got)
+	}
+}
+
 // Suspending an app can kill its listening socket without telling it.
 func TestRelistenRestoresTheConnection(t *testing.T) {
 	engine := open(t, t.TempDir())

@@ -23,15 +23,16 @@ func Relocate(ctx context.Context, database *db.DB, roots []config.LibraryRoot) 
 // KeepOnDevice marks the library as the app's own: the app may delete what it
 // imported, and folder browsing stays inside dir. Call it before serving HTTP.
 func (s *Service) KeepOnDevice(dir string) {
-	s.deletes = true
+	s.deletes.Store(true)
 	s.places = func() []place { return []place{{name: filepath.Base(dir), path: dir}} }
 	s.onlyConfiguredPlaces = true
 }
 
 // deleteTrack deletes an imported file, then its catalog entry. It holds the
-// roots lock so a scan can't write the entry back in between.
+// roots lock, and a scan checks under the same lock that a file still exists,
+// so a running scan can't write the entry back.
 func (s *Service) deleteTrack(ctx context.Context, id string) error {
-	if !s.deletes {
+	if !s.deletes.Load() {
 		return errNoDeletes
 	}
 	s.rootsMu.Lock()

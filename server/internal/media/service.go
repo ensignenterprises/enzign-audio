@@ -91,8 +91,18 @@ func (s *Service) direct() bool { return s.ffmpeg == "" }
 // Plays reports whether formats, a list of container:codec pairs, names a
 // probed file's own format.
 func Plays(detected, brand, codec, formats string) bool {
-	_, transcode, err := representation(Source{Container: detected, Brand: brand, Codec: codec}, &formats)
+	_, transcode, err := representation(Source{Container: detected, Brand: directBrand(brand), Codec: codec}, &formats)
 	return err == nil && !transcode
+}
+
+// directBrand treats every MP4 brand but QuickTime's as plain MP4. A server
+// can fall back to converting a rare one, such as a phone recorder's 3gp4.
+// Here the codec decides, since players open them all.
+func directBrand(brand string) string {
+	if brand == "qt  " {
+		return brand
+	}
+	return "isom"
 }
 
 func representation(source Source, formats *string) (contentType string, transcode bool, err error) {

@@ -98,7 +98,7 @@ func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	if h.service.direct() {
-		formats = nil
+		formats, source.Brand = nil, directBrand(source.Brand)
 	}
 	contentType, transcode, err := representation(source, formats)
 	if err != nil {

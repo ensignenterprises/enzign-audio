@@ -52,7 +52,7 @@ func validRelativePath(p string) bool {
 // refreshFiles indexes the scan's files in r through the root handle, so a
 // path cannot leave the root. Nothing is pruned.
 func (s *Service) refreshFiles(ctx context.Context, r root, generation int64, options scanOptions, scan *apigen.LibraryScan) (bool, error) {
-	opened := rootScan{root: r}
+	opened := rootScan{root: r, mayVanish: s.deletes.Load}
 	if err := opened.open(); err != nil {
 		return true, err
 	}
@@ -60,6 +60,9 @@ func (s *Service) refreshFiles(ctx context.Context, r root, generation int64, op
 	batch := make([]candidate, 0, len(options.files.paths))
 	for _, p := range options.files.paths {
 		info, err := opened.dir.Lstat(filepath.FromSlash(p))
+		if opened.vanished(err) {
+			continue
+		}
 		if err != nil {
 			return false, err
 		}

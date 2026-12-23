@@ -56,7 +56,7 @@ func (s *Service) scanLibrary(ctx context.Context, options scanOptions, scan *ap
 }
 
 func (s *Service) refreshRoot(ctx context.Context, r root, generation int64, options scanOptions, scan *apigen.LibraryScan) (bool, error) {
-	opened := rootScan{root: r}
+	opened := rootScan{root: r, mayVanish: s.deletes.Load}
 	if err := opened.open(); err != nil {
 		return true, err
 	}
@@ -120,6 +120,7 @@ type probeOutcome struct {
 	unchanged  bool
 	invalid    bool
 	unreadable bool // permission denied: skipped, but an existing row is kept
+	gone       bool // deleted by the app during the scan
 }
 
 func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64, batch []candidate, full bool, scan *apigen.LibraryScan) error {
@@ -137,6 +138,7 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64,
 		file := result.file
 		old := prior[file.path]
 		switch {
+		case result.gone:
 		case result.unchanged:
 			unchanged++
 			changes = append(changes, fileChange{seenID: old.id})
@@ -167,6 +169,9 @@ func (s *Service) indexBatch(ctx context.Context, r *rootScan, generation int64,
 	}
 	if len(changes) != 0 {
 		if err := s.whileRootActive(r.id, func() error {
+			// Deletes wait for this write, so a file still here stays until
+			// its row exists, and one already deleted must not get a new row.
+			changes = slices.DeleteFunc(changes, func(c fileChange) bool { return c.seenID == "" && r.gone(c.file.path) })
 			return s.store.applyBatch(ctx, r.root, generation, changes)
 		}); err != nil {
 			return err
@@ -194,6 +199,9 @@ func (s *Service) probeBatch(ctx context.Context, r *rootScan, batch []candidate
 		}
 		workers.Go(func() error {
 			result, err := s.probePath(ctx, r, entry, prior[entry.path], full)
+			if err != nil && ctx.Err() == nil && r.gone(entry.path) {
+				result, err = probeOutcome{gone: true}, nil
+			}
 			results[i] = result
 			return err
 		})

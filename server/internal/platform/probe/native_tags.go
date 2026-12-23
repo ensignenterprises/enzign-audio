@@ -2,13 +2,19 @@ package probe
 
 import (
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/dhowden/tag"
 )
 
-// maxTagText drops lyrics and other long texts the catalog has no use for.
-const maxTagText = 4096
+const (
+	// maxTagText drops lyrics and other long texts the catalog has no use for.
+	maxTagText = 4096
+	// maxTag bounds the memory one tag can take, pictures included.
+	maxTag     = 32 << 20
+	maxID3Tags = 8
+)
 
 // id3Names maps ID3v2.2 to v2.4 text frames to the names FFprobe reports.
 var id3Names = map[string]string{
@@ -26,25 +32,34 @@ var id3Names = map[string]string{
 	"TIT3": "subtitle", "TT3": "subtitle",
 }
 
-// readTags adds the ID3 or Vorbis tags and the cover found in r. Missing or
-// broken tags leave the file playable without them.
-func (a *nativeAudio) readTags(r io.ReadSeeker) {
-	found, err := tag.ReadFrom(r)
-	if err != nil {
+// readLeadingID3 adds the tags in front of the audio, or an ID3v1 tag behind
+// it. The first tag wins, as players show it.
+func (a *nativeAudio) readLeadingID3(file *io.SectionReader) {
+	for _, r := range slices.Backward(a.id3) {
+		a.readID3(r)
+	}
+	if len(a.id3) == 0 && file.Size() > 128 {
+		a.readID3(io.NewSectionReader(file, file.Size()-128, 128))
+	}
+}
+
+// readID3 adds the text and cover of the one ID3 tag in r. The library trusts
+// the sizes inside a tag, so r must hold nothing else. Missing or broken tags
+// leave the file playable without them.
+func (a *nativeAudio) readID3(r *io.SectionReader) {
+	if r.Size() > maxTag {
 		return
 	}
-	id3 := strings.HasPrefix(string(found.Format()), "ID3")
+	found, err := tag.ReadFrom(r)
+	if err != nil || !strings.HasPrefix(string(found.Format()), "ID3") {
+		return
+	}
 	for key, value := range found.Raw() {
 		switch v := value.(type) {
 		case string:
-			if id3 {
-				name, known := id3Names[key]
-				if !known {
-					continue
-				}
-				key = name
+			if name, known := id3Names[key]; known {
+				a.setTag(name, v)
 			}
-			a.setTag(key, v)
 		case *tag.Comm: // User-defined text such as NARRATOR or SERIES.
 			if strings.HasPrefix(key, "TXX") {
 				a.setTag(v.Description, v.Text)
@@ -58,7 +73,7 @@ func (a *nativeAudio) readTags(r io.ReadSeeker) {
 	}
 	// Genre resolves ID3's numeric references.
 	a.setTag("genre", found.Genre())
-	if picture := found.Picture(); picture != nil && len(a.cover) == 0 {
+	if picture := found.Picture(); picture != nil && len(picture.Data) > 0 {
 		a.cover = picture.Data
 	}
 }
@@ -66,13 +81,9 @@ func (a *nativeAudio) readTags(r io.ReadSeeker) {
 func (a *nativeAudio) setTag(name, value string) {
 	name = strings.TrimSpace(name)
 	value = strings.TrimSpace(strings.TrimRight(value, "\x00"))
-	switch strings.ToLower(name) {
-	case "", "vendor", "metadata_block_picture", "coverart":
+	if name == "" || value == "" || len(value) > maxTagText {
 		return
 	}
-	if value == "" || len(value) > maxTagText {
-		return
-	}
-	// ID3v2.4 and Vorbis separate several values with NUL.
+	// ID3v2.4 separates several values with NUL.
 	a.tags[name] = strings.ReplaceAll(value, "\x00", "; ")
 }

@@ -114,8 +114,7 @@ func (a *nativeAudio) parseFrames(ctx context.Context, r *io.SectionReader, star
 	}
 	a.Duration = samplesDuration(frames*uint64(first.samples), first.rate) // #nosec G115 -- 576, 1024 or 1152.
 	a.setBitrate(r.Size() - at)
-	_, _ = r.Seek(0, io.SeekStart)
-	a.readTags(r)
+	a.readLeadingID3(r)
 	return nil
 }
 

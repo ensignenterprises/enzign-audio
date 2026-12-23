@@ -1,8 +1,10 @@
 package probe
 
 import (
+	"context"
 	"encoding/binary"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +14,8 @@ const (
 	mp4Demuxer = "mov,mp4,m4a,3gp,3g2,mj2" // FFprobe's name for the family.
 	maxCover   = 16 << 20
 	maxBoxes   = 1 << 16
+	// maxChapterTracks bounds the chapter tracks a file can name. One is usual.
+	maxChapterTracks = 16
 )
 
 // mp4Containers hold the boxes this reader needs.
@@ -44,14 +48,15 @@ type mp4Track struct {
 }
 
 type mp4Reader struct {
+	ctx    context.Context //nolint:containedctx // scoped to one file
 	audio  *nativeAudio
 	tracks []*mp4Track
 	nero   []Chapter
 	seen   int
 }
 
-func (a *nativeAudio) parseMP4(r *io.SectionReader) error {
-	m := mp4Reader{audio: a}
+func (a *nativeAudio) parseMP4(ctx context.Context, r *io.SectionReader) error {
+	m := mp4Reader{ctx: ctx, audio: a}
 	if err := m.walk(r, 0); err != nil {
 		return err
 	}
@@ -70,11 +75,10 @@ func (a *nativeAudio) parseMP4(r *io.SectionReader) error {
 	a.setBitrate(r.Size())
 	a.Chapters = m.nero
 	for _, t := range m.tracks {
-		for _, id := range sound.chapters {
-			if t.id == id && t.handler == "text" {
-				if named := t.textChapters(r); len(named) > 0 {
-					a.Chapters = named
-				}
+		if t.handler == "text" && slices.Contains(sound.chapters, t.id) {
+			if named := t.textChapters(ctx, r); len(named) > 0 {
+				a.Chapters = named
+				break
 			}
 		}
 	}
@@ -88,8 +92,8 @@ func (a *nativeAudio) parseMP4(r *io.SectionReader) error {
 }
 
 func (m *mp4Reader) walk(r *io.SectionReader, depth int) error {
-	return eachBox(r, func(kind string, body *io.SectionReader) error {
-		if m.seen++; m.seen > maxBoxes || depth > 8 {
+	return m.eachBox(r, func(kind string, body *io.SectionReader) error {
+		if depth > 8 {
 			return ErrInvalidMedia
 		}
 		switch {
@@ -100,7 +104,7 @@ func (m *mp4Reader) walk(r *io.SectionReader, depth int) error {
 			return m.walk(metaBody(body), depth+1)
 		case mp4Containers[kind]:
 			if kind == "ilst" {
-				return m.audio.readAtoms(body)
+				return m.readAtoms(body)
 			}
 			return m.walk(body, depth+1)
 		}
@@ -109,9 +113,15 @@ func (m *mp4Reader) walk(r *io.SectionReader, depth int) error {
 }
 
 // eachBox visits the boxes directly inside r.
-func eachBox(r *io.SectionReader, visit func(kind string, body *io.SectionReader) error) error {
+func (m *mp4Reader) eachBox(r *io.SectionReader, visit func(kind string, body *io.SectionReader) error) error {
 	head := make([]byte, 16)
 	for at := int64(0); at+8 <= r.Size(); {
+		if err := m.ctx.Err(); err != nil {
+			return err
+		}
+		if m.seen++; m.seen > maxBoxes {
+			return ErrInvalidMedia
+		}
 		n, err := r.ReadAt(head, at)
 		if n < 8 {
 			return err
@@ -223,7 +233,7 @@ func (t *mp4Track) leaf(kind string, body *io.SectionReader) error {
 			t.rate = int(binary.BigEndian.Uint16(b[40:]))
 		}
 	case "chap":
-		for ; len(b) >= 4; b = b[4:] {
+		for ; len(b) >= 4 && len(t.chapters) < maxChapterTracks; b = b[4:] {
 			t.chapters = append(t.chapters, binary.BigEndian.Uint32(b))
 		}
 	}
@@ -231,10 +241,11 @@ func (t *mp4Track) leaf(kind string, body *io.SectionReader) error {
 }
 
 // readAtoms reads iTunes tags and the cover from an ilst box.
-func (a *nativeAudio) readAtoms(list *io.SectionReader) error {
-	return eachBox(list, func(kind string, item *io.SectionReader) error {
+func (m *mp4Reader) readAtoms(list *io.SectionReader) error {
+	a := m.audio
+	return m.eachBox(list, func(kind string, item *io.SectionReader) error {
 		name := mp4Names[kind]
-		return eachBox(item, func(part string, body *io.SectionReader) error {
+		return m.eachBox(item, func(part string, body *io.SectionReader) error {
 			limit := int64(maxTagText + 8)
 			if kind == "covr" {
 				limit = maxCover

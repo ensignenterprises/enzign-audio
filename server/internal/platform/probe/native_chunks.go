@@ -1,82 +1,28 @@
 package probe
 
 import (
-	"bytes"
+	"context"
 	"encoding/binary"
 	"io"
 	"math"
 	"strconv"
 )
 
-// maxHeader bounds the format and tag chunks read into memory.
-const maxHeader = 1 << 20
-
-func (a *nativeAudio) parseFLAC(r *io.SectionReader) error {
-	b := make([]byte, 42) // Magic, block header and STREAMINFO.
-	if _, err := r.ReadAt(b, 0); err != nil || b[4]&0x7f != 0 {
-		return ErrInvalidMedia
-	}
-	packed := binary.BigEndian.Uint64(b[18:])
-	a.Container, a.Codec = "flac", "flac"
-	a.SampleRate = int(packed >> 44)   // #nosec G115 -- 20 bits.
-	a.Channels = int(packed>>41&7) + 1 // #nosec G115 -- 3 bits.
-	a.Duration = samplesDuration(packed&(1<<36-1), a.SampleRate)
-	a.setBitrate(r.Size())
-	a.readTags(r)
-	return nil
-}
-
-func (a *nativeAudio) parseOgg(r *io.SectionReader) error {
-	b := make([]byte, 27+255+64)
-	n, _ := r.ReadAt(b, 0)
-	b = b[:n]
-	if len(b) < 27 || len(b) < 27+int(b[26])+20 {
-		return ErrInvalidMedia
-	}
-	serial := b[14:18]
-	packet := b[27+int(b[26]):]
-	a.Container = "ogg"
-	clock, skip := 48000, uint64(0)
-	switch {
-	case bytes.HasPrefix(packet, []byte("\x01vorbis")):
-		a.Codec, a.Channels = "vorbis", int(packet[11])
-		a.SampleRate = int(binary.LittleEndian.Uint32(packet[12:]))
-		clock = a.SampleRate
-	case bytes.HasPrefix(packet, []byte("OpusHead")):
-		a.Codec, a.Channels, a.SampleRate = "opus", int(packet[9]), 48000
-		skip = uint64(binary.LittleEndian.Uint16(packet[10:]))
-	default:
-		return ErrInvalidMedia
-	}
-	// The last page's position is the stream's length. A page is under 64 KiB.
-	tail := make([]byte, min(r.Size(), 128<<10))
-	if _, err := r.ReadAt(tail, r.Size()-int64(len(tail))); err != nil {
-		return ErrInvalidMedia
-	}
-	for end := len(tail); ; {
-		at := bytes.LastIndex(tail[:end], []byte("OggS"))
-		if at < 0 {
-			return ErrInvalidMedia
-		}
-		end = at
-		if len(tail)-at < 27 || !bytes.Equal(tail[at+14:at+18], serial) {
-			continue
-		}
-		position := binary.LittleEndian.Uint64(tail[at+6:])
-		if position != math.MaxUint64 && position > skip {
-			a.Duration = samplesDuration(position-skip, clock)
-			break
-		}
-	}
-	a.setBitrate(r.Size())
-	a.readTags(r)
-	return nil
-}
+const (
+	// maxHeader bounds the format and tag chunks read into memory.
+	maxHeader = 1 << 20
+	// maxChunks stops at a tail of zeros, which would read as endless chunks.
+	maxChunks = 4096
+)
 
 // eachChunk visits the chunks of a RIFF or AIFF file.
-func eachChunk(r *io.SectionReader, order binary.ByteOrder, visit func(id string, body *io.SectionReader) error) error {
+func eachChunk(ctx context.Context, r *io.SectionReader, order binary.ByteOrder, visit func(id string, body *io.SectionReader) error) error {
 	head := make([]byte, 8)
-	for at := int64(12); at+8 <= r.Size(); {
+	at := int64(12)
+	for seen := 0; at+8 <= r.Size() && seen < maxChunks; seen++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if _, err := r.ReadAt(head, at); err != nil {
 			return err
 		}
@@ -102,9 +48,9 @@ var riffNames = map[string]string{
 	"INAM": "title", "IART": "artist", "IPRD": "album", "ICRD": "date", "IGNR": "genre", "IPRT": "track", "ITRK": "track",
 }
 
-func (a *nativeAudio) parseWAV(r *io.SectionReader) error {
+func (a *nativeAudio) parseWAV(ctx context.Context, r *io.SectionReader) error {
 	var perSecond, data int64
-	err := eachChunk(r, binary.LittleEndian, func(id string, body *io.SectionReader) error {
+	err := eachChunk(ctx, r, binary.LittleEndian, func(id string, body *io.SectionReader) error {
 		switch id {
 		case "fmt ":
 			b, err := readChunk(body, 16)
@@ -127,7 +73,7 @@ func (a *nativeAudio) parseWAV(r *io.SectionReader) error {
 		case "LIST":
 			a.readInfo(body)
 		case "id3 ", "ID3 ":
-			a.readTags(body)
+			a.readID3(body)
 		}
 		return nil
 	})
@@ -158,8 +104,8 @@ func (a *nativeAudio) readInfo(body *io.SectionReader) {
 	}
 }
 
-func (a *nativeAudio) parseAIFF(r *io.SectionReader) error {
-	err := eachChunk(r, binary.BigEndian, func(id string, body *io.SectionReader) error {
+func (a *nativeAudio) parseAIFF(ctx context.Context, r *io.SectionReader) error {
+	err := eachChunk(ctx, r, binary.BigEndian, func(id string, body *io.SectionReader) error {
 		switch id {
 		case "COMM":
 			b, err := readChunk(body, 18)
@@ -183,7 +129,7 @@ func (a *nativeAudio) parseAIFF(r *io.SectionReader) error {
 				a.setTag("title", string(b))
 			}
 		case "ID3 ", "id3 ":
-			a.readTags(body)
+			a.readID3(body)
 		}
 		return nil
 	})

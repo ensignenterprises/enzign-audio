@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"context"
 	"encoding/binary"
 	"io"
 	"strings"
@@ -12,7 +13,7 @@ const maxChapters = 4096
 
 // textChapters reads a QuickTime chapter track: one text sample per chapter,
 // lasting as long as its chapter.
-func (t *mp4Track) textChapters(file *io.SectionReader) []Chapter {
+func (t *mp4Track) textChapters(ctx context.Context, file *io.SectionReader) []Chapter {
 	lengths := t.table("stts", 8)
 	sizes := t.sampleSizes()
 	offsets := t.sampleOffsets(sizes)
@@ -21,7 +22,7 @@ func (t *mp4Track) textChapters(file *io.SectionReader) []Chapter {
 	for _, run := range lengths {
 		for range run[0] {
 			i := len(out)
-			if i >= len(offsets) {
+			if i >= len(offsets) || ctx.Err() != nil {
 				return out
 			}
 			out = append(out, Chapter{
