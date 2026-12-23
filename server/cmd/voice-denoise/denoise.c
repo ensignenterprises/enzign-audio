@@ -2,11 +2,14 @@
  * voice-denoise removes background noise from speech with a DPDFNet model
  * (https://github.com/ceva-ip/DPDFNet, Apache-2.0) on ONNX Runtime.
  *
- *   voice-denoise MODEL.onnx LIMIT_DB <in.f32 >out.f32
+ *   voice-denoise MODEL.onnx LIMIT_DB CAUTION <in.f32 >out.f32
  *
  * Input and output are mono 32-bit float PCM at 16 kHz, in the machine's byte
  * order, with the same number of samples. LIMIT_DB caps
  * how far noise is turned down: a little of it left in keeps faint words.
+ * CAUTION, from 0 to below 1, holds back most where the model turns sound down
+ * only partly. It does that to the starts and ends of words, while it is sure
+ * about noise by itself.
  *
  * The server runs this as a child process, like FFmpeg (ADR 0022). It opens
  * no files but the model and makes no network connections.
@@ -154,10 +157,12 @@ static float *read_all(size_t *count) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) fail("usage: voice-denoise MODEL LIMIT_DB <in.f32 >out.f32");
+    if (argc != 4) fail("usage: voice-denoise MODEL LIMIT_DB CAUTION <in.f32 >out.f32");
     char *end;
     double limit = strtod(argv[2], &end);
     if (end == argv[2] || *end != '\0' || !(limit >= 0 && limit <= 100)) fail("LIMIT_DB must be from 0 to 100");
+    double caution = strtod(argv[3], &end);
+    if (end == argv[3] || *end != '\0' || !(caution >= 0 && caution < 1)) fail("CAUTION must be from 0 to below 1");
     ort = OrtGetApiBase()->GetApi(ORT_API_VERSION);
     if (ort == NULL) fail("ONNX Runtime is older than its headers");
     Model model = {0};
@@ -167,6 +172,8 @@ int main(int argc, char **argv) {
     float *audio = read_all(&count);
     const int window = model.window, hop = window / 2, bins = model.bins;
     const float keep = (float)pow(10, -limit / 20);
+    /* Half, because it is applied to power instead of size. */
+    const float exponent = (float)(1 - caution) / 2;
 
     /* A direct transform is quick enough for a window this small. */
     float shape[MAX_WINDOW], cosine[MAX_WINDOW], sine[MAX_WINDOW];
@@ -204,7 +211,14 @@ int main(int argc, char **argv) {
         run(&model, spectrum, enhanced);
         /* The oldest frame kept is the one this answer belongs to. */
         const float *noisy = history + ((frame + 1) % (MODEL_DELAY + 1)) * (size_t)bins * 2;
-        for (int k = 0; k < 2 * bins; k++) enhanced[k] = keep * noisy[k] + (1 - keep) * enhanced[k];
+        for (int k = 0; k < bins; k++) {
+            float re = noisy[2 * k], im = noisy[2 * k + 1], power = re * re + im * im;
+            float left = enhanced[2 * k] * enhanced[2 * k] + enhanced[2 * k + 1] * enhanced[2 * k + 1];
+            if (!isfinite(left)) fail("the model returned invalid sound");
+            float gain = left < power ? keep + (1 - keep) * powf(left / power, exponent) : 1;
+            enhanced[2 * k] = gain * re;
+            enhanced[2 * k + 1] = gain * im;
+        }
         for (int i = 0; i < window; i++) {
             float sum = enhanced[0] + (i % 2 == 0 ? enhanced[2 * (bins - 1)] : -enhanced[2 * (bins - 1)]);
             for (int k = 1, turn = i; k < bins - 1; k++) {

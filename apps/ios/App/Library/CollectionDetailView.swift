@@ -109,6 +109,7 @@ struct CollectionDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Theme.background)
+                if session.folders.access.isOwner { moveButton }
                 if session.connection.onDevice {
                     Button("Delete all", systemImage: "trash", role: .destructive) { deleting = tracks }
                         .buttonStyle(.borderless)
@@ -117,6 +118,16 @@ struct CollectionDetailView: View {
             if deleteFailed { Text("Some files couldn’t be deleted. Try again.").foregroundStyle(Theme.error) }
         }
         .padding(.vertical, 8)
+    }
+
+    /** The page closes afterwards, because this album or story is gone from here. */
+    private var moveButton: some View {
+        MoveButton(title: currentEntry.title, target: entry.isBook ? .music : .spoken) {
+            let kind: Operations.MoveLibraryItem.Input.Path.KindPayload = entry.isBook ? .book : .album
+            guard await session.move(kind, entry.itemId, to: entry.isBook ? .music : .spoken) != nil else { return false }
+            dismiss()
+            return true
+        }
     }
 
     private func trackRow(_ track: LibraryTrack, index: Int) -> some View {

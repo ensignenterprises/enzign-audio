@@ -14,6 +14,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,9 +75,10 @@ internal fun LibraryScreen(
     LaunchedEffect(uploads, page) {
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
     }
-    val reload = folders.changes + uploads.changes
-    // Recents and favorites drop what was deleted.
-    LaunchedEffect(uploads.changes) { if (uploads.changes > 0) listening.refresh() }
+    val moves = remember(connection) { LibraryMoves(connection.library, connection.scope) }
+    // Recents and favorites drop what was deleted, and follow what was moved.
+    LaunchedEffect(uploads.changes, moves.changes) { if (uploads.changes + moves.changes > 0) listening.refresh() }
+    val reload = folders.changes + uploads.changes + moves.changes
     val albums = rememberShelf(connection, false, reload)
     val books = rememberShelf(connection, true, reload)
     val setup = rememberFolderSetup(connection, folders)
@@ -114,15 +117,21 @@ internal fun LibraryScreen(
                 if (playback.failed) LibraryMessage(LibraryText.PLAYBACK_UNAVAILABLE, retryPlayback)
                 Column {
                     if (narration.document != null) ReadingMiniPlayer(narration)
-                    if (player != null) NowPlayingBar(player, connection, timer, cleanup, nav::open)
+                    if (player != null) {
+                        NowPlayingBar(
+                            player,
+                            connection,
+                            timer,
+                            cleanup,
+                            moves.takeIf { folders.isOwner },
+                            nav::open,
+                        )
+                    }
                 }
             },
         ) {
             if (detail != null) {
-                LibraryDetail(detail, connection, player, listening, books, nav::open) {
-                    // They may have moved on while it was being deleted.
-                    if (nav.selected == detail) nav.back()
-                }
+                LibraryDetail(detail, connection, player, listening, books, moves.takeIf { folders.isOwner }, nav)
             } else {
                 holder.SaveableStateProvider(page.name) {
                     if (page == Destination.UPLOADS) {
@@ -139,6 +148,7 @@ internal fun LibraryScreen(
                             streaming,
                             profileMenu,
                             uploads.allowed,
+                            moves.changes,
                         )
                     }
                 }
@@ -155,16 +165,20 @@ private fun LibraryDetail(
     player: PlaybackEngine?,
     listening: Listening,
     books: ShelfPage,
-    open: (ShelfEntry) -> Unit,
-    onGone: () -> Unit,
+    moves: LibraryMoves?,
+    nav: LibraryNavigation,
 ) {
     val id = detail.substringAfter('/')
     when (detail.substringBefore('/')) {
         "artist" -> ArtistDetail(connection, id, player)
-        "author-for" -> StoryAuthorDetail(connection, id, books, open)
+        "author-for" -> StoryAuthorDetail(connection, id, books, nav::open)
         "story-folder" ->
             StoryFolderDetail(connection, id.substringBefore('/'), id.substringAfter('/'), player, listening)
-        else -> CollectionDetail(detail, connection, player, listening, onGone)
+        else ->
+            CollectionDetail(detail, connection, player, listening, moves, nav::replace) {
+                // They may have moved on while it was being deleted.
+                if (nav.selected == detail) nav.back()
+            }
     }
 }
 
@@ -181,6 +195,7 @@ private fun LibraryPage(
     streaming: StreamingPages,
     profileMenu: ProfileMenu,
     canUpload: Boolean,
+    moved: Int,
 ) {
     when (nav.page) {
         Destination.HOME -> HomePage(albums, books, listening.server, nav, connection.onDevice)
@@ -213,7 +228,7 @@ private fun LibraryPage(
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.SONGS, Destination.TRACKS, Destination.STORY_FOLDERS ->
-            FolderAudioBrowser(connection, player, nav.page)
+            key(moved) { FolderAudioBrowser(connection, player, nav.page) }
         Destination.ARTISTS -> Artists(connection) { nav.open("artist/${it.id}", it.name) }
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
         Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC, Destination.UPLOADS -> Unit

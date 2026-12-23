@@ -58,6 +58,8 @@ final class LibrarySession {
     let uploads: UploadsModel
     private(set) var recent: [ShelfEntry] = []
     private(set) var continuing: [ShelfEntry] = []
+    /** Increases when something moves between music and stories. */
+    private(set) var moves = 0
     var setupOpen = false
     private let defaults: DefaultsStore
 
@@ -134,6 +136,16 @@ final class LibrarySession {
     func listened(_ entry: ShelfEntry) {
         recent = [entry] + recent.filter { $0.id != entry.id }
         Task { _ = try? await client.markPlayed(path: .init(kind: entry.kind, itemId: entry.itemId)) }
+    }
+
+    /** Moves an item for the whole server and returns the story or album that holds it, or nil if it did not move. */
+    func move(_ kind: Operations.MoveLibraryItem.Input.Path.KindPayload, _ id: String, to target: LibraryKind) async -> String? {
+        let request = Operations.MoveLibraryItem.Input(
+            path: .init(kind: kind, itemId: id), body: .json(.init(kind: target))
+        )
+        guard let placed = try? await client.moveLibraryItem(request).ok.body.json else { return nil }
+        moves += 1
+        return placed.itemId
     }
 
     /** Shelves reload after folders change, so they show what a scan found. */

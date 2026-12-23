@@ -100,4 +100,31 @@ final class PlaybackQueueTests: XCTestCase {
         saved.tracks[1].bookId = nil
         XCTAssertNil(PlaybackQueue(saved: saved))
     }
+
+    func testMusicGoesOnWithoutASongThatBecameAStory() throws {
+        let songs = ["a", "tape", "b"].map { QueueItem(track: track($0), artist: nil, collection: nil) }
+        var history = LocalPlaybackHistory()
+        func play(_ items: [QueueItem], at index: Int) {
+            let cursor = LocalPlaybackCursor(positionMs: 5000, rate: 1, repeating: .off, lastPlayedAt: nil)
+            history.remember(LocalPlaybackQueue(queue: PlaybackQueue(items: items, start: index), cursor: cursor))
+        }
+
+        play(songs, at: 1)
+        history.removeMusic("tape")
+        XCTAssertEqual(history[.music]?.queue.items.map(\.id), ["a", "b"])
+        XCTAssertEqual(history[.music]?.queue.item.id, "b")
+        XCTAssertEqual(history[.music]?.cursor.positionMs, 0)
+
+        play(Array(songs.prefix(2)), at: 1)
+        history.removeMusic("tape")
+        XCTAssertEqual(history[.music]?.queue.item.id, "a", "The last song leaves the one before it")
+
+        play(songs, at: 0)
+        history.removeMusic("tape")
+        XCTAssertEqual(history[.music]?.cursor.positionMs, 5000, "Another song keeps its place")
+
+        play([songs[1]], at: 0)
+        history.removeMusic("tape")
+        XCTAssertNil(history[.music])
+    }
 }

@@ -16,6 +16,8 @@ import com.ensignenterprises.audio.api.models.LibraryArtistTracksPage
 import com.ensignenterprises.audio.api.models.LibraryBookDetail
 import com.ensignenterprises.audio.api.models.LibraryBookPage
 import com.ensignenterprises.audio.api.models.LibraryMusicPage
+import com.ensignenterprises.audio.api.models.LibraryPlacement
+import com.ensignenterprises.audio.api.models.LibraryPlacementRequest
 import com.ensignenterprises.audio.api.models.LibraryRoot
 import com.ensignenterprises.audio.api.models.LibraryRootList
 import com.ensignenterprises.audio.api.models.LibraryRootRequest
@@ -274,7 +276,7 @@ interface LibraryApi {
      *
      * Responses:
      *  - 401: The LAN HTTPS request did not provide a valid device credential.
-     *  - 200: A page of audio from the selected kind of library root.
+     *  - 200: A page of audio of the selected kind.
      *  - 400: RFC 9457 problem details.
      *  - 500: RFC 9457 problem details.
      *
@@ -299,6 +301,36 @@ interface LibraryApi {
      */
     @GET("library/roots")
     suspend fun listLibraryRoots(): LibraryRootList
+
+
+    /**
+    * enum for parameter kind
+    */
+    enum class KindMoveLibraryItem(val value: kotlin.String) {
+        @Json(name = "album") album("album"),
+        @Json(name = "book") book("book"),
+        @Json(name = "track") track("track")
+    }
+
+    /**
+     * PUT library/placements/{kind}/{itemId}
+     * Move a track, album or story between music and stories (admin only)
+     * Only the catalog changes. Files stay where they are, track IDs stay the same and later scans keep the choice. A single track becomes its own story, and an album becomes one story with its tracks as parts, or one for each library folder that holds some of them. Moving an item to where it already is changes nothing.
+     * Responses:
+     *  - 200: The item is there now.
+     *  - 400: RFC 9457 problem details.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 403: RFC 9457 problem details.
+     *  - 404: RFC 9457 problem details.
+     *  - 500: RFC 9457 problem details.
+     *
+     * @param kind
+     * @param itemId
+     * @param libraryPlacementRequest
+     * @return [LibraryPlacement]
+     */
+    @PUT("library/placements/{kind}/{itemId}")
+    suspend fun moveLibraryItem(@Path("kind") kind: kotlin.String, @Path("itemId") itemId: kotlin.String, @Body libraryPlacementRequest: LibraryPlacementRequest): LibraryPlacement
 
     /**
      * POST media/tracks/{trackId}/voice

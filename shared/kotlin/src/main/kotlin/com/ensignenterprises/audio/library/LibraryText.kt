@@ -74,4 +74,9 @@ internal object LibraryText {
     const val ADD_MUSIC = "Add music"
     const val ON_DEVICE_EMPTY = "Add your music and audiobooks"
     const val ON_DEVICE_EMPTY_HINT = "They play from this device, with no server and no internet."
+    const val MOVE_TO_STORIES = "Move to Stories"
+    const val MOVE_TO_MUSIC = "Move to Music"
+    const val MOVE_CONFIRMATION =
+        "“%1\$s” moves for everyone who uses this library. The file stays where it is, and you can move it back."
+    const val MOVE_FAILED = "Couldn’t move it. Check your connection."
 }

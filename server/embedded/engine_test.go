@@ -116,6 +116,27 @@ func TestOnDeviceLibraryRefusesUnplayableFiles(t *testing.T) {
 	c.upload(music, "song.flac", data, http.StatusOK)
 }
 
+// A song moved to Stories stays there, but not after it is deleted.
+func TestOnDeviceSongMovedToStories(t *testing.T) {
+	song := filepath.Join(syntheticAudio(t), "tagged.mp3")
+	c := connect(t, open(t, t.TempDir()))
+	music, _ := c.folders()
+	c.add(music, song)
+	var songs apigen.LibraryMusicPage
+	c.until("api/v1/library/music", &songs, func() bool { return len(songs.Items) == 1 })
+	id := songs.Items[0].Track.Id
+	var moved apigen.LibraryPlacement
+	c.do(http.MethodPut, "api/v1/library/placements/track/"+id, []byte(`{"kind":"spoken"}`),
+		http.Header{"Content-Type": {"application/json"}}, http.StatusOK, &moved)
+	c.get("api/v1/library/books/"+moved.ItemId, http.StatusOK, nil)
+
+	c.do(http.MethodDelete, "api/v1/library/tracks/"+id, nil, nil, http.StatusNoContent, nil)
+	c.get("api/v1/library/books/"+moved.ItemId, http.StatusNotFound, nil)
+	c.add(music, song)
+	var albums apigen.LibraryAlbumPage
+	c.until("api/v1/library/albums", &albums, func() bool { return len(albums.Items) == 1 })
+}
+
 // Phone recorders and downloads label ordinary AAC with many MP4 brands.
 func TestOnDeviceLibraryAcceptsAnyMP4Brand(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(syntheticAudio(t), "tagged.m4a"))

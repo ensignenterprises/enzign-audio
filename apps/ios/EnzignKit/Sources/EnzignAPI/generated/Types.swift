@@ -131,6 +131,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
     /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
     func getLibraryCover(_ input: Operations.GetLibraryCover.Input) async throws -> Operations.GetLibraryCover.Output
+    /// Move a track, album or story between music and stories (admin only)
+    ///
+    /// Only the catalog changes. Files stay where they are, track IDs stay
+    /// the same and later scans keep the choice. A single track becomes its
+    /// own story, and an album becomes one story with its tracks as parts,
+    /// or one for each library folder that holds some of them.
+    /// Moving an item to where it already is changes nothing.
+    ///
+    ///
+    /// - Remark: HTTP `PUT /library/placements/{kind}/{itemId}`.
+    /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)`.
+    func moveLibraryItem(_ input: Operations.MoveLibraryItem.Input) async throws -> Operations.MoveLibraryItem.Output
     /// List indexed audio with folder names in stable track ID order
     ///
     /// - Remark: HTTP `GET /library/music`.
@@ -762,6 +774,28 @@ extension APIProtocol {
         try await getLibraryCover(Operations.GetLibraryCover.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// Move a track, album or story between music and stories (admin only)
+    ///
+    /// Only the catalog changes. Files stay where they are, track IDs stay
+    /// the same and later scans keep the choice. A single track becomes its
+    /// own story, and an album becomes one story with its tracks as parts,
+    /// or one for each library folder that holds some of them.
+    /// Moving an item to where it already is changes nothing.
+    ///
+    ///
+    /// - Remark: HTTP `PUT /library/placements/{kind}/{itemId}`.
+    /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)`.
+    public func moveLibraryItem(
+        path: Operations.MoveLibraryItem.Input.Path,
+        headers: Operations.MoveLibraryItem.Input.Headers = .init(),
+        body: Operations.MoveLibraryItem.Input.Body
+    ) async throws -> Operations.MoveLibraryItem.Output {
+        try await moveLibraryItem(Operations.MoveLibraryItem.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// List indexed audio with folder names in stable track ID order

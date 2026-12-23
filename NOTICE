@@ -101,7 +101,7 @@ license terms, including the third-party notices for ONNX Runtime.
 
 Speech cleanup in the server image
 
-DPDFNet-2 (Apache-2.0), by Ceva, Inc., based on DeepFilterNet2 by Hendrik
+DPDFNet-4 (Apache-2.0), by Ceva, Inc., based on DeepFilterNet2 by Hendrik
 Schröter and contributors. The unmodified model and its license are in
 /usr/local/share/enzign-audio. ONNX Runtime (MIT) comes from Alpine Linux.
 https://github.com/ceva-ip/DPDFNet

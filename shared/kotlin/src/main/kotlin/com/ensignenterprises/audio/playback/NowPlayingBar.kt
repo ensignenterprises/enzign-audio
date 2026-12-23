@@ -31,16 +31,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.library.Cover
+import com.ensignenterprises.audio.library.LibraryMoves
 import com.ensignenterprises.audio.library.LibraryText
 import com.ensignenterprises.audio.platform.LocalPreferences
 import kotlinx.coroutines.flow.map
 
 @Composable
+@Suppress("LongParameterList")
 internal fun NowPlayingBar(
     player: PlaybackEngine,
     connection: DeviceConnection,
     timer: SleepControl,
     cleanup: VoiceCleanup?,
+    moves: LibraryMoves?,
     open: (String, String) -> Unit,
 ) {
     val progress by player.progress.collectAsState()
@@ -81,7 +84,13 @@ internal fun NowPlayingBar(
                 open(key, label)
             },
             alternateQueue = kind.other.takeIf { it in available },
-            voice = { cleanup?.let { VoiceCleanupControl(it, preferences, progress) } },
+            extras = {
+                if (progress.isBook) {
+                    cleanup?.let { VoiceCleanupControl(it, preferences, progress) }
+                } else {
+                    moves?.let { MoveToStories(it, connection, player, progress) }
+                }
+            },
             onDismiss = { expanded = false },
         )
     }

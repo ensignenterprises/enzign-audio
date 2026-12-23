@@ -363,6 +363,36 @@ paths:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "404": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/placements/{kind}/{itemId}:
+    put:
+      operationId: moveLibraryItem
+      tags: [library]
+      summary: Move a track, album or story between music and stories (admin only)
+      description: |
+        Only the catalog changes. Files stay where they are, track IDs stay
+        the same and later scans keep the choice. A single track becomes its
+        own story, and an album becomes one story with its tracks as parts,
+        or one for each library folder that holds some of them.
+        Moving an item to where it already is changes nothing.
+      parameters:
+        - {in: path, name: kind, required: true, schema: {type: string, enum: [album, book, track]}}
+        - {in: path, name: itemId, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LibraryPlacementRequest"}
+      responses:
+        "200":
+          description: The item is there now.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryPlacement"}
+        "400": {$ref: "#/components/responses/LibraryProblem"}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
+        "500": {$ref: "#/components/responses/LibraryProblem"}
   /library/music:
     get:
       operationId: listLibraryMusic
@@ -375,7 +405,7 @@ paths:
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
-          description: A page of audio from the selected kind of library root.
+          description: A page of audio of the selected kind.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/LibraryMusicPage"}
@@ -2133,6 +2163,19 @@ components:
       type: string
       enum: [music, spoken]
       description: music groups tracks into albums; spoken groups parts into audiobooks and stories.
+    LibraryPlacementRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: {$ref: "#/components/schemas/LibraryKind"}
+    LibraryPlacement:
+      type: object
+      required: [kind, itemId]
+      properties:
+        kind: {$ref: "#/components/schemas/LibraryKind"}
+        itemId:
+          type: string
+          description: The book that holds the item now, or the album for music. If its tracks are in several, the first one's.
     LibraryRoot:
       type: object
       required: [id, path, kind, managed, available]
@@ -2256,7 +2299,7 @@ components:
         folder: {$ref: "#/components/schemas/LibraryStoryFolder"}
     LibraryStoryFolder:
       type: object
-      description: A folder below a spoken root containing at least two playable books.
+      description: A folder containing at least two playable books.
       required: [rootId, path, name]
       properties:
         rootId: {type: string, description: Opaque ID of the library root.}

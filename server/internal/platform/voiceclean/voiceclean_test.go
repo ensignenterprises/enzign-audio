@@ -96,6 +96,36 @@ func TestVolumeIsEvenedOutAndPausesStayQuiet(t *testing.T) {
 	}
 }
 
+func TestLoudSyllablesKeepTheirShape(t *testing.T) {
+	audio := make([]float32, 6*Rate)
+	for i := range audio {
+		size := 0.1
+		if i/(Rate/10)%20 == 10 {
+			size = 1.6 // a shout of 100 ms
+		}
+		audio[i] = float32(size * math.Sin(2*math.Pi*250/Rate*float64(i)))
+	}
+	out := duck(audio)
+	for start := 0; start < len(out); start += frame {
+		// A sine that is only turned down has a peak of √2 times its volume.
+		// Bending or clipping it brings the two closer.
+		peak, power := 0.0, 0.0
+		for _, sample := range out[start : start+frame] {
+			peak = max(peak, math.Abs(float64(sample)))
+			power += float64(sample) * float64(sample) / frame
+		}
+		if peak > peakLevel+1e-6 {
+			t.Fatalf("a sample of %g after %d ms is too loud", peak, start*1000/Rate)
+		}
+		if shape := peak / math.Sqrt(power); math.Abs(shape-math.Sqrt2) > 0.12 {
+			t.Fatalf("the wave after %d ms has a peak of %g times its volume", start*1000/Rate, shape)
+		}
+	}
+	if quiet := out[2*Rate]; quiet != audio[2*Rate] {
+		t.Error("the volume away from a peak changed")
+	}
+}
+
 func TestDamagedSamplesBecomeSilence(t *testing.T) {
 	var data []byte
 	for _, sample := range []float64{0.5, math.NaN(), math.Inf(1), 1e30, -0.25} {

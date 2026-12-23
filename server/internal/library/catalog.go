@@ -32,6 +32,7 @@ type catalogFile struct {
 	path, id, identity string
 	fileStamp
 	gainDB  *float64
+	music   bool // it is on the music shelf, whatever its folder's kind
 	invalid bool
 	reprobe bool // set when grouping rules change; the next scan re-reads the file
 }
@@ -48,19 +49,13 @@ type collection struct {
 
 func (f indexedFile) collection(r root) collection {
 	folder := path.Dir(f.path)
-	folderName := path.Base(folder)
-	if folder == "." {
-		// The configured root's name is useful for flat collections. Use
-		// a generic name for filesystem roots, which have no folder name.
-		folderName = rootName(r.Path)
-	}
 	artist := cmp.Or(f.Tags.AlbumArtist, f.Tags.Artist)
 	key := "folder:" + folder
 	if r.Kind == config.Spoken {
 		if isSingleBook(f.path) {
 			return collection{"file:" + f.path, f.title(), artist}
 		}
-		return collection{key, cmp.Or(f.Tags.Album, folderName), artist}
+		return collection{key, f.folderTitle(r), artist}
 	}
 	switch {
 	case f.Tags.Album != "" && f.Tags.AlbumArtist != "":
@@ -72,7 +67,18 @@ func (f indexedFile) collection(r root) collection {
 	default:
 		key = "root:" + r.id + ":" + key
 	}
-	return collection{key, cmp.Or(f.Tags.Album, folderName), artist}
+	return collection{key, f.folderTitle(r), artist}
+}
+
+// folderTitle names what the files of a folder have in common.
+func (f indexedFile) folderTitle(r root) string {
+	folder := path.Dir(f.path)
+	if folder == "." {
+		// The configured root's name is useful for flat collections. Use
+		// a generic name for filesystem roots, which have no folder name.
+		return cmp.Or(f.Tags.Album, rootName(r.Path))
+	}
+	return cmp.Or(f.Tags.Album, path.Base(folder))
 }
 
 var discFolder = regexp.MustCompile(`^(?i)(cd|dis[ck])[ _.-]*\d+$`)

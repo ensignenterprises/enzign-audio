@@ -118,7 +118,7 @@ struct FullPlayerView: View {
                         if let voice = playback.voice, let book = queue.item.bookId {
                             VoiceCleanupControl(voice: voice, book: book, isPlaying: playback.isPlaying)
                         }
-                        if playback.isBook { QuickAudioBookmark() }
+                        if playback.isBook { QuickAudioBookmark() } else { MoveToStories(song: queue.item).id(queue.item.id) }
                         SwitchPlaybackQueue()
                         HStack(spacing: 20) {
                             if playback.isBook { speed }

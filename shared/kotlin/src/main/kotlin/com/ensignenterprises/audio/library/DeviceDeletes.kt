@@ -12,6 +12,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,17 @@ internal class DeviceDeletes(
         }
     }
 }
+
+/** Deletes for the library inside this app, or null for a server's. */
+@Composable
+internal fun rememberDeletes(
+    connection: DeviceConnection,
+    gone: () -> Unit,
+    changed: () -> Unit,
+): DeviceDeletes? =
+    remember(connection) {
+        DeviceDeletes(connection) { all -> if (all) gone() else changed() }.takeIf { connection.onDevice }
+    }
 
 @Composable
 internal fun DeleteActions(
