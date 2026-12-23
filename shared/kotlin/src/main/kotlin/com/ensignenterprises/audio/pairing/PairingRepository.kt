@@ -113,9 +113,9 @@ internal class PairingRepository(
             serialized {
                 saved.value.records.find(SavedPairing::onDevice) ?: run {
                     requireRoom()
-                    onDeviceRecord() // If the engine can't start, list nothing.
-                    SavedPairing(UUID.randomUUID().toString(), ON_DEVICE, null)
-                        .also { save(saved.value.copy(records = saved.value.records + it)) }
+                    val entry = SavedPairing(UUID.randomUUID().toString(), ON_DEVICE, null)
+                    onDeviceRecord(entry.id) // If the engine can't start, list nothing.
+                    entry.also { save(saved.value.copy(records = saved.value.records + it)) }
                 }
             }
         switchTo(entry.id)
@@ -141,7 +141,7 @@ internal class PairingRepository(
             val entry = saved.value.records.find { it.id == id } ?: return@serialized
             // The phone's own library has no household admin to protect.
             val unlock = verify.takeUnless { entry.onDevice }
-            val record = if (entry.onDevice) onDeviceRecord() else storage { store.read(id) }
+            val record = if (entry.onDevice) onDeviceRecord(id) else storage { store.read(id) }
             if (record == null || expired(record)) {
                 removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
                 return@serialized
@@ -245,7 +245,7 @@ internal class PairingRepository(
         when {
             // Its credential changes at every start, so a record is never reused.
             saved.value.records.any { it.id == id && it.onDevice } ->
-                attempt(::onDeviceRecord)
+                attempt { onDeviceRecord(id) }
                     .onSuccess { publish(stateFor(connect(id, it))) }
                     .onFailure { publish(PairingState.Unpaired(LostConnection.ON_DEVICE)) }
             record == null || expired(record) ->
@@ -254,9 +254,9 @@ internal class PairingRepository(
         }
     }
 
-    private fun onDeviceRecord(): PairingRecord {
+    private fun onDeviceRecord(id: String): PairingRecord {
         val local = engine ?: throw IOException("No library engine")
-        return PairingRecord(lan = local.open(), onDevice = true)
+        return PairingRecord(lan = local.open(), onDeviceId = id)
     }
 
     private fun expired(record: PairingRecord) = record.pending?.let { now() - it.sinceMillis >= PENDING_TTL_MILLIS } == true
@@ -342,7 +342,7 @@ internal class PairingRepository(
     ): DeviceConnection =
         DeviceConnection(record, tunnels) {
             // Nobody can revoke the app's own library, and removing it deletes files.
-            if (!record.onDevice) scope.launch { serialized { removeLocked(id, LostConnection.REVOKED) } }
+            if (record.onDeviceId == null) scope.launch { serialized { removeLocked(id, LostConnection.REVOKED) } }
         }
 
     private suspend fun removeLocked(

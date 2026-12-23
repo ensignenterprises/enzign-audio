@@ -59,7 +59,7 @@ class OnDeviceLibraryTest {
             connect().use { connection -> play(connection, tracks(connection, songs.size).first()) }
         }
 
-    private fun connect() = DeviceConnection(PairingRecord(lan = engine.open(), onDevice = true), NoTunnel) {}
+    private fun connect() = DeviceConnection(PairingRecord(lan = engine.open(), onDeviceId = "test"), NoTunnel) {}
 
     private suspend fun add(
         connection: DeviceConnection,

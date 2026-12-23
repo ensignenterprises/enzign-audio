@@ -87,7 +87,7 @@ class DesktopLibraryEngineTest {
     }
 
     private fun connect(engine: LocalEngine) =
-        DeviceConnection(PairingRecord(lan = engine.open(), onDevice = true), NoTunnels) {}
+        DeviceConnection(PairingRecord(lan = engine.open(), onDeviceId = "test"), NoTunnels) {}
 
     private class FileSource(private val file: File) : UploadSource {
         override val name: String = file.name

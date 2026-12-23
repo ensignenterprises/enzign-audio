@@ -4,7 +4,7 @@ import com.ensignenterprises.audio.api.models.LANConnection
 import java.io.File
 import java.io.IOException
 
-/** Names the library inside this app wherever a server's ID or data key would go. */
+/** Names the library inside this app where a server's ID would go. */
 internal const val ON_DEVICE = "this-device"
 
 /**

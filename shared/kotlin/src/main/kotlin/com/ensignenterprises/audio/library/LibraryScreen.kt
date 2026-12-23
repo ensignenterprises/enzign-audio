@@ -74,6 +74,8 @@ internal fun LibraryScreen(
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
     }
     val reload = folders.changes + uploads.changes
+    // Recents and favorites drop what was deleted.
+    LaunchedEffect(uploads.changes) { if (uploads.changes > 0) listening.refresh() }
     val albums = rememberShelf(connection, false, reload)
     val books = rememberShelf(connection, true, reload)
     val setup = rememberFolderSetup(connection, folders)

@@ -27,13 +27,13 @@ final class OnDeviceLibraryTests: XCTestCase {
         let first = await model(engine, store: store, settings: settings)
         try await first.openOnDevice()
         XCTAssertEqual(first.connection?.onDevice, true)
-        XCTAssertEqual(first.connection?.storageKey, "this-device")
         // The credential changes at every start, so nothing secret is saved.
         XCTAssertTrue(store.records.isEmpty)
 
         let restarted = await model(engine, store: store, settings: settings)
         XCTAssertEqual(restarted.connection?.onDevice, true)
         XCTAssertEqual(restarted.entries, first.entries)
+        XCTAssertEqual(restarted.connection?.storageKey, first.connection?.storageKey)
         try await restarted.openOnDevice()
         XCTAssertEqual(restarted.entries.count, 1)
     }
@@ -110,6 +110,7 @@ final class OnDeviceLibraryTests: XCTestCase {
         let engine = FakeEngine()
         let pairing = await model(engine)
         try await pairing.openOnDevice()
+        let old = pairing.connection?.storageKey
         try pairing.remove(try XCTUnwrap(pairing.activeID))
         do {
             try await pairing.openOnDevice()
@@ -117,6 +118,7 @@ final class OnDeviceLibraryTests: XCTestCase {
         } catch { XCTAssertEqual(error, .busy) }
         await pairing.engineIdle()
         try await pairing.openOnDevice()
+        XCTAssertNotEqual(pairing.connection?.storageKey, old, "a new library must not find the old queue and recents")
         XCTAssertEqual(engine.deletions, 1)
         XCTAssertTrue(engine.running, "the deletion must not close the library opened after it")
     }

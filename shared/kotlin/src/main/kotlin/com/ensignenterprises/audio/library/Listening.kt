@@ -13,7 +13,12 @@ internal class Listening(
     val history: ListeningHistory,
     val server: ServerListening,
     val favorites: ServerFavorites,
-)
+) {
+    suspend fun refresh() {
+        favorites.refresh()
+        server.refresh()
+    }
+}
 
 /** Loads the profile's favorites and progress from the server for this pairing. */
 @Composable

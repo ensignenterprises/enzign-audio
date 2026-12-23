@@ -101,7 +101,12 @@ final class LibrarySession {
                 if error.serverStatus == 404 { gone.append(track) }
             }
         }
-        if !gone.isEmpty { await libraryChanged() }
+        if !gone.isEmpty {
+            await libraryChanged()
+            // Recents and favorites drop what was deleted.
+            await refreshListening()
+            await favorites.refresh()
+        }
         return gone
     }
 

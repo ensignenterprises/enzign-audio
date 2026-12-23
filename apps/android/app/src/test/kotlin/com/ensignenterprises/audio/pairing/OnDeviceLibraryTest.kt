@@ -5,7 +5,6 @@ import com.ensignenterprises.audio.api.models.Profile
 import com.ensignenterprises.audio.api.models.ProfileRole
 import com.ensignenterprises.audio.connection.LocalEngine
 import com.ensignenterprises.audio.connection.NoTunnels
-import com.ensignenterprises.audio.connection.ON_DEVICE
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -13,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -32,7 +32,6 @@ class OnDeviceLibraryTest {
             first.openOnDevice()
             val connection = requireNotNull(first.connection)
             assertTrue(connection.onDevice)
-            assertEquals(ON_DEVICE, connection.libraryKey)
             val entry =
                 first.saved.value.records
                     .single()
@@ -41,7 +40,7 @@ class OnDeviceLibraryTest {
 
             val restarted = repository(store, engine)
             assertEquals(entry.id, restarted.saved.value.activeId)
-            assertEquals(ON_DEVICE, restarted.connection?.libraryKey)
+            assertEquals(connection.libraryKey, restarted.connection?.libraryKey)
             restarted.openOnDevice()
             assertEquals(1, restarted.saved.value.records.size)
         }
@@ -101,6 +100,17 @@ class OnDeviceLibraryTest {
             repository.remove(requireNotNull(repository.saved.value.activeId))
             assertEquals(PairingState.Unpaired(), repository.state.value)
             assertEquals(1, engine.deletions)
+        }
+
+    @Test
+    fun aNewLibraryStartsWithoutTheDeletedOnesQueueAndRecents() =
+        withEngine { engine ->
+            val repository = repository(MemoryCredentials(), engine)
+            repository.openOnDevice()
+            val old = repository.connection?.libraryKey
+            repository.remove(requireNotNull(repository.saved.value.activeId))
+            repository.openOnDevice()
+            assertNotEquals(old, repository.connection?.libraryKey)
         }
 
     @Test

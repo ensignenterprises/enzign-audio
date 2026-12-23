@@ -21,13 +21,14 @@ internal data class PendingApproval(
  * What a pairing saves. A home-only pairing has only [lan]. A tailcat pairing
  * has [remote] and, when the server advertises a home address, [lan] too.
  * [pending] is set while the server's admin has not approved the device.
- * [onDevice] marks the library inside this app, whose record is never saved.
+ * [onDeviceId] marks the library inside this app by its place in the saved
+ * list. That record is never saved.
  */
 internal data class PairingRecord(
     val lan: LANConnection? = null,
     val remote: RemoteConnection? = null,
     val pending: PendingApproval? = null,
-    val onDevice: Boolean = false,
+    val onDeviceId: String? = null,
 ) {
     init {
         require(lan != null || remote != null)

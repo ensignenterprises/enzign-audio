@@ -33,13 +33,12 @@ internal class DeviceConnection(
     private val routes = ServerRoutes(record, tunnels) { unauthorized(this) }
 
     /** Whether this is the library inside this app rather than a server's. */
-    val onDevice = record.onDevice
+    val onDevice = record.onDeviceId != null
 
     /** Names this pairing's device-local data. Home credentials keep their earlier key. */
     val libraryKey: String =
-        if (onDevice) {
-            ON_DEVICE
-        } else {
+        // A library added after deleting one must not find the old queue and recents.
+        record.onDeviceId?.let { "$ON_DEVICE-$it" } ?: run {
             MessageDigest
                 .getInstance("SHA-256")
                 .digest((record.lan?.credential ?: checkNotNull(record.remote).deviceKey).toByteArray())
