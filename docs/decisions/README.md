@@ -35,7 +35,8 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0019](0019-profiles-on-one-device.md) | Several profiles on one device, and invites from the apps | Accepted |
 | [0020](0020-one-engine-and-shared-apps.md) | One library engine and shared app screens | Accepted |
 | [0021](0021-on-device-ebook-narration.md) | On-device ebook narration with Kokoro | Accepted |
-| [0022](0022-voice-cleanup.md) | Clean up old speech recordings on the server | Accepted |
+| [0022](0022-voice-cleanup.md) | Clean up old speech recordings on the server | Accepted, partly superseded by 0023 |
+| [0023](0023-gentler-voice-cleanup.md) | Clean voices without cutting into words | Accepted |
 
 ## Template
 

@@ -6,7 +6,7 @@ import SwiftUI
 struct MoveButton: View {
     let title: String
     let target: LibraryKind
-    let move: () async -> Bool
+    let move: @MainActor () async -> Bool
     @State private var asking = false
     @State private var busy = false
     @State private var failed = false

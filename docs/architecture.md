@@ -551,7 +551,19 @@ then natural filename order, so Part 2 plays before Part 10. The same
 order determines a multipart book's title and credits from its first file.
 Chapter times are relative to the file.
 
-When a folder below a spoken root has two or more playable books, each
+An admin can move a track, an album or a story to the other shelf with
+`PUT /api/v1/library/placements/{kind}/{itemId}`. The files stay where they
+are and keep their track IDs, so favorites and playlists still find them. A
+single track becomes a story of its own, because recordings that share a
+folder with songs are seldom parts of one story. An album becomes one story
+with its tracks as parts. `library_placements` stores the choice by library
+folder and path, and every scan applies it. Moving something back restores its
+usual grouping. A renamed file counts as new and returns to its folder's shelf.
+The apps offer **Move to Stories** in the music player and on albums, and
+**Move to Music** on stories. From the player, the recording goes on as a story
+in the same place, where **Clean up voice** is available.
+
+When a folder has two or more playable books, each
 book summary carries the folder name and location. The Stories shelf shows
 one card for the folder. Opening it loads the folder's separate books in
 playback order from `GET /api/v1/library/story-folders/{rootId}`. Each row
@@ -937,8 +949,8 @@ remembers the choice for each story and pairing on the device. When the server
 can't clean a recording, the original goes on playing.
 
 `voice=clean` returns 16 kHz mono WAV with a fixed length, a strong ETag and
-byte ranges. The server cleans ten-second sections as they are read, up to two
-at a time, and goes on through the rest of the recording in the background.
+byte ranges. The server cleans ten-second sections as they are read, up to three
+at a time on half of the processor, and goes on through the rest of the recording in the background.
 Sections being listened to come first. A section takes in the audio around it,
 so that neighbors join without a seam. The first request for a recording reads
 all of its packets for the exact length and measures three 20-second
@@ -946,9 +958,13 @@ stretches for volume and tape speed.
 
 FFmpeg mixes to mono and repairs clicks. The server then corrects slow tape
 waver if a steady tone such as mains hum proves it, removes rumble, runs
-`voice-denoise` with the DPDFNet-2 model and evens out the volume. Noise is
-turned down by at most 16 dB. The original is only read, and a changed file
-gets 409 as elsewhere ([ADR 0022](decisions/0022-voice-cleanup.md)).
+`voice-denoise` with the DPDFNet-4 model and evens out the volume. Noise is
+turned down by at most 30 dB. Sound that the model would only partly remove,
+such as the starts and ends of words, is turned down half as much in dB. Loud
+peaks lower the volume around them instead of being clipped. The original is
+only read, and a changed file gets 409 as elsewhere
+([ADR 0022](decisions/0022-voice-cleanup.md) and
+[0023](decisions/0023-gentler-voice-cleanup.md)).
 
 Cleaned sections stay in `voice/` in the data directory across restarts, named
 by hashes. If they can't be written, such as on a full disk, listeners still

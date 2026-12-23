@@ -15,7 +15,10 @@ const (
 	pauseLevel = 0.1
 	// typicalWeight pulls the measured volume toward the recording's own.
 	typicalWeight = 0.15
-	softLimit     = 0.7
+	// peakLevel is as loud as a sample gets.
+	peakLevel = 0.9
+	// duckReach is how many frames ahead of a peak the volume starts to go down.
+	duckReach = 5
 )
 
 // highPass removes rumble and hum below the voice.
@@ -66,7 +69,7 @@ func level(audio []float32, typical float64) []float32 {
 		return audio
 	}
 	power := framePower(audio)
-	const radius = reach / frame
+	const radius = Rate / frame
 	gains := make([]float64, len(power))
 	for i := range gains {
 		sum, weights := 0.0, 0.0
@@ -81,23 +84,37 @@ func level(audio []float32, typical float64) []float32 {
 		}
 		gains[i] = min(maxGain, max(minGain, targetLevel/math.Sqrt(sum/weights)))
 	}
+	return duck(applyGains(audio, gains))
+}
+
+// applyGains moves smoothly between the gains of 20 ms frames, which belong to
+// the middle of their frame.
+func applyGains(audio []float32, gains []float64) []float32 {
 	out := make([]float32, len(audio))
 	for i, sample := range audio {
-		// Gains belong to the middle of their frame.
 		at := (float64(i)+0.5)/frame - 0.5
 		first := min(len(gains)-1, max(0, int(math.Floor(at))))
 		second := min(len(gains)-1, first+1)
 		mix := min(1, max(0, at-float64(first)))
-		out[i] = limit(float64(sample) * (gains[first]*(1-mix) + gains[second]*mix))
+		out[i] = float32(float64(sample) * (gains[first]*(1-mix) + gains[second]*mix))
 	}
 	return out
 }
 
-// limit rounds off peaks that would otherwise clip.
-func limit(sample float64) float32 {
-	if size := math.Abs(sample); size > softLimit {
-		size = softLimit + (1-softLimit)*math.Tanh((size-softLimit)/(1-softLimit))
-		return float32(math.Copysign(size, sample))
+// duck turns the volume down around peaks that would otherwise clip. It starts
+// ahead of a peak, so that a loud syllable keeps its shape.
+func duck(audio []float32) []float32 {
+	peaks := make([]float64, (len(audio)+frame-1)/frame)
+	for i, sample := range audio {
+		peaks[i/frame] = max(peaks[i/frame], math.Abs(float64(sample)))
 	}
-	return float32(sample)
+	// The least gain that any frame nearby needs, averaged over the same
+	// distance, never exceeds what a frame itself needs. One frame more covers
+	// the way between two gains.
+	needed := make([]float64, len(peaks))
+	for i := range needed {
+		near := peaks[max(0, i-duckReach-1):min(len(peaks), i+duckReach+2)]
+		needed[i] = min(1, peakLevel/max(peakLevel, slices.Max(near)))
+	}
+	return applyGains(audio, smooth(needed, hann(2*duckReach+1)))
 }
