@@ -14,11 +14,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -77,8 +73,7 @@ internal fun LibraryScreen(
     LaunchedEffect(uploads, page) {
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
     }
-    var deletions by remember(connection) { mutableIntStateOf(0) }
-    val reload = folders.changes + uploads.changes + deletions
+    val reload = folders.changes + uploads.changes
     val albums = rememberShelf(connection, false, reload)
     val books = rememberShelf(connection, true, reload)
     val setup = rememberFolderSetup(connection, folders)
@@ -122,9 +117,9 @@ internal fun LibraryScreen(
             },
         ) {
             if (detail != null) {
-                LibraryDetail(detail, connection, player, listening, books, nav::open) { all ->
-                    deletions++
-                    if (all) nav.back()
+                LibraryDetail(detail, connection, player, listening, books, nav::open) {
+                    // They may have moved on while it was being deleted.
+                    if (nav.selected == detail) nav.back()
                 }
             } else {
                 holder.SaveableStateProvider(page.name) {
@@ -159,7 +154,7 @@ private fun LibraryDetail(
     listening: Listening,
     books: ShelfPage,
     open: (ShelfEntry) -> Unit,
-    onDeleted: (Boolean) -> Unit,
+    onGone: () -> Unit,
 ) {
     val id = detail.substringAfter('/')
     when (detail.substringBefore('/')) {
@@ -167,7 +162,7 @@ private fun LibraryDetail(
         "author-for" -> StoryAuthorDetail(connection, id, books, open)
         "story-folder" ->
             StoryFolderDetail(connection, id.substringBefore('/'), id.substringAfter('/'), player, listening)
-        else -> CollectionDetail(detail, connection, player, listening, onDeleted)
+        else -> CollectionDetail(detail, connection, player, listening, onGone)
     }
 }
 

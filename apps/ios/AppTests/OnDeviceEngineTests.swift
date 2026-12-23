@@ -56,9 +56,20 @@ final class OnDeviceEngineTests: XCTestCase {
     func testKeepsWorkingAfterTheAppWasSuspended() async throws {
         let connection = try connect()
         _ = try await connection.client.getMe().ok
-        engine.resume()
+        XCTAssertTrue(engine.resume())
         _ = try await connection.client.getMe().ok
         XCTAssertEqual(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
+    func testFinishesADeletionTheAppWasClosedDuring() async throws {
+        let left = folder.deletingLastPathComponent().appending(path: folder.lastPathComponent + "-deleted")
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        engine.sweep()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+        _ = try engine.open()
+        try engine.deleteLibrary()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
     }
 
     private func until(_ done: () -> Bool) async throws {

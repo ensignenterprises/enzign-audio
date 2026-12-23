@@ -484,7 +484,8 @@ the app reopens the port when it returns to the foreground, since the system
 can close a suspended app's socket.
 
 Add music uses the upload API to copy chosen files into the app's private
-storage, under `library/Music` or `library/Audiobooks`. The originals stay
+storage, under `library/Music` or `library/Audiobooks`. Files chosen together
+as an audiobook become one book, in a folder of their own. The originals stay
 untouched. The files and database are left out of backups, and deleting the
 app deletes them. An import is refused when the device can't play its format,
 because the engine has no FFmpeg to convert it: Android refuses ALAC and WMA,

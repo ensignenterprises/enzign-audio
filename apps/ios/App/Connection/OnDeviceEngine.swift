@@ -23,8 +23,16 @@ final class OnDeviceEngine: LocalEngine, @unchecked Sendable {
         }
     }
 
-    func resume() {
-        lock.withLock { try? engine?.relisten() }
+    func resume() -> Bool {
+        lock.withLock {
+            guard let engine else { return true }
+            do {
+                try engine.relisten()
+                return true
+            } catch {
+                return false
+            }
+        }
     }
 
     func close() {
@@ -34,9 +42,22 @@ final class OnDeviceEngine: LocalEngine, @unchecked Sendable {
     func deleteLibrary() throws {
         try lock.withLock {
             stop()
+            removeDeleted()
             guard FileManager.default.fileExists(atPath: folder.path) else { return }
-            try FileManager.default.removeItem(at: folder)
+            // Rename first, so an app closed midway can't open half a library.
+            try FileManager.default.moveItem(at: folder, to: deleted)
+            removeDeleted()
         }
+    }
+
+    func sweep() {
+        lock.withLock { removeDeleted() }
+    }
+
+    private var deleted: URL { folder.deletingLastPathComponent().appending(path: folder.lastPathComponent + "-deleted") }
+
+    private func removeDeleted() {
+        try? FileManager.default.removeItem(at: deleted)
     }
 
     private func start() throws -> EmbeddedEngine {

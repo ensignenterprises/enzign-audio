@@ -64,7 +64,7 @@ internal fun CollectionDetail(
     connection: DeviceConnection,
     player: PlaybackEngine?,
     listening: Listening,
-    onDeleted: (Boolean) -> Unit = {},
+    onGone: () -> Unit = {},
 ) {
     key(id) {
         val scope = rememberCoroutineScope()
@@ -76,10 +76,8 @@ internal fun CollectionDetail(
         var invalid by remember { mutableStateOf(false) }
         val deletes =
             remember(connection) {
-                DeviceDeletes(connection.library, scope) { all ->
-                    if (!all) attempt++
-                    onDeleted(all)
-                }.takeIf { connection.onDevice }
+                DeviceDeletes(connection) { all -> if (all) onGone() else attempt++ }
+                    .takeIf { connection.onDevice }
             }
         LaunchedEffect(attempt) {
             loading = true

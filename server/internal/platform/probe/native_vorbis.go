@@ -32,7 +32,7 @@ func (a *nativeAudio) parseFLAC(ctx context.Context, r *io.SectionReader) error 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := r.ReadAt(head, at); err != nil {
+		if n, _ := r.ReadAt(head, at); n < len(head) {
 			break
 		}
 		size := int64(head[1])<<16 | int64(head[2])<<8 | int64(head[3])
@@ -138,7 +138,7 @@ func secondOggPacket(ctx context.Context, r *io.SectionReader, serial []byte) ([
 		for _, size := range lacing {
 			if ours && packets == 1 {
 				part := make([]byte, size)
-				if _, err := r.ReadAt(part, at); err != nil || len(packet) > maxTag {
+				if n, _ := r.ReadAt(part, at); n < len(part) || len(packet) > maxTag {
 					return nil, nil
 				}
 				packet = append(packet, part...)
@@ -156,7 +156,7 @@ func secondOggPacket(ctx context.Context, r *io.SectionReader, serial []byte) ([
 
 // field cuts a value with a 32-bit length in front from b.
 func field(b []byte, order binary.ByteOrder) (value, rest []byte, ok bool) {
-	if len(b) < 4 || uint64(order.Uint32(b)) > uint64(len(b)-4) {
+	if len(b) < 4 || int64(order.Uint32(b)) > int64(len(b)-4) {
 		return nil, nil, false
 	}
 	size := int(order.Uint32(b))

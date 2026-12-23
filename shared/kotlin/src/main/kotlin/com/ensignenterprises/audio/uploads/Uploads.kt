@@ -6,8 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.UploadsApi
@@ -75,7 +73,7 @@ internal class Uploads(
         private set
     val items = mutableStateListOf<UploadItem>()
 
-    /** Increases after audio is added, so shelves know to reload. */
+    /** Increases after audio is added or deleted, so shelves know to reload. */
     var changes by mutableIntStateOf(0)
         private set
     private var sending = false
@@ -113,6 +111,11 @@ internal class Uploads(
             sending = true
             scope.launch { sendAll(policy.chunkBytes) }
         }
+    }
+
+    /** Audio was deleted from the library inside this app. */
+    fun libraryChanged() {
+        changes++
     }
 
     fun clearFinished() {
@@ -175,11 +178,6 @@ internal class Uploads(
     }
 }
 
+/** The connection's upload queue, following the scans that index its files. */
 @Composable
-internal fun rememberUploads(connection: DeviceConnection): Uploads {
-    val scope = rememberCoroutineScope()
-    val uploads = remember(connection) { Uploads(connection.uploads, connection.library, scope, connection.onDevice) }
-
-    uploads.TrackScan()
-    return uploads
-}
+internal fun rememberUploads(connection: DeviceConnection): Uploads = connection.uploadQueue.also { it.TrackScan() }

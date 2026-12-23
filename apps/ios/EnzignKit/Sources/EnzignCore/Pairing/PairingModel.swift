@@ -32,6 +32,7 @@ public final class PairingModel {
     private let now: () -> Date
     @ObservationIgnored private var approvalTask: Task<Void, Never>?
     @ObservationIgnored private var identityTask: Task<Void, Never>?
+    @ObservationIgnored private var engineWork: Task<Void, Never>?
     private var storageLoaded = false
 
     static let pendingLifetime: TimeInterval = 24 * 60 * 60
@@ -82,6 +83,7 @@ public final class PairingModel {
             if !restored.entries.contains(where: { $0.id == restored.activeID }) { restored.activeID = nil }
             try commit(restored)
             storageLoaded = true
+            queueEngine { $0.sweep() }
             if let entry = activeEntry, entry.onDevice {
                 Task { await restoreOnDevice(entry.id) }
                 return
@@ -210,7 +212,7 @@ public final class PairingModel {
         defer { busy = false }
         let record = try await onDeviceRecord()
         do { try commit(updated) } catch {
-            engine?.close()
+            queueEngine { $0.close() }
             throw .storage
         }
         disconnect()
@@ -219,9 +221,30 @@ public final class PairingModel {
 
     /** Call when the app returns to the foreground. */
     public func resumeOnDevice() {
-        guard connection?.onDevice == true, let engine else { return }
-        Task.detached { engine.resume() }
+        guard let connection, connection.onDevice, let engine, let id = activeID else { return }
+        Task {
+            if await Task.detached(operation: { engine.resume() }).value { return }
+            guard self.connection === connection, !busy else { return }
+            disconnect()
+            state = .restoring
+            await restoreOnDevice(id)
+        }
     }
+
+    /**
+     * Closing waits for a running scan and deleting removes every file, so
+     * both run off the main actor. They run in order, and opening waits for them.
+     */
+    private func queueEngine(_ work: @escaping @Sendable (LocalEngine) -> Void) {
+        guard let engine else { return }
+        let earlier = engineWork
+        engineWork = Task.detached {
+            await earlier?.value
+            work(engine)
+        }
+    }
+
+    func engineIdle() async { await engineWork?.value }
 
     private func restoreOnDevice(_ id: UUID) async {
         busy = true
@@ -232,6 +255,7 @@ public final class PairingModel {
 
     private func onDeviceRecord() async throws(PairingFailure) -> PairingRecord {
         guard let engine else { throw .onDevice }
+        await engineIdle()
         do {
             let lan = try await Task.detached { try engine.open() }.value
             return try PairingRecord(lan: lan, onDevice: true)
@@ -341,7 +365,7 @@ public final class PairingModel {
             disconnect()
             state = .unpaired(reason)
         }
-        if entry.onDevice { try engine?.deleteLibrary() }
+        if entry.onDevice { queueEngine { try? $0.deleteLibrary() } }
     }
 
     private func disconnect() {
@@ -353,7 +377,7 @@ public final class PairingModel {
         if let current {
             beforeDisconnect()
             current.close()
-            if current.onDevice { engine?.close() }
+            if current.onDevice { queueEngine { $0.close() } }
         }
     }
 

@@ -14,7 +14,7 @@ import java.io.IOException
 internal class AndroidLibraryEngine(
     context: Context,
 ) : LocalEngine {
-    private val folder = File(context.noBackupFilesDir, "on-device-library")
+    private val library = LibraryFolder(File(context.noBackupFilesDir, "on-device-library"))
     private var engine: Engine? = null
 
     @Synchronized
@@ -22,7 +22,7 @@ internal class AndroidLibraryEngine(
     override fun open(): LANConnection {
         val running =
             engine ?: try {
-                Embedded.open(folder.absolutePath, PLAYABLE)
+                Embedded.open(library.folder.absolutePath, PLAYABLE)
             } catch (error: Exception) {
                 throw IOException("Could not open the on-device library", error)
             }
@@ -45,8 +45,10 @@ internal class AndroidLibraryEngine(
     @Synchronized
     override fun deleteLibrary() {
         close()
-        if (!folder.deleteRecursively()) throw IOException("Could not delete the on-device library")
+        library.delete()
     }
+
+    override fun sweep() = library.sweep()
 
     private companion object {
         /** The container:codec pairs every supported Android version plays through Media3. */

@@ -1,7 +1,11 @@
 package com.ensignenterprises.audio.uploads
 
 import com.ensignenterprises.audio.api.models.LibraryKind
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
+private val batchName = DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", Locale.ROOT)
 private const val MAX_FILE_NAME = 200
 private const val MAX_FOLDER_NAME = 100
 private val UNSAFE = Regex("""[/\\:*?"<>|\p{Cc}]""")
@@ -59,15 +63,17 @@ internal fun extensionOf(name: String): String {
 /**
  * The folder for a batch. Music goes to [base], where tags group albums.
  * Spoken audio picked together is one book, so it gets its own folder named
- * after the first file.
+ * after the first file. The folder sits in one for this [batch], because books
+ * often start with the same name, such as 01.mp3, and must not merge.
  */
 internal fun uploadFolder(
     kind: LibraryKind,
     names: List<String>,
     base: String = UPLOAD_FOLDER,
+    batch: String = LocalDateTime.now().format(batchName),
 ): String {
     val audio = names.firstOrNull()
     val title = audio?.takeIf { kind == LibraryKind.spoken }?.substringBeforeLast('.')
     val book = title?.let { safeName(it, MAX_FOLDER_NAME) }
-    return if (book == null) base else "$base/$book"
+    return if (book == null) base else "$base/$batch/$book"
 }

@@ -20,7 +20,8 @@ final class UploadTests: XCTestCase {
 
     func testPartsPickedTogetherBecomeOneBook() {
         let names = ["Tale 1.mp3", "Tale 2.mp3"]
-        XCTAssertEqual(UploadNames.folder(kind: .spoken, names: names, base: "Uploads"), "Uploads/Tale 1")
+        XCTAssertEqual(UploadNames.folder(kind: .spoken, names: names, base: "Uploads", batch: "one"), "Uploads/one/Tale 1")
+        XCTAssertNotNil(UploadNames.batchName().wholeMatch(of: /\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d/))
         XCTAssertEqual(UploadNames.folder(kind: .music, names: names, base: "My music"), "My music")
     }
 

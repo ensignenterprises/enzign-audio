@@ -44,6 +44,7 @@ final class OnDeviceLibraryTests: XCTestCase {
         try await pairing.openOnDevice()
         try await pairing.pair(homeLink, deviceName: "iPhone")
         XCTAssertEqual(pairing.connection?.onDevice, false)
+        await pairing.engineIdle()
         XCTAssertFalse(engine.running, "the engine stops when another library opens")
         let local = try XCTUnwrap(pairing.entries.first(where: \.onDevice))
         try await pairing.switchTo(local.id)
@@ -86,7 +87,33 @@ final class OnDeviceLibraryTests: XCTestCase {
         try await pairing.openOnDevice()
         try pairing.remove(try XCTUnwrap(pairing.activeID))
         guard case .unpaired(nil) = pairing.state else { return XCTFail("\(pairing.state)") }
+        await pairing.engineIdle()
         XCTAssertEqual(engine.deletions, 1)
+    }
+
+    func testReopeningWaitsForTheDeletion() async throws {
+        let engine = FakeEngine()
+        let pairing = await model(engine)
+        try await pairing.openOnDevice()
+        try pairing.remove(try XCTUnwrap(pairing.activeID))
+        try await pairing.openOnDevice()
+        XCTAssertEqual(engine.deletions, 1)
+        XCTAssertTrue(engine.running, "the deletion must not close the library opened after it")
+    }
+
+    func testATakenPortReopensTheLibrary() async throws {
+        let engine = FakeEngine()
+        let pairing = await model(engine)
+        try await pairing.openOnDevice()
+        let before = pairing.connection
+        engine.portTaken = true
+        pairing.resumeOnDevice()
+        for _ in 0 ..< 200 where pairing.connection == nil || pairing.connection === before {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(pairing.connection?.onDevice, true)
+        XCTAssertNotEqual(pairing.connection?.record.lan?.address, before?.record.lan?.address)
+        XCTAssertEqual(engine.deletions, 0)
     }
 
     func testARefusedRequestNeverRemovesIt() async throws {
@@ -119,10 +146,15 @@ private final class FakeEngine: LocalEngine, @unchecked Sendable {
     private var _broken = false
     private var _deletions = 0
     private var _resumes = 0
+    private var _portTaken = false
 
     var running: Bool { lock.withLock { _running } }
     var deletions: Int { lock.withLock { _deletions } }
     var resumes: Int { lock.withLock { _resumes } }
+    var portTaken: Bool {
+        get { lock.withLock { _portTaken } }
+        set { lock.withLock { _portTaken = newValue } }
+    }
     var broken: Bool {
         get { lock.withLock { _broken } }
         set { lock.withLock { _broken = newValue } }
@@ -137,7 +169,14 @@ private final class FakeEngine: LocalEngine, @unchecked Sendable {
         }
     }
 
-    func resume() { lock.withLock { _resumes += 1 } }
+    func resume() -> Bool {
+        lock.withLock {
+            _resumes += 1
+            return !_portTaken
+        }
+    }
+
+    func sweep() {}
     func close() { lock.withLock { _running = false } }
     func deleteLibrary() throws {
         close()

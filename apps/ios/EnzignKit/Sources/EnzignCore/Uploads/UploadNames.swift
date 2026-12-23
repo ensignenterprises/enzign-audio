@@ -40,11 +40,20 @@ public enum UploadNames {
     /**
      * The folder for a batch. Music goes to [base], where tags group albums.
      * Spoken audio picked together is one book, so it gets its own folder
-     * named after the first file.
+     * named after the first file. The folder sits in one for this [batch],
+     * because books often start with the same name, such as 01.mp3, and must
+     * not merge.
      */
-    public static func folder(kind: LibraryKind, names: [String], base: String) -> String {
+    public static func folder(kind: LibraryKind, names: [String], base: String, batch: String = batchName()) -> String {
         guard kind == .spoken, let first = names.first else { return base }
         let title = String(first.dropLast(fileExtension(first).count))
-        return safe(title, limit: 100).map { "\(base)/\($0)" } ?? base
+        return safe(title, limit: 100).map { "\(base)/\(batch)/\($0)" } ?? base
+    }
+
+    public static func batchName(_ date: Date = Date()) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return format.string(from: date)
     }
 }

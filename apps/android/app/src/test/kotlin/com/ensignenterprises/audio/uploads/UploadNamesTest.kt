@@ -2,7 +2,9 @@ package com.ensignenterprises.audio.uploads
 
 import com.ensignenterprises.audio.api.models.LibraryKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UploadNamesTest {
@@ -29,7 +31,19 @@ class UploadNamesTest {
     @Test
     fun spokenBatchesGetTheirOwnFolder() {
         assertEquals("Uploads", uploadFolder(LibraryKind.music, listOf("one.mp3", "two.mp3")))
-        assertEquals("Uploads/Part 1", uploadFolder(LibraryKind.spoken, listOf("Part 1.m4b", "Part 2.m4b")))
+        val parts = listOf("Part 1.m4b", "Part 2.m4b")
+        assertEquals("Uploads/batch/Part 1", uploadFolder(LibraryKind.spoken, parts, batch = "batch"))
+    }
+
+    @Test
+    fun booksThatStartWithTheSameNameStayApart() {
+        val book = listOf("01.mp3", "02.mp3")
+        val first = uploadFolder(LibraryKind.spoken, book, ON_DEVICE_FOLDER)
+        assertTrue(first, Regex("""My music/\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d/01""").matches(first))
+        assertNotEquals(
+            uploadFolder(LibraryKind.spoken, book, batch = "one"),
+            uploadFolder(LibraryKind.spoken, book, batch = "two"),
+        )
     }
 
     @Test

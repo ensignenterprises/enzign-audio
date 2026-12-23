@@ -19,6 +19,7 @@ internal class DesktopLibraryEngine(
     private val folder: Path,
     private val program: File = packagedEngine(),
 ) : LocalEngine {
+    private val library = LibraryFolder(folder.toFile())
     private var process: Process? = null
     private var connection: LANConnection? = null
 
@@ -71,8 +72,10 @@ internal class DesktopLibraryEngine(
     @Synchronized
     override fun deleteLibrary() {
         close()
-        if (!folder.toFile().deleteRecursively()) throw IOException("Could not delete the on-device library")
+        library.delete()
     }
+
+    override fun sweep() = library.sweep()
 
     private companion object {
         const val START_TIMEOUT_MILLIS = 30_000L

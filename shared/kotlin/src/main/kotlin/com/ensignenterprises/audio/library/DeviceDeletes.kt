@@ -15,22 +15,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.models.LibraryTrack
+import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.folders.folderRequest
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.net.HttpURLConnection.HTTP_NOT_FOUND
 
 /**
  * Deletes imported files from the library inside this app. Only that library
- * offers it; a server refuses (ADR 0020). [deleted] runs after every attempt
- * that removed something, with whether the whole collection is gone.
+ * offers it; a server refuses (ADR 0020). It keeps going when the listener
+ * leaves the screen. [deleted] runs after every attempt that removed
+ * something, with whether the whole collection is gone.
  */
 internal class DeviceDeletes(
-    private val api: LibraryApi,
-    private val scope: CoroutineScope,
+    private val connection: DeviceConnection,
     private val deleted: (Boolean) -> Unit,
 ) {
     /** Shows a delete button on each row in place of the usual ones. */
@@ -46,15 +45,18 @@ internal class DeviceDeletes(
     ) {
         if (busy) return
         busy = true
-        scope.launch {
+        connection.scope.launch {
             var gone = 0
             for (track in tracks) {
-                val error = folderRequest { api.deleteLibraryTrack(track.id) }.exceptionOrNull()
+                val error = folderRequest { connection.library.deleteLibraryTrack(track.id) }.exceptionOrNull()
                 if (error == null || (error as? HttpException)?.code() == HTTP_NOT_FOUND) gone++
             }
             busy = false
             failed = gone < tracks.size
-            if (gone > 0) deleted(gone == total)
+            if (gone > 0) {
+                connection.uploadQueue.libraryChanged()
+                deleted(gone == total)
+            }
         }
     }
 }

@@ -1,6 +1,8 @@
 package com.ensignenterprises.audio.connection
 
 import com.ensignenterprises.audio.api.models.LANConnection
+import java.io.File
+import java.io.IOException
 
 /** Names the library inside this app wherever a server's ID or data key would go. */
 internal const val ON_DEVICE = "this-device"
@@ -18,4 +20,27 @@ internal interface LocalEngine {
 
     /** Closes the engine and deletes its files, playlists and saved places. */
     fun deleteLibrary()
+
+    /** Finishes a deletion that the app was closed during. */
+    fun sweep()
+}
+
+/**
+ * The on-device library's [folder]. Deleting renames it first, so an app
+ * closed midway can never open half a library afterwards.
+ */
+internal class LibraryFolder(
+    val folder: File,
+) {
+    private val deleted = File(folder.parentFile, folder.name + "-deleted")
+
+    fun delete() {
+        sweep()
+        if (folder.exists() && !folder.renameTo(deleted)) throw IOException("Could not delete the on-device library")
+        sweep()
+    }
+
+    fun sweep() {
+        if (!deleted.deleteRecursively()) throw IOException("Could not delete the on-device library")
+    }
 }

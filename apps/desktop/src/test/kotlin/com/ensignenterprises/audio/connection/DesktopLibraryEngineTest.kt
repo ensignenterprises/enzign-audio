@@ -64,7 +64,19 @@ class DesktopLibraryEngineTest {
         assertEquals(first.pin, second.pin)
         assertNotEquals(first.credential, second.credential)
         engine.deleteLibrary()
-        assertFalse(folder.toFile().exists())
+        assertEquals(emptyList<String>(), temporary.root.list().orEmpty().toList())
+    }
+
+    @Test
+    fun finishesADeletionTheAppWasClosedDuring() {
+        val folder = temporary.root.toPath().resolve("library")
+        val left = temporary.newFolder("library-deleted").resolve("song.mp3").apply { writeText("synthetic") }
+        val engine = DesktopLibraryEngine(folder)
+        engine.sweep()
+        assertFalse(left.exists())
+        engine.open()
+        engine.deleteLibrary()
+        assertEquals(emptyList<String>(), temporary.root.list().orEmpty().toList())
     }
 
     @Test(expected = IOException::class)

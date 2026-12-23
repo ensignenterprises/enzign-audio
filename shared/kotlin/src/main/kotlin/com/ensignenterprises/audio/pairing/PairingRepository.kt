@@ -65,6 +65,7 @@ internal class PairingRepository(
                     index.active?.let { open(it.id, if (it.onDevice) null else store.read(it.id)) }
                         ?: publish(PairingState.Unpaired())
                 }.onFailure { publish(PairingState.Unpaired(LostConnection.STORAGE)) }
+                attempt { engine?.sweep() }
             }
         }
     }

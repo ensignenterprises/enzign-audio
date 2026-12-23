@@ -158,4 +158,6 @@ private class FakeEngine(
         close()
         deletions++
     }
+
+    override fun sweep() = Unit
 }

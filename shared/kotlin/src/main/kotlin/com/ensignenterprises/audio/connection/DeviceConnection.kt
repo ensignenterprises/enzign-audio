@@ -9,6 +9,11 @@ import com.ensignenterprises.audio.api.apis.ProfilesApi
 import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.api.apis.SystemApi
 import com.ensignenterprises.audio.api.apis.UploadsApi
+import com.ensignenterprises.audio.uploads.Uploads
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import java.io.Closeable
 import java.security.MessageDigest
 import java.time.Duration
@@ -61,6 +66,14 @@ internal class DeviceConnection(
         server.api(uploadClient).createService(UploadsApi::class.java)
     }
 
+    private val work = lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+
+    /** For work that outlives a screen, such as an import while the phone rotates. Ends with the connection. */
+    val scope get() = work.value
+
+    /** Files being added to this library. */
+    val uploadQueue by lazy { Uploads(uploads, library, scope, onDevice) }
+
     val devices: DevicesApi by lazy { server.api(client).createService(DevicesApi::class.java) }
 
     fun markApproved() {
@@ -70,5 +83,8 @@ internal class DeviceConnection(
     /** The device changed networks, so the next request tries home first. */
     fun networkChanged() = routes.networkChanged()
 
-    override fun close() = routes.close()
+    override fun close() {
+        if (work.isInitialized()) scope.cancel()
+        routes.close()
+    }
 }
