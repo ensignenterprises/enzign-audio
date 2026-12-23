@@ -29,6 +29,15 @@ as much makes the difference. A little more hiss stays under the words. Words
 misheard is the average of two Whisper models, and differences of a point or
 two are within chance.
 
+Through the whole chain, old against new on 15 of the recordings, the noise in
+pauses went from 22 to 33 dB below the voice and eSTOI from 0.612 to 0.632. The
+smaller Whisper model misheard 28.4% of the words both times, and the larger
+one 21.2% instead of 18.0%. That may be the price of the extra hiss under the
+words. A listener who noticed missing sounds matters more here.
+
+The warble step was too easily convinced. It took the voice near a hum tone for
+waver and changed the speed of 5 of 25 steady recordings by 0.2 to 0.6%.
+
 The volume step also bent the wave of the loudest syllables, in up to 1.5% of
 the speech.
 
@@ -38,8 +47,12 @@ the speech.
 - Use DPDFNet-4. It took 1.3 times as long as DPDFNet-2 in our program.
 - Clean up to three sections at a time instead of two, on at most half of the
   processor.
-- Lower the volume around loud peaks, starting 100 ms ahead, instead of
+- Lower the volume around loud peaks, starting about 200 ms ahead, instead of
   bending the wave.
+- Correct warble only when it is 20 times as strong as noise could make it
+  look, instead of 4 times. That left all 25 steady recordings alone. On the
+  same recordings with an added waver of 0.54%, 0.37% was left, against 0.32%
+  before.
 - Repair clicks with `adeclick` at threshold 2 instead of 3. On dense crackle
   that raised the signal-to-noise ratio from 4.1 to 4.6 dB.
 
@@ -58,6 +71,8 @@ Everything else in ADR 0022 stays.
 - **Learning the background noise from the pauses** and removing just that. On
   its own it cut 22% of the voice, because hiss and soft speech overlap. As a
   step ahead of the model it changed the scores by less than 0.01.
+- **Holding back only where the model is unsure**, and using its full strength
+  elsewhere. It cut 5 to 8% of the voice, and Whisper misheard more words.
 - **Finding out when someone speaks** and cleaning harder in the pauses. The
   model's own output already does that, so it gained nothing at equal cutting.
 - **Playing the recording backwards through the model as well**, since word

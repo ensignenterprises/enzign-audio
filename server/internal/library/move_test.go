@@ -132,20 +132,45 @@ func TestAlbumBecomesOneStoryAndBack(t *testing.T) {
 	if again := s.mustMove(t, apigen.MoveLibraryItemParamsKindBook, group, config.Spoken); again != group {
 		t.Fatalf("moving a story to stories put it in %q, want %q", again, group)
 	}
-	s.mustMove(t, apigen.MoveLibraryItemParamsKindBook, group, config.Music)
+	// Favorites and positions belong to an ID, so both have to come back.
+	if back := s.mustMove(t, apigen.MoveLibraryItemParamsKindBook, group, config.Music); back != before["Tapes"] {
+		t.Errorf("the album came back as %q, want %q", back, before["Tapes"])
+	}
 	if albums, books, _ = shelves(t, s); len(albums["Tapes"]) != 3 || books["Tapes"] != nil {
 		t.Fatalf("albums %v, books %v", albums, books)
+	}
+	if again := s.mustMove(t, apigen.MoveLibraryItemParamsKindAlbum, before["Tapes"], config.Spoken); again != group {
+		t.Errorf("the story came back as %q, want %q", again, group)
+	}
+}
+
+func TestBrokenFilesMoveWithTheirAlbum(t *testing.T) {
+	s := moveLibrary(t)
+	_, _, before := shelves(t, s)
+	if _, err := s.store.db.ExecContext(t.Context(), `UPDATE library_tracks SET invalid_media = 1 WHERE id = ?`, before["Farm"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.move(t.Context(), apigen.MoveLibraryItemParamsKindTrack, before["Farm"], config.Spoken); !errors.Is(err, errNotFound) {
+		t.Fatalf("a broken file moved by itself: %v", err)
+	}
+	s.mustMove(t, apigen.MoveLibraryItemParamsKindAlbum, before["Tapes"], config.Spoken)
+	rescan(t, s) // The file is readable again.
+	if _, books, _ := shelves(t, s); !slices.Equal(books["Tapes"], []string{"Farm", "Harvest", "Song"}) {
+		t.Fatalf("books %v", books)
 	}
 }
 
 func TestStoryBecomesAnAlbum(t *testing.T) {
 	s := moveLibrary(t)
 	_, _, before := shelves(t, s)
-	s.mustMove(t, apigen.MoveLibraryItemParamsKindBook, before["Book"], config.Music)
+	album := s.mustMove(t, apigen.MoveLibraryItemParamsKindBook, before["Book"], config.Music)
 	rescan(t, s)
 	albums, books, _ := shelves(t, s)
 	if !slices.Equal(albums["Book"], []string{"One", "Two"}) || len(books) != 0 {
 		t.Fatalf("albums %v, books %v", albums, books)
+	}
+	if back := s.mustMove(t, apigen.MoveLibraryItemParamsKindAlbum, album, config.Spoken); back != before["Book"] {
+		t.Errorf("the story came back as %q, want %q", back, before["Book"])
 	}
 }
 

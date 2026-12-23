@@ -2,7 +2,9 @@ package library
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
@@ -12,33 +14,11 @@ import (
 
 const errMoveAdmin serviceError = "Moving something between music and stories requires an admin"
 
-// placedFile is an indexed file with the album or book it is in now.
-type placedFile struct {
-	id              string
-	root            root
-	file            indexedFile
-	albumID, bookID string
-}
-
-func (f placedFile) kind() config.LibraryKind {
-	if f.bookID != "" {
-		return config.Spoken
-	}
-	return config.Music
-}
-
-func (f placedFile) group() string { return f.albumID + f.bookID }
-
-// placement is empty when the file goes back to its folder's own shelf.
-func (f placedFile) placement(kind config.LibraryKind, story string) placement.Placement {
-	switch kind {
-	case f.root.Kind:
-		return placement.Placement{}
-	case config.Spoken:
-		return placement.Placement{Kind: kind, Story: story}
-	default:
-		return placement.Placement{Kind: kind}
-	}
+// id is always the same for a group, so that what listeners saved for a moved
+// album or story fits it again if they move it back and forth.
+func (c collection) id(r root) string {
+	sum := sha256.Sum256([]byte(r.id + "\n" + string(r.Kind) + "\n" + c.key))
+	return fmt.Sprintf("%x", sum[:16])
 }
 
 // shelf returns the kind and group of a file, given where it was moved to.
@@ -55,7 +35,7 @@ func (f indexedFile) shelf(r root, moved placement.Placement) (config.LibraryKin
 		// story, so a file that was moved by itself is a story by itself.
 		group.key, group.title = "file:"+f.path, f.title()
 	default:
-		group.key = moved.Story
+		group.key, group.title = moved.Story, f.folderTitle(r)
 	}
 	return r.Kind, group
 }

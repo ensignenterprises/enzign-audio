@@ -6,8 +6,10 @@ import com.ensignenterprises.audio.api.models.LibraryKind
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.PairedOrigin
 import com.ensignenterprises.audio.library.LibraryMoves
+import com.ensignenterprises.audio.library.LibraryText
 import com.ensignenterprises.audio.library.MoveButton
 import com.ensignenterprises.audio.library.loadLibrary
+import com.ensignenterprises.audio.platform.LocalNotice
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -20,11 +22,12 @@ internal fun MoveToStories(
     progress: PlaybackProgress,
 ) {
     val item = progress.item ?: return
-    MoveButton(item.title, LibraryKind.spoken) {
-        val story = moves.move(LibraryApi.KindMoveLibraryItem.track, item.id, LibraryKind.spoken)
-        // It has moved even if the story can't be opened right now.
-        if (story != null) player.continueAsStory(item.id, story, connection.library)
-        story != null
+    val notice = LocalNotice.current
+    MoveButton(item.title, LibraryKind.spoken, enabled = !moves.busy) {
+        val failed = { notice(LibraryText.MOVE_FAILED) }
+        moves.move(LibraryApi.KindMoveLibraryItem.track, item.id, LibraryKind.spoken, failed) { story ->
+            player.continueAsStory(item.id, story, connection.library)
+        }
     }
 }
 
@@ -39,7 +42,7 @@ internal suspend fun PlaybackEngine.continueAsStory(
     val now = currentProgress()
     if (part < 0 || now.item?.id != track) return
     // "Resume music" should not go back to it.
-    if (now.timeline.items.size > 1 && PlaybackCommand.EDIT_QUEUE in now.commands) removeMediaItem(now.itemIndex)
+    if (PlaybackCommand.EDIT_QUEUE in now.commands) removeMediaItem(now.itemIndex)
     playBook(detail, part, PairedOrigin, now.positionMs)
     if (now.showPlay) {
         val started = withTimeoutOrNull(START_MS) { progress.first { it.item?.bookId == story && !it.showPlay } }

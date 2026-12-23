@@ -41,9 +41,9 @@ func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate)
 	}
 	paths := strings.Repeat("?,", len(batch)-1) + "?"
 	files, err := db.QueryRows(ctx, s.db, func(row db.Scanner) (f catalogFile, err error) {
-		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity, &f.reprobe, &f.gainDB)
+		err = row.Scan(&f.path, &f.id, &f.size, &f.mtime, &f.ctime, &f.invalid, &f.identity, &f.reprobe, &f.gainDB, &f.music)
 		return f, err
-	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity, needs_reprobe, json_extract(normalized_tags, '$.GainDB') FROM library_tracks
+	}, `SELECT relative_path, id, size_bytes, mtime_ns, ctime_ns, invalid_media, file_identity, needs_reprobe, json_extract(normalized_tags, '$.GainDB'), album_id IS NOT NULL FROM library_tracks
 		WHERE root_id = ? AND relative_path IN (`+paths+`)`, args...)
 	if err != nil {
 		return nil, err
@@ -108,11 +108,16 @@ func putGroup(ctx context.Context, tx *sql.Tx, r root, f indexedFile) (g fileGro
 		return g, err
 	}
 	kind, group := f.shelf(r, moved)
+	id := rand.Text()
+	if moved.Kind != "" {
+		// A file that is moved away, back and away again finds its old group.
+		id = group.id(r)
+	}
 	g.title, g.artist = new(norm.NFC.String(group.title)), optional(norm.NFC.String(group.artist))
 	if kind == config.Spoken {
 		err = tx.QueryRowContext(ctx, `INSERT INTO library_books (id, root_id, group_key) VALUES (?, ?, ?)
 			ON CONFLICT (root_id, group_key) DO UPDATE SET group_key = excluded.group_key RETURNING id`,
-			rand.Text(), r.id, group.key).Scan(&g.bookID)
+			id, r.id, group.key).Scan(&g.bookID)
 		return g, err
 	}
 	if g.artistID, err = putArtist(ctx, tx, f.Tags.Artist); err != nil {
@@ -123,34 +128,8 @@ func putGroup(ctx context.Context, tx *sql.Tx, r root, f indexedFile) (g fileGro
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO library_albums (id, group_key) VALUES (?, ?)
 		ON CONFLICT (group_key) DO UPDATE SET group_key = excluded.group_key RETURNING id`,
-		rand.Text(), group.key).Scan(&g.albumID)
+		id, group.key).Scan(&g.albumID)
 	return g, err
-}
-
-// placedFiles lists the playable files of a track, album or book.
-func placedFiles(ctx context.Context, tx *sql.Tx, item apigen.MoveLibraryItemParamsKind, id string) ([]placedFile, error) {
-	column := map[apigen.MoveLibraryItemParamsKind]string{
-		apigen.MoveLibraryItemParamsKindAlbum: "album_id",
-		apigen.MoveLibraryItemParamsKindBook:  "book_id",
-		apigen.MoveLibraryItemParamsKindTrack: "id",
-	}[item]
-	if column == "" {
-		return nil, errNotFound
-	}
-	files, err := db.QueryRows(ctx, tx, func(row db.Scanner) (f placedFile, err error) {
-		var tags string
-		if err = row.Scan(&f.id, &f.file.path, &tags, &f.root.id, &f.root.Path, &f.root.Kind, &f.albumID, &f.bookID); err != nil {
-			return f, err
-		}
-		return f, json.Unmarshal([]byte(tags), &f.file.Tags)
-	}, `SELECT t.id, t.relative_path, t.normalized_tags, r.id, r.path, r.kind, coalesce(t.album_id, ''), coalesce(t.book_id, '')
-		FROM library_tracks t JOIN library_roots r ON r.id = t.root_id
-		WHERE t.invalid_media = 0 AND t.`+column+` = ?
-		ORDER BY coalesce(t.disc_number, 1), t.track_number IS NULL, t.track_number, t.relative_path COLLATE NOCASE, t.id`, id)
-	if err == nil && len(files) == 0 {
-		err = errNotFound
-	}
-	return files, err
 }
 
 // move puts a track, album or book on a shelf and returns the album or book
@@ -161,28 +140,37 @@ func (s store) move(ctx context.Context, item apigen.MoveLibraryItemParamsKind, 
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	files, err := placedFiles(ctx, tx, item, id)
+	files, err := placement.Files(ctx, tx, item, id)
 	if err != nil {
 		return "", err
 	}
-	if files[0].kind() == kind {
-		return files[0].group(), nil
+	if len(files) == 0 || files[0].Invalid {
+		return "", errNotFound
+	}
+	if (files[0].BookID != "") == (kind == config.Spoken) {
+		return files[0].Group(), nil
 	}
 	story := ""
 	if item == apigen.MoveLibraryItemParamsKindAlbum {
-		story = "moved:" + rand.Text()
+		story = "moved:" + id
 	}
 	for i, f := range files {
-		if err := placement.Set(ctx, tx, f.root.id, f.file.path, f.placement(kind, story)); err != nil {
+		if err := placement.Set(ctx, tx, f, kind, story); err != nil {
 			return "", err
 		}
-		g, err := putGroup(ctx, tx, f.root, f.file)
+		file := indexedFile{path: f.Path}
+		if err := json.Unmarshal([]byte(f.Tags), &file.Tags); err != nil {
+			return "", err
+		}
+		g, err := putGroup(ctx, tx, root{id: f.RootID, LibraryRoot: f.Root}, file)
 		if err != nil {
 			return "", err
 		}
+		// A song that was never measured gets its loudness with the next scan.
 		if _, err := tx.ExecContext(ctx, `UPDATE library_tracks SET collection = ?, collection_artist = ?,
-			artist_id = ?, album_artist_id = ?, album_id = ?, book_id = ? WHERE id = ?`,
-			g.title, g.artist, g.artistID, g.albumArtistID, g.albumID, g.bookID, f.id); err != nil {
+			artist_id = ?, album_artist_id = ?, album_id = ?, book_id = ?,
+			needs_reprobe = needs_reprobe OR (? AND json_extract(normalized_tags, '$.GainDB') IS NULL) WHERE id = ?`,
+			g.title, g.artist, g.artistID, g.albumArtistID, g.albumID, g.bookID, kind == config.Music, f.ID); err != nil {
 			return "", err
 		}
 		if i == 0 {
@@ -247,8 +235,10 @@ type catalogWriter interface {
 
 func pruneGroups(ctx context.Context, tx catalogWriter) error {
 	for _, query := range []string{
-		`DELETE FROM library_albums WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE album_id = library_albums.id)`,
-		`DELETE FROM library_books WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE book_id = library_books.id)`,
+		`DELETE FROM library_albums WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE album_id = library_albums.id)
+		 AND NOT EXISTS (SELECT 1 FROM library_placements WHERE home = library_albums.id)`,
+		`DELETE FROM library_books WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE book_id = library_books.id)
+		 AND NOT EXISTS (SELECT 1 FROM library_placements WHERE home = library_books.id)`,
 		`DELETE FROM library_artists WHERE NOT EXISTS (SELECT 1 FROM library_tracks WHERE artist_id = library_artists.id)
 		 AND NOT EXISTS (SELECT 1 FROM library_tracks WHERE album_artist_id = library_artists.id)`,
 	} {

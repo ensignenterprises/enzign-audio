@@ -8,6 +8,9 @@ CREATE TABLE library_placements (
     kind TEXT NOT NULL CHECK (kind IN ('music', 'spoken')),
     -- Files with the same story are its parts. Empty for a story of one file.
     story TEXT NOT NULL,
+    -- The album or book the file came from. It is kept while it is empty, so
+    -- that favorites and listening positions still fit when the file returns.
+    home TEXT NOT NULL,
     PRIMARY KEY (root_id, relative_path)
 ) STRICT, WITHOUT ROWID;
 

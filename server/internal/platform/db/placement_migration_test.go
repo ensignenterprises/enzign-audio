@@ -19,10 +19,10 @@ func TestPlacementsFollowTheirFolderAndRollBack(t *testing.T) {
 
 	upgraded := openWithMigrations(t, path, migrationsThrough(t, "00016_library_placements.sql"))
 	checkState(t, upgraded, 16, "before")
-	if _, err := upgraded.ExecContext(ctx, `INSERT INTO library_placements VALUES ('music', 'a.mp3', 'spoken', '')`); err != nil {
+	if _, err := upgraded.ExecContext(ctx, `INSERT INTO library_placements VALUES ('music', 'a.mp3', 'spoken', '', 'album')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := upgraded.ExecContext(ctx, `INSERT INTO library_placements VALUES ('music', 'b.mp3', 'video', '')`); err == nil {
+	if _, err := upgraded.ExecContext(ctx, `INSERT INTO library_placements VALUES ('music', 'b.mp3', 'video', '', 'album')`); err == nil {
 		t.Fatal("an unknown kind was accepted")
 	}
 	if _, err := upgraded.ExecContext(ctx, `DELETE FROM library_roots WHERE id = 'music'`); err != nil {

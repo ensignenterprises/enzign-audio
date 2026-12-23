@@ -266,6 +266,17 @@ extension PlaybackQueue {
         commitOrder()
     }
 
+    /** The queue without a track, or nil if it held nothing else. It goes on with the track after it. */
+    public func without(_ track: String) -> PlaybackQueue? {
+        var queue = self
+        while let place = queue.order.firstIndex(where: { queue.items[$0].id == track }) {
+            if queue.order[place] == queue.current, !queue.advance(), !queue.back() { return nil }
+            queue.order.remove(at: place)
+            queue.commitOrder()
+        }
+        return queue
+    }
+
     public mutating func enqueue(_ track: LibraryTrack, next: Bool) {
         guard !isBook else { return }
         let insertion = next ? position + 1 : order.count

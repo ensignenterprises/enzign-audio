@@ -17,7 +17,8 @@ const (
 	typicalWeight = 0.15
 	// peakLevel is as loud as a sample gets.
 	peakLevel = 0.9
-	// duckReach is how many frames ahead of a peak the volume starts to go down.
+	// duckReach sets how gently the volume goes down for a peak. It starts about
+	// twice as many frames ahead of it.
 	duckReach = 5
 )
 

@@ -214,6 +214,7 @@ int main(int argc, char **argv) {
         for (int k = 0; k < bins; k++) {
             float re = noisy[2 * k], im = noisy[2 * k + 1], power = re * re + im * im;
             float left = enhanced[2 * k] * enhanced[2 * k] + enhanced[2 * k + 1] * enhanced[2 * k + 1];
+            if (!isfinite(left)) fail("the model returned invalid sound");
             float gain = left < power ? keep + (1 - keep) * powf(left / power, exponent) : 1;
             enhanced[2 * k] = gain * re;
             enhanced[2 * k + 1] = gain * im;

@@ -68,7 +68,7 @@ internal fun CollectionDetail(
     player: PlaybackEngine?,
     listening: Listening,
     moves: LibraryMoves?,
-    moved: (ShelfEntry) -> Unit,
+    moved: (String, ShelfEntry) -> Unit,
 ) {
     key(id) {
         val scope = rememberCoroutineScope()
@@ -112,7 +112,7 @@ internal fun CollectionDetail(
                 }
                 val favorites = listening.favorites
                 TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, play) {
-                    moves?.let { MoveCollection(entry, it, moved) }
+                    moves?.let { MoveCollection(entry, connection.library, it) { to -> moved(id, to) } }
                 }
             }
         }
@@ -240,15 +240,26 @@ private fun DetailHeader(
 @Composable
 private fun MoveCollection(
     entry: ShelfEntry,
+    library: LibraryApi,
     moves: LibraryMoves,
     moved: (ShelfEntry) -> Unit,
 ) {
     val kind = if (entry.book) LibraryApi.KindMoveLibraryItem.book else LibraryApi.KindMoveLibraryItem.album
     val to = if (entry.book) LibraryKind.music else LibraryKind.spoken
-    MoveButton(entry.title, to) {
-        val id = moves.move(kind, entry.id, to)
-        id?.let { moved(ShelfEntry(it, entry.title, entry.artist, !entry.book)) }
-        id != null
+    val notice = LocalNotice.current
+    MoveButton(entry.title, to, enabled = !moves.busy) {
+        moves.move(kind, entry.id, to, { notice(LibraryText.MOVE_FAILED) }) { id ->
+            // A story can return to an album with another name.
+            val there =
+                loadLibrary {
+                    if (entry.book) {
+                        library.getLibraryAlbum(id).album.entry()
+                    } else {
+                        library.getLibraryBook(id).book.entry()
+                    }
+                }
+            moved(there ?: ShelfEntry(id, entry.title, entry.artist, !entry.book))
+        }
     }
 }
 

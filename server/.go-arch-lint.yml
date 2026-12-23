@@ -49,7 +49,7 @@ deps:
   library-browse:
     mayDependOn: [apigen]
   library-placement:
-    mayDependOn: [platform]
+    mayDependOn: [apigen]
   media:
     mayDependOn: [apigen]
   profiles:

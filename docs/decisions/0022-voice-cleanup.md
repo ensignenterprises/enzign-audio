@@ -1,6 +1,6 @@
 # 0022. Clean up old speech recordings on the server
 
-Status: Accepted (2026-12-22); cleaning steps 1, 4 and 5 superseded by [ADR 0023](0023-gentler-voice-cleanup.md)
+Status: Accepted (2026-12-22); cleaning steps 1, 2, 4 and 5 superseded by [ADR 0023](0023-gentler-voice-cleanup.md)
 Date: 2026-12-22
 
 ## Context

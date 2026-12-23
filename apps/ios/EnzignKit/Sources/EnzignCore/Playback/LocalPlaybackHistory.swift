@@ -60,6 +60,20 @@ public struct LocalPlaybackHistory: Codable, Equatable, Sendable {
 
     public var current: LocalPlaybackQueue? { active.flatMap { self[$0] } }
 
+    /** Takes a track that became a story out of the saved music. */
+    public mutating func removeMusic(_ track: String) {
+        guard let saved = music, let queue = saved.queue.without(track) else {
+            music = nil
+            return
+        }
+        var cursor = saved.cursor
+        if queue.item.id != saved.queue.item.id {
+            cursor.positionMs = 0
+            cursor.finished = false
+        }
+        music = LocalPlaybackQueue(queue: queue, cursor: cursor)
+    }
+
     public mutating func remember(_ entry: LocalPlaybackQueue) {
         active = entry.kind
         switch entry.kind {

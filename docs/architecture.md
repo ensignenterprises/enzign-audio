@@ -558,7 +558,9 @@ single track becomes a story of its own, because recordings that share a
 folder with songs are seldom parts of one story. An album becomes one story
 with its tracks as parts. `library_placements` stores the choice by library
 folder and path, and every scan applies it. Moving something back restores its
-usual grouping. A renamed file counts as new and returns to its folder's shelf.
+usual grouping under the same ID, with everyone's favorites and positions.
+New and renamed files go to their folder's shelf, even next to files that were
+moved. An album with files in several library folders becomes one story for each.
 The apps offer **Move to Stories** in the music player and on albums, and
 **Move to Music** on stories. From the player, the recording goes on as a story
 in the same place, where **Clean up voice** is available.

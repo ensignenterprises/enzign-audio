@@ -56,16 +56,8 @@ struct MoveToStories: View {
     private func continueAsStory(_ story: String) async {
         guard let detail = try? await session.client.getLibraryBook(path: .init(bookId: story)).ok.body.json,
               let part = detail.parts.firstIndex(where: { $0.id == song.id }),
-              let queue = playback.queue, queue.item.id == song.id
+              playback.queue?.item.id == song.id
         else { return }
-        let position = playback.positionMs
-        let playing = playback.isPlaying
-        // Resuming the music later should not go back to it.
-        if queue.hasNext, let place = playback.currentCue {
-            playback.next()
-            playback.removeTrack(at: place)
-        }
-        playback.playBook(detail, at: part, positionMs: position)
-        if !playing { playback.pause() }
+        playback.continueAsStory(detail, at: part)
     }
 }

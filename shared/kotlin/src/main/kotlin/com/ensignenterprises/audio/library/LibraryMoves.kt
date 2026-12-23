@@ -8,31 +8,50 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.models.LibraryKind
 import com.ensignenterprises.audio.api.models.LibraryPlacementRequest
-import com.ensignenterprises.audio.platform.LocalNotice
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** Moves songs, albums and stories between Music and Stories, for an admin. */
+/**
+ * Moves songs, albums and stories between Music and Stories, for an admin.
+ * The scope outlives the player and the page a move was started from.
+ */
 internal class LibraryMoves(
     private val library: LibraryApi,
+    private val scope: CoroutineScope,
 ) {
     /** Increases after a move, so shelves know to reload. */
     var changes by mutableIntStateOf(0)
         private set
+    var busy by mutableStateOf(false)
+        private set
 
-    /** Returns the story or album that holds the item afterwards, or null if it did not move. */
-    suspend fun move(
+    /** Calls [moved] with the story or album that holds the item afterwards, or else [failed]. */
+    fun move(
         kind: LibraryApi.KindMoveLibraryItem,
         id: String,
         to: LibraryKind,
-    ): String? {
-        val placed = loadLibrary { library.moveLibraryItem(kind.value, id, LibraryPlacementRequest(to)) }
-        if (placed != null) changes++
-        return placed?.itemId
+        failed: () -> Unit,
+        moved: suspend (String) -> Unit,
+    ) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val placed = loadLibrary { library.moveLibraryItem(kind.value, id, LibraryPlacementRequest(to)) }
+                if (placed == null) {
+                    failed()
+                } else {
+                    changes++
+                    moved(placed.itemId)
+                }
+            } finally {
+                busy = false
+            }
+        }
     }
 }
 
@@ -41,14 +60,12 @@ internal class LibraryMoves(
 internal fun MoveButton(
     title: String,
     to: LibraryKind,
-    move: suspend () -> Boolean,
+    enabled: Boolean,
+    move: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val notice = LocalNotice.current
     var asking by remember(title) { mutableStateOf(false) }
-    var busy by remember(title) { mutableStateOf(false) }
     val label = if (to == LibraryKind.spoken) LibraryText.MOVE_TO_STORIES else LibraryText.MOVE_TO_MUSIC
-    TextButton(onClick = { asking = true }, enabled = !busy) { Text(label) }
+    TextButton(onClick = { asking = true }, enabled = enabled) { Text(label) }
     if (!asking) return
     AlertDialog(
         onDismissRequest = { asking = false },
@@ -57,11 +74,7 @@ internal fun MoveButton(
         confirmButton = {
             TextButton(onClick = {
                 asking = false
-                busy = true
-                scope.launch {
-                    if (!move()) notice(LibraryText.MOVE_FAILED)
-                    busy = false
-                }
+                move()
             }) { Text("Move") }
         },
         dismissButton = { TextButton(onClick = { asking = false }) { Text(LibraryText.CANCEL) } },

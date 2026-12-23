@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +76,9 @@ internal fun LibraryScreen(
     LaunchedEffect(uploads, page) {
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
     }
-    val moves = remember(connection) { LibraryMoves(connection.library) }
+    val scope = rememberCoroutineScope()
+    val moves = remember(connection) { LibraryMoves(connection.library, scope) }
+    LaunchedEffect(moves, moves.changes) { if (moves.changes > 0) listening.server.refresh() }
     val reload = folders.changes + uploads.changes + moves.changes
     val albums = rememberShelf(connection, false, reload)
     val books = rememberShelf(connection, true, reload)

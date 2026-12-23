@@ -135,7 +135,8 @@ public protocol APIProtocol: Sendable {
     ///
     /// Only the catalog changes. Files stay where they are, track IDs stay
     /// the same and later scans keep the choice. A single track becomes its
-    /// own story, and an album becomes one story with its tracks as parts.
+    /// own story, and an album becomes one story with its tracks as parts,
+    /// or one for each library folder that holds some of them.
     /// Moving an item to where it already is changes nothing.
     ///
     ///
@@ -769,7 +770,8 @@ extension APIProtocol {
     ///
     /// Only the catalog changes. Files stay where they are, track IDs stay
     /// the same and later scans keep the choice. A single track becomes its
-    /// own story, and an album becomes one story with its tracks as parts.
+    /// own story, and an album becomes one story with its tracks as parts,
+    /// or one for each library folder that holds some of them.
     /// Moving an item to where it already is changes nothing.
     ///
     ///
