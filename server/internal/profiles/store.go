@@ -7,9 +7,6 @@ import (
 	"errors"
 	"time"
 
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
-
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
@@ -119,8 +116,7 @@ func scanProfile(row interface{ Scan(...any) error }) (Profile, error) {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Profile{}, ErrNotFound
 		}
-		var constraint *sqlite.Error
-		if errors.As(err, &constraint) && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+		if db.IsUniqueConstraint(err) {
 			return Profile{}, ErrDuplicateName
 		}
 		return Profile{}, err

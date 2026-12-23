@@ -35,7 +35,22 @@ internal class PairingActions(
         if (!progress.value.busy) mutableProgress.value = PairingProgress()
     }
 
-    fun pair(text: String) = run { pairError(text) }
+    val playsOnDevice get() = pairing.playsOnDevice
+
+    fun pair(text: String) = run { pairing.pairError(text, deviceName) }
+
+    /** Opens the library inside this app, which needs no server. */
+    fun openOnDevice() =
+        run {
+            try {
+                pairing.openOnDevice()
+                null
+            } catch (_: PairingLimitReached) {
+                PairingText.PROFILE_LIMIT
+            } catch (_: IOException) {
+                PairingText.ON_DEVICE_FAILED
+            }
+        }
 
     fun switchTo(
         id: String,
@@ -95,22 +110,25 @@ internal class PairingActions(
             }
         }
     }
-
-    private suspend fun pairError(text: String): String? =
-        try {
-            pairing.pair(text, deviceName)
-            null
-        } catch (_: PairingLimitReached) {
-            PairingText.PROFILE_LIMIT
-        } catch (_: IllegalArgumentException) {
-            PairingText.INVALID_QR
-        } catch (_: SSLException) {
-            PairingText.PAIRING_TLS_FAILURE
-        } catch (_: HttpException) {
-            PairingText.PAIRING_REJECTED
-        } catch (_: IOException) {
-            PairingText.PAIRING_UNAVAILABLE
-        } catch (_: JsonDataException) {
-            PairingText.PAIRING_REJECTED
-        }
 }
+
+private suspend fun PairingRepository.pairError(
+    text: String,
+    deviceName: String,
+): String? =
+    try {
+        pair(text, deviceName)
+        null
+    } catch (_: PairingLimitReached) {
+        PairingText.PROFILE_LIMIT
+    } catch (_: IllegalArgumentException) {
+        PairingText.INVALID_QR
+    } catch (_: SSLException) {
+        PairingText.PAIRING_TLS_FAILURE
+    } catch (_: HttpException) {
+        PairingText.PAIRING_REJECTED
+    } catch (_: IOException) {
+        PairingText.PAIRING_UNAVAILABLE
+    } catch (_: JsonDataException) {
+        PairingText.PAIRING_REJECTED
+    }

@@ -29,6 +29,7 @@ final class AppModel {
         pairing = PairingModel(
             credentials: KeychainCredentialStore(), settings: defaults, redeemer: Redeemer(networking: networking),
             adminAuthentication: DeviceAuthentication(),
+            engine: OnDeviceEngine(),
             beforeDisconnect: { [weak playback, weak appleMusic] in
                 playback?.attach(nil, positions: nil, cleanVoices: nil)
                 appleMusic?.pauseForOtherPlayback()
@@ -76,6 +77,7 @@ final class AppModel {
         if session?.connection !== connection {
             showReadingPlayer = false
             narrator.stopShared()
+            session?.uploads.stop()
             session = connection.map { LibrarySession(connection: $0, defaults: defaults) }
             playback.attach(
                 connection, positions: connection.map { PositionLog(store: defaults, pairingKey: $0.storageKey) },
@@ -89,6 +91,20 @@ final class AppModel {
         pairingError = nil
         do {
             try await pairing.pair(text, deviceName: Self.deviceName)
+            sync()
+            return true
+        } catch {
+            pairingError = Self.message(for: error)
+            return false
+        }
+    }
+
+    /** Opens the library inside this app, which needs no server. */
+    @discardableResult
+    func openOnDevice() async -> Bool {
+        pairingError = nil
+        do {
+            try await pairing.openOnDevice()
             sync()
             return true
         } catch {
@@ -118,6 +134,7 @@ final class AppModel {
         case .screenLockRequired: "Set a device passcode to switch to this admin profile."
         case .authenticationFailed: "Couldn’t unlock this profile. Try again."
         case .cancelled: ""
+        case .onDevice: "Couldn’t open the library on this device. Try again."
         }
     }
 }

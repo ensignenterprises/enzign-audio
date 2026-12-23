@@ -68,6 +68,7 @@ struct RootView: View {
                 app.spotify?.remote.background()
                 app.narrator.session?.save()
             }
+            if scenePhase == .active { app.pairing.resumeOnDevice() }
             if scenePhase == .active, app.pairing.identity == nil { app.pairing.refreshIdentity() }
         }
         .onOpenURL { url in

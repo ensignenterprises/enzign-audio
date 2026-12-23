@@ -12,6 +12,8 @@ runtime=${1:?expected verified AppImage runtime}
 # ownership, so the installed library and corresponding source must be readable.
 sources="$app/lib/app/licenses/libmpv/linux-x86_64/sources"
 chmod a+r "$app/lib/app/libmpv_linux-x86_64.so" "$sources"/*
+# jpackage may drop the execute bit, and the mounted image is read-only.
+chmod a+rx "$app/lib/app/enzign-engine"
 (cd "$sources" && sha256sum --check --strict SHA256SUMS)
 cp ../src/main/resources/audio.png "$app/audio.png"
 ln -s audio.png "$app/.DirIcon"

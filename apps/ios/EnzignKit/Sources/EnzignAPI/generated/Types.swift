@@ -190,6 +190,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/search`.
     /// - Remark: Generated from `#/paths//library/search/get(searchLibrary)`.
     func searchLibrary(_ input: Operations.SearchLibrary.Input) async throws -> Operations.SearchLibrary.Output
+    /// Delete an imported file from the library inside an app
+    ///
+    /// Deletes the audio file and its catalog entry. Only the library an app
+    /// keeps on its own device allows this (ADR 0020). A server always
+    /// answers 403, so an app can't delete files on it.
+    ///
+    ///
+    /// - Remark: HTTP `DELETE /library/tracks/{trackId}`.
+    /// - Remark: Generated from `#/paths//library/tracks/{trackId}/delete(deleteLibraryTrack)`.
+    func deleteLibraryTrack(_ input: Operations.DeleteLibraryTrack.Input) async throws -> Operations.DeleteLibraryTrack.Output
     /// Read the audio levels of one minute of a library track
     ///
     /// Request a whole-minute boundary. The window includes two seconds
@@ -908,6 +918,24 @@ extension APIProtocol {
     ) async throws -> Operations.SearchLibrary.Output {
         try await searchLibrary(Operations.SearchLibrary.Input(
             query: query,
+            headers: headers
+        ))
+    }
+    /// Delete an imported file from the library inside an app
+    ///
+    /// Deletes the audio file and its catalog entry. Only the library an app
+    /// keeps on its own device allows this (ADR 0020). A server always
+    /// answers 403, so an app can't delete files on it.
+    ///
+    ///
+    /// - Remark: HTTP `DELETE /library/tracks/{trackId}`.
+    /// - Remark: Generated from `#/paths//library/tracks/{trackId}/delete(deleteLibraryTrack)`.
+    public func deleteLibraryTrack(
+        path: Operations.DeleteLibraryTrack.Input.Path,
+        headers: Operations.DeleteLibraryTrack.Input.Headers = .init()
+    ) async throws -> Operations.DeleteLibraryTrack.Output {
+        try await deleteLibraryTrack(Operations.DeleteLibraryTrack.Input(
+            path: path,
             headers: headers
         ))
     }

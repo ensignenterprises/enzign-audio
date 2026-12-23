@@ -3,32 +3,6 @@ import Foundation
 import Observation
 import OpenAPIRuntime
 
-public enum PairingState {
-    case restoring
-    case unpaired(LostConnection?)
-    case awaitingApproval(DeviceConnection, fingerprint: String)
-    case connected(DeviceConnection)
-}
-
-public enum LostConnection: Equatable, Sendable {
-    case revoked
-    case storage
-    case notApproved
-}
-
-public enum PairingFailure: Error, Equatable {
-    case invalidCode
-    case rejected(String?)
-    case certificate
-    case unavailable
-    case storage
-    case limit
-    case busy
-    case screenLockRequired
-    case authenticationFailed
-    case cancelled
-}
-
 /** The device's screen lock, supplied by the app. */
 @MainActor
 public protocol AdminAuthenticating {
@@ -51,6 +25,7 @@ public final class PairingModel {
     private let store: SavedPairings
     private let redeemer: Redeeming
     private let authenticate: AdminAuthenticating
+    private let engine: EngineQueue?
     private let connect: (PairingRecord, UUID, @escaping @Sendable () -> Void) -> DeviceConnection
     private let beforeDisconnect: () -> Void
     private let approvalPoll: TimeInterval
@@ -66,6 +41,7 @@ public final class PairingModel {
         settings: KeyValueStore,
         redeemer: Redeeming,
         adminAuthentication: AdminAuthenticating,
+        engine: LocalEngine? = nil,
         approvalPoll: TimeInterval = 5,
         now: @escaping () -> Date = Date.init,
         beforeDisconnect: @escaping () -> Void = {},
@@ -74,6 +50,7 @@ public final class PairingModel {
         store = SavedPairings(credentials: credentials, settings: settings)
         self.redeemer = redeemer
         authenticate = adminAuthentication
+        self.engine = engine.map(EngineQueue.init)
         self.approvalPoll = approvalPoll
         self.now = now
         self.beforeDisconnect = beforeDisconnect
@@ -98,12 +75,18 @@ public final class PairingModel {
             var restored = try store.load()
             // Defaults can be restored to a different device. Keychain records cannot.
             restored.entries = restored.entries.filter { entry in
+                if entry.onDevice { return true }
                 do { return try store.credentials.read(id: entry.id) != nil }
                 catch { return true }
             }
             if !restored.entries.contains(where: { $0.id == restored.activeID }) { restored.activeID = nil }
             try commit(restored)
             storageLoaded = true
+            engine?.sweep()
+            if let entry = activeEntry, entry.onDevice {
+                Task { await restoreOnDevice(entry.id) }
+                return
+            }
             guard let id = activeID, let record = try store.credentials.read(id: id) else {
                 state = .unpaired(nil)
                 return
@@ -151,6 +134,7 @@ public final class PairingModel {
         guard !busy else { throw .busy }
         guard current == nil || activeID != id,
               let entry = entries.first(where: { $0.id == id }) else { return }
+        if entry.onDevice { return try await openOnDevice() }
         busy = true
         defer { busy = false }
         let record: PairingRecord
@@ -188,7 +172,25 @@ public final class PairingModel {
 
     public func remove(_ id: UUID) throws(PairingFailure) {
         guard !busy else { throw .busy }
+        if let engine, entries.first(where: { $0.id == id })?.onDevice == true { return deleteOnDevice(id, engine) }
         do { try removeSaved(id, reason: nil) } catch { throw .storage }
+    }
+
+    /** Deletes before unlisting, so an app closed in between still lists what is left. */
+    private func deleteOnDevice(_ id: UUID, _ engine: EngineQueue) {
+        busy = true
+        let wasActive = activeID == id
+        if wasActive {
+            disconnect()
+            state = .restoring
+        }
+        Task {
+            let deleted = await engine.delete()
+            busy = false
+            if deleted { try? removeSaved(id, reason: nil) }
+            // Still listed, so choosing it again tries again.
+            if wasActive, case .restoring = state { state = .unpaired(deleted ? nil : .onDevice) }
+        }
     }
 
     /** Recovers from an unreadable legacy item or removes just the failed active record. */
@@ -206,6 +208,57 @@ public final class PairingModel {
             restore()
             if case .unpaired(.storage) = state { throw .storage }
         }
+    }
+
+    /** Whether this build can keep a library on the device. */
+    public var playsOnDevice: Bool { engine != nil }
+
+    /** Opens the library inside this app, listing it the first time. It needs no server or screen lock. */
+    public func openOnDevice() async throws(PairingFailure) {
+        guard storageLoaded else { throw .storage }
+        guard !busy else { throw .busy }
+        if connection?.onDevice == true { return }
+        var updated = index
+        let entry = entries.first(where: \.onDevice) ?? .thisDevice()
+        if !entries.contains(entry) {
+            guard entries.count < Self.limit else { throw .limit }
+            updated.entries.append(entry)
+        }
+        updated.activeID = entry.id
+        busy = true
+        defer { busy = false }
+        guard let engine else { throw .onDevice }
+        let record = try await engine.open()
+        do { try commit(updated) } catch {
+            engine.close()
+            throw .storage
+        }
+        disconnect()
+        adopt(record, id: entry.id)
+    }
+
+    /** Call when the app returns to the foreground. */
+    public func resumeOnDevice() {
+        guard let connection, connection.onDevice, let engine, let id = activeID else { return }
+        Task {
+            if await engine.resume() { return }
+            guard self.connection === connection, !busy else { return }
+            disconnect()
+            state = .restoring
+            await restoreOnDevice(id)
+        }
+    }
+
+    func engineIdle() async {
+        await engine?.idle()
+        while busy { await Task.yield() }
+    }
+
+    private func restoreOnDevice(_ id: UUID) async {
+        busy = true
+        let record = try? await engine?.open()
+        busy = false
+        if let record { adopt(record, id: id) } else { state = .unpaired(.onDevice) }
     }
 
     public func networkChanged() {
@@ -228,7 +281,9 @@ public final class PairingModel {
     }
 
     private func makeConnection(_ record: PairingRecord, id: UUID) -> DeviceConnection {
-        connect(record, id) { [weak self] in
+        // Nobody can revoke the app's own library, and removing it deletes files.
+        if record.onDevice { return connect(record, id) {} }
+        return connect(record, id) { [weak self] in
             Task { @MainActor in self?.lose(id, reason: .revoked) }
         }
     }
@@ -251,6 +306,7 @@ public final class PairingModel {
                   !Task.isCancelled, let self, self.connection === connection,
                   let offset = self.entries.firstIndex(where: { $0.id == id }) else { return }
             self.identity = me
+            guard !connection.onDevice else { return }
             var updated = self.index
             updated.entries[offset].displayName = me.profile.displayName
             updated.entries[offset].role = me.profile.role
@@ -295,12 +351,12 @@ public final class PairingModel {
     }
 
     private func removeSaved(_ id: UUID, reason: LostConnection?) throws {
-        guard entries.contains(where: { $0.id == id }) else { return }
+        guard let entry = entries.first(where: { $0.id == id }) else { return }
         var updated = index
         updated.entries.removeAll { $0.id == id }
         let wasActive = activeID == id
         if wasActive { updated.activeID = nil }
-        try store.credentials.clear(id: id)
+        if !entry.onDevice { try store.credentials.clear(id: id) }
         // Until a later launch confirms the index, the legacy item could migrate this pairing back.
         if id == SavedPairings.migratedID { try store.credentials.clear(id: nil) }
         try commit(updated)
@@ -319,6 +375,7 @@ public final class PairingModel {
         if let current {
             beforeDisconnect()
             current.close()
+            if current.onDevice { engine?.close() }
         }
     }
 

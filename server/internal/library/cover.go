@@ -109,9 +109,22 @@ func sidecarImage(root *os.Root, path string) []byte {
 	return jpegThumbnail(data)
 }
 
-// Copy only the picture packet. The verified audio handle stays seekable for
-// containers with a trailing index. Never give FFmpeg a library pathname.
+// coverReader is a prober that reads embedded pictures itself, as in the apps.
+type coverReader interface {
+	Cover(context.Context, *os.File) []byte
+}
+
 func (s *coverService) embedded(ctx context.Context, file *os.File) []byte {
+	if reader, ok := s.catalog.prober.(coverReader); ok {
+		return jpegThumbnail(reader.Cover(ctx, file))
+	}
+	return s.extract(ctx, file)
+}
+
+// extract copies only the picture packet. The verified audio handle stays
+// seekable for containers with a trailing index. Never give FFmpeg a library
+// pathname.
+func (s *coverService) extract(ctx context.Context, file *os.File) []byte {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	path := audioproc.DescriptorPath()

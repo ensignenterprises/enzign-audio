@@ -7,7 +7,8 @@ struct MoreView: View {
     @Environment(LibrarySession.self) private var session
     @State private var picking = false
 
-    private var isAdmin: Bool { app.pairing.identity?.profile.role == .admin }
+    private var onDevice: Bool { session.connection.onDevice }
+    private var isAdmin: Bool { app.pairing.identity?.profile.role == .admin && !onDevice }
 
     var body: some View {
         List {
@@ -16,7 +17,7 @@ struct MoreView: View {
                 picking = true
             } label: {
                 ProfilePickerRow(
-                    name: app.pairing.activeEntry?.displayName ?? "Profiles", admin: isAdmin,
+                    name: app.pairing.activeEntry?.title ?? "Profiles", admin: isAdmin,
                     trailingIcon: "arrow.left.arrow.right", trailingLabel: "Switch profile"
                 )
             }
@@ -29,7 +30,12 @@ struct MoreView: View {
                 NavigationLink(value: LibraryRoute.search("")) { Label("Search", systemImage: "magnifyingglass") }
                 NavigationLink(value: LibraryRoute.favorites) { Label("Favorites", systemImage: "heart") }
                 NavigationLink(value: LibraryRoute.playlists) { Label("Playlists", systemImage: "music.note.list") }
-                if session.folders.access.isOwner {
+                if session.uploads.allowed {
+                    NavigationLink(value: LibraryRoute.uploads) {
+                        Label(onDevice ? "Add music" : "Upload audio", systemImage: "plus")
+                    }
+                }
+                if session.folders.access.isOwner, !onDevice {
                     NavigationLink(value: LibraryRoute.folders) { Label("Library folders", systemImage: "folder") }
                 }
                 if isAdmin {
@@ -41,8 +47,10 @@ struct MoreView: View {
                 }
                 NavigationLink(value: LibraryRoute.reader) { Label("Reader", systemImage: "text.book.closed") }
             }
-            QueueHandoff()
-            ConnectionStatusView(routes: session.connection.routes)
+            if !onDevice {
+                QueueHandoff()
+                ConnectionStatusView(routes: session.connection.routes)
+            }
             if app.spotify != nil || app.appleMusic != nil {
                 Section("Streaming") {
                     if app.spotify != nil {
@@ -59,6 +67,7 @@ struct MoreView: View {
         .task {
             if app.pairing.identity == nil { app.pairing.refreshIdentity() }
             await session.folders.refreshIfUnavailable()
+            await session.uploads.refresh()
         }
         .task(id: isAdmin) {
             if isAdmin { _ = try? await session.household.refreshDevices() }

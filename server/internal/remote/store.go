@@ -12,8 +12,6 @@ import (
 	"errors"
 	"time"
 
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
@@ -90,6 +88,18 @@ func (s store) deviceByDigest(ctx context.Context, digest [32]byte) (Device, err
 		WHERE lan_digest = ? AND (approved_at_ms IS NOT NULL OR paired_at_ms >= ?)`, digest[:], pendingCutoff(time.Now())))
 }
 
+// replaceEmbeddedCredential keeps one approved device in the app's separate
+// database and rotates its bearer at each start, even after a process kill.
+func (s store) replaceEmbeddedCredential(ctx context.Context, profileID string, digest []byte) error {
+	now := time.Now().UnixMilli()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO devices (id, profile_id, name, paired_at_ms, lan_digest, approved_at_ms)
+		VALUES (?, ?, 'This device', ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+		profile_id = excluded.profile_id, lan_digest = excluded.lan_digest,
+		paired_at_ms = excluded.paired_at_ms, approved_at_ms = excluded.approved_at_ms`,
+		embeddedDeviceID, profileID, now, digest, now)
+	return err
+}
+
 type scanner interface{ Scan(dest ...any) error }
 
 func scanOne(row *sql.Row) (Device, error) {
@@ -162,7 +172,7 @@ func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePub
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, ErrAlreadyPaired
 	}
-	if constraint, ok := errors.AsType[*sqlite.Error](err); ok && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY {
+	if db.IsForeignKeyConstraint(err) {
 		return Device{}, ErrProfileNotFound
 	}
 	return d, err

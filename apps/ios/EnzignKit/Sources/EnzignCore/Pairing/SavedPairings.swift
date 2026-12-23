@@ -6,6 +6,14 @@ public struct SavedPairing: Codable, Equatable, Identifiable, Sendable {
     public let serverLabel: String
     public internal(set) var displayName: String?
     public internal(set) var role: Components.Schemas.ProfileRole?
+    /** Set for the library inside this app, which has no saved credential. */
+    var local: Bool?
+
+    public var onDevice: Bool { local == true }
+
+    static func thisDevice() -> SavedPairing {
+        SavedPairing(id: UUID(), serverLabel: "On this device", local: true)
+    }
 }
 
 /** One device-only Keychain item per ID. A nil ID refers to the old single item. */

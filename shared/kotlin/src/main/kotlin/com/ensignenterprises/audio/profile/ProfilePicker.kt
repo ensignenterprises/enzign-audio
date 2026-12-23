@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.models.ProfileRole
+import com.ensignenterprises.audio.library.ArchiveIcons
 import com.ensignenterprises.audio.pairing.MAX_SAVED_PAIRINGS
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingIndex
@@ -50,7 +51,7 @@ internal fun ProfilePicker(
         leadingContent = { Icon(Icons.Default.AccountCircle, null) },
         trailingContent = { Icon(Icons.Default.KeyboardArrowDown, PairingText.SAVED_PROFILES) },
         modifier = Modifier.combinedClickable { show = true },
-    ) { Text(saved.active?.displayName ?: PairingText.SAVED_PROFILES) }
+    ) { Text(saved.active?.let { if (it.onDevice) it.title else it.displayName } ?: PairingText.SAVED_PROFILES) }
     if (show) {
         ModalBottomSheet(onDismissRequest = { if (!progress.busy) show = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -71,6 +72,16 @@ internal fun ProfilePicker(
                                 onAdd()
                             },
                     ) { Text(PairingText.ADD_PROFILE) }
+                    if (actions.playsOnDevice && saved.records.none(SavedPairing::onDevice)) {
+                        ListItem(
+                            leadingContent = { Icon(ArchiveIcons.music, null) },
+                            modifier =
+                                Modifier.combinedClickable(
+                                    enabled = !progress.busy,
+                                    onClick = actions::openOnDevice,
+                                ),
+                        ) { Text(PairingText.ADD_ON_DEVICE) }
+                    }
                 }
             }
         }
@@ -90,27 +101,18 @@ internal fun SavedProfileRows(
     val progress by actions.progress.collectAsState()
     val state by actions.state.collectAsState()
     var removing by remember { mutableStateOf<SavedPairing?>(null) }
-    val removeLabel = PairingText.REMOVE_PROFILE
     for (entry in saved.records) {
+        val removeLabel = entry.removeLabel
         val checked = entry.id == saved.activeId && state !is PairingState.Unpaired
         LocalProfileRemovalMenu.current(removeLabel, { if (!progress.busy) removing = entry }) {
             ListItem(
                 supportingContent =
-                    if (saved.spansServers) {
-                        {
-                            val shortId = entry.serverId.take(SERVER_LABEL_ID_LENGTH)
-                            Text(entry.serverLabel ?: PairingText.REMOTE_SERVER_LABEL.format(shortId))
-                        }
+                    if (saved.spansServers || entry.onDevice) {
+                        { Text(entry.place) }
                     } else {
                         null
                     },
-                leadingContent = {
-                    if (entry.role == ProfileRole.admin) {
-                        Icon(Icons.Default.Lock, PairingText.ADMIN_PROFILE)
-                    } else {
-                        Icon(Icons.Default.AccountCircle, null)
-                    }
-                },
+                leadingContent = { ProfileIcon(entry) },
                 trailingContent =
                     if (checked) {
                         { Icon(Icons.Default.Check, PairingText.ACTIVE_PROFILE) }
@@ -124,19 +126,22 @@ internal fun SavedProfileRows(
                         onLongClickLabel = removeLabel,
                         onLongClick = { removing = entry },
                     ),
-            ) { Text(entry.displayName ?: PairingText.UNNAMED_PROFILE) }
+            ) { Text(entry.title) }
         }
     }
     removing?.let { entry ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text(entry.displayName ?: PairingText.UNNAMED_PROFILE) },
-            text = { Text(PairingText.REMOVE_PROFILE_CONFIRMATION) },
+            title = { Text(entry.title) },
+            text = {
+                val onDevice = PairingText.DELETE_ON_DEVICE_CONFIRMATION
+                Text(if (entry.onDevice) onDevice else PairingText.REMOVE_PROFILE_CONFIRMATION)
+            },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null
                     actions.remove(entry.id)
-                }) { Text(removeLabel) }
+                }) { Text(entry.removeLabel) }
             },
             dismissButton = {
                 TextButton(onClick = { removing = null }) { Text(PairingText.CANCEL) }
@@ -144,5 +149,29 @@ internal fun SavedProfileRows(
         )
     }
 }
+
+@Composable
+private fun ProfileIcon(entry: SavedPairing) {
+    when {
+        entry.onDevice -> Icon(ArchiveIcons.music, null)
+        entry.role == ProfileRole.admin -> Icon(Icons.Default.Lock, PairingText.ADMIN_PROFILE)
+        else -> Icon(Icons.Default.AccountCircle, null)
+    }
+}
+
+/** Where the profile's library is. */
+private val SavedPairing.place
+    get() =
+        if (onDevice) {
+            PairingText.ON_DEVICE_HINT
+        } else {
+            serverLabel ?: PairingText.REMOTE_SERVER_LABEL.format(serverId.take(SERVER_LABEL_ID_LENGTH))
+        }
+
+private val SavedPairing.title
+    get() = if (onDevice) PairingText.ON_DEVICE_LIBRARY else displayName ?: PairingText.UNNAMED_PROFILE
+
+private val SavedPairing.removeLabel
+    get() = if (onDevice) PairingText.DELETE_ON_DEVICE else PairingText.REMOVE_PROFILE
 
 private const val SERVER_LABEL_ID_LENGTH = 6

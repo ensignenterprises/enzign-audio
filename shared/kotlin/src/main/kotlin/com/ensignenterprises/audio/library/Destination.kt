@@ -29,6 +29,12 @@ internal enum class Destination(
     APPLE_MUSIC("Apple Music"),
 }
 
+/** On the device there is nowhere to upload to; files are added to the app. */
+internal fun Destination.label(onDevice: Boolean): String {
+    val adding = onDevice && this == Destination.UPLOADS
+    return if (adding) LibraryText.ADD_MUSIC else label
+}
+
 private val morePages =
     setOf(
         Destination.ARTISTS,

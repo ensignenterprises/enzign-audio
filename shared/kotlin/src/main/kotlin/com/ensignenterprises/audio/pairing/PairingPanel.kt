@@ -25,6 +25,7 @@ internal val LostConnection.message: String
             LostConnection.REVOKED -> PairingText.PAIRING_REVOKED
             LostConnection.STORAGE -> PairingText.PAIRING_STORAGE
             LostConnection.NOT_APPROVED -> PairingText.PAIRING_NOT_APPROVED
+            LostConnection.ON_DEVICE -> PairingText.ON_DEVICE_FAILED
         }
 
 @Composable

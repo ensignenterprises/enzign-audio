@@ -35,6 +35,13 @@ struct PairingView: View {
                 .labelStyle(.titleAndIcon)
                 .tint(Theme.surfaceVariant)
 
+                if !adding, app.pairing.playsOnDevice {
+                    Button("Play music on this device", systemImage: "music.note") {
+                        Task { await app.openOnDevice() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+
                 if !adding {
                     Button("Read on this device", systemImage: "book") { reader = true }
                 }
@@ -125,6 +132,7 @@ extension LostConnection {
         case .revoked: "The server removed this pairing."
         case .storage: "The saved pairing couldn’t be read."
         case .notApproved: "Approval expired. Ask for a new invite."
+        case .onDevice: "Couldn’t open the library on this device. Try again."
         }
     }
 }

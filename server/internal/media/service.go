@@ -14,6 +14,7 @@ type Error string
 func (e Error) Error() string { return string(e) }
 
 const (
+	errNoAnalysis Error = "This library can't analyze audio"
 	// ErrNotFound means the track is unavailable.
 	ErrNotFound Error = "Track is unavailable"
 	// ErrChanged means the catalog needs to be refreshed before playback.
@@ -77,6 +78,31 @@ func New(tracks TrackOpener, ffmpeg string) *Service {
 		waveformSlots: make(chan struct{}, 1),
 		writeTimeout:  streamWriteTimeout,
 	}
+}
+
+// NewDirect serves only originals, for the library inside an app. The import
+// has already checked that the device plays them (see Plays).
+func NewDirect(tracks TrackOpener) *Service {
+	return &Service{tracks: tracks, writeTimeout: streamWriteTimeout}
+}
+
+func (s *Service) direct() bool { return s.ffmpeg == "" }
+
+// Plays reports whether formats, a list of container:codec pairs, names a
+// probed file's own format.
+func Plays(detected, brand, codec, formats string) bool {
+	_, transcode, err := representation(Source{Container: detected, Brand: directBrand(brand), Codec: codec}, &formats)
+	return err == nil && !transcode
+}
+
+// directBrand treats every MP4 brand but QuickTime's as plain MP4. A server
+// can fall back to converting a rare one, such as a phone recorder's 3gp4.
+// Here the codec decides, since players open them all.
+func directBrand(brand string) string {
+	if brand == "qt  " {
+		return brand
+	}
+	return "isom"
 }
 
 func representation(source Source, formats *string) (contentType string, transcode bool, err error) {

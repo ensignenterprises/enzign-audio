@@ -98,7 +98,7 @@ Desktop:
 Then:
 - [x] Android remote pairing over tailcat: pasted or scanned invite, owner approval, home first with automatic tunnel fallback
 - [ ] Physical-device proof away from home: lossless playback on carrier data, locked screen, battery
-- [ ] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile)
+- [ ] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile and the library engine's Go modules)
 - [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
 
 ## M4: Updates and releases
@@ -164,7 +164,11 @@ After the switch:
 - [x] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
 - [x] Ebook uploads and import from the Local Audio archive
 - [x] Resumable music and audiobook uploads on Android and desktop
-- [ ] Music and audiobook upload screen on iOS
+- [x] Music and audiobook upload screen on iOS
+- [x] On-device library on Android, iOS and desktop: add, play and delete music and audiobooks without a server ([ADR 0020](decisions/0020-one-engine-and-shared-apps.md))
+- [ ] On-device library proof on a physical iPhone, Android phone and Windows PC: import speed, background playback, returning after a suspension, app update and storage use
+- [ ] Offline downloads: keep a server's albums, books and playlists on the device, with sync on reconnecting
+- [ ] Copy the on-device library to a server when one is added later
 - [x] Device and shared bookshelves with volume grouping, covers, previews and Continue reading
 - [x] Whole-book import up to 8 MiB of readable text from a 32 MiB source
 - [x] Word-level narration, cross-device resume for shared books, speed controls and sleep timers

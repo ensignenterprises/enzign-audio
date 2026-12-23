@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.ensignenterprises.audio.connection.DesktopLibraryEngine
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.controls.DesktopMediaControls
 import com.ensignenterprises.audio.controls.platformControls
@@ -82,15 +83,16 @@ private val icon by lazy {
 fun main() = application {
     val scope = rememberCoroutineScope()
     val playback = remember { MutableStateFlow<DesktopPlaybackEngine?>(null) }
+    val directory = remember { desktopDataDirectory() }
     val repository = remember {
         PairingRepository(
             DesktopCredentials(), scope, HomeOnlyTunnels,
             stopPlayback = { connection -> playback.value?.closeFor(connection) },
+            engine = DesktopLibraryEngine(directory.resolve("on-device-library")).takeIf { it.available },
         )
     }
     val actions = remember(repository) { PairingActions(repository, scope, "$APP_NAME Desktop") }
     val back = remember { DesktopBack() }
-    val directory = remember { desktopDataDirectory() }
     Window(
         title = APP_NAME,
         icon = icon,
@@ -145,7 +147,8 @@ private fun DesktopSession(actions: PairingActions, playback: MutableStateFlow<D
             if (saved.records.isEmpty() && !connecting && session.reason != LostConnection.STORAGE) {
                 WelcomeScreen(
                     onConnect = { connecting = true },
-                    notice = session.reason?.message,
+                    onDevice = (actions::openOnDevice).takeIf { actions.playsOnDevice },
+                    notice = progress.error ?: session.reason?.message,
                     spotify = null,
                     appleMusic = null,
                     desktop = true,

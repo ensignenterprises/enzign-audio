@@ -12,7 +12,8 @@ import kotlinx.coroutines.withContext
 internal object AndroidAudioPicker : AudioPicker {
     @Composable
     override fun rememberPick(onFiles: (List<UploadSource>) -> Unit): () -> Unit {
-        val resolver = LocalContext.current.contentResolver
+        // The files are read long after this screen may be gone.
+        val resolver = LocalContext.current.applicationContext.contentResolver
         val scope = rememberCoroutineScope()
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) {

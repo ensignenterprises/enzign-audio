@@ -81,7 +81,10 @@ internal class ShelfPage(
     val failed: Boolean,
     val more: Boolean,
     val fetch: () -> Unit,
-)
+) {
+    /** Loaded, with nothing in it. */
+    val empty get() = entries.isEmpty() && !loading && !failed
+}
 
 @Composable
 internal fun ShelfFooter(page: ShelfPage) {

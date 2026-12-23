@@ -5,7 +5,8 @@
 Enzign Archive is an open-source, self-hosted server for everything you listen
 to and read, plus native apps for iPhone, Android and desktop. Run the server
 on a NAS, home server or spare laptop. Scan a QR code with the app and you're
-connected, at home or away, with no account and no router setup.
+connected, at home or away, with no account and no router setup. No
+server yet? The apps also play music and audiobooks you add to the device.
 
 > **Early preview.** [Install the server on a NAS](docs/architecture.md#install-on-a-nas)
 > or try the [desktop builds](#desktop-preview) on your home network. See the

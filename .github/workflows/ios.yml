@@ -59,7 +59,7 @@ jobs:
         with:
           job: ios-app
           paths: >-
-            apps/ios api transport tests/fixtures mise.toml
+            apps/ios api transport server tests/fixtures mise.toml
             tools/build-transport.sh tools/ios-project.sh .github/workflows/ios.yml LICENSE
             tools/build-kokoro-ios.sh tools/kokoro-ios-settings.json tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0

@@ -331,6 +331,8 @@ final class PairingModelTests: XCTestCase {
         let pending = try XCTUnwrap(pairing.activeID)
         await waitUntil { !networking.loopback.sent.isEmpty }
         try await pairing.switchTo(member)
+        // A poll already on its way when the profile switched may still arrive.
+        try await Task.sleep(for: .milliseconds(60))
         let count = networking.loopback.sent.count
         try await Task.sleep(for: .milliseconds(60))
         XCTAssertEqual(networking.loopback.sent.count, count)

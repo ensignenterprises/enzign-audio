@@ -24,10 +24,12 @@
 -keep class kotlin.Metadata { *; }
 -keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,Signature,InnerClasses,EnclosingMethod
 
-# The tailcat bridge (transport/, built by gomobile) calls into these Java
-# classes and members from native code, which R8 can't see.
+# The tailcat bridge (transport/) and the on-device library engine
+# (server/embedded), built by gomobile, call into these Java classes and
+# members from native code, which R8 can't see.
 -keep class go.** { *; }
 -keep class com.ensignenterprises.audio.transport.** { *; }
+-keep class com.ensignenterprises.audio.embedded.** { *; }
 
 # Crash stack traces stay readable with the mapping file R8 writes next to the
 # bundle; keep line numbers but hide the original source file names.

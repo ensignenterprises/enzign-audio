@@ -559,6 +559,22 @@ paths:
               schema: {$ref: "#/components/schemas/LibrarySearchPage"}
         "400": {$ref: "#/components/responses/LibraryProblem"}
         "500": {$ref: "#/components/responses/LibraryProblem"}
+  /library/tracks/{trackId}:
+    delete:
+      operationId: deleteLibraryTrack
+      tags: [library]
+      summary: Delete an imported file from the library inside an app
+      description: |
+        Deletes the audio file and its catalog entry. Only the library an app
+        keeps on its own device allows this (ADR 0020). A server always
+        answers 403, so an app can't delete files on it.
+      parameters:
+        - {in: path, name: trackId, required: true, schema: {type: string}}
+      responses:
+        "204": {description: The file is deleted.}
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "403": {$ref: "#/components/responses/LibraryProblem"}
+        "404": {$ref: "#/components/responses/LibraryProblem"}
   /library/tracks/{trackId}/waveform:
     get:
       operationId: getTrackWaveform

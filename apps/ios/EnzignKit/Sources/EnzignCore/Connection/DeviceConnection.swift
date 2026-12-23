@@ -19,7 +19,11 @@ public final class DeviceConnection: Sendable {
     public let record: PairingRecord
     public let routes: ServerRoutes
     public let client: Client
+    /** Names this pairing's device-local data. */
     public let storageKey: String
+
+    /** Whether this is the library inside this app rather than a server's. */
+    public var onDevice: Bool { record.onDevice }
 
     public init(
         record: PairingRecord, pairingID: UUID, networking: Networking, unauthorized: @escaping @Sendable () -> Void

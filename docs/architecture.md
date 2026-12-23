@@ -82,12 +82,12 @@ and the reasons in [decisions/](decisions/).
     startup and serves library browse, search and scan status under
     `/api/v1/library`.
   - `internal/uploads` accepts music and audiobook uploads in resumable chunks
-    from Android and desktop under `/api/v1/uploads`. Admins may upload by
+    from the apps under `/api/v1/uploads`. Admins may upload by
     default. Enable member uploads with `-member-uploads` or
     `ENZIGN_AUDIO_MEMBER_UPLOADS=true`. Each file is limited to 8 GiB, with
     32 GiB reserved across unfinished uploads. The initiating profile can
     continue a transfer from the server's offset after an interruption.
-    Android and desktop retry automatically while the upload queue is open.
+    The apps retry automatically while the upload queue is open.
     Sessions live in server memory and expire after 24 hours of inactivity.
     The server stages audio in a hidden directory inside the selected root,
     validates it with FFprobe, assigns an unused filename and schedules a
@@ -270,6 +270,9 @@ and the reasons in [decisions/](decisions/).
 - `mise run fixtures` uses FFmpeg to generate synthetic audio under
   `out/fixtures/`. Probe integration tests generate the same files in a
   temporary directory and skip when FFmpeg or FFprobe is unavailable.
+- `server/embedded` is the same engine as a library for the apps, and
+  `cmd/enzign-engine` wraps it for desktop. See
+  [On-device library](#on-device-library).
 - `transport/` is a separate Go module, the tailcat bridge the apps embed
   ([ADR 0015](decisions/0015-away-from-home-access.md)). `bridge` serves one
   server's tailcat address on an ephemeral `127.0.0.1` port. It forwards
@@ -285,7 +288,8 @@ and the reasons in [decisions/](decisions/).
   gomobile. `tools/build-transport.sh` builds the AAR for arm64, armv7 and
   x86_64, or the iOS device and simulator xcframework, with tailcat's
   release build tags and `ts_omit_ssh`; the Android Gradle build and the
-  iOS CI job run it. `mise run transport:check` lints and tests it,
+  iOS CI job run it. An app can hold only one Go runtime, so the same
+  library also holds the on-device engine. `mise run transport:check` lints and tests it,
   including a relay-only stream with seeks over a loopback DERP relay.
 - CI installs FFmpeg and runs the server checks (format, vet, lint,
   architecture rules, generated-code drift, tests) when server, API, or
@@ -302,7 +306,9 @@ and the reasons in [decisions/](decisions/).
 - `apps/android` is a Kotlin/Compose app (`com.ensignenterprises.audio`,
   Android 10 and newer). A phone without a paired server opens a welcome
   page. Connect opens pairing, where the user can scan a QR code or paste an
-  invite link. Read books opens the local bookshelf, which needs no server.
+  invite link. Play music on this phone opens the
+  [on-device library](#on-device-library), and Read books the local
+  bookshelf. Neither needs a server.
   No server yet? opens the NAS install steps.
   Sign in to Spotify and Sign in to Apple Music open those services' pages
   (see [Streaming services](#streaming-services)), which More also lists once
@@ -456,6 +462,49 @@ through the App Store Connect API key in the `ios-beta` environment and
 uploads it to TestFlight, when run by hand from `main` or on a `v*` tag
 ([0018](decisions/0018-ios-beta-releases.md)). Its build number is the run
 number.
+
+## On-device library
+
+Without a server, or next to one, each app can keep its own music and
+audiobooks ([ADR 0020](decisions/0020-one-engine-and-shared-apps.md)). Play
+music on this device, on the first screen and in the profile picker, opens
+it. It appears in the picker as On this device, beside any saved servers,
+and switching to it needs no screen lock.
+
+The app runs the server's own Go code and talks to it with the same
+generated client. Shelves, search, artists, playlists, favorites, recents,
+continue listening and bookmarks are the server's features on a separate
+SQLite database with one profile. On Android and iOS the engine runs inside
+the app's process. Desktop starts `enzign-engine`, which prints its
+connection as one line of JSON and ends when the app closes its input. The
+engine listens on a random port on `127.0.0.1` over HTTPS with a pinned key.
+It accepts one bearer credential, made anew at each start, passed to the app
+in memory and never saved. It has no pairing, relay or remote access. On iOS
+the app reopens the port when it returns to the foreground, since the system
+can close a suspended app's socket.
+
+Add music uses the upload API to copy chosen files into the app's private
+storage, under `library/Music` or `library/Audiobooks`. Files chosen together
+as an audiobook become one book, in a folder of their own. The originals stay
+untouched. The files and database are left out of backups, and deleting the
+app deletes them. An import is refused when the device can't play its format,
+because the engine has no FFmpeg to convert it: Android refuses ALAC and WMA,
+and iOS refuses Ogg and WMA. Desktop plays every format the reader below knows.
+
+`probe.Native` reads durations, tags, chapters and covers in-process from
+MP3, AAC, MP4, FLAC, Ogg Vorbis and Opus, WAV and AIFF files. Tests hold it to
+FFprobe's results on the same synthetic files. Protected files are refused.
+Songs use a ReplayGain tag when they have one and are not measured. There are
+no audio levels in the player and no voice cleanup.
+
+Album and book pages can delete imported files with
+`DELETE /api/v1/library/tracks/{trackId}`. Only this library allows that; a
+server answers 403. Deleting On this device in the profile picker deletes its
+files, playlists and saved places. If the engine can't start, the app keeps
+the entry and offers to try again.
+
+iOS may move an app's storage on an update. The engine finds its folders by
+kind and repoints the catalog, so IDs, playlists and positions survive.
 
 ## Library
 

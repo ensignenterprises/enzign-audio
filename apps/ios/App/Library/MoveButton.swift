@@ -30,7 +30,7 @@ struct MoveButton: View {
                 }
             }
         } message: {
-            Text("“\(title)” moves for everyone who uses this server. The file stays where it is, and you can move it back.")
+            Text("“\(title)” moves for everyone who uses this library. The file stays where it is, and you can move it back.")
         }
     }
 }

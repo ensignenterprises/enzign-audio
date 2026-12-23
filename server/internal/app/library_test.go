@@ -104,6 +104,9 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 		album.Tracks[0].Title != "Échos de 東京" || album.Tracks[0].TrackNumber == nil || *album.Tracks[0].TrackNumber != 3 {
 		t.Fatalf("album = %+v", album)
 	}
+	// Only the library inside an app may delete files. A server never does.
+	var refused apigen.Problem
+	libraryRequest(t, application, http.MethodDelete, APIBase+"/library/tracks/"+album.Tracks[0].Id, http.StatusForbidden, &refused, fixtures)
 	var artists apigen.LibraryArtistPage
 	libraryRequest(t, application, http.MethodGet, APIBase+"/library/artists", http.StatusOK, &artists, fixtures)
 	if len(artists.Items) != 2 || artists.Items[0].Name != "Fixture Artist" || artists.Items[1].Name != "Fixture Ensemble" {

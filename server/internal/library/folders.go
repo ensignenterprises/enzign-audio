@@ -33,7 +33,11 @@ type place struct {
 // without duplicates. Drives can be mounted at any time, so it is not cached.
 func (s *Service) startPlaces() []place {
 	var out []place
-	for _, p := range append(s.places(), managedPlaces(s.rootList())...) {
+	places := s.places()
+	if !s.onlyConfiguredPlaces {
+		places = append(places, managedPlaces(s.rootList())...)
+	}
+	for _, p := range places {
 		if !filepath.IsAbs(p.path) {
 			continue
 		}

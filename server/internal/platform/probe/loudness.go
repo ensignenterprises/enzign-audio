@@ -14,12 +14,8 @@ import (
 
 // MusicGain returns attenuation in dB. Untagged songs require an integrated EBU R128 reading.
 func (p Prober) MusicGain(ctx context.Context, file *os.File, result Result) *float64 {
-	tags := normalizedKeys(firstTags(result.RawTags))
-	value := strings.TrimSpace(strings.TrimSuffix(strings.ToLower(tags["replaygaintrackgain"]), "db"))
-	if gain, err := strconv.ParseFloat(strings.Replace(value, ",", ".", 1), 64); err == nil {
-		if level := attenuation(gain); level != nil {
-			return level
-		}
+	if level := taggedGain(result); level != nil {
+		return level
 	}
 	if p.FFmpeg == "" {
 		return nil
@@ -51,6 +47,17 @@ func (p Prober) MusicGain(ctx context.Context, file *os.File, result Result) *fl
 		return nil
 	}
 	return tail.gain()
+}
+
+// taggedGain reads the ReplayGain track tag, or returns nil without one.
+func taggedGain(result Result) *float64 {
+	tags := normalizedKeys(firstTags(result.RawTags))
+	value := strings.TrimSpace(strings.TrimSuffix(strings.ToLower(tags["replaygaintrackgain"]), "db"))
+	gain, err := strconv.ParseFloat(strings.Replace(value, ",", ".", 1), 64)
+	if err != nil {
+		return nil
+	}
+	return attenuation(gain)
 }
 
 func firstTags(raw map[string][]string) map[string]string {

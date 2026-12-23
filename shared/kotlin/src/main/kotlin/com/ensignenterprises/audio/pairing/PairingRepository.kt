@@ -3,6 +3,8 @@ package com.ensignenterprises.audio.pairing
 import com.ensignenterprises.audio.api.models.Profile
 import com.ensignenterprises.audio.api.models.ProfileRole
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.connection.LocalEngine
+import com.ensignenterprises.audio.connection.ON_DEVICE
 import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.Tunnels
 import kotlinx.coroutines.CancellationException
@@ -20,27 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
-
-internal sealed interface PairingState {
-    data object Restoring : PairingState
-
-    data class Unpaired(
-        val reason: LostConnection? = null,
-    ) : PairingState
-
-    data class AwaitingApproval(
-        val connection: DeviceConnection,
-        val fingerprint: String,
-    ) : PairingState
-
-    data class Connected(
-        val connection: DeviceConnection,
-    ) : PairingState
-}
-
-internal enum class LostConnection { REVOKED, STORAGE, NOT_APPROVED }
-
-internal class PairingLimitReached : IOException("This device already has eight saved profiles.")
+import java.util.UUID
 
 internal class PairingRepository(
     private val store: CredentialStore,
@@ -51,6 +33,7 @@ internal class PairingRepository(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val stopPlayback: suspend (DeviceConnection) -> Unit = {},
     private val readProfile: suspend (DeviceConnection) -> Profile? = { it.profiles.getMe().profile },
+    private val engine: LocalEngine? = null,
 ) {
     private val mutex = Mutex()
     private val redeemMutex = Mutex()
@@ -61,6 +44,9 @@ internal class PairingRepository(
     val saved = mutableSaved.asStateFlow()
 
     val connection get() = (state.value as? PairingState.Connected)?.connection
+
+    /** Whether this build can keep a library on the device. */
+    val playsOnDevice get() = engine != null
 
     private val current: DeviceConnection?
         get() =
@@ -76,8 +62,10 @@ internal class PairingRepository(
                 attempt {
                     val index = store.readIndex() ?: migrate()
                     mutableSaved.value = index
-                    index.active?.let { open(it.id, store.read(it.id)) } ?: publish(PairingState.Unpaired())
+                    index.active?.let { open(it.id, if (it.onDevice) null else store.read(it.id)) }
+                        ?: publish(PairingState.Unpaired())
                 }.onFailure { publish(PairingState.Unpaired(LostConnection.STORAGE)) }
+                attempt { engine?.sweep() }
             }
         }
     }
@@ -90,10 +78,7 @@ internal class PairingRepository(
             val qr = PairingCode.parse(text)
             if (qr is RemotePairingCode) tunnels.checkAddress(qr.address)
             serialized {
-                if (saved.value.records.size >= MAX_SAVED_PAIRINGS) throw PairingLimitReached()
-                if (state.value == PairingState.Unpaired(LostConnection.STORAGE) && store.readIndex() == null) {
-                    throw IOException("Pairing storage needs attention")
-                }
+                requireRoom()
             }
             val record =
                 when (qr) {
@@ -122,18 +107,41 @@ internal class PairingRepository(
         }
     }
 
+    /** Opens the library inside this app, listing it the first time. */
+    suspend fun openOnDevice() {
+        val entry =
+            serialized {
+                saved.value.records.find(SavedPairing::onDevice) ?: run {
+                    requireRoom()
+                    val entry = SavedPairing(UUID.randomUUID().toString(), ON_DEVICE, null)
+                    onDeviceRecord(entry.id) // If the engine can't start, list nothing.
+                    entry.also { save(saved.value.copy(records = saved.value.records + it)) }
+                }
+            }
+        switchTo(entry.id)
+    }
+
+    private fun requireRoom() {
+        if (saved.value.records.size >= MAX_SAVED_PAIRINGS) throw PairingLimitReached()
+        if (state.value == PairingState.Unpaired(LostConnection.STORAGE) && store.readIndex() == null) {
+            throw IOException("Pairing storage needs attention")
+        }
+    }
+
     /**
      * Android supplies the screen-lock challenge. A cached member must still prove
      * its current role before its connection is exposed to the app.
      */
     suspend fun switchTo(
         id: String,
-        unlock: (suspend (SavedPairing) -> Boolean)? = null,
+        verify: (suspend (SavedPairing) -> Boolean)? = null,
     ) {
         serialized {
             if (id == saved.value.activeId && current != null) return@serialized
             val entry = saved.value.records.find { it.id == id } ?: return@serialized
-            val record = storage { store.read(id) }
+            // The phone's own library has no household admin to protect.
+            val unlock = verify.takeUnless { entry.onDevice }
+            val record = if (entry.onDevice) onDeviceRecord(id) else storage { store.read(id) }
             if (record == null || expired(record)) {
                 removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
                 return@serialized
@@ -166,7 +174,7 @@ internal class PairingRepository(
                 removeLocked(id, LostConnection.REVOKED)
                 if (previous == null) publish(PairingState.Unpaired(LostConnection.REVOKED))
             } finally {
-                candidate?.let { attempt(it::close) }
+                candidate?.let(::release)
                 if (state.value == PairingState.Restoring) {
                     val restored = oldConnection?.record
                     if (previous != null && restored != null) {
@@ -234,11 +242,21 @@ internal class PairingRepository(
         id: String,
         record: PairingRecord?,
     ) {
-        if (record == null || expired(record)) {
-            removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
-        } else {
-            publish(stateFor(connect(id, record)))
+        when {
+            // Its credential changes at every start, so a record is never reused.
+            saved.value.records.any { it.id == id && it.onDevice } ->
+                attempt { onDeviceRecord(id) }
+                    .onSuccess { publish(stateFor(connect(id, it))) }
+                    .onFailure { publish(PairingState.Unpaired(LostConnection.ON_DEVICE)) }
+            record == null || expired(record) ->
+                removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
+            else -> publish(stateFor(connect(id, record)))
         }
+    }
+
+    private fun onDeviceRecord(id: String): PairingRecord {
+        val local = engine ?: throw IOException("No library engine")
+        return PairingRecord(lan = local.open(), onDeviceId = id)
     }
 
     private fun expired(record: PairingRecord) = record.pending?.let { now() - it.sinceMillis >= PENDING_TTL_MILLIS } == true
@@ -309,6 +327,7 @@ internal class PairingRepository(
         entry: SavedPairing,
         profile: Profile,
     ) {
+        if (entry.onDevice) return
         val updated = entry.withProfile(profile)
         val next = saved.value.copy(records = saved.value.records.map { if (it.id == entry.id) updated else it })
         if (next != saved.value) {
@@ -322,7 +341,8 @@ internal class PairingRepository(
         record: PairingRecord,
     ): DeviceConnection =
         DeviceConnection(record, tunnels) {
-            scope.launch { serialized { removeLocked(id, LostConnection.REVOKED) } }
+            // Nobody can revoke the app's own library, and removing it deletes files.
+            if (record.onDeviceId == null) scope.launch { serialized { removeLocked(id, LostConnection.REVOKED) } }
         }
 
     private suspend fun removeLocked(
@@ -330,10 +350,11 @@ internal class PairingRepository(
         reason: LostConnection?,
     ) {
         val old = saved.value
-        if (old.records.none { it.id == id }) return
+        val entry = old.records.find { it.id == id } ?: return
+        if (entry.onDevice) deleteOnDevice(id)
         val active = old.activeId == id
         val next = PairingIndex(old.records.filterNot { it.id == id }, old.activeId.takeUnless { active })
-        val cleared = attempt { store.clear(id) }
+        val cleared = attempt { if (!entry.onDevice) store.clear(id) }
         if (reason == null && cleared.isFailure) throw IOException("Could not remove profile", cleared.exceptionOrNull())
         val savedIndex = attempt { store.writeIndex(next) }
         if (active) closeCurrent()
@@ -345,11 +366,27 @@ internal class PairingRepository(
         if (reason == null && savedIndex.isFailure) throw IOException("Could not update saved profiles", savedIndex.exceptionOrNull())
     }
 
+    /** Deletes before unlisting, so an app closed in between still lists what is left. */
+    private suspend fun deleteOnDevice(id: String) {
+        val active = saved.value.activeId == id
+        if (active) closeCurrent()
+        attempt { engine?.deleteLibrary() }.onFailure {
+            if (active) open(id, null)
+            throw IOException("Could not delete the on-device library", it)
+        }
+        if (active) publish(PairingState.Restoring)
+    }
+
     private suspend fun closeCurrent() {
         val connection = current ?: return
         stopPlayback(connection)
         maintenance?.cancel()
+        release(connection)
+    }
+
+    private fun release(connection: DeviceConnection) {
         attempt(connection::close)
+        if (connection.onDevice) attempt { engine?.close() }
     }
 
     private fun save(index: PairingIndex) {
@@ -376,5 +413,3 @@ internal class PairingRepository(
         const val PENDING_TTL_MILLIS = 24 * 60 * 60 * 1000L
     }
 }
-
-private fun SavedPairing.withProfile(profile: Profile) = copy(displayName = profile.displayName, role = profile.role)

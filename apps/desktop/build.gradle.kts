@@ -168,6 +168,19 @@ val prepareSources = tasks.register("prepareSources") {
     }
 }
 
+// The on-device library (ADR 0020), which the app runs as a child process.
+val engineFile = layout.buildDirectory.file("engine/enzign-engine" + if (windows) ".exe" else "").get().asFile
+val buildEngine = tasks.register<Exec>("buildEngine") {
+    inputs.files(fileTree("../../server") {
+        include("**/*.go", "**/*.sql", "go.mod", "go.sum")
+        exclude("**/*_test.go")
+    })
+    outputs.file(engineFile)
+    workingDir("../../server")
+    environment("CGO_ENABLED", "0")
+    commandLine("go", "build", "-trimpath", "-ldflags", "-s -w", "-o", engineFile, "./cmd/enzign-engine")
+}
+
 val lanFixture = layout.buildDirectory.dir("fixtures/lan").get().asFile
 val issueLanCertificate = tasks.register<Exec>("issueLanCertificate") {
     // Reissue when the server or its build inputs change. A new random key on
@@ -195,7 +208,9 @@ tasks.test {
         systemProperty("enzign.kokoro.smoke", kokoroRoot.resolve("resources/kokoro").absolutePath)
         testLogging.showStandardStreams = true
     }
-    dependsOn(preparePlayer, issueLanCertificate)
+    dependsOn(preparePlayer, issueLanCertificate, buildEngine)
+    inputs.file(engineFile)
+    systemProperty("enzign.engine", engineFile.absolutePath)
     inputs.dir(lanFixture)
     systemProperty("enzign.fixture.lan", lanFixture.absolutePath)
     maxHeapSize = "384m"
@@ -212,7 +227,8 @@ tasks.test {
 }
 
 tasks.named<JavaExec>("run") {
-    dependsOn(preparePlayer, prepareKokoro, prepareOrtNative)
+    dependsOn(preparePlayer, prepareKokoro, prepareOrtNative, buildEngine)
+    systemProperty("enzign.engine", engineFile.absolutePath)
     classpath = classpath.filter { it != ortJar } + files(nativeOrtJar)
     systemProperty("enzign.kokoro", kokoroRoot.resolve("resources/kokoro").absolutePath)
     systemProperty("enzign.player", playerDir.get().file(playerFile).asFile.absolutePath)
@@ -220,7 +236,7 @@ tasks.named<JavaExec>("run") {
 
 val stageApp = tasks.register<Sync>("stageApp") {
     dependsOn(prepareSources, prepareKokoro, prepareOrtNative)
-    from(tasks.jar, playerDir, kokoroRoot.resolve("resources"), nativeOrtJar)
+    from(tasks.jar, playerDir, kokoroRoot.resolve("resources"), nativeOrtJar, buildEngine)
     from(sources) { into("licenses/libmpv/$target/sources") }
     // AndroidX and JetBrains publish distinct artifacts with the same file name.
     val artifacts = configurations.runtimeClasspath.get().incoming.artifacts

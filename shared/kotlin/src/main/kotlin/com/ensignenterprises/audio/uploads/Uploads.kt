@@ -6,8 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.UploadsApi
@@ -69,12 +67,13 @@ internal class Uploads(
     private val api: UploadsApi,
     private val library: LibraryApi,
     private val scope: CoroutineScope,
+    val onDevice: Boolean = false,
 ) {
     var access by mutableStateOf<UploadAccess>(UploadAccess.Loading)
         private set
     val items = mutableStateListOf<UploadItem>()
 
-    /** Increases after audio is added, so shelves know to reload. */
+    /** Increases after audio is added or deleted, so shelves know to reload. */
     var changes by mutableIntStateOf(0)
         private set
     private var sending = false
@@ -96,7 +95,7 @@ internal class Uploads(
         folder: UploadFolder,
     ) {
         val policy = (access as? UploadAccess.Ready)?.policy ?: return
-        val target = uploadFolder(folder.kind, files.map { it.name })
+        val target = uploadFolder(folder.kind, files.map { it.name }, if (onDevice) ON_DEVICE_FOLDER else UPLOAD_FOLDER)
         for (file in files) {
             val name = safeName(file.name)
             val item = UploadItem(file, UploadRequest(folder.rootId, name ?: file.name, file.size, target))
@@ -112,6 +111,11 @@ internal class Uploads(
             sending = true
             scope.launch { sendAll(policy.chunkBytes) }
         }
+    }
+
+    /** Audio was deleted from the library inside this app. */
+    fun libraryChanged() {
+        changes++
     }
 
     fun clearFinished() {
@@ -174,11 +178,6 @@ internal class Uploads(
     }
 }
 
+/** The connection's upload queue, following the scans that index its files. */
 @Composable
-internal fun rememberUploads(connection: DeviceConnection): Uploads {
-    val scope = rememberCoroutineScope()
-    val uploads = remember(connection) { Uploads(connection.uploads, connection.library, scope) }
-
-    uploads.TrackScan()
-    return uploads
-}
+internal fun rememberUploads(connection: DeviceConnection): Uploads = connection.uploadQueue.also { it.TrackScan() }

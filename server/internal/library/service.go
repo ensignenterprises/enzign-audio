@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
@@ -48,7 +49,11 @@ type Service struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	// places lists the folder browser's starting places.
-	places func() []place
+	places               func() []place
+	onlyConfiguredPlaces bool
+	// deletes lets an app delete the files it imported (see on_device.go). The
+	// first scan is already running when it is set.
+	deletes atomic.Bool
 
 	// rootsMu guards roots and orders root removal against scan writes.
 	rootsMu sync.RWMutex

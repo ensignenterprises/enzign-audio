@@ -26,6 +26,14 @@ internal object PairingText {
     const val ADMIN_SCREEN_LOCK_REQUIRED = "Set a device screen lock to switch to an admin."
     const val PROFILE_SWITCH_FAILED = "Couldn’t open the saved profile. Try again."
     const val HOUSEHOLD = "Household"
+    const val ON_DEVICE_LIBRARY = "On this device"
+    const val ON_DEVICE_HINT = "Music and audiobooks kept in this app"
+    const val ADD_ON_DEVICE = "Play music on this device"
+    const val ON_DEVICE_FAILED = "Couldn’t open the library on this device. Try again."
+    const val DELETE_ON_DEVICE = "Delete"
+    const val DELETE_ON_DEVICE_CONFIRMATION =
+        "Delete all the music, audiobooks, playlists and saved places in this app? " +
+            "The original files you added aren’t touched."
     const val SHARE_INVITE = "Share invite link"
     const val CANCEL = "Cancel"
 }

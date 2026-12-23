@@ -18,6 +18,7 @@ enum LibraryRoute: Hashable {
     case playlists
     case playlist(String, String)
     case folders
+    case uploads
     case household
     case reader
     case spotify
@@ -52,6 +53,7 @@ struct LibraryView: View {
         }
         .task { await session.start() }
         .onChange(of: session.folders.changes) { Task { await session.libraryChanged() } }
+        .onChange(of: session.uploads.changes) { Task { await session.libraryChanged() } }
         .onChange(of: session.moves) {
             Task {
                 await session.libraryChanged()
@@ -127,6 +129,7 @@ extension View {
                 case .playlists: PlaylistsView()
                 case let .playlist(id, name): PlaylistDetailView(id: id, name: name)
                 case .folders: LibraryFoldersView()
+                case .uploads: UploadsView()
                 case .household: HouseholdView()
                 case .reader: ReaderShelfView()
                 case .spotify: SpotifyView()
@@ -148,49 +151,53 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if !session.continuing.isEmpty {
-                    Text("Continue listening").font(Theme.serif(24)).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
-                    CoverStrip(entries: session.continuing)
-                }
-                if let recent = session.recent.first {
-                    NavigationLink(value: recent) {
-                        HStack(spacing: 18) {
-                            CoverArt(title: recent.title, book: recent.isBook)
-                                .frame(width: 106, height: recent.isBook ? 106 / bookRatio : 106)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(recent.title).font(Theme.serif(24)).foregroundStyle(Theme.ivory).lineLimit(2)
-                                if let artist = recent.artist { Text(artist).foregroundStyle(Theme.muted).lineLimit(1) }
-                                Text("Recently played").font(.caption).foregroundStyle(Theme.gold).padding(.top, 8)
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                    }
-                    .buttonStyle(.plain)
-                }
-                SectionLink(title: "Albums", route: .albums)
-                shelf(session.albums)
-                SectionLink(title: "Stories", route: .stories)
-                shelf(session.books, grouped: true)
-                NavigationLink(value: LibraryRoute.reader) {
-                    Label("Reader", systemImage: "text.book.closed")
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                }
-                if session.recent.count > 1 {
-                    SectionLink(title: "Recents", route: .recents)
-                    ForEach(session.recent.dropFirst().prefix(10)) { entry in
-                        CompactRow(entry: entry)
-                    }
-                }
-            }
-            .padding(.bottom, 24)
+            if session.emptyOnDevice { OnDeviceStart() } else { shelves }
         }
         .refreshable {
             await session.refreshListening()
             await session.libraryChanged()
         }
         .navigationTitle("Library")
+    }
+
+    private var shelves: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if !session.continuing.isEmpty {
+                Text("Continue listening").font(Theme.serif(24)).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
+                CoverStrip(entries: session.continuing)
+            }
+            if let recent = session.recent.first {
+                NavigationLink(value: recent) {
+                    HStack(spacing: 18) {
+                        CoverArt(title: recent.title, book: recent.isBook)
+                            .frame(width: 106, height: recent.isBook ? 106 / bookRatio : 106)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(recent.title).font(Theme.serif(24)).foregroundStyle(Theme.ivory).lineLimit(2)
+                            if let artist = recent.artist { Text(artist).foregroundStyle(Theme.muted).lineLimit(1) }
+                            Text("Recently played").font(.caption).foregroundStyle(Theme.gold).padding(.top, 8)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.plain)
+            }
+            SectionLink(title: "Albums", route: .albums)
+            shelf(session.albums)
+            SectionLink(title: "Stories", route: .stories)
+            shelf(session.books, grouped: true)
+            NavigationLink(value: LibraryRoute.reader) {
+                Label("Reader", systemImage: "text.book.closed")
+                    .frame(maxWidth: .infinity, minHeight: 56)
+            }
+            if session.recent.count > 1 {
+                SectionLink(title: "Recents", route: .recents)
+                ForEach(session.recent.dropFirst().prefix(10)) { entry in
+                    CompactRow(entry: entry)
+                }
+            }
+        }
+        .padding(.bottom, 24)
     }
 
     @ViewBuilder

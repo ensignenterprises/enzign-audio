@@ -89,6 +89,7 @@ jobs:
               - 'LICENSE'
               - 'apps/android/**'
               - 'transport/**'
+              - 'server/**' # the on-device library engine
               - 'api/**'
               - 'tests/fixtures/**'
               - '.editorconfig' # ktlint reads it
@@ -103,6 +104,7 @@ jobs:
               - 'LICENSE'
               - 'api/**'
               - 'transport/**'
+              - 'server/**' # the on-device library engine
               - 'tests/fixtures/**'
               - 'tools/build-transport.sh'
               - 'tools/ios-gen.sh'
@@ -177,7 +179,7 @@ jobs:
         with:
           job: android-${{ needs.changes.outputs.full }}
           paths: >-
-            apps/android shared/kotlin transport tools/build-transport.sh api tests/fixtures .editorconfig mise.toml LICENSE
+            apps/android shared/kotlin transport server tools/build-transport.sh api tests/fixtures .editorconfig mise.toml LICENSE
             tools/build-kokoro-ort.py tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: steps.passed.outputs.passed != 'true'
@@ -195,7 +197,7 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
-      # The app embeds the tailcat bridge, which gomobile builds from Go.
+      # The app embeds the tailcat bridge and library engine, which gomobile builds from Go.
       - name: Go build cache for the bridge
         if: steps.passed.outputs.passed != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-
-	"modernc.org/sqlite"
 )
 
 type schemaReader interface {
@@ -60,9 +58,8 @@ func TestOpenAppliesPragmasOnEveryConnection(t *testing.T) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	_, err = second.ExecContext(ctx, "BEGIN IMMEDIATE")
-	var sqliteErr *sqlite.Error
 	const sqliteBusy = 5
-	if !errors.As(err, &sqliteErr) || sqliteErr.Code() != sqliteBusy {
+	if sqliteCode(err) != sqliteBusy {
 		if err == nil {
 			_, _ = second.ExecContext(ctx, "ROLLBACK")
 		}

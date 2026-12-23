@@ -17,6 +17,25 @@ type rootScan struct {
 	root
 	dir     *os.Root
 	initial fs.FileInfo
+	// mayVanish reports whether this is the library inside an app, which
+	// deletes files itself while scans run. Elsewhere, or when nil, a missing
+	// file stops the root's scan, since it can mean the storage went away.
+	mayVanish func() bool
+}
+
+func (r *rootScan) vanished(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) && r.deletesOwnFiles()
+}
+
+func (r *rootScan) deletesOwnFiles() bool { return r.mayVanish != nil && r.mayVanish() }
+
+// gone reports whether the app deleted a file since the scan found it.
+func (r *rootScan) gone(path string) bool {
+	if !r.deletesOwnFiles() { // Servers call this with the roots locked, so skip the disk.
+		return false
+	}
+	_, err := r.dir.Lstat(filepath.FromSlash(path))
+	return r.vanished(err)
 }
 
 func (r *rootScan) open() error {
@@ -108,12 +127,18 @@ func (r *rootScan) visit(ctx context.Context, parent string, entry fs.DirEntry, 
 		path = parent + "/" + path
 	}
 	if entry.IsDir() {
-		return r.walk(ctx, path, found)
+		if err := r.walk(ctx, path, found); !r.vanished(err) {
+			return err
+		}
+		return nil
 	}
 	if !entry.Type().IsRegular() || !audioExtension(entry.Name()) {
 		return nil
 	}
 	info, err := r.dir.Lstat(filepath.FromSlash(path))
+	if r.vanished(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
