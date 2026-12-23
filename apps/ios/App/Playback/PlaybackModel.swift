@@ -128,6 +128,16 @@ final class PlaybackModel: StoryPlayer {
         start(PlaybackQueue(items: items, start: index), at: positionMs, rate: speed)
     }
 
+    /** Goes on with the current song as the story it has become. Resuming the music won't return to it. */
+    func continueAsStory(_ detail: LibraryBookDetail, at index: Int) {
+        let wasPlaying = isPlaying
+        playBook(detail, at: index, positionMs: positionMs)
+        history.removeMusic(detail.parts[index].id)
+        if history[.music] == nil { otherQueueKind = nil }
+        checkpoint(force: true, queueChanged: true)
+        if !wasPlaying { pause() }
+    }
+
     func playTracks(_ tracks: [LibraryTrack], at index: Int, shuffle: Bool = false) {
         guard tracks.indices.contains(index) else { return }
         let items = tracks.map { QueueItem(track: $0, artist: nil, collection: nil) }

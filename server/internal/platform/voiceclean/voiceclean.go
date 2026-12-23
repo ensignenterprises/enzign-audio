@@ -31,16 +31,18 @@ const (
 	MeasureFilter = "aformat=channel_layouts=mono"
 	// DecodeFilter is the FFmpeg filter for audio passed to Clean. It repairs
 	// clicks at the original sample rate, where they are shortest.
-	DecodeFilter = MeasureFilter + ",adeclick=threshold=3"
+	DecodeFilter = MeasureFilter + ",adeclick=threshold=2"
 	// Version changes whenever the same recording would sound different.
-	Version = "1"
+	Version = "2"
 
-	// noiseLimit is how far noise is turned down, in dB. Removing more of it
-	// sounds cleaner but starts to take faint words along.
-	noiseLimit = "16"
+	// noiseLimit is how far noise is turned down at most, in dB.
+	noiseLimit = "30"
+	// caution keeps the denoiser from cutting into words. It matters more
+	// for that than the limit does, which pauses profit from.
+	caution = "0.5"
 	// The denoiser settles and the volume is measured inside the context.
 	settle = Rate * 3 / 2
-	reach  = Rate
+	reach  = Rate * 5 / 4
 )
 
 var errDenoise = errors.New("voiceclean: the denoiser failed")
@@ -98,7 +100,7 @@ func (c *Cleaner) denoise(ctx context.Context, audio []float32) ([]float32, erro
 	for _, sample := range audio {
 		input = binary.NativeEndian.AppendUint32(input, math.Float32bits(sample))
 	}
-	cmd := audioproc.Command(ctx, c.denoiser, c.model, noiseLimit)
+	cmd := audioproc.Command(ctx, c.denoiser, c.model, noiseLimit, caution)
 	cmd.Stdin = bytes.NewReader(input)
 	output, err := cmd.Output()
 	if ctx.Err() != nil {

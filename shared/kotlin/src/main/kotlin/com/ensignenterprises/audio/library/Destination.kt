@@ -85,6 +85,16 @@ internal class LibraryNavigation(
         title = label
     }
 
+    /** Shows another page in place of one that is gone, if that is still open. */
+    fun replace(
+        gone: String,
+        entry: ShelfEntry,
+    ) {
+        if (selected != gone) return
+        selected = entry.key
+        title = entry.title
+    }
+
     fun back() {
         when {
             selected != null -> {

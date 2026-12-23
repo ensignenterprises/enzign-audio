@@ -3263,6 +3263,284 @@ public enum Operations {
             }
         }
     }
+    /// Move a track, album or story between music and stories (admin only)
+    ///
+    /// Only the catalog changes. Files stay where they are, track IDs stay
+    /// the same and later scans keep the choice. A single track becomes its
+    /// own story, and an album becomes one story with its tracks as parts,
+    /// or one for each library folder that holds some of them.
+    /// Moving an item to where it already is changes nothing.
+    ///
+    ///
+    /// - Remark: HTTP `PUT /library/placements/{kind}/{itemId}`.
+    /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)`.
+    public enum MoveLibraryItem {
+        public static let id: Swift.String = "moveLibraryItem"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/path/kind`.
+                @frozen public enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case album = "album"
+                    case book = "book"
+                    case track = "track"
+                }
+                /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/path/kind`.
+                public var kind: Operations.MoveLibraryItem.Input.Path.KindPayload
+                /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/path/itemId`.
+                public var itemId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - kind:
+                ///   - itemId:
+                public init(
+                    kind: Operations.MoveLibraryItem.Input.Path.KindPayload,
+                    itemId: Swift.String
+                ) {
+                    self.kind = kind
+                    self.itemId = itemId
+                }
+            }
+            public var path: Operations.MoveLibraryItem.Input.Path
+            /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.MoveLibraryItem.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.MoveLibraryItem.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.MoveLibraryItem.Input.Headers
+            /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/requestBody/content/application\/json`.
+                case json(Components.Schemas.LibraryPlacementRequest)
+            }
+            public var body: Operations.MoveLibraryItem.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.MoveLibraryItem.Input.Path,
+                headers: Operations.MoveLibraryItem.Input.Headers = .init(),
+                body: Operations.MoveLibraryItem.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/library/placements/{kind}/{itemId}/PUT/responses/200/content/application\/json`.
+                    case json(Components.Schemas.LibraryPlacement)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.LibraryPlacement {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.MoveLibraryItem.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.MoveLibraryItem.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The item is there now.
+            ///
+            /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.MoveLibraryItem.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.MoveLibraryItem.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// The LAN HTTPS request did not provide a valid device credential.
+            ///
+            /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.LANUnauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Components.Responses.LANUnauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/placements/{kind}/{itemId}/put(moveLibraryItem)/responses/500`.
+            ///
+            /// HTTP response code: `500 internalServerError`.
+            case internalServerError(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.internalServerError`.
+            ///
+            /// - Throws: An error if `self` is not `.internalServerError`.
+            /// - SeeAlso: `.internalServerError`.
+            public var internalServerError: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .internalServerError(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case applicationProblemJson
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                case "application/problem+json":
+                    self = .applicationProblemJson
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                case .applicationProblemJson:
+                    return "application/problem+json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json,
+                    .applicationProblemJson
+                ]
+            }
+        }
+    }
     /// List indexed audio with folder names in stable track ID order
     ///
     /// - Remark: HTTP `GET /library/music`.
@@ -3381,7 +3659,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// A page of audio from the selected kind of library root.
+            /// A page of audio of the selected kind.
             ///
             /// - Remark: Generated from `#/paths//library/music/get(listLibraryMusic)/responses/200`.
             ///

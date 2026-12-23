@@ -30,6 +30,7 @@ func TestSpeedIsLeftAloneWithoutProofOfWarble(t *testing.T) {
 	for name, recording := range map[string]tape{
 		"steady tape with hum":       {hum: 0.01, noise: 0.01, seconds: 60},
 		"steady tape, faint hum":     {hum: 0.003, noise: 0.02, seconds: 60},
+		"steady tape, hiss and hum":  {hum: 0.001, noise: 0.005, seconds: 60},
 		"wavering tape without hum":  {noise: 0.01, waver: 0.012, seconds: 60},
 		"steady tape without hum":    {noise: 0.001, seconds: 60},
 		"recording under 25 seconds": {hum: 0.01, waver: 0.012, seconds: 20},

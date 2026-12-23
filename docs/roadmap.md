@@ -170,7 +170,9 @@ After the switch:
 - [x] Word-level narration, cross-device resume for shared books, speed controls and sleep timers
 - [x] Background narration and sentence skip through phone and desktop media controls
 - [x] Clean up voice: less noise, crackle and tape warble in old story recordings, on Android, iOS and desktop ([ADR 0022](decisions/0022-voice-cleanup.md))
-- [ ] Judge voice cleanup by ear on real family recordings, and measure it on the NAS
+- [x] Clean up voice cuts into words less and leaves pauses quieter, after a first listen to family recordings ([ADR 0023](decisions/0023-gentler-voice-cleanup.md))
+- [x] Move songs and albums to Stories, and stories to Music, on Android, iOS and desktop
+- [ ] Judge the gentler voice cleanup by ear on family recordings, and measure it on the NAS
 - [ ] Sync the voice cleanup choice between a profile's devices
 - [x] Bundled offline Kokoro narration and word timing on arm64 and x86-64 Android, iOS and desktop ([ADR 0021](decisions/0021-on-device-ebook-narration.md))
 - [ ] Qualify Kokoro on physical phones and Windows/Linux laptops for startup, real-time headroom, locked-screen playback, memory, thermal load, battery and distribution size

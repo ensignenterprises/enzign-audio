@@ -28,7 +28,7 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
 /**
- * A folder below a spoken root containing at least two playable books.
+ * A folder containing at least two playable books.
  *
  * @param rootId Opaque ID of the library root.
  * @param path Relative folder path below the root

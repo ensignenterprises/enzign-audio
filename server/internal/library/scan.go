@@ -249,7 +249,7 @@ func (s *Service) probePath(ctx context.Context, root *rootScan, entry candidate
 	if err != nil && !invalid {
 		return probeOutcome{}, err
 	}
-	if analyser, ok := s.prober.(musicAnalyser); ok && !invalid && root.Kind == config.Music {
+	if analyser, ok := s.prober.(musicAnalyser); ok && !invalid && (old.music || old.id == "" && root.Kind == config.Music) {
 		if same && old.gainDB != nil {
 			file.Tags.GainDB = old.gainDB
 		} else {

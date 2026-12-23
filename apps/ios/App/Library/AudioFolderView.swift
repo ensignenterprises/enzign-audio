@@ -63,7 +63,7 @@ struct AudioFolderView: View {
         .navigationTitle(path.count > 1 ? path.last ?? title : path.first.map(rootLabel) ?? title)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: spoken ? "Title, author or story" : "Title, artist, album or codec")
-        .task { await load() }
+        .task(id: session.moves) { await load() }
         .refreshable { await load() }
     }
 

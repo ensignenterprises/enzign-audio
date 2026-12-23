@@ -62,4 +62,40 @@ class Media3LocalQueueTest {
             }
         }
     }
+
+    @Test
+    fun aSongThatBecomesAStoryLeavesTheSavedMusic() {
+        assertEquals(listOf("first", "last"), musicAfterMoving(listOf("first", "tape", "last")))
+        assertEquals("Its own queue is gone", null, musicAfterMoving(listOf("tape")))
+    }
+
+    /** Removes the tape and plays it as a story at once, as moving it from the player does. */
+    private fun musicAfterMoving(ids: List<String>): List<String>? {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val backing = context.getSharedPreferences("test-media3-moved-song", 0)
+        backing.edit().clear().commit()
+        val preferences = AndroidPreferences(backing)
+        val tracks = ids.map { LibraryTrack(it, "/fixture.wav", it, 80_000, "wav", false, emptyList()) }
+        val tape = tracks.first { it.id == "tape" }
+        lateinit var player: ExoPlayer
+        instrumentation.runOnMainSync {
+            player = ExoPlayer.Builder(context).build()
+            player.addListener(Media3LocalQueue(player, preferences))
+            player.setMediaItems(tracks.map { it.musicEntry(PairedOrigin).resolved() }, ids.indexOf("tape"), 12_000)
+        }
+        instrumentation.waitForIdleSync()
+        instrumentation.runOnMainSync {
+            player.removeMediaItem(player.currentMediaItemIndex)
+            player.setMediaItems(listOf(tape.bookEntry(PairedOrigin, "story", "Tape", null).resolved()), 0, 12_000)
+        }
+        instrumentation.waitForIdleSync()
+        instrumentation.runOnMainSync { player.release() }
+        val store = LocalQueueStore(preferences)
+        val story = store.queue(QueueKind.SPOKEN)
+        assertEquals(listOf("tape"), story?.tracks?.map { it.track.id })
+        return store.queue(QueueKind.MUSIC)?.tracks?.map { it.track.id }
+    }
+
+    private fun QueueEntry.resolved() = media3Item().let { it.buildUpon().setUri(it.requestMetadata.mediaUri).build() }
 }

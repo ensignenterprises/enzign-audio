@@ -68,7 +68,7 @@ func (s Store) Artists(ctx context.Context, limit, offset int) ([]apigen.Library
 const partOrder = `coalesce(disc_number, 1), track_number IS NULL, track_number, relative_path COLLATE NOCASE, id`
 const trackColumns = `SELECT t.id, t.title, coalesce(t.artist, CASE WHEN t.album_id IS NOT NULL THEN t.collection_artist END),
     t.disc_number, t.track_number, t.duration_ms, t.codec, t.has_cover, t.chapters,
-    json_extract(t.normalized_tags, '$.GainDB')`
+    CASE WHEN t.album_id IS NOT NULL THEN json_extract(t.normalized_tags, '$.GainDB') END`
 
 const listedColumns = trackColumns + `,
     t.collection, t.album_id, t.book_id, coalesce(t.artist_id, t.album_artist_id)`

@@ -76,6 +76,10 @@ internal class Media3LocalQueue(
                     player.getMediaItemAt(index).localTrack() ?: return
                 }
             order = null
+            // Another queue may replace an edited one before the player reports
+            // its events. onPositionDiscontinuity then needs the edit.
+            val kind = tracks.firstOrNull()?.let { if (it.track.bookId == null) QueueKind.MUSIC else QueueKind.SPOKEN }
+            if (kind == null || kind == store.active) save()
         }
     }
 

@@ -103,9 +103,9 @@ func (s *Service) ConfigureVoice(parent context.Context, cleaner *voiceclean.Cle
 	ctx, cancel := context.WithCancel(parent)
 	s.voice = &voiceService{
 		tracks: s.tracks, ffmpeg: s.ffmpeg, cleaner: cleaner, store: store,
-		// Two sections at a time keep up on slow processors, and leave
-		// room for everything else on small ones.
-		slots: make(chan struct{}, min(2, max(1, runtime.NumCPU()/2))),
+		// Several sections at a time keep up on slow processors. Half of the
+		// processor stays free for everything else.
+		slots: make(chan struct{}, min(3, max(1, runtime.NumCPU()/2))),
 		ctx:   ctx, cancel: cancel, jobs: make(map[string]*voiceJob), unheard: make(map[string]voiceFailure),
 	}
 	return nil

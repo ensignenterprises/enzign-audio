@@ -1759,6 +1759,46 @@ extension Components {
             case music = "music"
             case spoken = "spoken"
         }
+        /// - Remark: Generated from `#/components/schemas/LibraryPlacementRequest`.
+        public struct LibraryPlacementRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/LibraryPlacementRequest/kind`.
+            public var kind: Components.Schemas.LibraryKind
+            /// Creates a new `LibraryPlacementRequest`.
+            ///
+            /// - Parameters:
+            ///   - kind:
+            public init(kind: Components.Schemas.LibraryKind) {
+                self.kind = kind
+            }
+            public enum CodingKeys: String, CodingKey {
+                case kind
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/LibraryPlacement`.
+        public struct LibraryPlacement: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/LibraryPlacement/kind`.
+            public var kind: Components.Schemas.LibraryKind
+            /// The book that holds the item now, or the album for music. If its tracks are in several, the first one's.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryPlacement/itemId`.
+            public var itemId: Swift.String
+            /// Creates a new `LibraryPlacement`.
+            ///
+            /// - Parameters:
+            ///   - kind:
+            ///   - itemId: The book that holds the item now, or the album for music. If its tracks are in several, the first one's.
+            public init(
+                kind: Components.Schemas.LibraryKind,
+                itemId: Swift.String
+            ) {
+                self.kind = kind
+                self.itemId = itemId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case kind
+                case itemId
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/LibraryRoot`.
         public struct LibraryRoot: Codable, Hashable, Sendable {
             /// Opaque ID, the same as LibrarySuspectRoot.rootId.
@@ -2162,7 +2202,7 @@ extension Components {
                 case folder
             }
         }
-        /// A folder below a spoken root containing at least two playable books.
+        /// A folder containing at least two playable books.
         ///
         /// - Remark: Generated from `#/components/schemas/LibraryStoryFolder`.
         public struct LibraryStoryFolder: Codable, Hashable, Sendable {

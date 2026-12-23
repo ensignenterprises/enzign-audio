@@ -22,8 +22,10 @@ const (
 	minToneDB = 3
 	// Tones that belong to the tape waver together.
 	minAgreement = 0.6
-	// The waver must be this much stronger than noise could make it look.
-	minCertainty = 4
+	// The waver must be this much stronger than noise could make it look. A
+	// voice near the tone disturbs it more than noise does, and correcting a
+	// steady tape would make the voice waver.
+	minCertainty = 20
 	// Slower changes than this many points are the recorder's own speed.
 	drift = 3*curveRate + 1
 	// A smaller waver, as a fraction of the tape's speed, is not audible.

@@ -6,6 +6,7 @@ import SwiftUI
 struct CollectionDetailView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PlaybackModel.self) private var playback
+    @Environment(\.dismiss) private var dismiss
     let entry: ShelfEntry
     @State private var album: LibraryAlbumDetail?
     @State private var book: LibraryBookDetail?
@@ -84,9 +85,20 @@ struct CollectionDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Theme.background)
+                if session.folders.access.isOwner { moveButton }
             }
         }
         .padding(.vertical, 8)
+    }
+
+    /** The page closes afterwards, because this album or story is gone from here. */
+    private var moveButton: some View {
+        MoveButton(title: currentEntry.title, target: entry.isBook ? .music : .spoken) {
+            let kind: Operations.MoveLibraryItem.Input.Path.KindPayload = entry.isBook ? .book : .album
+            guard await session.move(kind, entry.itemId, to: entry.isBook ? .music : .spoken) != nil else { return false }
+            dismiss()
+            return true
+        }
     }
 
     private func trackRow(_ track: LibraryTrack, index: Int) -> some View {
