@@ -221,13 +221,18 @@ tasks.withType<BaseKtLintCheckTask>().configureEach {
     }
 }
 
-// The tailcat bridge (transport/, ADR 0015) built for Android with gomobile.
+// The apps' Go code built for Android with gomobile: the tailcat bridge
+// (transport/, ADR 0015) and the on-device library engine (server/, ADR 0020).
 // Needs Go from mise.toml; the NDK comes from the SDK Gradle uses.
 val repoRoot = rootProject.file("../..")
 val transportAar = layout.buildDirectory.file("transport/transport.aar")
 val buildTransport by tasks.registering(Exec::class) {
-    description = "Builds the tailcat bridge AAR with gomobile"
+    description = "Builds the tailcat bridge and library engine AAR with gomobile"
     inputs.files(
+        fileTree(repoRoot.resolve("server")) {
+            include("**/*.go", "**/*.sql", "go.mod", "go.sum")
+            exclude("**/*_test.go", "cmd/**")
+        },
         fileTree(repoRoot.resolve("transport")) { include("**/*.go", "go.mod", "go.sum") },
         repoRoot.resolve("tools/build-transport.sh"),
     )

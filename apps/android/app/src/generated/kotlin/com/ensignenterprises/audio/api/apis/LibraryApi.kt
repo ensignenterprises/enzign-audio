@@ -63,6 +63,22 @@ interface LibraryApi {
     suspend fun browseServerFolders(@Query("path") path: kotlin.String? = null): ServerFolderList
 
     /**
+     * DELETE library/tracks/{trackId}
+     * Delete an imported file from the library inside an app
+     * Deletes the audio file and its catalog entry. Only the library an app keeps on its own device allows this (ADR 0020). A server always answers 403, so an app can&#39;t delete files on it.
+     * Responses:
+     *  - 204: The file is deleted.
+     *  - 401: The LAN HTTPS request did not provide a valid device credential.
+     *  - 403: RFC 9457 problem details.
+     *  - 404: RFC 9457 problem details.
+     *
+     * @param trackId
+     * @return [Unit]
+     */
+    @DELETE("library/tracks/{trackId}")
+    suspend fun deleteLibraryTrack(@Path("trackId") trackId: kotlin.String)
+
+    /**
      * GET library/albums/{albumId}
      * Get an album and its tracks in disc and track order
      *

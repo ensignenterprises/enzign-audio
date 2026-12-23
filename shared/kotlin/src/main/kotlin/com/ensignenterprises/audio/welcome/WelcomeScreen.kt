@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,13 +49,15 @@ private enum class WelcomePage { CHOICES, BOOKS, SPOTIFY, APPLE_MUSIC }
 
 /**
  * What a phone with no paired server shows first. [onConnect] starts the QR pairing
- * flow. The on-phone bookshelf and the streaming services need no server, so they open
+ * flow. [onDevice] opens the library inside this app, or is null in a build without
+ * one. The on-phone bookshelf and the streaming services need no server, so they open
  * from here directly; a service this build can't sign in to shows as coming soon.
  */
 @Composable
 @Suppress("LongParameterList", "LongMethod")
 internal fun WelcomeScreen(
     onConnect: () -> Unit,
+    onDevice: (() -> Unit)? = null,
     notice: String? = null,
     spotify: StreamingAccount? = StreamingAccount.Unavailable,
     appleMusic: StreamingAccount? = StreamingAccount.Unavailable,
@@ -111,6 +114,7 @@ internal fun WelcomeScreen(
                 Icon(if (desktop) ArchiveIcons.server else ArchiveIcons.qr, contentDescription = null)
                 Text(WelcomeText.WELCOME_CONNECT, Modifier.padding(start = 12.dp))
             }
+            OnDeviceButton(onDevice, desktop)
             val readerLabel = if (desktop) "Read books on this computer" else WelcomeText.WELCOME_READ_BOOKS
             WelcomeLink(ArchiveIcons.reader, readerLabel) {
                 page =
@@ -122,6 +126,19 @@ internal fun WelcomeScreen(
             spotify?.let { StreamingRow(it, SPOTIFY_LABELS) { page = WelcomePage.SPOTIFY } }
             appleMusic?.let { StreamingRow(it, APPLE_MUSIC_LABELS) { page = WelcomePage.APPLE_MUSIC } }
         }
+    }
+}
+
+@Composable
+private fun OnDeviceButton(
+    open: (() -> Unit)?,
+    desktop: Boolean,
+) {
+    if (open == null) return
+    OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Icon(ArchiveIcons.music, contentDescription = null)
+        val label = if (desktop) WelcomeText.WELCOME_PLAY_ON_COMPUTER else WelcomeText.WELCOME_PLAY_ON_PHONE
+        Text(label, Modifier.padding(start = 12.dp))
     }
 }
 

@@ -19,13 +19,17 @@ public final class DeviceConnection: Sendable {
     public let record: PairingRecord
     public let routes: ServerRoutes
     public let client: Client
+    /** Names this pairing's device-local data. The app's own library keeps one name. */
     public let storageKey: String
+
+    /** Whether this is the library inside this app rather than a server's. */
+    public var onDevice: Bool { record.onDevice }
 
     public init(
         record: PairingRecord, pairingID: UUID, networking: Networking, unauthorized: @escaping @Sendable () -> Void
     ) {
         self.record = record
-        storageKey = pairingID.uuidString
+        storageKey = record.onDevice ? "this-device" : pairingID.uuidString
         let home = record.lan.flatMap { try? PinnedServer(address: $0.address, pin: $0.pin) }
         routes = ServerRoutes(
             record: record,

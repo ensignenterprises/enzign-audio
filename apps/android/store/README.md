@@ -54,7 +54,9 @@ same ground.
   must list each service the build includes.
 - **Foreground service:** `mediaPlayback`, for audio that keeps playing with
   the screen off.
-- **App access:** most of the app needs a paired server, so reviewers of
-  closed or production tracks need a test server or a demo video. Spotify
+- **App access:** reviewers can use the app without a server: Play music on
+  this phone adds and plays their own files, and Read books opens books.
+  Pairing, household and away-from-home access need a test server or a demo
+  video. Spotify
   sign-in works without a server, but only for accounts on the Spotify app's
   tester list while it is in development mode.

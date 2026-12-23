@@ -55,6 +55,7 @@ final class LibrarySession {
     let folders: FoldersModel
     let playlists: PlaylistsModel
     let household: HouseholdModel
+    let uploads: UploadsModel
     private(set) var recent: [ShelfEntry] = []
     private(set) var continuing: [ShelfEntry] = []
     var setupOpen = false
@@ -78,6 +79,30 @@ final class LibrarySession {
         folders = FoldersModel(client: client)
         playlists = PlaylistsModel(client: client)
         household = HouseholdModel(client: client)
+        uploads = UploadsModel(client: client, onDevice: connection.onDevice)
+    }
+
+    /** Whether the library inside this app has loaded and holds nothing yet. */
+    var emptyOnDevice: Bool {
+        connection.onDevice && [albums, books].allSatisfy { $0.entries.isEmpty && $0.next == nil && !$0.failed }
+    }
+
+    /**
+     * Deletes imported files from the library inside this app; a server
+     * refuses. Returns the tracks that are gone.
+     */
+    func delete(_ tracks: [LibraryTrack]) async -> [LibraryTrack] {
+        var gone: [LibraryTrack] = []
+        for track in tracks {
+            do {
+                _ = try await client.deleteLibraryTrack(path: .init(trackId: track.id)).noContent
+                gone.append(track)
+            } catch {
+                if error.serverStatus == 404 { gone.append(track) }
+            }
+        }
+        if !gone.isEmpty { await libraryChanged() }
+        return gone
     }
 
     /** Loads everything the home screen shows. */

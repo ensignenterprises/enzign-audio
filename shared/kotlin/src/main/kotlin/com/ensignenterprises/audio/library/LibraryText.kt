@@ -64,4 +64,14 @@ internal object LibraryText {
     const val SCAN_INFO = "Scan %1\$s · %2\$d files found"
     const val MEASURED_COUNT = "%1\$d songs with loudness data in this scan"
     const val CANCEL = "Cancel"
+    const val DONE = "Done"
+    const val DELETE = "Delete"
+    const val DELETE_ALL = "Delete all"
+    const val DELETE_FROM_DEVICE = "Delete…"
+    const val DELETE_CONFIRMATION =
+        "Delete from this app? Your place in it is lost. The original files you added aren’t touched."
+    const val DELETE_FAILED = "Some files couldn’t be deleted. Try again."
+    const val ADD_MUSIC = "Add music"
+    const val ON_DEVICE_EMPTY = "Add your music and audiobooks"
+    const val ON_DEVICE_EMPTY_HINT = "They play from this device, with no server and no internet."
 }

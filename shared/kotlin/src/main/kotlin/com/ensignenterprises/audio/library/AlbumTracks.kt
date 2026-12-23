@@ -64,6 +64,7 @@ internal fun CollectionDetail(
     connection: DeviceConnection,
     player: PlaybackEngine?,
     listening: Listening,
+    onDeleted: (Boolean) -> Unit = {},
 ) {
     key(id) {
         val scope = rememberCoroutineScope()
@@ -73,6 +74,13 @@ internal fun CollectionDetail(
         var loading by remember { mutableStateOf(true) }
         var attempt by remember { mutableIntStateOf(0) }
         var invalid by remember { mutableStateOf(false) }
+        val deletes =
+            remember(connection) {
+                DeviceDeletes(connection.library, scope) { all ->
+                    if (!all) attempt++
+                    onDeleted(all)
+                }.takeIf { connection.onDevice }
+            }
         LaunchedEffect(attempt) {
             loading = true
             val key = id.substringAfter('/')
@@ -106,7 +114,7 @@ internal fun CollectionDetail(
                     book?.let { newerPosition(listening.history.position(entry.id), remote) }
                 }
                 val favorites = listening.favorites
-                TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, play)
+                TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, deletes, play)
             }
         }
     }
@@ -122,6 +130,7 @@ private fun TrackList(
     playlists: PlaylistsApi,
     player: PlaybackEngine?,
     invalid: Boolean,
+    deletes: DeviceDeletes?,
     play: (Int, Long, Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -157,6 +166,7 @@ private fun TrackList(
                         }
                     }
                 }
+                deletes?.let { DeleteActions(it, tracks) }
             }
         }
         item { DetailSearch(query, { query = it }, if (entry.book) "Search parts and chapters" else "Search tracks") }
@@ -169,17 +179,29 @@ private fun TrackList(
                 { play(i, 0L, false) },
                 enabled,
             ) {
-                val liked = favorites.contains(FavoriteKind.track, track.id)
-                IconButton(onClick = { scope.launch { favorites.toggle(FavoriteKind.track, track.id) } }) {
-                    FavoriteIcon(liked)
-                }
-                AddTrackMenu(if (entry.book) null else player, track) { adding = track.id }
+                TrackActions(track, favorites, player.takeUnless { entry.book }, deletes) { adding = track.id }
             }
             if (entry.book) {
                 BookChapters(track, enabled) { play(i, it, false) }
             }
         }
     }
+}
+
+@Composable
+private fun TrackActions(
+    track: LibraryTrack,
+    favorites: ServerFavorites,
+    player: PlaybackEngine?,
+    deletes: DeviceDeletes?,
+    playlist: () -> Unit,
+) {
+    if (deletes?.editing == true) return DeleteTrackButton(deletes, track)
+    val scope = rememberCoroutineScope()
+    IconButton(onClick = { scope.launch { favorites.toggle(FavoriteKind.track, track.id) } }) {
+        FavoriteIcon(favorites.contains(FavoriteKind.track, track.id))
+    }
+    AddTrackMenu(player, track, playlist)
 }
 
 @Composable

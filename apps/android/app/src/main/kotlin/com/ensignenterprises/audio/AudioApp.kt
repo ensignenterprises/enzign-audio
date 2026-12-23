@@ -1,6 +1,5 @@
 package com.ensignenterprises.audio
 
-import com.ensignenterprises.audio.uploads.AndroidAudioPicker
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -56,6 +55,7 @@ import com.ensignenterprises.audio.spotify.SpotifyServices
 import com.ensignenterprises.audio.streaming.StreamingAccount
 import com.ensignenterprises.audio.streaming.StreamingPages
 import com.ensignenterprises.audio.theme.ArchiveTheme
+import com.ensignenterprises.audio.uploads.AndroidAudioPicker
 import com.ensignenterprises.audio.welcome.WelcomeScreen
 import com.ensignenterprises.audio.welcome.leavesConnectOnBack
 import com.ensignenterprises.audio.welcome.showsWelcome
@@ -107,15 +107,8 @@ internal fun AudioApp(
                     PairingState.Restoring -> PairingPanel(busy = true)
                     else ->
                         if (showsWelcome(current, connecting.value) && saved.records.isEmpty()) {
-                            WelcomeScreen(
-                                onConnect = { connecting.value = true },
-                                notice = (current as? PairingState.Unpaired)?.reason?.message,
-                                spotify = spotifyAccount,
-                                appleMusic = appleMusicAccount,
-                                spotifyPage = streaming.spotify ?: {},
-                                appleMusicPage = streaming.appleMusic ?: {},
-                            )
-                        } else if (networkAccess != LocalNetworkAccess.GRANTED) {
+                            Welcome(actions, spotifyAccount, appleMusicAccount, streaming) { connecting.value = true }
+                        } else if (networkAccess != LocalNetworkAccess.GRANTED && current.online(connecting.value)) {
                             LocalNetworkPanel(networkAccess == LocalNetworkAccess.SETTINGS) {
                                 permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                             }
@@ -126,6 +119,33 @@ internal fun AudioApp(
             }
         }
     }
+}
+
+@Composable
+private fun Welcome(
+    actions: PairingActions,
+    spotify: StreamingAccount,
+    appleMusic: StreamingAccount,
+    streaming: StreamingPages,
+    onConnect: () -> Unit,
+) {
+    val state by actions.state.collectAsStateWithLifecycle()
+    val progress by actions.progress.collectAsStateWithLifecycle()
+    WelcomeScreen(
+        onConnect = onConnect,
+        onDevice = (actions::openOnDevice).takeIf { actions.playsOnDevice },
+        notice = progress.error ?: (state as? PairingState.Unpaired)?.reason?.message,
+        spotify = spotify,
+        appleMusic = appleMusic,
+        spotifyPage = streaming.spotify ?: {},
+        appleMusicPage = streaming.appleMusic ?: {},
+    )
+}
+
+/** The library inside this app never touches the network, but pairing from it does. */
+private fun PairingState.online(connecting: Boolean): Boolean {
+    val onDevice = this is PairingState.Connected && connection.onDevice
+    return connecting || !onDevice
 }
 
 @Composable

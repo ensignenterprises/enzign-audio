@@ -31,20 +31,21 @@ struct ProfilePicker: View {
                     Task { await select(entry) }
                 } label: {
                     ProfilePickerRow(
-                        name: entry.displayName ?? "Profile",
+                        name: entry.title,
                         admin: entry.role == .admin,
-                        server: showServer ? entry.serverLabel : nil,
+                        server: entry.onDevice ? "Music and audiobooks kept in this app" : showServer ? entry.serverLabel : nil,
+                        icon: entry.onDevice ? "music.note" : "person.crop.circle",
                         trailingIcon: isCurrent(entry) ? "checkmark" : nil,
                         trailingLabel: "Current profile"
                     )
                 }
                 .foregroundStyle(.primary)
                 .contextMenu {
-                    Button("Remove from this device", systemImage: "trash", role: .destructive) { removing = entry }
+                    Button(entry.onDevice ? "Delete" : "Remove from this device", systemImage: "trash", role: .destructive) { removing = entry }
                         .disabled(app.pairing.busy)
                 }
                 .swipeActions(allowsFullSwipe: false) {
-                    Button("Remove", systemImage: "trash", role: .destructive) { removing = entry }
+                    Button(entry.onDevice ? "Delete" : "Remove", systemImage: "trash", role: .destructive) { removing = entry }
                         .disabled(app.pairing.busy)
                 }
             }
@@ -55,6 +56,12 @@ struct ProfilePicker: View {
                 else { error = AppModel.message(for: .limit) }
             } label: {
                 Label("Add profile", systemImage: "plus")
+            }
+            if app.pairing.playsOnDevice, !app.pairing.entries.contains(where: \.onDevice) {
+                Button("Play music on this device", systemImage: "music.note") {
+                    error = nil
+                    Task { if await app.openOnDevice() { onSelect() } }
+                }
             }
         }
         .disabled(app.pairing.busy)
@@ -77,11 +84,14 @@ struct ProfilePicker: View {
             .interactiveDismissDisabled(app.pairing.busy)
         }
         .confirmationDialog(
-            "Remove this profile from this device?",
+            removing?.onDevice == true
+                ? "Delete all the music, audiobooks, playlists and saved places in this app? The original files you added aren’t touched."
+                : "Remove this profile from this device?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible,
             presenting: removing
         ) { entry in
-            Button("Remove", role: .destructive) {
+            Button(entry.onDevice ? "Delete" : "Remove", role: .destructive) {
                 do {
                     try app.pairing.remove(entry.id)
                     app.sync()
@@ -92,7 +102,7 @@ struct ProfilePicker: View {
                 }
             }
         } message: { entry in
-            Text(entry.displayName ?? "Profile")
+            Text(entry.title)
         }
     }
 
@@ -117,6 +127,10 @@ struct ProfilePicker: View {
     }
 }
 
+extension SavedPairing {
+    var title: String { onDevice ? serverLabel : displayName ?? "Profile" }
+}
+
 struct ProfilePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
@@ -138,12 +152,13 @@ struct ProfilePickerRow: View {
     let name: String
     let admin: Bool
     var server: String? = nil
+    var icon = "person.crop.circle"
     var trailingIcon: String? = nil
     var trailingLabel = ""
 
     var body: some View {
         HStack {
-            Image(systemName: "person.crop.circle").accessibilityHidden(true)
+            Image(systemName: icon).accessibilityHidden(true)
             VStack(alignment: .leading) {
                 Text(name)
                 if let server { Text(server).font(.caption).foregroundStyle(.secondary) }

@@ -31,6 +31,11 @@ import com.ensignenterprises.audio.api.models.UploadFolder
 import com.ensignenterprises.audio.library.LibraryLoading
 import com.ensignenterprises.audio.library.LibraryMessage
 
+private const val SERVER_ADD_HINT = "Choose a library folder for your music or audiobooks."
+private const val ON_DEVICE_ADD_HINT =
+    "Choose files on this device. The app keeps its own copies, so they take up space, " +
+        "and deleting the app deletes them. Your originals stay where they are."
+
 @Composable
 internal fun UploadScreen(
     uploads: Uploads,
@@ -50,13 +55,14 @@ internal fun UploadScreen(
         else ->
             LazyColumn {
                 item {
-                    Text("Choose a library folder for your music or audiobooks.", Modifier.padding(horizontal = 20.dp))
+                    val hint = if (uploads.onDevice) ON_DEVICE_ADD_HINT else SERVER_ADD_HINT
+                    Text(hint, Modifier.padding(horizontal = 20.dp))
                 }
                 if (policy.folders.isEmpty()) {
                     item { Text("No library folders are configured.", Modifier.padding(20.dp)) }
                 }
                 items(policy.folders, key = { it.rootId }) { folder ->
-                    UploadFolderRow(folder) {
+                    UploadFolderRow(folder, uploads.onDevice) {
                         target = folder.rootId
                         pick()
                     }
@@ -64,7 +70,7 @@ internal fun UploadScreen(
                 if (unreadable) {
                     item { Text("The selected files could not be read.", Modifier.padding(20.dp)) }
                 }
-                items(uploads.items) { UploadRow(it) }
+                items(uploads.items) { UploadRow(it, uploads.onDevice) }
                 if (uploads.items.any { it.state !is UploadState.Waiting && it.state !is UploadState.Sending }) {
                     item {
                         TextButton(onClick = uploads::clearFinished, Modifier.padding(start = 8.dp)) {
@@ -79,6 +85,7 @@ internal fun UploadScreen(
 @Composable
 private fun UploadFolderRow(
     folder: UploadFolder,
+    onDevice: Boolean,
     choose: () -> Unit,
 ) {
     Row(
@@ -88,9 +95,14 @@ private fun UploadFolderRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val kind = if (folder.kind == LibraryKind.music) "Music" else "Audiobooks"
+            val music = folder.kind == LibraryKind.music
             Text(
-                kind,
+                when {
+                    onDevice && music -> "MP3, M4A, FLAC and more"
+                    onDevice -> "Files chosen together become one book"
+                    music -> "Music"
+                    else -> "Audiobooks"
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -102,13 +114,16 @@ private fun UploadFolderRow(
 }
 
 @Composable
-private fun UploadRow(item: UploadItem) {
+private fun UploadRow(
+    item: UploadItem,
+    onDevice: Boolean,
+) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (item.state) {
-                is UploadState.Done -> Icon(Icons.Default.CheckCircle, "Uploaded")
+                is UploadState.Done -> Icon(Icons.Default.CheckCircle, if (onDevice) "Added" else "Uploaded")
                 is UploadState.Failed, UploadState.Refused ->
-                    Icon(Icons.Default.Warning, "Upload failed")
+                    Icon(Icons.Default.Warning, if (onDevice) "Not added" else "Upload failed")
                 else -> Unit
             }
             Text(item.source.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -130,7 +145,10 @@ private fun UploadRow(item: UploadItem) {
             UploadState.Refused ->
                 Text("Unsupported file type or size.", color = MaterialTheme.colorScheme.error)
             is UploadState.Failed ->
-                Text(state.detail ?: "Upload failed", color = MaterialTheme.colorScheme.error)
+                Text(
+                    state.detail ?: if (onDevice) "Couldn’t add this file" else "Upload failed",
+                    color = MaterialTheme.colorScheme.error,
+                )
         }
     }
 }

@@ -31,13 +31,17 @@ public struct PendingApproval: Codable, Equatable, Sendable {
  * What a pairing saves. A home-only pairing has only [lan]. A tailcat pairing
  * has [remote] and, when the server advertises a home address, [lan] too.
  * [pending] is set while the server's admin has not approved the device.
+ * [onDevice] marks the library inside this app, whose record is never saved.
  */
 public struct PairingRecord: Equatable, Sendable, CustomStringConvertible {
     public let lan: LANConnection?
     public let remote: RemoteConnection?
     public let pending: PendingApproval?
+    public let onDevice: Bool
 
-    public init(lan: LANConnection? = nil, remote: RemoteConnection? = nil, pending: PendingApproval? = nil) throws {
+    public init(
+        lan: LANConnection? = nil, remote: RemoteConnection? = nil, pending: PendingApproval? = nil, onDevice: Bool = false
+    ) throws {
         guard lan != nil || remote != nil else { throw InvalidPairing("pairing has no route") }
         guard pending == nil || remote != nil else { throw InvalidPairing("only tailcat pairings wait for approval") }
         if let lan {
@@ -47,6 +51,7 @@ public struct PairingRecord: Equatable, Sendable, CustomStringConvertible {
         self.lan = lan
         self.remote = remote
         self.pending = pending
+        self.onDevice = onDevice
     }
 
     public var approved: Bool { pending == nil }

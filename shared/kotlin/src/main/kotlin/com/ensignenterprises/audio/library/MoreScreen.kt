@@ -32,6 +32,7 @@ internal fun MoreScreen(
     household: @Composable () -> Unit,
     streaming: List<Destination> = emptyList(),
     handoff: @Composable () -> Unit = {},
+    onDevice: Boolean = false,
 ) {
     val sections =
         buildMap {
@@ -43,12 +44,13 @@ internal fun MoreScreen(
             put(Destination.PLAYLISTS, Icons.AutoMirrored.Filled.List)
             if (canUpload) put(Destination.UPLOADS, Icons.Default.Add)
             // Only admins can change what the server indexes.
-            if (owner) put(Destination.FOLDERS, Icons.Default.Settings)
+            if (owner && !onDevice) put(Destination.FOLDERS, Icons.Default.Settings)
         }
     LazyColumn {
         item { profile() }
         item { household() }
-        item { handoff() }
+        // The library inside this app has no other device to hand a queue to.
+        if (!onDevice) item { handoff() }
         item { AppearanceSetting() }
         sections.forEach { (tab, image) ->
             item {
@@ -57,7 +59,7 @@ internal fun MoreScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Icon(image, null)
-                    Text(tab.label)
+                    Text(tab.label(onDevice))
                 }
             }
         }

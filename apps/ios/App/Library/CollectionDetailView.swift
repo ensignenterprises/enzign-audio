@@ -6,6 +6,7 @@ import SwiftUI
 struct CollectionDetailView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PlaybackModel.self) private var playback
+    @Environment(\.dismiss) private var dismiss
     let entry: ShelfEntry
     @State private var album: LibraryAlbumDetail?
     @State private var book: LibraryBookDetail?
@@ -13,6 +14,8 @@ struct CollectionDetailView: View {
     @State private var loading = true
     @State private var adding: String?
     @State private var query = ""
+    @State private var deleting: [LibraryTrack] = []
+    @State private var deleteFailed = false
 
     private var tracks: [LibraryTrack] { book?.parts ?? album?.tracks ?? [] }
 
@@ -35,6 +38,11 @@ struct CollectionDetailView: View {
             ForEach(visible, id: \.element.id) { index, track in
                 trackRow(track, index: index)
                     .contextMenu { if !entry.isBook { MusicQueueActions(track: track) } }
+                    .swipeActions(allowsFullSwipe: false) {
+                        if session.connection.onDevice {
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = [track] }
+                        }
+                    }
                 if entry.isBook {
                     ForEach(track.chapters.sorted { $0.startMs < $1.startMs }, id: \.startMs) { chapter in
                         Button { play(index, at: Int64(chapter.startMs)) } label: {
@@ -60,6 +68,23 @@ struct CollectionDetailView: View {
         .sheet(item: Binding(get: { adding.map(TrackRef.init) }, set: { adding = $0?.id })) { ref in
             AddToPlaylistSheet(trackId: ref.id)
         }
+        .confirmationDialog(
+            "Delete from this app? Your place in it is lost. The original files you added aren’t touched.",
+            isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }),
+            titleVisibility: .visible
+        ) {
+            let chosen = deleting
+            Button(chosen.count == 1 ? "Delete" : "Delete \(chosen.count) files", role: .destructive) {
+                Task { await delete(chosen) }
+            }
+        }
+    }
+
+    private func delete(_ chosen: [LibraryTrack]) async {
+        let total = tracks.count
+        let gone = await session.delete(chosen)
+        deleteFailed = gone.count < chosen.count
+        if gone.count == total { dismiss() } else { await load() }
     }
 
     private var header: some View {
@@ -84,7 +109,12 @@ struct CollectionDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Theme.background)
+                if session.connection.onDevice {
+                    Button("Delete all", systemImage: "trash", role: .destructive) { deleting = tracks }
+                        .buttonStyle(.borderless)
+                }
             }
+            if deleteFailed { Text("Some files couldn’t be deleted. Try again.").foregroundStyle(Theme.error) }
         }
         .padding(.vertical, 8)
     }

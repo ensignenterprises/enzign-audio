@@ -27,12 +27,19 @@ internal class DeviceConnection(
     val server = PairedOrigin
     private val routes = ServerRoutes(record, tunnels) { unauthorized(this) }
 
+    /** Whether this is the library inside this app rather than a server's. */
+    val onDevice = record.onDevice
+
     /** Names this pairing's device-local data. Home credentials keep their earlier key. */
     val libraryKey: String =
-        MessageDigest
-            .getInstance("SHA-256")
-            .digest((record.lan?.credential ?: checkNotNull(record.remote).deviceKey).toByteArray())
-            .joinToString("") { "%02x".format(it) }
+        if (onDevice) {
+            ON_DEVICE
+        } else {
+            MessageDigest
+                .getInstance("SHA-256")
+                .digest((record.lan?.credential ?: checkNotNull(record.remote).deviceKey).toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }
     val client get() = routes.client
     val library: LibraryApi by lazy { server.api(client).createService(LibraryApi::class.java) }
     val ebooks: EbooksApi by lazy { server.api(client).createService(EbooksApi::class.java) }

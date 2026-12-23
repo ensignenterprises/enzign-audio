@@ -44,7 +44,7 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
 | Path | Contents |
 | --- | --- |
 | `api/public/` | OpenAPI 3.1 contract for apps. `api/worker/` comes with the first worker. |
-| `server/` | Go server. `cmd/` holds binaries; `internal/<feature>/` holds features. |
+| `server/` | Go server. `cmd/` holds binaries; `internal/<feature>/` holds features; `embedded/` runs it inside the apps. |
 | `apps/android` | Native Android app. |
 | `apps/ios` | Native iPhone and iPad app (SwiftUI). |
 | `apps/desktop` | Compose Desktop app for Windows and Linux. |

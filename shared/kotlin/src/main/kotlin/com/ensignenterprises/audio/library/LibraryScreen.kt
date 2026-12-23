@@ -14,7 +14,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -28,7 +32,7 @@ import com.ensignenterprises.audio.folders.LibraryFoldersScreen
 import com.ensignenterprises.audio.folders.LibrarySetupScreen
 import com.ensignenterprises.audio.folders.rememberFolderSetup
 import com.ensignenterprises.audio.folders.rememberLibraryFolders
-import com.ensignenterprises.audio.home.HomeShelf
+import com.ensignenterprises.audio.home.HomePage
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.PlaybackEngine
@@ -73,7 +77,8 @@ internal fun LibraryScreen(
     LaunchedEffect(uploads, page) {
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
     }
-    val reload = folders.changes + uploads.changes
+    var deletions by remember(connection) { mutableIntStateOf(0) }
+    val reload = folders.changes + uploads.changes + deletions
     val albums = rememberShelf(connection, false, reload)
     val books = rememberShelf(connection, true, reload)
     val setup = rememberFolderSetup(connection, folders)
@@ -91,9 +96,10 @@ internal fun LibraryScreen(
                 ReaderLibrary(
                     modifier,
                     onBack = (nav::back).takeIf { wideNavigation },
-                    api = connection.ebooks,
-                    libraryKey = connection.libraryKey,
-                    owner = folders.isOwner,
+                    // Books read on the device have their own shelf, with or without a server.
+                    api = connection.ebooks.takeUnless { connection.onDevice },
+                    libraryKey = connection.libraryKey.takeUnless { connection.onDevice },
+                    owner = folders.isOwner && !connection.onDevice,
                 )
             }
             Destination.SPOTIFY -> streaming.spotify
@@ -106,7 +112,7 @@ internal fun LibraryScreen(
         LibraryLayout(
             nav,
             wideNavigation,
-            header = { LibraryHeader(nav) },
+            header = { LibraryHeader(nav, connection.onDevice) },
             player = {
                 if (playback.failed) LibraryMessage(LibraryText.PLAYBACK_UNAVAILABLE, retryPlayback)
                 Column {
@@ -116,7 +122,10 @@ internal fun LibraryScreen(
             },
         ) {
             if (detail != null) {
-                LibraryDetail(detail, connection, player, listening, books, nav::open)
+                LibraryDetail(detail, connection, player, listening, books, nav::open) { all ->
+                    deletions++
+                    if (all) nav.back()
+                }
             } else {
                 holder.SaveableStateProvider(page.name) {
                     if (page == Destination.UPLOADS) {
@@ -150,6 +159,7 @@ private fun LibraryDetail(
     listening: Listening,
     books: ShelfPage,
     open: (ShelfEntry) -> Unit,
+    onDeleted: (Boolean) -> Unit,
 ) {
     val id = detail.substringAfter('/')
     when (detail.substringBefore('/')) {
@@ -157,7 +167,7 @@ private fun LibraryDetail(
         "author-for" -> StoryAuthorDetail(connection, id, books, open)
         "story-folder" ->
             StoryFolderDetail(connection, id.substringBefore('/'), id.substringAfter('/'), player, listening)
-        else -> CollectionDetail(detail, connection, player, listening)
+        else -> CollectionDetail(detail, connection, player, listening, onDeleted)
     }
 }
 
@@ -176,7 +186,7 @@ private fun LibraryPage(
     canUpload: Boolean,
 ) {
     when (nav.page) {
-        Destination.HOME -> HomeShelf(albums, books, listening.server, nav::open, nav::navigate)
+        Destination.HOME -> HomePage(albums, books, listening.server, nav, connection.onDevice)
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES ->
             SpokenShelves(
@@ -202,6 +212,7 @@ private fun LibraryPage(
                         Destination.APPLE_MUSIC.takeIf { streaming.appleMusic != null },
                     ),
                 handoff = { if (player != null) QueueHandoff(connection.progress, player) },
+                onDevice = connection.onDevice,
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.SONGS, Destination.TRACKS, Destination.STORY_FOLDERS ->
@@ -213,14 +224,17 @@ private fun LibraryPage(
 }
 
 @Composable
-private fun LibraryHeader(nav: LibraryNavigation) {
+private fun LibraryHeader(
+    nav: LibraryNavigation,
+    onDevice: Boolean,
+) {
     Row(
         Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (nav.showBack) IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         Text(
-            if (nav.selected == null) nav.page.label else nav.title,
+            if (nav.selected == null) nav.page.label(onDevice) else nav.title,
             Modifier.weight(1f).padding(6.dp),
             fontFamily = FontFamily.Serif,
             fontSize = if (nav.showBack) 26.sp else 36.sp,

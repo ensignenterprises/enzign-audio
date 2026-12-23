@@ -69,6 +69,7 @@ internal class Uploads(
     private val api: UploadsApi,
     private val library: LibraryApi,
     private val scope: CoroutineScope,
+    val onDevice: Boolean = false,
 ) {
     var access by mutableStateOf<UploadAccess>(UploadAccess.Loading)
         private set
@@ -96,7 +97,7 @@ internal class Uploads(
         folder: UploadFolder,
     ) {
         val policy = (access as? UploadAccess.Ready)?.policy ?: return
-        val target = uploadFolder(folder.kind, files.map { it.name })
+        val target = uploadFolder(folder.kind, files.map { it.name }, if (onDevice) ON_DEVICE_FOLDER else UPLOAD_FOLDER)
         for (file in files) {
             val name = safeName(file.name)
             val item = UploadItem(file, UploadRequest(folder.rootId, name ?: file.name, file.size, target))
@@ -177,7 +178,7 @@ internal class Uploads(
 @Composable
 internal fun rememberUploads(connection: DeviceConnection): Uploads {
     val scope = rememberCoroutineScope()
-    val uploads = remember(connection) { Uploads(connection.uploads, connection.library, scope) }
+    val uploads = remember(connection) { Uploads(connection.uploads, connection.library, scope, connection.onDevice) }
 
     uploads.TrackScan()
     return uploads

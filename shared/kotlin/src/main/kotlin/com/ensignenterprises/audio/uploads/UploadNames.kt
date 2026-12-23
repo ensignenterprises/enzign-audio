@@ -8,8 +8,11 @@ private val UNSAFE = Regex("""[/\\:*?"<>|\p{Cc}]""")
 private val WINDOWS_RESERVED =
     setOf("con", "prn", "aux", "nul") + ('1'..'9').flatMap { listOf("com$it", "lpt$it") }
 
-/** Where new files go inside the chosen library folder. */
+/** Where new files go inside the chosen library folder on a server. */
 internal const val UPLOAD_FOLDER = "Uploads"
+
+/** Where they go on the device. Songs without an album tag show it as their album. */
+internal const val ON_DEVICE_FOLDER = "My music"
 
 /**
  * Makes a name the server accepts: no slashes, control or reserved
@@ -54,16 +57,17 @@ internal fun extensionOf(name: String): String {
 }
 
 /**
- * The folder for a batch. Music goes to Uploads, where tags group albums.
+ * The folder for a batch. Music goes to [base], where tags group albums.
  * Spoken audio picked together is one book, so it gets its own folder named
  * after the first file.
  */
 internal fun uploadFolder(
     kind: LibraryKind,
     names: List<String>,
+    base: String = UPLOAD_FOLDER,
 ): String {
     val audio = names.firstOrNull()
     val title = audio?.takeIf { kind == LibraryKind.spoken }?.substringBeforeLast('.')
     val book = title?.let { safeName(it, MAX_FOLDER_NAME) }
-    return if (book == null) UPLOAD_FOLDER else "$UPLOAD_FOLDER/$book"
+    return if (book == null) base else "$base/$book"
 }
