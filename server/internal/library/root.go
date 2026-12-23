@@ -24,11 +24,16 @@ type rootScan struct {
 }
 
 func (r *rootScan) vanished(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) && r.mayVanish != nil && r.mayVanish()
+	return errors.Is(err, fs.ErrNotExist) && r.deletesOwnFiles()
 }
+
+func (r *rootScan) deletesOwnFiles() bool { return r.mayVanish != nil && r.mayVanish() }
 
 // gone reports whether the app deleted a file since the scan found it.
 func (r *rootScan) gone(path string) bool {
+	if !r.deletesOwnFiles() { // Servers call this with the roots locked, so skip the disk.
+		return false
+	}
 	_, err := r.dir.Lstat(filepath.FromSlash(path))
 	return r.vanished(err)
 }

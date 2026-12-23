@@ -351,6 +351,7 @@ internal class PairingRepository(
     ) {
         val old = saved.value
         val entry = old.records.find { it.id == id } ?: return
+        if (entry.onDevice) deleteOnDevice(id)
         val active = old.activeId == id
         val next = PairingIndex(old.records.filterNot { it.id == id }, old.activeId.takeUnless { active })
         val cleared = attempt { store.clear(id) }
@@ -362,8 +363,18 @@ internal class PairingRepository(
             val error = if (cleared.isFailure || savedIndex.isFailure) LostConnection.STORAGE else reason
             publish(PairingState.Unpaired(error))
         }
-        if (entry.onDevice) storage { engine?.deleteLibrary() }
         if (reason == null && savedIndex.isFailure) throw IOException("Could not update saved profiles", savedIndex.exceptionOrNull())
+    }
+
+    /** Deletes before unlisting, so an app closed in between still lists what is left. */
+    private suspend fun deleteOnDevice(id: String) {
+        val active = saved.value.activeId == id
+        if (active) closeCurrent()
+        attempt { engine?.deleteLibrary() }.onFailure {
+            if (active) open(id, null)
+            throw IOException("Could not delete the on-device library", it)
+        }
+        if (active) publish(PairingState.Restoring)
     }
 
     private suspend fun closeCurrent() {

@@ -13,14 +13,14 @@ import (
 const (
 	mp4Demuxer = "mov,mp4,m4a,3gp,3g2,mj2" // FFprobe's name for the family.
 	maxCover   = 16 << 20
-	maxBoxes   = 1 << 16
+	maxBoxes   = 1 << 18 // A day of two-second fragments.
 	// maxChapterTracks bounds the chapter tracks a file can name. One is usual.
 	maxChapterTracks = 16
 )
 
 // mp4Containers hold the boxes this reader needs.
 var mp4Containers = map[string]bool{
-	"moov": true, "mdia": true, "minf": true, "stbl": true, "udta": true, "ilst": true, "tref": true,
+	"moov": true, "mdia": true, "minf": true, "stbl": true, "udta": true, "ilst": true, "tref": true, "mvex": true,
 }
 
 // mp4Names maps iTunes atoms to the names FFprobe reports.
@@ -43,6 +43,7 @@ type mp4Track struct {
 	rate     int
 	channels int
 	scale    uint32
+	sample   uint32   // The default duration of one sample in a fragment.
 	chapters []uint32 // IDs of the text tracks that name this track's chapters.
 	tables   map[string]*io.SectionReader
 }
@@ -53,6 +54,8 @@ type mp4Reader struct {
 	tracks []*mp4Track
 	nero   []Chapter
 	seen   int
+	// fragment is the last moof box of a fragmented file.
+	fragment *io.SectionReader
 }
 
 func (a *nativeAudio) parseMP4(ctx context.Context, r *io.SectionReader) error {
@@ -72,6 +75,11 @@ func (a *nativeAudio) parseMP4(ctx context.Context, r *io.SectionReader) error {
 	// Protected files (drms, enca) have no name here and are refused.
 	a.Container, a.Codec = mp4Demuxer, mp4Codecs[sound.entry]
 	a.SampleRate, a.Channels = sound.rate, sound.channels
+	if a.Duration <= 0 {
+		if samples, ok := m.fragmentedLength(sound); ok {
+			a.Duration = samplesDuration(samples, int(sound.scale))
+		}
+	}
 	a.setBitrate(r.Size())
 	a.Chapters = m.nero
 	for _, t := range m.tracks {
@@ -100,6 +108,11 @@ func (m *mp4Reader) walk(r *io.SectionReader, depth int) error {
 		case kind == "trak":
 			m.tracks = append(m.tracks, &mp4Track{tables: map[string]*io.SectionReader{}})
 			return m.walk(body, depth+1)
+		case kind == "moof":
+			m.fragment = body
+			return nil
+		case kind == "trex":
+			return m.sampleDefault(body)
 		case kind == "meta":
 			return m.walk(metaBody(body), depth+1)
 		case mp4Containers[kind]:
@@ -110,6 +123,20 @@ func (m *mp4Reader) walk(r *io.SectionReader, depth int) error {
 		}
 		return m.leaf(kind, body)
 	})
+}
+
+// sampleDefault reads a trex box: a track's defaults for its fragments.
+func (m *mp4Reader) sampleDefault(body *io.SectionReader) error {
+	b, err := readChunk(body, 16)
+	if err != nil {
+		return err
+	}
+	for _, t := range m.tracks {
+		if t.id == binary.BigEndian.Uint32(b[4:]) {
+			t.sample = binary.BigEndian.Uint32(b[12:])
+		}
+	}
+	return nil
 }
 
 // eachBox visits the boxes directly inside r.

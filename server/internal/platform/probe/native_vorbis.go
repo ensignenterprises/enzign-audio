@@ -177,16 +177,22 @@ func (a *nativeAudio) readComments(b []byte) {
 		if comment, b, ok = field(b, binary.LittleEndian); !ok {
 			return
 		}
-		name, value, _ := strings.Cut(string(comment), "=")
-		name = strings.ToLower(name)
-		if name == "metadata_block_picture" {
-			if picture, err := base64.StdEncoding.DecodeString(value); err == nil {
+		key, content, _ := bytes.Cut(comment, []byte("="))
+		if len(a.cover) == 0 && bytes.EqualFold(key, []byte("metadata_block_picture")) {
+			if picture, err := base64.StdEncoding.AppendDecode(nil, content); err == nil {
 				a.readPicture(picture)
 			}
 			continue
 		}
-		if earlier := a.tags[name]; earlier != "" {
+		if len(key) > maxTagText || len(content) > maxTagText {
+			continue
+		}
+		name, value := strings.ToLower(string(key)), string(content)
+		// Compare first, so many repeats don't copy an ever longer value.
+		if earlier := a.tags[name]; earlier != "" && len(earlier)+len(value) < maxTagText {
 			value = earlier + ";" + value
+		} else if earlier != "" {
+			continue
 		}
 		a.setTag(name, value)
 	}

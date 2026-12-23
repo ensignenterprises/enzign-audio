@@ -104,6 +104,19 @@ class OnDeviceLibraryTest {
         }
 
     @Test
+    fun aFailedDeletionKeepsItListedAndOpen() =
+        withEngine { engine ->
+            val repository = repository(MemoryCredentials(), engine)
+            repository.openOnDevice()
+            engine.stuck = true
+            val id = requireNotNull(repository.saved.value.activeId)
+            assertThrows(IOException::class.java) { runBlocking { repository.remove(id) } }
+            assertEquals(id, repository.saved.value.activeId)
+            assertEquals(true, repository.connection?.onDevice)
+            assertTrue(engine.running)
+        }
+
+    @Test
     fun aRefusedRequestNeverRemovesIt() =
         withEngine { engine ->
             val repository = repository(MemoryCredentials(), engine)
@@ -139,6 +152,7 @@ private class FakeEngine(
 ) : LocalEngine {
     var running = false
     var broken = false
+    var stuck = false
     var deletions = 0
     private var starts = 0
 
@@ -156,6 +170,7 @@ private class FakeEngine(
 
     override fun deleteLibrary() {
         close()
+        if (stuck) throw IOException("Synthetic failure")
         deletions++
     }
 
