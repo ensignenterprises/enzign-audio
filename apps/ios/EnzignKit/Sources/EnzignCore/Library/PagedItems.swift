@@ -21,6 +21,7 @@ public final class PagedItems<Item: Sendable> {
 
     @ObservationIgnored private var final: [Item] = []
     @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var interrupted = false
     private let joined: ([Item], [Item]) -> [Item]
     private let fetch: Fetch
 
@@ -34,6 +35,7 @@ public final class PagedItems<Item: Sendable> {
     public func loadMore() async {
         if running == nil, let offset = next {
             loading = true
+            interrupted = false
             running = Task { await load(offset) }
         }
         await running?.value
@@ -49,8 +51,14 @@ public final class PagedItems<Item: Sendable> {
         await loadMore()
     }
 
+    /** Goes on with a load that [stop] cut off, because the row that asks for pages may be off the screen. */
+    public func resume() async {
+        if interrupted { await loadMore() }
+    }
+
     /** Ends a load that nobody needs now. What it showed stays until the next one. */
     public func stop() {
+        interrupted = interrupted || running != nil
         running?.cancel()
         running = nil
         loading = false

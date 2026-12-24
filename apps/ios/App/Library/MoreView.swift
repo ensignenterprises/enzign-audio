@@ -165,7 +165,9 @@ struct PagedList<Item: Sendable & Equatable, Row: View>: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .onAppear { if pages == nil { pages = makePages() } }
+        .onAppear {
+            if let pages { Task { await pages.resume() } } else { pages = makePages() }
+        }
         // A search for an earlier term, or a page that was left, asks for nothing more.
         .onDisappear { pages?.stop() }
     }

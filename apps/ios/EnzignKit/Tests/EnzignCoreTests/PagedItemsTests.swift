@@ -88,6 +88,23 @@ final class PagedItemsTests: XCTestCase {
         XCTAssertEqual(list.items, ["new 1", "new 2"])
     }
 
+    func testComingBackGoesOnOnlyWithALoadThatWasCutOff() async throws {
+        let source = Source()
+        let list = PagedItems(fetch: source.fetch)
+        let first = Task { await list.loadMore() }
+        try await wait { !list.items.isEmpty }
+        list.stop()
+        await first.value
+        source.open = true
+        await list.resume()
+        XCTAssertEqual(list.items, ["new 1", "new 2"])
+        XCTAssertEqual(source.loads, [0, 0])
+        // Leaving and coming back again doesn't load the next page early.
+        list.stop()
+        await list.resume()
+        XCTAssertEqual(source.loads, [0, 0])
+    }
+
     func testStartingOverIgnoresTheOldLoad() async throws {
         let source = Source()
         let list = PagedItems(fetch: source.fetch)
