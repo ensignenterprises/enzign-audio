@@ -549,8 +549,10 @@ device's player would. An unfinished file continues with `Range` and `If-Range`
 when the server still has that version. A response without a length counts as
 complete when it ends without an error. After a failed try the queue waits 5
 seconds, then twice as long each time up to two minutes, and starts at once when
-the network changes. A track that the server refuses, or that breaks off three
-times without progress, is set aside for five minutes so that the others arrive.
+the network changes. While the server answers its health check, a track that it
+refuses, or that breaks off three times without progress, is set aside for five
+minutes so that the others arrive. So is one that doesn't fit, until there is
+more room than it had used.
 Phones wait for an unmetered connection unless Download on mobile data is on;
 turning it off stops the file that is arriving. Downloads stop while less than
 200 MiB would be left free, checked every 16 MiB. A track the server answers 404
