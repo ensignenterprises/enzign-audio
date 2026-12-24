@@ -3,9 +3,6 @@ import SwiftUI
 
 /** Shows when the app and the server have drifted apart, and nothing otherwise. */
 struct ServerFitNotice: View {
-    /** Where the install guide explains how to update a server. */
-    static let updateGuide = URL(string: "https://github.com/ensignenterprises/enzign-audio/blob/main/deploy/README.md#update")!
-
     let fit: ServerFit
     let owner: Bool
 
@@ -13,7 +10,7 @@ struct ServerFitNotice: View {
         if let message = fit.message(owner: owner) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(message).foregroundStyle(Theme.ivory)
-                if fit == .serverTooOld, owner { Link("How to update", destination: Self.updateGuide) }
+                if fit == .serverTooOld, owner { NavigationLink("Update the server", value: LibraryRoute.updates) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)

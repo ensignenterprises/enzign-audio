@@ -35,6 +35,7 @@ services:
       ENZIGN_AUDIO_MEMBER_UPLOADS: ${MEMBER_UPLOADS:-false}
       # Empty shares no ebooks.
       ENZIGN_AUDIO_EBOOK_DIR: ${EBOOK_DIR:-}
+      ENZIGN_AUDIO_UPDATER: /run/enzign-updater/updater.sock
       TZ: ${TZ:-UTC}
     ports:
       - "${LAN_IP}:${APP_PORT:-4533}:${APP_PORT:-4533}"
@@ -51,3 +52,34 @@ services:
         source: ${LIBRARY_SHARE:?set LIBRARY_SHARE in .env}
         target: /library
         bind: {create_host_path: false}
+      # Where the updater listens. Empty while the updater is off.
+      - type: volume
+        source: updater-socket
+        target: /run/enzign-updater
+        read_only: true
+
+  # Installs new versions of the server when an admin taps Update in an app
+  # (docs/decisions/0027). It runs only while COMPOSE_PROFILES in .env has
+  # `updates`. The Docker socket gives it control of this machine's containers,
+  # so it has no network port and only the server can ask it for anything.
+  updater:
+    profiles: [updates]
+    image: ${UPDATER_IMAGE:-ghcr.io/ensignenterprises/enzign-archive:updater-beta}
+    restart: always
+    init: true
+    cap_drop: [ALL]
+    # To hand its socket to APP_UID, and to read .env whoever owns it.
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ENZIGN_UPDATER_CLIENT_UID: ${APP_UID}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/project:ro
+      - updater-socket:/run/enzign-updater
+      - updater-state:/state
+
+volumes:
+  updater-socket:
+  updater-state:

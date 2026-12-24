@@ -25,6 +25,33 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /system/info`.
     /// - Remark: Generated from `#/paths//system/info/get(getSystemInfo)`.
     func getSystemInfo(_ input: Operations.GetSystemInfo.Input) async throws -> Operations.GetSystemInfo.Output
+    /// Whether the server can update itself, and to what
+    ///
+    /// For admins. Looks for a new version in the background if the last look
+    /// was more than six hours ago. Poll while state is checking or
+    /// installing. While an update installs, the server stops answering for a
+    /// moment and then reports how it went in last.
+    ///
+    ///
+    /// - Remark: HTTP `GET /system/update`.
+    /// - Remark: Generated from `#/paths//system/update/get(getServerUpdate)`.
+    func getServerUpdate(_ input: Operations.GetServerUpdate.Input) async throws -> Operations.GetServerUpdate.Output
+    /// Install the version on offer
+    ///
+    /// For admins. The server backs up its database, restarts on the new
+    /// version, and goes back to the old one if that fails.
+    ///
+    ///
+    /// - Remark: HTTP `POST /system/update`.
+    /// - Remark: Generated from `#/paths//system/update/post(installServerUpdate)`.
+    func installServerUpdate(_ input: Operations.InstallServerUpdate.Input) async throws -> Operations.InstallServerUpdate.Output
+    /// Look for a new version now
+    ///
+    /// For admins. Returns at once; poll getServerUpdate for the result.
+    ///
+    /// - Remark: HTTP `POST /system/update/check`.
+    /// - Remark: Generated from `#/paths//system/update/check/post(checkServerUpdate)`.
+    func checkServerUpdate(_ input: Operations.CheckServerUpdate.Input) async throws -> Operations.CheckServerUpdate.Output
     /// Start a library scan
     ///
     /// Returns the active scan if one is already running. Paired devices
@@ -573,6 +600,45 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//system/info/get(getSystemInfo)`.
     public func getSystemInfo(headers: Operations.GetSystemInfo.Input.Headers = .init()) async throws -> Operations.GetSystemInfo.Output {
         try await getSystemInfo(Operations.GetSystemInfo.Input(headers: headers))
+    }
+    /// Whether the server can update itself, and to what
+    ///
+    /// For admins. Looks for a new version in the background if the last look
+    /// was more than six hours ago. Poll while state is checking or
+    /// installing. While an update installs, the server stops answering for a
+    /// moment and then reports how it went in last.
+    ///
+    ///
+    /// - Remark: HTTP `GET /system/update`.
+    /// - Remark: Generated from `#/paths//system/update/get(getServerUpdate)`.
+    public func getServerUpdate(headers: Operations.GetServerUpdate.Input.Headers = .init()) async throws -> Operations.GetServerUpdate.Output {
+        try await getServerUpdate(Operations.GetServerUpdate.Input(headers: headers))
+    }
+    /// Install the version on offer
+    ///
+    /// For admins. The server backs up its database, restarts on the new
+    /// version, and goes back to the old one if that fails.
+    ///
+    ///
+    /// - Remark: HTTP `POST /system/update`.
+    /// - Remark: Generated from `#/paths//system/update/post(installServerUpdate)`.
+    public func installServerUpdate(
+        headers: Operations.InstallServerUpdate.Input.Headers = .init(),
+        body: Operations.InstallServerUpdate.Input.Body
+    ) async throws -> Operations.InstallServerUpdate.Output {
+        try await installServerUpdate(Operations.InstallServerUpdate.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Look for a new version now
+    ///
+    /// For admins. Returns at once; poll getServerUpdate for the result.
+    ///
+    /// - Remark: HTTP `POST /system/update/check`.
+    /// - Remark: Generated from `#/paths//system/update/check/post(checkServerUpdate)`.
+    public func checkServerUpdate(headers: Operations.CheckServerUpdate.Input.Headers = .init()) async throws -> Operations.CheckServerUpdate.Output {
+        try await checkServerUpdate(Operations.CheckServerUpdate.Input(headers: headers))
     }
     /// Start a library scan
     ///

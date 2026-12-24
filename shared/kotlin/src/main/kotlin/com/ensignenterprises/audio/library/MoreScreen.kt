@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ internal fun MoreScreen(
     handoff: @Composable () -> Unit = {},
     onDevice: Boolean = false,
     connectsAway: Boolean = false,
+    updatable: Boolean = false,
 ) {
     val sections =
         buildMap {
@@ -49,6 +51,7 @@ internal fun MoreScreen(
             if (canUpload) put(Destination.UPLOADS, Icons.Default.Add)
             // Only admins can change what the server indexes.
             if (owner && !onDevice) put(Destination.FOLDERS, Icons.Default.Settings)
+            if (updatable) put(Destination.UPDATES, Icons.Default.Refresh)
         }
     LazyColumn {
         item { profile() }

@@ -80,6 +80,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemInfo"
+  /system/update:
+    get:
+      operationId: getServerUpdate
+      tags: [system]
+      summary: Whether the server can update itself, and to what
+      description: |
+        For admins. Looks for a new version in the background if the last look
+        was more than six hours ago. Poll while state is checking or
+        installing. While an update installs, the server stops answering for a
+        moment and then reports how it went in last.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: What the updater knows and is doing.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerUpdate"}
+        "403": {$ref: "#/components/responses/UpdateProblem"}
+    post:
+      operationId: installServerUpdate
+      tags: [system]
+      summary: Install the version on offer
+      description: |
+        For admins. The server backs up its database, restarts on the new
+        version, and goes back to the old one if that fails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InstallServerUpdateRequest"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "202":
+          description: The update started.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerUpdate"}
+        "400": {$ref: "#/components/responses/UpdateProblem"}
+        "403": {$ref: "#/components/responses/UpdateProblem"}
+        "409": {$ref: "#/components/responses/UpdateProblem"}
+  /system/update/check:
+    post:
+      operationId: checkServerUpdate
+      tags: [system]
+      summary: Look for a new version now
+      description: For admins. Returns at once; poll getServerUpdate for the result.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "202":
+          description: The check started, or something else is already running.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerUpdate"}
+        "403": {$ref: "#/components/responses/UpdateProblem"}
   /library/scans:
     post:
       operationId: startLibraryScan
@@ -1623,6 +1677,11 @@ components:
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
+    UpdateProblem:
+      description: The update request was refused.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     UploadProblem:
       description: RFC 9457 problem details.
       content:
@@ -2158,6 +2217,63 @@ components:
             voice-cleanup means the server can clean speech recordings.
           items:
             type: string
+    ServerUpdate:
+      type: object
+      required: [state, currentVersion]
+      properties:
+        state:
+          type: string
+          enum: ["off", unknown, checking, current, available, installing]
+          description: |
+            off means this server has no updater. unknown means it has not
+            looked yet, or could not; see problem.
+        currentVersion:
+          type: string
+          description: The version that is answering.
+        channel:
+          type: string
+          description: Which releases the server follows, beta or stable.
+        version:
+          type: string
+          description: The version on offer or being installed.
+        step:
+          type: string
+          description: |
+            While installing: downloading, backing-up, testing, restarting or
+            rolling-back. Treat others as working.
+        problem:
+          type: string
+          description: |
+            Why the last look failed: unreachable, not-verified (the release
+            is not signed by this project, or older than one seen before) or
+            not-set-up (the server runs an image that follows no channel).
+            Treat others as unreachable.
+        checkedAt:
+          type: string
+          format: date-time
+          description: When the server last looked.
+        last: {$ref: "#/components/schemas/ServerUpdateResult"}
+    ServerUpdateResult:
+      type: object
+      required: [version, outcome, finishedAt]
+      properties:
+        version:
+          type: string
+          description: The version that was to be installed.
+        outcome:
+          type: string
+          description: |
+            installed, rolled-back (it did not work, and the previous version
+            is back) or failed (nothing was changed). Treat others as failed.
+        finishedAt: {type: string, format: date-time}
+    InstallServerUpdateRequest:
+      type: object
+      required: [version]
+      properties:
+        version:
+          type: string
+          maxLength: 64
+          description: The version the person agreed to, from ServerUpdate.
     CleanVoiceRequest:
       type: object
       required: [positionMs]

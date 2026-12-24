@@ -2,6 +2,8 @@
 # a version and the stable channel from a v* tag. The image is smoke-tested
 # first, then built for amd64 and arm64 with an SBOM and build provenance and
 # signed with Cosign under this workflow's identity, so no key is stored.
+# The updater (ADR 0027) is published the same way under updater-* tags. Servers
+# install whatever this workflow signs, so review changes to it with care.
 name: server-release
 
 on:
@@ -79,20 +81,25 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           docker login ghcr.io -u "$ACTOR" --password-stdin <<<"$GH_TOKEN"
-          docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile \
-            --build-arg VERSION="$VERSION" --sbom=true --provenance=mode=max \
-            --label org.opencontainers.image.title="Enzign Archive" \
-            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label org.opencontainers.image.revision="$GITHUB_SHA" \
-            --label org.opencontainers.image.version="$VERSION" \
-            --label org.opencontainers.image.licenses=Apache-2.0 \
-            -t "$IMAGE_NAME:$VERSION" --metadata-file "$RUNNER_TEMP/image.json" --push server
-          echo "DIGEST=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >>"$GITHUB_ENV"
+          publish() { # target, title, tag, name of the digest variable
+            docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile ${1:+--target "$1"} \
+              --build-arg VERSION="$VERSION" --sbom=true --provenance=mode=max \
+              --label org.opencontainers.image.title="$2" \
+              --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label org.opencontainers.image.revision="$GITHUB_SHA" \
+              --label org.opencontainers.image.version="$VERSION" \
+              --label org.opencontainers.image.licenses=Apache-2.0 \
+              -t "$IMAGE_NAME:$3" --metadata-file "$RUNNER_TEMP/image.json" --push server
+            echo "$4=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >>"$GITHUB_ENV"
+          }
+          publish "" "Enzign Archive" "$VERSION" DIGEST
+          publish updater "Enzign Archive updater" "updater-$VERSION" UPDATER_DIGEST
 
       # The channel moves only once the image it will name is signed, and never
       # backwards: an older server can't open a newer one's database.
       - name: Sign, then move the channel
         run: |
+          cosign sign --yes "$IMAGE_NAME@$UPDATER_DIGEST"
           cosign sign --yes "$IMAGE_NAME@$DIGEST"
           echo "Published $IMAGE_NAME:$VERSION ($DIGEST)" >>"$GITHUB_STEP_SUMMARY"
           current=""
@@ -105,5 +112,6 @@ jobs:
             echo "::warning::$CHANNEL stays on $current, which is newer than $VERSION"
             exit 0
           fi
+          docker buildx imagetools create -t "$IMAGE_NAME:updater-$CHANNEL" "$IMAGE_NAME@$UPDATER_DIGEST"
           docker buildx imagetools create -t "$IMAGE_NAME:$CHANNEL" "$IMAGE_NAME@$DIGEST"
           echo "Moved $CHANNEL from ${current:-nothing} to $VERSION" >>"$GITHUB_STEP_SUMMARY"

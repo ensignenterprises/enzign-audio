@@ -194,6 +194,36 @@ func (e QueueSnapshotRepeatMode) Valid() bool {
 	}
 }
 
+// Defines values for ServerUpdateState.
+const (
+	ServerUpdateStateAvailable  ServerUpdateState = "available"
+	ServerUpdateStateChecking   ServerUpdateState = "checking"
+	ServerUpdateStateCurrent    ServerUpdateState = "current"
+	ServerUpdateStateInstalling ServerUpdateState = "installing"
+	ServerUpdateStateOff        ServerUpdateState = "off"
+	ServerUpdateStateUnknown    ServerUpdateState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the ServerUpdateState enum.
+func (e ServerUpdateState) Valid() bool {
+	switch e {
+	case ServerUpdateStateAvailable:
+		return true
+	case ServerUpdateStateChecking:
+		return true
+	case ServerUpdateStateCurrent:
+		return true
+	case ServerUpdateStateInstalling:
+		return true
+	case ServerUpdateStateOff:
+		return true
+	case ServerUpdateStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetLibraryCoverParamsKind.
 const (
 	GetLibraryCoverParamsKindAlbum GetLibraryCoverParamsKind = "album"
@@ -416,6 +446,12 @@ type Health struct {
 	//
 	// Examples: ok
 	Status string `json:"status"`
+}
+
+// InstallServerUpdateRequest defines model for InstallServerUpdateRequest.
+type InstallServerUpdateRequest struct {
+	// Version The version the person agreed to, from ServerUpdate.
+	Version string `json:"version"`
 }
 
 // LANConnection Present for home-only pairing and for tailcat pairing when the server advertises a non-loopback LAN address.
@@ -1038,6 +1074,52 @@ type ServerFolderList struct {
 	Truncated bool `json:"truncated"`
 }
 
+// ServerUpdate defines model for ServerUpdate.
+type ServerUpdate struct {
+	// Channel Which releases the server follows, beta or stable.
+	Channel *string `json:"channel,omitempty"`
+
+	// CheckedAt When the server last looked.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+
+	// CurrentVersion The version that is answering.
+	CurrentVersion string              `json:"currentVersion"`
+	Last           *ServerUpdateResult `json:"last,omitempty"`
+
+	// Problem Why the last look failed: unreachable, not-verified (the release
+	// is not signed by this project, or older than one seen before) or
+	// not-set-up (the server runs an image that follows no channel).
+	// Treat others as unreachable.
+	Problem *string `json:"problem,omitempty"`
+
+	// State off means this server has no updater. unknown means it has not
+	// looked yet, or could not; see problem.
+	State ServerUpdateState `json:"state"`
+
+	// Step While installing: downloading, backing-up, testing, restarting or
+	// rolling-back. Treat others as working.
+	Step *string `json:"step,omitempty"`
+
+	// Version The version on offer or being installed.
+	Version *string `json:"version,omitempty"`
+}
+
+// ServerUpdateState off means this server has no updater. unknown means it has not
+// looked yet, or could not; see problem.
+type ServerUpdateState string
+
+// ServerUpdateResult defines model for ServerUpdateResult.
+type ServerUpdateResult struct {
+	FinishedAt time.Time `json:"finishedAt"`
+
+	// Outcome installed, rolled-back (it did not work, and the previous version
+	// is back) or failed (nothing was changed). Treat others as failed.
+	Outcome string `json:"outcome"`
+
+	// Version The version that was to be installed.
+	Version string `json:"version"`
+}
+
 // SpokenBookmark defines model for SpokenBookmark.
 type SpokenBookmark struct {
 	Id       string         `json:"id"`
@@ -1188,6 +1270,9 @@ type MeProblem = Problem
 
 // ProfileProblem RFC 9457 problem details.
 type ProfileProblem = Problem
+
+// UpdateProblem RFC 9457 problem details.
+type UpdateProblem = Problem
 
 // UploadProblem RFC 9457 problem details.
 type UploadProblem = Problem
@@ -1459,6 +1544,9 @@ type CreateProfileJSONRequestBody = ProfileRequest
 // RenameProfileJSONRequestBody defines body for RenameProfile for application/json ContentType.
 type RenameProfileJSONRequestBody = ProfileRename
 
+// InstallServerUpdateJSONRequestBody defines body for InstallServerUpdate for application/json ContentType.
+type InstallServerUpdateJSONRequestBody = InstallServerUpdateRequest
+
 // CreateUploadJSONRequestBody defines body for CreateUpload for application/json ContentType.
 type CreateUploadJSONRequestBody = UploadRequest
 
@@ -1653,6 +1741,15 @@ type ServerInterface interface {
 	// GetSystemInfo Server version and capabilities
 	// (GET /system/info)
 	GetSystemInfo(w http.ResponseWriter, r *http.Request)
+	// GetServerUpdate Whether the server can update itself, and to what
+	// (GET /system/update)
+	GetServerUpdate(w http.ResponseWriter, r *http.Request)
+	// InstallServerUpdate Install the version on offer
+	// (POST /system/update)
+	InstallServerUpdate(w http.ResponseWriter, r *http.Request)
+	// CheckServerUpdate Look for a new version now
+	// (POST /system/update/check)
+	CheckServerUpdate(w http.ResponseWriter, r *http.Request)
 	// CreateUpload Start an upload
 	// (POST /uploads)
 	CreateUpload(w http.ResponseWriter, r *http.Request)
@@ -3802,6 +3899,48 @@ func (siw *ServerInterfaceWrapper) GetSystemInfo(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetServerUpdate operation middleware
+func (siw *ServerInterfaceWrapper) GetServerUpdate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetServerUpdate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InstallServerUpdate operation middleware
+func (siw *ServerInterfaceWrapper) InstallServerUpdate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InstallServerUpdate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckServerUpdate operation middleware
+func (siw *ServerInterfaceWrapper) CheckServerUpdate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckServerUpdate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateUpload operation middleware
 func (siw *ServerInterfaceWrapper) CreateUpload(w http.ResponseWriter, r *http.Request) {
 
@@ -4084,6 +4223,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/health", wrapper.GetHealth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/info", wrapper.GetSystemInfo)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/update", wrapper.GetServerUpdate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/system/update", wrapper.InstallServerUpdate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/system/update/check", wrapper.CheckServerUpdate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/scans", wrapper.StartLibraryScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/scans/{scanId}", wrapper.GetLibraryScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/duplicates", wrapper.ListDuplicateCandidates)
@@ -4181,6 +4323,8 @@ type MediaProblemHeadersResponse struct {
 }
 
 type ProfileProblemApplicationProblemPlusJSONResponse Problem
+
+type UpdateProblemApplicationProblemPlusJSONResponse Problem
 
 type UploadProblemApplicationProblemPlusJSONResponse Problem
 
@@ -9885,6 +10029,221 @@ func (response GetSystemInfo401ApplicationProblemPlusJSONResponse) VisitGetSyste
 	return err
 }
 
+type GetServerUpdateRequestObject struct {
+}
+
+type GetServerUpdateResponseObject interface {
+	VisitGetServerUpdateResponse(w http.ResponseWriter) error
+}
+
+type GetServerUpdate200JSONResponse ServerUpdate
+
+func (response GetServerUpdate200JSONResponse) VisitGetServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServerUpdate401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetServerUpdate401ApplicationProblemPlusJSONResponse) VisitGetServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServerUpdate403ApplicationProblemPlusJSONResponse struct {
+	UpdateProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetServerUpdate403ApplicationProblemPlusJSONResponse) VisitGetServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UpdateProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InstallServerUpdateRequestObject struct {
+	Body *InstallServerUpdateJSONRequestBody
+}
+
+type InstallServerUpdateResponseObject interface {
+	VisitInstallServerUpdateResponse(w http.ResponseWriter) error
+}
+
+type InstallServerUpdate202JSONResponse ServerUpdate
+
+func (response InstallServerUpdate202JSONResponse) VisitInstallServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InstallServerUpdate400ApplicationProblemPlusJSONResponse struct {
+	UpdateProblemApplicationProblemPlusJSONResponse
+}
+
+func (response InstallServerUpdate400ApplicationProblemPlusJSONResponse) VisitInstallServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UpdateProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InstallServerUpdate401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response InstallServerUpdate401ApplicationProblemPlusJSONResponse) VisitInstallServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InstallServerUpdate403ApplicationProblemPlusJSONResponse Problem
+
+func (response InstallServerUpdate403ApplicationProblemPlusJSONResponse) VisitInstallServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InstallServerUpdate409ApplicationProblemPlusJSONResponse Problem
+
+func (response InstallServerUpdate409ApplicationProblemPlusJSONResponse) VisitInstallServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckServerUpdateRequestObject struct {
+}
+
+type CheckServerUpdateResponseObject interface {
+	VisitCheckServerUpdateResponse(w http.ResponseWriter) error
+}
+
+type CheckServerUpdate202JSONResponse ServerUpdate
+
+func (response CheckServerUpdate202JSONResponse) VisitCheckServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckServerUpdate401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CheckServerUpdate401ApplicationProblemPlusJSONResponse) VisitCheckServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckServerUpdate403ApplicationProblemPlusJSONResponse struct {
+	UpdateProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CheckServerUpdate403ApplicationProblemPlusJSONResponse) VisitCheckServerUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UpdateProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateUploadRequestObject struct {
 	Body *CreateUploadJSONRequestBody
 }
@@ -10617,6 +10976,15 @@ type StrictServerInterface interface {
 	// GetSystemInfo Server version and capabilities
 	// (GET /system/info)
 	GetSystemInfo(ctx context.Context, request GetSystemInfoRequestObject) (GetSystemInfoResponseObject, error)
+	// GetServerUpdate Whether the server can update itself, and to what
+	// (GET /system/update)
+	GetServerUpdate(ctx context.Context, request GetServerUpdateRequestObject) (GetServerUpdateResponseObject, error)
+	// InstallServerUpdate Install the version on offer
+	// (POST /system/update)
+	InstallServerUpdate(ctx context.Context, request InstallServerUpdateRequestObject) (InstallServerUpdateResponseObject, error)
+	// CheckServerUpdate Look for a new version now
+	// (POST /system/update/check)
+	CheckServerUpdate(ctx context.Context, request CheckServerUpdateRequestObject) (CheckServerUpdateResponseObject, error)
 	// CreateUpload Start an upload
 	// (POST /uploads)
 	CreateUpload(ctx context.Context, request CreateUploadRequestObject) (CreateUploadResponseObject, error)
@@ -12415,6 +12783,85 @@ func (sh *strictHandler) GetSystemInfo(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSystemInfoResponseObject); ok {
 		if err := validResponse.VisitGetSystemInfoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetServerUpdate operation middleware
+func (sh *strictHandler) GetServerUpdate(w http.ResponseWriter, r *http.Request) {
+	var request GetServerUpdateRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetServerUpdate(ctx, request.(GetServerUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetServerUpdate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetServerUpdateResponseObject); ok {
+		if err := validResponse.VisitGetServerUpdateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// InstallServerUpdate operation middleware
+func (sh *strictHandler) InstallServerUpdate(w http.ResponseWriter, r *http.Request) {
+	var request InstallServerUpdateRequestObject
+
+	var body InstallServerUpdateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.InstallServerUpdate(ctx, request.(InstallServerUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "InstallServerUpdate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(InstallServerUpdateResponseObject); ok {
+		if err := validResponse.VisitInstallServerUpdateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckServerUpdate operation middleware
+func (sh *strictHandler) CheckServerUpdate(w http.ResponseWriter, r *http.Request) {
+	var request CheckServerUpdateRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckServerUpdate(ctx, request.(CheckServerUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckServerUpdate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckServerUpdateResponseObject); ok {
+		if err := validResponse.VisitCheckServerUpdateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

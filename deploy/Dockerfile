@@ -9,12 +9,15 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-ARG TARGETOS TARGETARCH VERSION=dev
+# UPDATER_TAGS=smoke is for tests/deploy/updater.sh only: that updater trusts
+# unsigned images.
+ARG TARGETOS TARGETARCH VERSION=dev UPDATER_TAGS=
 # SQLite is the pure-Go modernc driver, so the binary needs no cgo.
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -tags "${UPDATER_TAGS}" \
       -ldflags "-s -w -X github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo.Version=${VERSION}" \
-      -o /out/enzign-audio ./cmd/enzign-audio
+      -o /out/ ./cmd/enzign-audio ./cmd/enzign-updater
 
 # Speech cleanup runs as a separate process, like FFmpeg (ADR 0022). The model
 # is DPDFNet-4 from https://huggingface.co/Ceva-IP/DPDFNet, under Apache-2.0.
@@ -29,6 +32,14 @@ ADD --chmod=0644 --checksum=sha256:42a386d3601922f474c4309927e1f471cce422e9bd8e3
 ADD --chmod=0644 --checksum=sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 \
       https://raw.githubusercontent.com/ceva-ip/DPDFNet/9bd9844a227bb6aa57e55588d8d0e961fcff1c46/LICENSE \
       /usr/local/share/enzign-audio/dpdfnet4.LICENSE
+
+# The updater is an image of its own (--target updater), so the server never
+# comes with Docker's tools (ADR 0027).
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS updater
+RUN apk add --no-cache docker-cli docker-cli-compose cosign
+COPY --from=build /out/enzign-updater /usr/local/bin/enzign-updater
+VOLUME /state
+ENTRYPOINT ["enzign-updater"]
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 # FFmpeg and FFprobe run as separate processes for scanning and transcoding.

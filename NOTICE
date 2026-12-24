@@ -70,6 +70,9 @@ uses Media3, ZXing Android Embedded by JourneyApps, Coil and PdfBox-Android by
 Tom Roush. Desktop also uses Apache PDFBox, Apache Commons Logging, Skiko and
 the JetBrains Runtime API by JetBrains, and Java Native Access (JNA), used
 under its Apache License option.
+The Android app also includes Google's Play In-App Update library, which is not
+under the Apache License but under the Play Core Software Development Kit Terms
+of Service (https://developer.android.com/guide/playcore/license).
 iPhone and iPad: Swift OpenAPI Runtime, Swift OpenAPI URLSession, Swift HTTP
 Types and Swift Collections, by Apple and the projects' authors.
 

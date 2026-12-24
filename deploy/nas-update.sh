@@ -290,6 +290,12 @@ else
   note "health: no answer"
 fi
 
+say "Updates from the app"
+case ",$(setting COMPOSE_PROFILES)," in
+  *,updates,*) note "on: $(docker compose ps -a --format '{{.Service}} is {{.State}}' updater 2>/dev/null || echo 'no container')" ;;
+  *) note "off: to update with one tap, add COMPOSE_PROFILES=updates to $dir/.env and run: docker compose up -d" ;;
+esac
+
 say "Uploads"
 report_uploads
 

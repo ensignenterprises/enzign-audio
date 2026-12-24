@@ -282,7 +282,9 @@ jobs:
         if: steps.passed.outputs.passed != 'true'
       - name: Build the image for amd64 and arm64
         if: steps.passed.outputs.passed != 'true'
-        run: docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile server
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile server
+          docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile --target updater server
       - run: mise run deploy:smoke
         if: steps.passed.outputs.passed != 'true'
       - name: Record passing inputs

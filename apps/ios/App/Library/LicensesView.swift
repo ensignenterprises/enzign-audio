@@ -1,7 +1,7 @@
 import EnzignCore
 import SwiftUI
 
-/** The app's privacy policy and licenses, at the end of the More list. */
+/** The app's privacy policy, updates and licenses, at the end of the More list. */
 struct AboutSection: View {
     /** The public privacy policy, the same page the store listings link to. */
     static let privacyPolicy = URL(string: "https://ensignenterprises.com/apps/enzign-audio/privacy/")!
@@ -9,6 +9,7 @@ struct AboutSection: View {
     var body: some View {
         Section("About") {
             Link(destination: Self.privacyPolicy) { Label("Privacy policy", systemImage: "hand.raised") }
+            NavigationLink(value: LibraryRoute.updates) { Label("Updates", systemImage: "arrow.triangle.2.circlepath") }
             NavigationLink(value: LibraryRoute.licenses) { Label("Open-source licenses", systemImage: "doc.text") }
         }
     }
