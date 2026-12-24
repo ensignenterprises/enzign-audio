@@ -18,7 +18,11 @@ internal class UnfinishedFile(
 
     /** What to ask the server to compare, or null to begin with the first byte. */
     val version: String? =
-        if (file.length() > 0 && versionFile.exists()) versionFile.readText().ifEmpty { null } else null
+        try {
+            if (file.length() > 0 && versionFile.exists()) versionFile.readText().ifEmpty { null } else null
+        } catch (_: IOException) {
+            null
+        }
 
     @Throws(IOException::class)
     fun begin(
@@ -77,8 +81,8 @@ internal class UnfinishedFile(
         versionFile.delete()
     }
 
-    private companion object {
-        const val CHUNK = 64 * 1024
+    companion object {
+        private const val CHUNK = 64 * 1024
         const val CHECK_EVERY = 16L * 1024 * 1024
     }
 }

@@ -70,17 +70,14 @@ internal class DownloadFolder(
         library = changed
     }
 
-    /** Deletes audio that no download names, such as after an app was closed midway. */
+    /** Deletes files that no download names, such as after an app was closed midway. */
     fun sweep() {
         if (!readable) return
-        val wanted =
-            library.tracks.keys.flatMapTo(HashSet()) { id ->
-                listOf(audio(id), unfinished(id), version(id)).map(File::getName)
-            }
-        File(root, "audio")
-            .listFiles()
-            .orEmpty()
-            .filter { it.name !in wanted }
+        val audio = library.tracks.keys.flatMap { listOf(audio(it), unfinished(it), version(it)) }
+        val wanted = (audio + library.answers.map(::answer)).mapTo(HashSet()) { it.path }
+        listOf("audio", "answers")
+            .flatMap { File(root, it).listFiles().orEmpty().toList() }
+            .filter { it.path !in wanted }
             .forEach(File::delete)
     }
 

@@ -25,6 +25,8 @@ internal class DownloadSource(
     private val library: LibraryApi,
     private val playlists: PlaylistsApi,
     val calls: Call.Factory,
+    /** Whether the server answers at all, to tell a bad file from a lost connection. */
+    val isUp: suspend () -> Boolean,
 ) {
     /** Null when the server can't be reached or doesn't have it. */
     suspend fun detail(

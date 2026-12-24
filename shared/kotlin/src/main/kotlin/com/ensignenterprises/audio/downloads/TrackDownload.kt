@@ -19,6 +19,7 @@ import java.net.HttpURLConnection.HTTP_GONE
 import java.net.HttpURLConnection.HTTP_NOT_FOUND
 import java.net.HttpURLConnection.HTTP_OK
 import java.net.HttpURLConnection.HTTP_PARTIAL
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
 internal sealed interface Fetched {
@@ -46,28 +47,40 @@ internal sealed interface Fetched {
 /** Downloads one audio file, going on from an unfinished one when it is still the same version. */
 internal class TrackDownload(
     private val folder: DownloadFolder,
-    private val calls: Call.Factory,
+    private val source: DownloadSource,
 ) {
+    /** How much room each track that didn't fit still needs, so it isn't fetched only to be thrown away again. */
+    private val needs = ConcurrentHashMap<String, Long>()
+
     suspend fun fetch(
         track: SavedTrack,
         received: (Long) -> Unit,
     ): Fetched =
         withContext(Dispatchers.IO) {
             // A connection that is closing may still be writing the same file.
-            folder.writing.withLock {
-                val part = UnfinishedFile(folder, track.id)
-                val request = Request.Builder().url(PairedOrigin.mediaUrl(track.path))
-                part.version?.let { request.header("Range", "bytes=${part.size}-").header("If-Range", it) }
-                val call = calls.newCall(request.build())
-                cancellable(call) { answer(call)?.use { save(track, it, part, received) } ?: Fetched.Offline }
-            }
+            folder.writing.withLock { if (hasRoom(needs[track.id] ?: 0)) ask(track, received) else Fetched.NoSpace }
         }
+
+    private suspend fun ask(
+        track: SavedTrack,
+        received: (Long) -> Unit,
+    ): Fetched {
+        val part = UnfinishedFile(folder, track.id)
+        val request = Request.Builder().url(PairedOrigin.mediaUrl(track.path))
+        part.version?.let { request.header("Range", "bytes=${part.size}-").header("If-Range", it) }
+        val call = source.calls.newCall(request.build())
+        val fetched = cancellable(call) { answer(call)?.use { save(track, it, part, received) } }
+        // The connection can also break before the answer because of this file alone.
+        return fetched ?: if (source.isUp()) Fetched.Broken(progressed = false) else Fetched.Offline
+    }
+
+    private fun hasRoom(bytes: Long) = folder.usableSpace >= bytes + SPARE_BYTES
 
     /** Reading blocks, so stopping the coroutine has to break the connection. */
     private suspend fun cancellable(
         call: Call,
-        work: suspend () -> Fetched,
-    ): Fetched =
+        work: suspend () -> Fetched?,
+    ): Fetched? =
         coroutineScope {
             val stop =
                 launch(start = CoroutineStart.UNDISPATCHED) {
@@ -128,22 +141,36 @@ internal class TrackDownload(
         if (offset == 0L) part.delete()
         val outcome =
             try {
-                if (folder.usableSpace < length.coerceAtLeast(0) + SPARE_BYTES) {
+                if (!hasRoom(length.coerceAtLeast(0))) {
                     Fetched.NoSpace
                 } else {
                     part.begin(offset, tag)
-                    val roomy = part.append(body.source(), received) { folder.usableSpace >= SPARE_BYTES }
+                    val roomy = part.append(body.source(), received) { hasRoom(0) }
                     if (roomy) finish(track, response, part, offset + length, length >= 0) else Fetched.NoSpace
                 }
             } catch (_: IOException) {
                 coroutineContext.ensureActive()
                 val progressed = part.size > offset && tag.isNotEmpty()
-                if (folder.usableSpace < SPARE_BYTES) Fetched.NoSpace else Fetched.Broken(progressed)
+                if (hasRoom(0)) Fetched.Broken(progressed) else Fetched.NoSpace
             }
+        if (outcome == Fetched.NoSpace) needs[track.id] = stillNeeded(part.size - offset, length, tag)
         // Without a version it can't be continued.
         if (outcome !is Fetched.Done && tag.isEmpty()) part.delete()
         return outcome
     }
+
+    private fun stillNeeded(
+        arrived: Long,
+        length: Long,
+        tag: String,
+    ): Long =
+        when {
+            // It says nothing about its length, but it is longer than this.
+            length < 0 -> arrived + UnfinishedFile.CHECK_EVERY
+            // Without a version it starts over.
+            tag.isEmpty() -> length
+            else -> length - arrived
+        }
 
     /** A converted song has no length; the server breaks the connection if it can't finish one. */
     private fun finish(

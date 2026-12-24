@@ -4,12 +4,17 @@ import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.connection.PairedOrigin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
@@ -290,6 +295,69 @@ class DownloadsTest {
         }
 
     @Test
+    fun withoutAServerItKeepsWaitingForTheConnection() =
+        runBlocking {
+            val downloads = downloads(folder())
+            slow = true
+            downloads.add(SavedKind.ALBUM, "a")
+            online = false
+            slow = false
+            downloads.until { it.hold == Hold.NO_CONNECTION }
+            // Long enough for several tries at each track.
+            val later = withTimeoutOrNull(500) { downloads.state.first { it.hold == Hold.SERVER_TROUBLE } }
+            assertNull(later)
+            online = true
+            downloads.networkChanged()
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            Unit
+        }
+
+    @Test
+    fun aTrackThatDoesNotFitIsFetchedOnceAndLetsOthersGoFirst() =
+        runBlocking {
+            unknownLength = true
+            audio["one"] = ByteArray(40 * 1024 * 1024)
+            // Room for about 20 MB and the small track.
+            val folder = DownloadFolder(File(files.root, "pairing")) { root ->
+                SPARE + 20L * 1024 * 1024 - root.walk().filter { it.isFile }.sumOf { it.length() }
+            }
+            val downloads = downloads(folder)
+            downloads.add(SavedKind.ALBUM, "a")
+            val full = downloads.until { it.hold == Hold.NO_SPACE }
+            assertEquals(SavedState.DONE, full.library.tracks["two"]?.state)
+            val asked = ranges.size
+            downloads.networkChanged()
+            downloads.until { it.hold == null }
+            downloads.until { it.hold == Hold.NO_SPACE }
+            assertEquals(asked, ranges.size)
+        }
+
+    @Test
+    fun answersNoDownloadNeedsAreSwept() =
+        runBlocking {
+            val folder = folder()
+            folder.saveAnswer(coverPath("album/old"), byteArrayOf(1))
+            folder.saveAnswer(checkNotNull(detailPath("album/old")), byteArrayOf(1))
+            val downloads = downloads(folder)
+            downloads.add(SavedKind.ALBUM, "a")
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            downloads.start()
+            withTimeout(5_000) { while (folder.answer(coverPath("album/old")).exists()) delay(5) }
+            assertTrue(folder.answer(checkNotNull(detailPath("album/a"))).exists())
+            assertTrue(folder.answer(coverPath("album/a")).exists())
+        }
+
+    @Test
+    fun leavingThePageDoesNotCancelTheDownload() =
+        runBlocking {
+            val downloads = downloads(folder())
+            val page = launch(start = CoroutineStart.UNDISPATCHED) { downloads.add(SavedKind.ALBUM, "a") }
+            page.cancelAndJoin()
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            Unit
+        }
+
+    @Test
     fun downloadsGoOnOnceTheServerIsBack() =
         runBlocking {
             val downloads = downloads(folder())
@@ -321,7 +389,7 @@ class DownloadsTest {
     ): Downloads {
         val client = client(folder)
         val playlists = PairedOrigin.api(client).createService(PlaylistsApi::class.java)
-        val source = DownloadSource(library(client), playlists, client)
+        val source = DownloadSource(library(client), playlists, client) { online }
         return Downloads(folder, source, scope, rules, patience = 10.milliseconds)
     }
 

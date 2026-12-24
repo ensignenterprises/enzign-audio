@@ -20,7 +20,8 @@ internal class DownloadRules(
 /**
  * Fetches waiting tracks one at a time while the app runs. Without a server it
  * waits longer after each try, up to two minutes. A track that the server
- * can't send is set aside, so the others still arrive. Use it on the main thread.
+ * can't send, or that doesn't fit, is set aside so the others still arrive.
+ * Use it on the main thread.
  */
 internal class DownloadQueue(
     private val records: DownloadRecords,
@@ -30,7 +31,7 @@ internal class DownloadQueue(
     private val patience: Duration,
 ) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val aside = mutableSetOf<String>()
+    private val aside = mutableMapOf<String, Hold>()
     private val broken = mutableMapOf<String, Int>()
     private var worker: Job? = null
     private var fetching: Pair<String, Job>? = null
@@ -39,6 +40,7 @@ internal class DownloadQueue(
     /** Tries everything that is waiting again, at once. */
     fun resume() {
         aside.clear()
+        broken.clear()
         wake.trySend(Unit)
         if (!running) worker = scope.launch { work() }
     }
@@ -52,16 +54,17 @@ internal class DownloadQueue(
     private suspend fun work() {
         var wait = patience
         while (true) {
-            val track = records.library.nextWaiting(aside)
+            val track = records.library.nextWaiting(aside.keys)
             val hold =
                 when {
                     track != null && mustWaitForWifi() -> Hold.MOBILE_DATA
                     track != null -> fetch(track)
-                    records.library.nextWaiting(emptySet()) != null -> Hold.SERVER_TROUBLE
-                    else -> break
+                    records.library.nextWaiting(emptySet()) == null -> break
+                    Hold.NO_SPACE in aside.values -> Hold.NO_SPACE
+                    else -> Hold.SERVER_TROUBLE
                 }
             records.show { it.copy(current = null, received = 0, hold = hold) }
-            if (hold == Hold.SERVER_TROUBLE) {
+            if (track == null) {
                 withTimeoutOrNull(patience * TROUBLE_PATIENCE) { wake.receive() }
                 aside.clear()
             } else {
@@ -89,10 +92,11 @@ internal class DownloadQueue(
         return when (val fetched = result) {
             is Fetched.Done -> finish(fetched.track)
             Fetched.Missing -> finish(track.copy(state = SavedState.MISSING))
-            Fetched.Failed -> setAside(track)
+            Fetched.Failed -> setAside(track, Hold.SERVER_TROUBLE)
             is Fetched.Broken -> afterBreak(track, fetched.progressed)
-            Fetched.Offline -> afterBreak(track, progressed = false)
-            Fetched.NoSpace -> Hold.NO_SPACE
+            Fetched.Offline -> Hold.NO_CONNECTION
+            // A smaller one may still fit.
+            Fetched.NoSpace -> setAside(track, Hold.NO_SPACE)
             null -> null
         }
     }
@@ -103,8 +107,12 @@ internal class DownloadQueue(
         return if (saved) null else Hold.NO_SPACE
     }
 
-    private fun setAside(track: SavedTrack): Hold? {
-        aside += track.id
+    /** Lets the others go first. [reason] shows once nothing else is left to fetch. */
+    private fun setAside(
+        track: SavedTrack,
+        reason: Hold,
+    ): Hold? {
+        aside[track.id] = reason
         return null
     }
 
@@ -118,7 +126,7 @@ internal class DownloadQueue(
     ): Hold? {
         val times = if (progressed) 0 else (broken[track.id] ?: 0) + 1
         broken[track.id] = times
-        return if (times >= BREAKS) setAside(track) else Hold.NO_CONNECTION
+        return if (times >= BREAKS) setAside(track, Hold.SERVER_TROUBLE) else Hold.NO_CONNECTION
     }
 
     private companion object {

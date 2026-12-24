@@ -32,6 +32,9 @@ internal class DownloadRecords(
 
     fun show(change: (DownloadsState) -> DownloadsState) = mutableState.update(change)
 
+    /** Deletes files that no download names. Not during a change, which writes files before it names them. */
+    suspend fun sweep() = changing.withLock { withContext(Dispatchers.IO) { folder.sweep() } }
+
     /** Returns false when it can't be saved, as on a full disk. [first] writes what the change refers to. */
     suspend fun change(
         first: () -> Unit = {},

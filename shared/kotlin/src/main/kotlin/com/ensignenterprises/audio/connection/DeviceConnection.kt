@@ -14,6 +14,7 @@ import com.ensignenterprises.audio.downloads.DownloadPlace
 import com.ensignenterprises.audio.downloads.DownloadSource
 import com.ensignenterprises.audio.downloads.DownloadedAnswers
 import com.ensignenterprises.audio.downloads.Downloads
+import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.uploads.Uploads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +85,8 @@ internal class DeviceConnection(
     private val savedDownloads =
         lazy {
             downloadFolder?.let {
-                Downloads(it, DownloadSource(library, playlists, client), scope, checkNotNull(downloadPlace).rules)
+                val source = DownloadSource(library, playlists, client) { loadLibrary { system.getHealth() } != null }
+                Downloads(it, source, scope, checkNotNull(downloadPlace).rules)
             }
         }
 

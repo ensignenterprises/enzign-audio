@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.downloads
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -21,14 +22,14 @@ internal class Downloads(
     patience: Duration = 5.seconds,
 ) {
     private val records = DownloadRecords(folder)
-    private val queue = DownloadQueue(records, TrackDownload(folder, source.calls), rules, scope, patience)
+    private val queue = DownloadQueue(records, TrackDownload(folder, source), rules, scope, patience)
     val state: StateFlow<DownloadsState> get() = records.state
     val asksAboutMobileData get() = rules.metered != null
 
     /** Goes on where the last run stopped and picks up what changed on the server. */
     fun start() {
         scope.launch {
-            withContext(Dispatchers.IO) { folder.sweep() }
+            records.sweep()
             queue.resume()
             records.library.collections.forEach { saved ->
                 source.detail(saved.kind, saved.id)?.let { keep(saved.kind, saved.id, it, isNew = false) }
@@ -36,18 +37,23 @@ internal class Downloads(
         }
     }
 
-    /** Returns false when the server can't say what is in it, or this device can't save it. */
+    /**
+     * Returns false when the server can't say what is in it, or this device
+     * can't save it. It goes on when the caller leaves the page.
+     */
     suspend fun add(
         kind: SavedKind,
         id: String,
-    ): Boolean = source.detail(kind, id)?.let { keep(kind, id, it, isNew = true) } ?: false
+    ): Boolean = scope.async { source.detail(kind, id)?.let { keep(kind, id, it, isNew = true) } ?: false }.await()
 
     fun remove(key: String) {
         scope.launch {
             records.change { it.without(key) }
             queue.stopUnwanted()
             // Windows can't delete a file that was still being written.
-            withContext(Dispatchers.IO) { folder.sweep() }
+            records.sweep()
+            // What didn't fit may fit now.
+            if (queue.running) queue.resume()
         }
     }
 
@@ -75,12 +81,15 @@ internal class Downloads(
     ): Boolean {
         val wanted = detail.tracks.distinctBy { it.id }
         val collection = SavedCollection(kind, id, detail.title, detail.artist, wanted.map { it.id }, detail.covers)
+        // Someone may have removed it while the server was answering.
+        val gone = { !isNew && records.library.collection(collection.key) == null }
+        val saveDetail = {
+            if (!gone()) folder.saveAnswer(checkNotNull(detailPath(collection.key)), detail.json)
+        }
         val kept =
-            records.change({ folder.saveAnswer(checkNotNull(detailPath(collection.key)), detail.json) }) { library ->
-                // Someone may have removed it while the server was answering.
-                val gone = !isNew && library.collection(collection.key) == null
+            records.change(saveDetail) { library ->
                 val tracks = wanted.map { SavedTrack(it.id, it.title, rules.playerPath(it)) }
-                if (gone) library else library.with(collection, tracks)
+                if (gone()) library else library.with(collection, tracks)
             }
         if (kept) {
             queue.resume()
@@ -91,11 +100,12 @@ internal class Downloads(
 
     private suspend fun saveCover(item: String) {
         val path = coverPath(item)
-        if (folder.answer(path).exists()) return
+        val wanted = { path in records.library.answers }
+        if (!wanted() || folder.answer(path).exists()) return
         val picture = source.cover(item) ?: return
         withContext(Dispatchers.IO) {
             try {
-                folder.saveAnswer(path, picture)
+                if (wanted()) folder.saveAnswer(path, picture)
             } catch (_: IOException) {
                 // The page draws its own cover instead.
             }
