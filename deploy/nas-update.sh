@@ -168,11 +168,19 @@ fi
 
 if ! $status_only; then
   say "Updating"
-  if [ -f "$src/enzign-archive.tar.gz" ]; then
+  image=$(setting IMAGE)
+  # Docker takes the part before the slash as a registry when it has a dot.
+  if [[ "$image" == *.*/* ]]; then
+    if docker compose pull --quiet server; then
+      note "downloaded $image"
+    elif docker image inspect "$image" >/dev/null 2>&1; then
+      note "could not download $image; keeping the one already here"
+    else
+      die "could not download $image. Check IMAGE in $dir/.env and the network."
+    fi
+    [ ! -f "$src/enzign-archive.tar.gz" ] || note "enzign-archive.tar.gz is not used, because IMAGE in .env is downloaded"
+  elif [ -f "$src/enzign-archive.tar.gz" ]; then
     docker load -i "$src/enzign-archive.tar.gz" | sed 's/^/    /'
-  elif [[ "$(setting IMAGE)" == */* ]]; then
-    docker compose pull --quiet server
-    note "downloaded $(setting IMAGE)"
   else
     note "no enzign-archive.tar.gz next to this script; keeping the current image"
   fi

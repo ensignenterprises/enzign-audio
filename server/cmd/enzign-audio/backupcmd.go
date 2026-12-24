@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
@@ -42,7 +44,10 @@ func runBackup(args []string, getenv func(string) string, now time.Time, out io.
 		}
 		dest = filepath.Join(dir, "enzign-audio-backup-"+now.UTC().Format("20060102-150405")+".db")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	// Ctrl-C or stopping the container cleans up instead of leaving half a copy.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
 	if err := db.Backup(ctx, filepath.Join(*dataDir, "enzign-audio.db"), dest); err != nil {
 		return err

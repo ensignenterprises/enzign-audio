@@ -129,8 +129,8 @@ final class LibrarySession {
         if folders.access.setupNeeded, !setupDismissed { setupOpen = true }
     }
 
-    /** A server that doesn't answer isn't judged. */
-    private func checkServer() async {
+    /** Run again when the app comes back, as after an update. A server that doesn't answer isn't judged. */
+    func checkServer() async {
         guard !connection.onDevice, let info = try? await client.getSystemInfo().ok.body.json else { return }
         fit = ServerFit(info)
     }

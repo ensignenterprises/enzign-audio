@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -68,6 +69,75 @@ func TestBackupOfARunningServerRestoresIt(t *testing.T) {
 	}
 }
 
+// A server that was killed leaves its last changes in the write-ahead log, and
+// a restore keeps both files. Restoring the kept database must bring them back.
+func TestUndoingARestoreKeepsChangesFromTheLog(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "enzign-audio.db")
+	live, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(dir, "copy.db")
+	if err := Backup(t.Context(), path, backup); err != nil {
+		t.Fatal(err)
+	}
+	addProfile(t, live, "only-in-the-log")
+	killed := filepath.Join(t.TempDir(), "enzign-audio.db")
+	for _, suffix := range []string{"", "-wal"} {
+		if err := copyFile(path+suffix, killed+suffix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := live.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RestoreBackup(backup, killed); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := filepath.Glob(killed + ".before-restore-*")
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("kept databases = %v, %v", kept, err)
+	}
+	if err := RestoreBackup(kept[0], killed); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := Open(killed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restored.Close() }()
+	if n := profileCount(t, restored); n != 1 {
+		t.Fatalf("restored database has %d profiles, want the 1 from the log", n)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(killed), ".restore-*")); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+}
+
+func TestAnInterruptedBackupLeavesNoFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "enzign-audio.db")
+	database, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	out := filepath.Join(dir, "out")
+	if err := os.Mkdir(out, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Backup(ctx, path, filepath.Join(out, "copy.db")); err == nil {
+		t.Fatal("a cancelled backup succeeded")
+	}
+	if left, err := os.ReadDir(out); err != nil || len(left) != 0 {
+		t.Fatalf("left behind: %v, %v", left, err)
+	}
+}
+
 func TestBackupNeedsADatabase(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "copy.db")
@@ -113,11 +183,28 @@ func TestRestoreBackupRefusesOtherFiles(t *testing.T) {
 	if err := pool.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// Another program that numbers its tables' versions the same way.
+	lookalike := filepath.Join(dir, "lookalike.db")
+	if pool, err = sql.Open("sqlite", fileURI(lookalike, nil)); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"CREATE TABLE notes (id)",
+		"CREATE TABLE " + versionTable + " (id INTEGER PRIMARY KEY AUTOINCREMENT, version_id INTEGER NOT NULL, is_applied INTEGER NOT NULL, tstamp TIMESTAMP)",
+		"INSERT INTO " + versionTable + " (version_id, is_applied) VALUES (0, 1), (3, 1)",
+	} {
+		if _, err := pool.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
+	}
 	text := filepath.Join(dir, "notes.txt")
 	if err := os.WriteFile(text, []byte("not a database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{newer, other, text, dir} {
+	for _, file := range []string{newer, other, lookalike, text, dir} {
 		if err := RestoreBackup(file, path); !errors.Is(err, ErrNotBackup) {
 			t.Errorf("%s: err = %v, want ErrNotBackup", filepath.Base(file), err)
 		}
