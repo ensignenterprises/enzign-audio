@@ -41,6 +41,8 @@ type Config struct {
 	// ScanInterval is the idle time between automatic library scans. Zero disables them.
 	ScanInterval      time.Duration
 	TranscodeCacheMiB int
+	// HighQualityCacheMiB bounds the AAC copies of lossless tracks. Zero makes none.
+	HighQualityCacheMiB int
 	// VoiceDenoiser and VoiceModel are the program and model that clean
 	// speech recordings. Without both, voice cleanup is off.
 	VoiceDenoiser, VoiceModel string
@@ -63,17 +65,18 @@ const DefaultLibraryWorkers = 2
 // Defaults returns the configuration used when nothing is set.
 func Defaults() Config {
 	return Config{
-		Listen:            "127.0.0.1:8090",
-		DataDir:           "data",
-		LogLevel:          slog.LevelInfo,
-		FFprobe:           "ffprobe",
-		FFmpeg:            "ffmpeg",
-		LibraryWorkers:    DefaultLibraryWorkers,
-		ScanInterval:      6 * time.Hour,
-		OwnerName:         "Owner",
-		Remote:            true,
-		TranscodeCacheMiB: 512,
-		VoiceCacheMiB:     4096,
+		Listen:              "127.0.0.1:8090",
+		DataDir:             "data",
+		LogLevel:            slog.LevelInfo,
+		FFprobe:             "ffprobe",
+		FFmpeg:              "ffmpeg",
+		LibraryWorkers:      DefaultLibraryWorkers,
+		ScanInterval:        6 * time.Hour,
+		OwnerName:           "Owner",
+		Remote:              true,
+		TranscodeCacheMiB:   512,
+		HighQualityCacheMiB: 2048,
+		VoiceCacheMiB:       4096,
 	}
 }
 
@@ -143,6 +146,13 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		}
 		c.TranscodeCacheMiB = n
 	}
+	if v := getenv(envPrefix + "HIGH_QUALITY_CACHE_MIB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, errors.New("config: high-quality cache must be an integer in MiB")
+		}
+		c.HighQualityCacheMiB = n
+	}
 	c.VoiceDenoiser = getenv(envPrefix + "VOICE_DENOISER")
 	c.VoiceModel = getenv(envPrefix + "VOICE_MODEL")
 	if v := getenv(envPrefix + "VOICE_CACHE_MIB"); v != "" {
@@ -169,6 +179,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")
 	fs.IntVar(&c.TranscodeCacheMiB, "transcode-cache-mib", c.TranscodeCacheMiB, "temporary AAC cache in MiB (0 disables, maximum 65536)")
+	fs.IntVar(&c.HighQualityCacheMiB, "high-quality-cache-mib", c.HighQualityCacheMiB, "AAC copies of lossless tracks for apps that save data, in MiB (0 makes none, maximum 1048576)")
 	fs.StringVar(&c.VoiceDenoiser, "voice-denoiser", c.VoiceDenoiser, "voice-denoise program for cleaning speech recordings (disabled by default)")
 	fs.StringVar(&c.VoiceModel, "voice-model", c.VoiceModel, "DPDFNet model file for voice-denoise")
 	fs.IntVar(&c.VoiceCacheMiB, "voice-cache-mib", c.VoiceCacheMiB, "cleaned speech kept on disk in MiB (0 disables cleaning, maximum 1048576)")
@@ -276,6 +287,9 @@ func (c *Config) validate(advertise string) error {
 	}
 	if c.TranscodeCacheMiB < 0 || c.TranscodeCacheMiB > 65536 {
 		return errors.New("config: transcode cache must be between 0 and 65536 MiB")
+	}
+	if c.HighQualityCacheMiB < 0 || c.HighQualityCacheMiB > 1048576 {
+		return errors.New("config: high-quality cache must be between 0 and 1048576 MiB")
 	}
 	if c.VoiceCacheMiB != 0 && (c.VoiceCacheMiB < 64 || c.VoiceCacheMiB > 1048576) {
 		return errors.New("config: voice cache must be zero or between 64 and 1048576 MiB")

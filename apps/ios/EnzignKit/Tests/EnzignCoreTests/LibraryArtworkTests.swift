@@ -49,11 +49,11 @@ final class LibraryArtworkTests: XCTestCase {
     private let server = CoverServer()
     private var time = Date(timeIntervalSince1970: 1000)
 
-    private func artwork(limit: Int = 100, bytes: Int = 10) -> LibraryArtwork<String> {
+    private func artwork(limit: Int = 100, bytes: Int = 10, edge: Int = 0) -> LibraryArtwork<String> {
         LibraryArtwork(client: makeClient(server), limit: limit) {
             [unowned self] in time
         } decode: { data in
-            .init(image: String(decoding: data, as: UTF8.self), bytes: bytes)
+            .init(image: String(decoding: data, as: UTF8.self), bytes: bytes, edge: edge)
         }
     }
 
@@ -142,6 +142,28 @@ final class LibraryArtworkTests: XCTestCase {
         let image = await wanted.value
         XCTAssertEqual(image, "/library/covers/album/4")
         XCTAssertFalse(server.asked.contains("/library/covers/album/3"))
+    }
+
+    func testAsksForTheSizeShownAndUsesALargerOne() async {
+        XCTAssertEqual([162, 225, 226, 420, 452, .infinity].map { CoverSize(pixels: $0) }, [.row, .row, .shelf, .shelf, .player, .player])
+        let artwork = artwork()
+        let album = CoverItem(.album, "a1")
+        let row = await artwork.load(album, .row)
+        XCTAssertEqual(row, "/library/covers/album/a1?size=192")
+        XCTAssertNil(artwork.cached(album, .shelf))
+        XCTAssertEqual(artwork.anySize(album), row)
+        let player = await artwork.load(album)
+        XCTAssertEqual(player, "/library/covers/album/a1")
+        let shelf = await artwork.load(album, .shelf)
+        XCTAssertEqual(shelf, player)
+        XCTAssertEqual(server.asked.count, 2)
+    }
+
+    func testAnOlderServerSendsEachCoverOnce() async {
+        let artwork = artwork(edge: 768)
+        let album = CoverItem(.album, "a1")
+        for size in CoverSize.allCases { _ = await artwork.load(album, size) }
+        XCTAssertEqual(server.asked.count, 1)
     }
 
     func testPicksTheCoverForShelvesAndTheQueue() throws {

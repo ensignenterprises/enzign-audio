@@ -216,6 +216,33 @@ final class ServerRoutesTests: XCTestCase {
         XCTAssertEqual(try dates.decode("2026-01-02T05:04:05.5+02:00").timeIntervalSince1970, 1_767_323_045.5, accuracy: 0.001)
         XCTAssertThrowsError(try dates.decode("yesterday"))
     }
+
+    func testAsksForSmallerCopiesOnlyAwayFromHome() async throws {
+        final class Choice: @unchecked Sendable { var original = false }
+        let choice = Choice()
+        let quality = AwayQuality { choice.original }
+        let networking = FakeNetworking()
+        let record = try PairingRecord(lan: homeLAN(), remote: RemoteConnection(address: "server", deviceKey: "key"))
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking, quality: quality) {}
+        let track = "/api/v1/media/tracks/one?formats=mp4:aac"
+        XCTAssertEqual(try connection.routes.mediaRequest(path: track, route: .home).url?.query, "formats=mp4:aac")
+        XCTAssertEqual(try connection.routes.mediaRequest(path: track, route: .away).url?.query, "formats=mp4:aac&quality=high")
+        XCTAssertEqual(try connection.routes.mediaRequest(path: track, route: .away, original: true).url?.query, "formats=mp4:aac")
+        _ = try await connection.client.getHealth().ok
+        XCTAssertFalse(connection.routes.savesData)
+
+        networking.probe.respond = { _ in throw NetworkDown() }
+        connection.networkChanged()
+        networking.loopback.respond = { _ in (202, "") }
+        _ = try? await connection.client.prewarmTrack(path: .init(trackId: "two"))
+        XCTAssertEqual(networking.loopback.sent.last?.path, "/library/prewarm/two?quality=high")
+        XCTAssertTrue(connection.routes.savesData)
+        let tunnelOnly = try PairingRecord(remote: RemoteConnection(address: "server", deviceKey: "key"))
+        XCTAssertTrue(DeviceConnection(record: tunnelOnly, pairingID: UUID(), networking: networking, quality: quality) {}.routes.savesData)
+        choice.original = true
+        XCTAssertFalse(connection.routes.savesData)
+        XCTAssertEqual(try connection.routes.mediaRequest(path: track, route: .away).url?.query, "formats=mp4:aac")
+    }
 }
 
 actor ProbeResults {

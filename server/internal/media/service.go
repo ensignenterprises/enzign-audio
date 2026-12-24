@@ -50,6 +50,7 @@ type Source struct {
 	Duration         time.Duration
 	Size             int64
 	Stamp            string
+	Tag              string // the ETag, if it isn't made from the stamp
 	Modified         time.Time
 }
 
@@ -67,6 +68,7 @@ type TrackOpener interface {
 // Service selects representations and limits concurrent transcoding.
 type Service struct {
 	cache         *audioCache
+	high          *highCopies
 	voice         *voiceService
 	tracks        TrackOpener
 	ffmpeg        string

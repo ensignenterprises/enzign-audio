@@ -10,15 +10,20 @@ import UIKit
  */
 struct CoverArt: View {
     @Environment(LibrarySession.self) private var session: LibrarySession?
+    @Environment(\.displayScale) private var scale
     let title: String
     var book = false
     var item: CoverItem?
+    /** The longest edge in points, if it is known. */
+    var edge: CGFloat = .infinity
     @State private var loaded: (item: CoverItem, image: UIImage)?
 
     private var image: UIImage? {
         guard let item else { return nil }
-        return session?.artwork.cached(item) ?? (loaded?.item == item ? loaded?.image : nil)
+        return session?.artwork.cached(item, size) ?? (loaded?.item == item ? loaded?.image : nil) ?? session?.artwork.anySize(item)
     }
+
+    private var size: CoverSize { CoverSize(pixels: Double(edge * scale)) }
 
     var body: some View {
         ZStack {
@@ -31,7 +36,7 @@ struct CoverArt: View {
         .clipShape(RoundedRectangle(cornerRadius: book ? 4 : 10))
         .accessibilityHidden(true)
         .task(id: item) {
-            guard let item, let image = await session?.artwork.load(item) else { return }
+            guard let item, let image = await session?.artwork.load(item, size) else { return }
             loaded = (item, image)
         }
         // SwiftUI keeps the state of rows that scrolled away, and only the cache is bounded.
@@ -44,7 +49,8 @@ extension LibraryArtwork<UIImage> {
     convenience init(client: Client) {
         self.init(client: client, limit: 64 << 20) { data in
             guard let image = await UIImage(data: data)?.byPreparingForDisplay() else { return nil }
-            return .init(image: image, bytes: Int(image.size.width * image.scale * image.size.height * image.scale) * 4)
+            let width = Int(image.size.width * image.scale), height = Int(image.size.height * image.scale)
+            return .init(image: image, bytes: width * height * 4, edge: max(width, height))
         }
     }
 }

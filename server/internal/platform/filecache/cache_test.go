@@ -66,3 +66,44 @@ func TestNoCache(t *testing.T) {
 		t.Fatal("a nil cache returned a file")
 	}
 }
+
+func TestAdoptsFinishedFiles(t *testing.T) {
+	// A data folder can have any name.
+	dir := filepath.Join(t.TempDir(), "[audio] *")
+	cache, err := Open(dir, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopt := func(key string, size int) error {
+		t.Helper()
+		path, err := cache.Unfinished()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return cache.Adopt(key, path)
+	}
+	for range 5 {
+		if err := adopt("one-digest", 40); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := adopt("two-digest", 40); err != nil || cache.used != 80 {
+		t.Fatalf("%d bytes used: %v", cache.used, err)
+	}
+	if err := adopt("huge", 101); err == nil {
+		t.Fatal("adopted a file over the limit")
+	}
+	for prefix, want := range map[string]string{"one-": "one-digest", "two": "two-digest", "three": ""} {
+		if name, ok := cache.Find(prefix); name != want || ok != (want != "") {
+			t.Fatalf("%s found %q", prefix, name)
+		}
+	}
+	file, ok := cache.OpenFile("one-digest")
+	if !ok {
+		t.Fatal("can't open an adopted file")
+	}
+	_ = file.Close()
+}

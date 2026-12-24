@@ -7,7 +7,7 @@ struct AudioFetcher: AudioFetching {
 
     func fetch(_ download: UnfinishedDownload, received: @escaping @Sendable (Int64) -> Void) async -> Fetched {
         let route = await routes.selector.select()
-        guard var request = try? routes.mediaRequest(path: download.track.path, route: route) else { return .offline }
+        guard var request = try? routes.mediaRequest(path: download.track.path, route: route, original: true) else { return .offline }
         for (name, value) in download.headers { request.setValue(value, forHTTPHeaderField: name) }
         let transfer = AudioTransfer(download: download, trust: PinnedTrust(server: routes.home), received: received) {
             [routes, url = request.url] status in routes.mediaFinished(route: route, url: url, status: status)

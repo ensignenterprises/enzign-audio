@@ -34,26 +34,33 @@ func PlaybackRequest(next apigen.StrictHandlerFunc, operation string) apigen.Str
 
 // PrewarmTrack accepts a best-effort hint from a paired player.
 func (h *StreamingHandlers) PrewarmTrack(_ context.Context, req apigen.PrewarmTrackRequestObject) (apigen.PrewarmTrackResponseObject, error) {
-	h.service.prewarm(req.TrackId)
+	if req.Params.Quality != nil && *req.Params.Quality == highQuality {
+		h.service.prepareHigh(req.TrackId)
+	} else {
+		h.service.prewarm(req.TrackId)
+	}
 	return apigen.PrewarmTrack202Response{}, nil
 }
 
 // GetTrackMedia streams the selected representation.
 func (h *StreamingHandlers) GetTrackMedia(ctx context.Context, req apigen.GetTrackMediaRequestObject) (apigen.GetTrackMediaResponseObject, error) {
-	return h.response(ctx, req.TrackId, req.Params.Formats, req.Params.Voice)
+	return h.response(ctx, req.TrackId, choice{req.Params.Formats, req.Params.Voice, req.Params.Quality})
 }
 
 // HeadTrackMedia reports the selected representation's headers.
 func (h *StreamingHandlers) HeadTrackMedia(ctx context.Context, req apigen.HeadTrackMediaRequestObject) (apigen.HeadTrackMediaResponseObject, error) {
-	return h.response(ctx, req.TrackId, req.Params.Formats, req.Params.Voice)
+	return h.response(ctx, req.TrackId, choice{req.Params.Formats, req.Params.Voice, req.Params.Quality})
 }
 
-func (h *StreamingHandlers) response(ctx context.Context, id string, formats, voice *string) (mediaResponse, error) {
+// choice is what a player asks for besides the track.
+type choice struct{ formats, voice, quality *string }
+
+func (h *StreamingHandlers) response(ctx context.Context, id string, want choice) (mediaResponse, error) {
 	r, ok := ctx.Value(playbackRequestKey{}).(*http.Request)
 	if !ok {
 		return nil, errors.New("media router did not provide the HTTP request")
 	}
-	return func(w http.ResponseWriter) { h.serve(w, r.WithContext(ctx), id, formats, voice) }, nil
+	return func(w http.ResponseWriter) { h.serve(w, r.WithContext(ctx), id, want) }, nil
 }
 
 // mediaResponse runs ServeContent or FFmpeg when the generated strict router
@@ -70,7 +77,7 @@ func (f mediaResponse) VisitHeadTrackMediaResponse(w http.ResponseWriter) error 
 	return nil
 }
 
-func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id string, formats, voice *string) {
+func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id string, want choice) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	// An unread body could stall an HTTP/1 response before the first audio write.
 	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
@@ -91,12 +98,29 @@ func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 
-	if voice != nil && *voice == cleanVoice && h.service.CleansVoices() {
+	if want.voice != nil && *want.voice == cleanVoice && h.service.CleansVoices() {
 		if err := h.service.serveVoice(w, r, id, source); err != nil {
 			writeMediaError(w, r, err)
 		}
 		return
 	}
+	if playing, ok := h.service.playingCopy(r, id, source); ok {
+		defer func() { _ = playing.File.Close() }()
+		if err := h.service.serveOriginal(w, r, id, transcodeType, playing); err != nil {
+			writeMediaError(w, r, err)
+		}
+		return
+	}
+	// Someone who comes home in the middle of a song hears the rest of the same copy.
+	if (want.quality != nil && *want.quality == highQuality) || continuesHigh(r) {
+		if sent, err := h.service.serveHigh(w, r, id, source); err != nil {
+			writeMediaError(w, r, err)
+			return
+		} else if sent {
+			return
+		}
+	}
+	formats := want.formats
 	if h.service.direct() {
 		formats, source.Brand = nil, directBrand(source.Brand)
 	}
@@ -106,6 +130,13 @@ func (h *StreamingHandlers) serve(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	if transcode {
+		// A finished copy seeks better than a live conversion.
+		if sent, err := h.service.serveHigh(w, r, id, source); err != nil {
+			writeMediaError(w, r, err)
+			return
+		} else if sent {
+			return
+		}
 		key := keyFor(id, source)
 		if cached, ok := h.service.cache.lookup(key, source); ok {
 			defer func() { _ = cached.File.Close() }()

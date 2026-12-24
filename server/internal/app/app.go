@@ -126,6 +126,9 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 	} else {
 		streaming = media.New(libraryTracks{catalog}, cfg.FFmpeg)
 		streaming.ConfigureCache(ctx, cfg.DataDir, int64(cfg.TranscodeCacheMiB)<<20)
+		if err := streaming.ConfigureHighQuality(ctx, filepath.Join(cfg.DataDir, "high-quality"), int64(cfg.HighQualityCacheMiB)<<20); err != nil {
+			return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))
+		}
 		voices := voiceclean.New(cfg.VoiceDenoiser, cfg.VoiceModel)
 		if err := streaming.ConfigureVoice(ctx, voices, filepath.Join(cfg.DataDir, "voice"), int64(cfg.VoiceCacheMiB)<<20); err != nil {
 			return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))

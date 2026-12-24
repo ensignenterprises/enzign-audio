@@ -25,6 +25,7 @@ import kotlinx.coroutines.cancel
 import okhttp3.CacheControl
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.Closeable
@@ -41,6 +42,7 @@ internal class DeviceConnection(
     tunnels: Tunnels,
     downloadPlace: DownloadPlace? = null,
     cacheFolder: File? = null,
+    private val quality: AwayQuality? = null,
     unauthorized: (DeviceConnection) -> Unit,
 ) : Closeable {
     var record = record
@@ -51,10 +53,16 @@ internal class DeviceConnection(
     private val savedAudio = cacheFolder?.let { SavedAudio(File(it, "audio")) }
     private val change = cacheFolder?.let { ChangeMark(File(it, "marks/changed")) }
     private val answers = cacheFolder?.let { ResponseCache(ResponseFolder(it), change) }
-    private val routes = ServerRoutes(record, tunnels, downloaded, answers) { unauthorized(this) }
+    private val routes = ServerRoutes(record, tunnels, downloaded, answers, quality) { unauthorized(this) }
 
     /** Where to save a track that plays. Null for one that is on this device already. */
-    fun savedPieces(url: HttpUrl): TrackPieces? = savedAudio?.takeIf { downloaded?.plays(url) != true }?.track(url)
+    fun savedPieces(url: HttpUrl): TrackPieces? = savedAudio?.takeIf { !downloaded(url.toString()) }?.track(url)
+
+    /** Whether the track at a media [url] plays from a download. */
+    fun downloaded(url: String) = url.toHttpUrlOrNull()?.let { downloaded?.plays(it) } == true
+
+    /** Whether tracks come as smaller copies now, which the server has to prepare. */
+    val savesData get() = quality?.savesData == true && routes.selector.chosen == Route.AWAY
 
     /** Whether this is the library inside this app rather than a server's. */
     val onDevice = record.onDeviceId != null

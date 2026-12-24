@@ -631,12 +631,19 @@ paths:
     post:
       operationId: prewarmTrack
       tags: [library]
-      summary: Request a cached AAC copy for the next ALAC or WMA track
+      summary: Request an AAC copy of the next track
       description: |
         Best effort. The server may skip the request when disabled, already
         cached, busy or unsupported. Play normally even if preparation fails.
+        Without quality, this prepares only ALAC and WMA tracks, for clients
+        that can't play them.
       parameters:
         - {in: path, name: trackId, required: true, schema: {type: string}}
+        - name: quality
+          in: query
+          schema: {type: string, enum: [high]}
+          description: |
+            Prepare the copy that quality=high gets from the media operation.
       responses:
         "202": {description: Request received. No completion guarantee.}
         "401": {$ref: "#/components/responses/LANUnauthorized"}
@@ -655,6 +662,18 @@ paths:
           asf, caf, flac, mov, mp4, mp3, ogg, wav and wv. Omit to request the original.
           If listed, the original takes priority. Otherwise, mp4:aac enables
           fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
+      - name: quality
+        in: query
+        schema: {type: string, enum: [high]}
+        description: |
+          Set to high to save data, for a client that also plays AAC-LC in MP4.
+          If the server has prepared a 256 kbit/s copy of a lossless original,
+          it sends that, with a fixed length, validators and byte ranges.
+          Otherwise it sends what it would send without this parameter, so
+          this never delays playback. A request whose If-Range or If-None-Match
+          names the original keeps getting the original, and one whose If-Range
+          names the copy keeps getting that, also without this parameter. Lossy originals are
+          never converted for this. Older servers ignore this parameter.
       - name: voice
         in: query
         schema: {type: string, enum: [clean]}

@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.downloads
 
+import com.ensignenterprises.audio.connection.OriginalOnly
 import com.ensignenterprises.audio.connection.PairedOrigin
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +67,8 @@ internal class TrackDownload(
         received: (Long) -> Unit,
     ): Fetched {
         val part = UnfinishedFile(folder, track.id)
-        val request = Request.Builder().url(PairedOrigin.mediaUrl(track.path))
+        val url = PairedOrigin.mediaUrl(track.path)
+        val request = Request.Builder().url(url).tag(OriginalOnly::class.java, OriginalOnly)
         part.version?.let { request.header("Range", "bytes=${part.size}-").header("If-Range", it) }
         val call = source.calls.newCall(request.build())
         val fetched = cancellable(call) { answer(call)?.use { save(track, it, part, received) } }

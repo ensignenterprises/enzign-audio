@@ -4,9 +4,11 @@ package filecache
 
 import (
 	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -100,6 +102,68 @@ func (c *Cache) Put(key string, data []byte) {
 	}
 	c.used += int64(len(data)) - replaced
 	c.evict()
+}
+
+// Find returns the name of a file that starts with prefix.
+func (c *Cache) Find(prefix string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	entries, _ := os.ReadDir(c.dir)
+	for _, entry := range entries {
+		if name := entry.Name(); strings.HasPrefix(name, prefix) && filepath.Ext(name) != unfinished {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// OpenFile opens a file for reading. It stays readable if it is evicted.
+func (c *Cache) OpenFile(key string) (*os.File, bool) {
+	if c == nil {
+		return nil, false
+	}
+	path := filepath.Join(c.dir, key)
+	file, err := os.Open(path) // #nosec G304 -- callers pass hashes.
+	if err != nil {
+		return nil, false
+	}
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
+	return file, true
+}
+
+// Unfinished names a new file in the folder for a program to write. Pass it to
+// Adopt, or remove it. One that is left behind goes at the next start.
+func (c *Cache) Unfinished() (string, error) {
+	file, err := os.CreateTemp(c.dir, "*"+unfinished)
+	if err != nil {
+		return "", err
+	}
+	return file.Name(), file.Close()
+}
+
+// Adopt keeps a finished file under key, unless it is over the limit by itself.
+func (c *Cache) Adopt(key, path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() > c.limit {
+		return errors.New("larger than the cache")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	target, replaced := filepath.Join(c.dir, key), int64(0)
+	if old, err := os.Stat(target); err == nil {
+		replaced = old.Size()
+	}
+	if err := os.Rename(path, target); err != nil {
+		return err
+	}
+	c.used += info.Size() - replaced
+	c.evict()
+	return nil
 }
 
 // evict makes some room at once, so that it does not run for every file.

@@ -11,8 +11,15 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 )
 
+func entityTag(id string, source Source) string {
+	if source.Tag != "" {
+		return source.Tag
+	}
+	return fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(id+":"+source.Stamp)))
+}
+
 func (s *Service) serveOriginal(w http.ResponseWriter, r *http.Request, id, contentType string, source Source) error {
-	etag := fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(id+":"+source.Stamp)))
+	etag := entityTag(id, source)
 	r = originalRequest(r, etag)
 	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("Content-Type", contentType)

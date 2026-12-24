@@ -54,6 +54,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
     private let away: RemoteConnection?
     private let tunnels: Tunnels
     private let transports: RouteTransports
+    private let quality: AwayQuality?
     private let unauthorized: @Sendable () -> Void
     private let lock = NSLock()
     private var tunnel: Tunnel?
@@ -67,6 +68,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
         record: PairingRecord,
         tunnels: Tunnels,
         transports: RouteTransports,
+        quality: AwayQuality? = nil,
         unauthorized: @escaping @Sendable () -> Void
     ) {
         home = record.lan.flatMap { try? PinnedServer(address: $0.address, pin: $0.pin) }
@@ -74,6 +76,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
         away = record.remote
         self.tunnels = tunnels
         self.transports = transports
+        self.quality = quality
         self.unauthorized = unauthorized
         selector = RouteSelector(hasHome: home != nil, hasAway: away != nil) { [weak self] in
             await self?.probeHome() ?? false
@@ -111,8 +114,17 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
         )
     }
 
-    /** A media request for [path] on [route], such as a track's mediaUrl with a formats query. */
-    public func mediaRequest(path: String, route: Route) throws -> URLRequest {
+    /** Whether tracks come as smaller copies now, which the server has to prepare. */
+    public var savesData: Bool {
+        // A pairing with only one route never has to choose.
+        quality?.savesData == true && away != nil && (home == nil || selector.chosen == .away)
+    }
+
+    /**
+     * A media request for [path] on [route], such as a track's mediaUrl with a
+     * formats query. A download stays on the device, so it is worth the size of the [original].
+     */
+    public func mediaRequest(path: String, route: Route, original: Bool = false) throws -> URLRequest {
         try checkOpen()
         let logical = try PairedOrigin.mediaURL(path)
         var request: URLRequest
@@ -122,7 +134,9 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
             request = URLRequest(url: try rebase(logical, onto: home.origin))
             request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
         case .away:
-            request = URLRequest(url: try rebase(logical, onto: try openTunnel().baseURL))
+            let saves = !original && quality?.savesData == true
+            let asked = saves ? try PairedOrigin.mediaURL(AwayQuality.savingData(path)) : logical
+            request = URLRequest(url: try rebase(asked, onto: try openTunnel().baseURL))
         }
         return request
     }
@@ -184,6 +198,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
             record(.home, status: result.0.status.code)
             return result
         case .away:
+            if quality?.savesData == true { routed.path = routed.path.map(AwayQuality.savingData) }
             let base: URL
             do {
                 base = try await Task.detached { try self.openTunnel().baseURL }.value

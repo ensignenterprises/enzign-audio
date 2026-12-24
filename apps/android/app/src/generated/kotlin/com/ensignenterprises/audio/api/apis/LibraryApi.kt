@@ -355,19 +355,28 @@ interface LibraryApi {
     @POST("media/tracks/{trackId}/voice")
     suspend fun prepareCleanVoice(@Path("trackId") trackId: kotlin.String, @Body cleanVoiceRequest: CleanVoiceRequest): CleanVoice
 
+
+    /**
+    * enum for parameter quality
+    */
+    enum class QualityPrewarmTrack(val value: kotlin.String) {
+        @Json(name = "high") high("high")
+    }
+
     /**
      * POST library/prewarm/{trackId}
-     * Request a cached AAC copy for the next ALAC or WMA track
-     * Best effort. The server may skip the request when disabled, already cached, busy or unsupported. Play normally even if preparation fails.
+     * Request an AAC copy of the next track
+     * Best effort. The server may skip the request when disabled, already cached, busy or unsupported. Play normally even if preparation fails. Without quality, this prepares only ALAC and WMA tracks, for clients that can&#39;t play them.
      * Responses:
      *  - 202: Request received. No completion guarantee.
      *  - 401: The LAN HTTPS request did not provide a valid device credential.
      *
      * @param trackId
+     * @param quality Prepare the copy that quality&#x3D;high gets from the media operation.  (optional)
      * @return [Unit]
      */
     @POST("library/prewarm/{trackId}")
-    suspend fun prewarmTrack(@Path("trackId") trackId: kotlin.String)
+    suspend fun prewarmTrack(@Path("trackId") trackId: kotlin.String, @Query("quality") quality: QualityPrewarmTrack? = null)
 
     /**
      * DELETE library/roots/{rootId}

@@ -15,3 +15,9 @@ func configureKill(cmd *exec.Cmd) {
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
+
+// LowerPriority lets everything else on the machine run before a started child.
+func LowerPriority(cmd *exec.Cmd) {
+	const background = 10
+	_ = syscall.Setpriority(syscall.PRIO_PGRP, cmd.Process.Pid, background)
+}

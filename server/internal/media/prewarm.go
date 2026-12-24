@@ -54,7 +54,7 @@ func (s *Service) prewarm(id string) {
 		run, stop := context.WithCancelCause(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); watchTranscodeInput(run, source.File, stop) }()
-		cmd := transcodeCommand(run, s.ffmpeg, input, source.AudioStream, audioproc.DescriptorPath())
+		cmd := transcodeCommand(run, s.ffmpeg, input, source, audioproc.DescriptorPath())
 		var length transcodeLength
 		cmd.Stderr = &length
 		err = s.runPreparation(cmd, out)

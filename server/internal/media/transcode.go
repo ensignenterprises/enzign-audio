@@ -56,7 +56,7 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 	output.touch()
 	// Cancel FFmpeg if it stops producing output or the client stalls.
 	go watchTranscodeProgress(ctx, output, s.writeTimeout, cancel)
-	cmd := transcodeCommand(ctx, binary, input, source.AudioStream, descriptor)
+	cmd := transcodeCommand(ctx, binary, input, source, descriptor)
 	cmd.Stdout = output
 	var length transcodeLength
 	cmd.Stderr = &length
@@ -85,9 +85,13 @@ func (s *Service) transcode(w http.ResponseWriter, r *http.Request, source Sourc
 	return nil
 }
 
-func transcodeCommand(ctx context.Context, binary string, file *os.File, audioStream int, descriptor string) *exec.Cmd {
-	return decodeCommand(ctx, binary, file, audioStream, descriptor, nil, []string{
-		"-c:a", "aac", "-profile:a", "aac_low", "-ac", "2", "-b:a", "128k", "-threads:a", "1",
+func transcodeCommand(ctx context.Context, binary string, file *os.File, source Source, descriptor string) *exec.Cmd {
+	rate := "192k"
+	if lossless(source) {
+		rate = highRate
+	}
+	return decodeCommand(ctx, binary, file, source.AudioStream, descriptor, nil, []string{
+		"-c:a", "aac", "-profile:a", "aac_low", "-ac", "2", "-b:a", rate, "-threads:a", "1",
 		"-f", "mp4", "-movflags", "+empty_moov+default_base_moof",
 		"-frag_duration", "500000", "-flush_packets", "1", "-progress", "pipe:2", "pipe:1",
 	})

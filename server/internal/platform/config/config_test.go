@@ -301,3 +301,18 @@ func TestEbookFolderIsExplicit(t *testing.T) {
 		t.Fatal("missing ebook folder")
 	}
 }
+
+func TestHighQualityCache(t *testing.T) {
+	if Defaults().HighQualityCacheMiB != 2048 {
+		t.Fatal("unexpected cache default")
+	}
+	for _, v := range []string{"invalid", "-1", "1048577"} {
+		if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_HIGH_QUALITY_CACHE_MIB": v})); err == nil {
+			t.Errorf("accepted %q", v)
+		}
+	}
+	c, err := Load([]string{"-high-quality-cache-mib=0"}, env(map[string]string{"ENZIGN_AUDIO_HIGH_QUALITY_CACHE_MIB": "1"}))
+	if err != nil || c.HighQualityCacheMiB != 0 {
+		t.Fatal("cannot turn copies off")
+	}
+}

@@ -26,6 +26,7 @@ final class AppModel {
         self.playback = playback
         self.appleMusic = appleMusic
         let networking = AppNetworking()
+        let quality = AwayQuality { UserDefaults.standard.bool(forKey: AwayQuality.originalKey) }
         let caches = ServerCaches(root: .cachesDirectory.appending(path: "servers", directoryHint: .isDirectory))
         pairing = PairingModel(
             credentials: KeychainCredentialStore(), settings: defaults, redeemer: Redeemer(networking: networking),
@@ -40,7 +41,7 @@ final class AppModel {
         ) { record, id, revoked in
             DeviceConnection(
                 record: record, pairingID: id, networking: networking, place: Self.downloadPlace, caches: caches,
-                unauthorized: revoked
+                quality: quality, unauthorized: revoked
             )
         }
         pairing.restore()

@@ -8,9 +8,16 @@ import SwiftUI
  */
 struct ConnectionStatusView: View {
     let routes: ServerRoutes
+    @AppStorage(AwayQuality.originalKey) private var original = false
 
     var body: some View {
         Section("Connection") {
+            if routes.status.hasAway {
+                Toggle(isOn: Binding(get: { !original }, set: { original = !$0 })) {
+                    Text("Save data away from home")
+                    Text("Lossless songs arrive as 256 kbps AAC when the server has a copy ready. At home you always hear the original.")
+                }
+            }
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 let status = routes.status
                 VStack(alignment: .leading, spacing: 8) {

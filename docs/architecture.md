@@ -807,7 +807,7 @@ the original. It keeps up to 256 MiB of them in `covers/` in the data directory,
 named by hashes. `size` asks for the smallest that has enough pixels. A response
 has an ETag and may be kept for a day.
 
-Android and desktop ask for the size they show. They keep up to 64 MiB of
+The apps ask for the size they show. They keep up to 64 MiB of
 covers for each saved server in the device's cache folder and check one again
 after a day. Removing the server from the app deletes them. Android and desktop
 keep a 16 MiB memory cache for the connected library, and iOS 64 MiB. All draw a
@@ -1035,7 +1035,19 @@ data volume and evicts the least recently used idle copies first. They
 disappear on restart. When the filesystem cannot unlink open files or a
 copy cannot fit, live streaming still works.
 
-`mp4:aac` enables live AAC-LC in fragmented MP4. This output streams
+With `quality=high` the server sends a prepared 256 kbit/s AAC copy of a
+lossless track above 400 kbit/s if it has one, and otherwise what it would send
+without it ([ADR 0026](decisions/0026-smaller-copies-away-from-home.md)).
+`POST /library/prewarm/{trackId}?quality=high` asks for a copy. The server makes
+one at a time and keeps them in `high-quality/` in the data directory, across
+restarts. `-high-quality-cache-mib` or `ENZIGN_AUDIO_HIGH_QUALITY_CACHE_MIB` sets
+the limit (default 2048, maximum 1048576, zero makes none). Android and iOS add
+the parameter on the tunnel route, unless **Save data away from home** is off
+in More, and name the next track of the queue. `If-Range` keeps a playing song in
+the version it started with.
+
+`mp4:aac` enables live AAC-LC in fragmented MP4 at 256 kbit/s for lossless tracks
+and 192 for others. This output streams
 without a fixed length, validators or seeking. Configure FFmpeg with
 `ENZIGN_AUDIO_FFMPEG` or `-ffmpeg` (default `ffmpeg`). Two concurrent
 transcodes are allowed. A GET that needs a third returns 503 with

@@ -214,10 +214,12 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /library/tracks/{trackId}/waveform`.
     /// - Remark: Generated from `#/paths//library/tracks/{trackId}/waveform/get(getTrackWaveform)`.
     func getTrackWaveform(_ input: Operations.GetTrackWaveform.Input) async throws -> Operations.GetTrackWaveform.Output
-    /// Request a cached AAC copy for the next ALAC or WMA track
+    /// Request an AAC copy of the next track
     ///
     /// Best effort. The server may skip the request when disabled, already
     /// cached, busy or unsupported. Play normally even if preparation fails.
+    /// Without quality, this prepares only ALAC and WMA tracks, for clients
+    /// that can't play them.
     ///
     ///
     /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
@@ -969,20 +971,24 @@ extension APIProtocol {
             headers: headers
         ))
     }
-    /// Request a cached AAC copy for the next ALAC or WMA track
+    /// Request an AAC copy of the next track
     ///
     /// Best effort. The server may skip the request when disabled, already
     /// cached, busy or unsupported. Play normally even if preparation fails.
+    /// Without quality, this prepares only ALAC and WMA tracks, for clients
+    /// that can't play them.
     ///
     ///
     /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
     /// - Remark: Generated from `#/paths//library/prewarm/{trackId}/post(prewarmTrack)`.
     public func prewarmTrack(
         path: Operations.PrewarmTrack.Input.Path,
+        query: Operations.PrewarmTrack.Input.Query = .init(),
         headers: Operations.PrewarmTrack.Input.Headers = .init()
     ) async throws -> Operations.PrewarmTrack.Output {
         try await prewarmTrack(Operations.PrewarmTrack.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }

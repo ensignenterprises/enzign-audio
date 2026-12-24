@@ -97,6 +97,7 @@ Desktop:
 
 Then:
 - [x] Android remote pairing over tailcat: pasted or scanned invite, owner approval, home first with automatic tunnel fallback
+- [x] Save data away from home: prepared AAC copies of lossless songs on Android and iOS, with a switch for the original ([ADR 0026](decisions/0026-smaller-copies-away-from-home.md))
 - [ ] Physical-device proof away from home: lossless playback on carrier data, locked screen, battery
 - [x] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile and the library engine's Go modules)
 - [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery

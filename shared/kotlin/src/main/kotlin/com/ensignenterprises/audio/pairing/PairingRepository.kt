@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.pairing
 
 import com.ensignenterprises.audio.api.models.Profile
 import com.ensignenterprises.audio.api.models.ProfileRole
+import com.ensignenterprises.audio.connection.AwayQuality
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.LocalEngine
 import com.ensignenterprises.audio.connection.ON_DEVICE
@@ -39,6 +40,7 @@ internal class PairingRepository(
     private val downloads: DownloadPlace? = null,
     /** Holds a folder for each saved server with what can be downloaded again. */
     private val cacheFolder: File? = null,
+    private val quality: AwayQuality? = null,
 ) {
     private val mutex = Mutex()
     private val redeemMutex = Mutex()
@@ -353,6 +355,7 @@ internal class PairingRepository(
             // The library inside this app plays without a connection, and is as quick to ask.
             downloads?.of(id)?.takeIf { record.onDeviceId == null },
             cacheFolder?.resolve(id)?.takeIf { record.onDeviceId == null },
+            quality,
         ) {
             // Nobody can revoke the app's own library, and removing it deletes files.
             if (record.onDeviceId == null) scope.launch { serialized { removeLocked(id, LostConnection.REVOKED) } }

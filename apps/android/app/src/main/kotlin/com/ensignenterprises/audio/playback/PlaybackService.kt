@@ -136,9 +136,9 @@ class PlaybackService : MediaSessionService() {
         engine.addListener(LibraryClaim(audible))
         if (paired != null) {
             engine.addListener(
-                NextTrackHint { id ->
+                NextTrackHint(paired::savesData, paired::downloaded) { ids ->
                     prewarm?.cancel()
-                    prewarm = scope.launch { loadLibrary { paired.library.prewarmTrack(id) } }
+                    prewarm = scope.launch { ids.forEach { loadLibrary { paired.library.prewarmTrack(it) } } }
                 },
             )
         }
@@ -249,31 +249,3 @@ class PlaybackService : MediaSessionService() {
 }
 
 private const val POSITION_INTERVAL = 5000L
-
-internal class NextTrackHint(
-    private val request: (String) -> Unit,
-) : Player.Listener {
-    private var last: String? = null
-
-    override fun onEvents(
-        player: Player,
-        events: Player.Events,
-    ) {
-        if (player.isPlaying) update(player)
-    }
-
-    internal fun update(player: Player) {
-        val index = player.nextMediaItemIndex
-        val next = if (index in 0 until player.mediaItemCount) player.getMediaItemAt(index) else null
-        val id =
-            next
-                ?.takeIf {
-                    val uri = it.requestMetadata.mediaUri
-                    uri?.getQueryParameter("formats") == AAC_FORMAT && uri.getQueryParameter("voice") == null
-                }?.mediaId
-        if (id != last) {
-            last = id
-            if (id != null) request(id)
-        }
-    }
-}

@@ -39,6 +39,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0023](0023-gentler-voice-cleanup.md) | Clean voices without cutting into words | Accepted |
 | [0024](0024-saved-audio-on-the-device.md) | Keep played audio and library lists on the device | Accepted |
 | [0025](0025-offline-downloads.md) | Offline downloads are files each app keeps for itself | Proposed |
+| [0026](0026-smaller-copies-away-from-home.md) | Smaller copies of lossless music away from home | Accepted |
 
 ## Template
 

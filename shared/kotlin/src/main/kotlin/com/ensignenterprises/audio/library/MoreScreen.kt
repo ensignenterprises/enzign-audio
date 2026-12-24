@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ensignenterprises.audio.connection.AwayQualitySetting
 import com.ensignenterprises.audio.theme.AppearanceSetting
 
 @Composable
@@ -34,6 +35,7 @@ internal fun MoreScreen(
     streaming: List<Destination> = emptyList(),
     handoff: @Composable () -> Unit = {},
     onDevice: Boolean = false,
+    connectsAway: Boolean = false,
 ) {
     val sections =
         buildMap {
@@ -54,6 +56,7 @@ internal fun MoreScreen(
         // The library inside this app has no other device to hand a queue to.
         if (!onDevice) item { handoff() }
         item { AppearanceSetting() }
+        if (connectsAway) item { AwayQualitySetting() }
         sections.forEach { (tab, image) ->
             item {
                 Row(

@@ -38,7 +38,7 @@ public final class DeviceConnection: Sendable {
 
     public init(
         record: PairingRecord, pairingID: UUID, networking: Networking, place: DownloadPlace? = nil,
-        caches: ServerCaches? = nil,
+        caches: ServerCaches? = nil, quality: AwayQuality? = nil,
         unauthorized: @escaping @Sendable () -> Void
     ) {
         self.record = record
@@ -58,6 +58,7 @@ public final class DeviceConnection: Sendable {
                 homeProbe: home.map { networking.pinnedTransport($0, timeout: 3) },
                 away: networking.loopbackTransport(timeout: 30)
             ),
+            quality: quality,
             unauthorized: unauthorized
         )
         self.routes = routes

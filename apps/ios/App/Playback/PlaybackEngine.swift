@@ -153,9 +153,13 @@ final class PlaybackEngine {
     }
 
     private func path(_ source: QueueItem) -> String {
-        let clean = source.bookId.map { cleanVoices?.contains($0) == true } ?? false
-        return MediaFormats.path(source.mediaPath, converted: converted.contains(source.mediaPath), cleanVoice: clean)
+        MediaFormats.path(source.mediaPath, converted: converted.contains(source.mediaPath), cleanVoice: cleansVoice(source))
     }
+
+    private func cleansVoice(_ source: QueueItem) -> Bool { source.bookId.map { cleanVoices?.contains($0) == true } ?? false }
+
+    /** Whether the track itself comes from the server, and not a download or a cleaned voice. */
+    func fetchesTrack(_ source: QueueItem) -> Bool { !cleansVoice(source) && downloads?.media(path(source)) == nil }
 
     private func makeItem(_ source: QueueItem) -> AVPlayerItem? {
         guard let asset = downloaded(source) ?? streamed(source) else { return nil }
