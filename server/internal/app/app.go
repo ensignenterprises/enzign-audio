@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/ebooks"
@@ -34,6 +36,15 @@ import (
 
 // APIBase is where the v1 contract is mounted.
 const APIBase = "/api/v1"
+
+// isLibraryList selects what apps show at once from their last visit. It is the
+// same for everyone in the household and has no server paths. What someone
+// searched for is not kept.
+func isLibraryList(r *http.Request) bool {
+	rest, ok := strings.CutPrefix(r.URL.Path, APIBase+"/library/")
+	list, _, _ := strings.Cut(rest, "/")
+	return ok && !r.URL.Query().Has("q") && slices.Contains([]string{"albums", "artists", "books", "music", "story-folders"}, list)
+}
 
 // coverCacheBytes holds the thumbnails of a few thousand albums.
 const coverCacheBytes = 256 << 20
@@ -154,7 +165,7 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 	})
 	routes := limitBodies(httpx.ProblemOnUnmatched(mux))
 	if libraryDir == "" { // Inside an app nothing crosses a network.
-		routes = httpx.CompressJSON(routes)
+		routes = httpx.CompressJSON(httpx.TagJSON(routes, isLibraryList))
 	}
 	handler := httpx.LogRequests(log, routes)
 	if err := devices.Serve(ctx, handler); err != nil {

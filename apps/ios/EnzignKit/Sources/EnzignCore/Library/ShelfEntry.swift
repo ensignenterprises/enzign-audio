@@ -82,6 +82,8 @@ public struct Page<Item: Sendable>: Sendable {
     }
 }
 
+extension Page: Equatable where Item: Equatable {}
+
 /** Item IDs with the item at [from] moved to [to], for a playlist reorder request. */
 public func moved(_ ids: [String], from: Int, to: Int) -> [String] {
     guard ids.indices.contains(from), ids.indices.contains(to), from != to else { return ids }

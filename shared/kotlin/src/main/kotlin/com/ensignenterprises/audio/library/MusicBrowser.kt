@@ -25,10 +25,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.models.LibrarySong
 import com.ensignenterprises.audio.api.models.LibraryTrack
-import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.PairedOrigin
 import com.ensignenterprises.audio.playback.PlaybackEngine
 import com.ensignenterprises.audio.playback.playSpokenTracks
@@ -37,30 +35,23 @@ import com.ensignenterprises.audio.playback.playbackTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** [changes] counts what this app changed in the library. */
 @Composable
 internal fun FolderAudioBrowser(
-    connection: DeviceConnection,
+    lists: SongLists,
     player: PlaybackEngine?,
     page: Destination = Destination.TRACKS,
+    changes: Int = 0,
 ) {
     val spoken = page == Destination.STORY_FOLDERS
-    var songs by remember(connection) { mutableStateOf<List<LibrarySong>>(emptyList()) }
+    val list = lists.of(spoken)
     var attempt by remember { mutableIntStateOf(0) }
-    var failed by remember { mutableStateOf(false) }
-    var complete by remember { mutableStateOf(false) }
-    LaunchedEffect(connection, spoken, attempt) {
-        failed = false
-        complete = false
-        songs = emptyList()
-        val loaded = loadLibrary { connection.library.folderPages(spoken) { songs = it } }
-        failed = loaded == null
-        complete = loaded != null
-    }
+    LaunchedEffect(list, changes, attempt) { list.refresh(changes) }
     Column {
-        if (!complete && !failed) LibraryLoading(Modifier.fillMaxWidth())
-        if (failed) LibraryMessage(LibraryText.LIBRARY_UNAVAILABLE, { attempt++ })
-        if (songs.isNotEmpty() || complete) {
-            MusicList(songs, player != null, complete, page) { tracks, index, shuffle ->
+        if (!list.complete && !list.failed) LibraryLoading(Modifier.fillMaxWidth())
+        if (list.failed) LibraryMessage(LibraryText.LIBRARY_UNAVAILABLE, { attempt++ })
+        if (list.songs.isNotEmpty() || list.complete) {
+            MusicList(list.songs, player != null, list.complete, page) { tracks, index, shuffle ->
                 if (spoken) {
                     player?.playSpokenTracks(tracks, index, shuffle)
                 } else {
@@ -69,23 +60,6 @@ internal fun FolderAudioBrowser(
             }
         }
     }
-}
-
-private suspend fun LibraryApi.folderPages(
-    spoken: Boolean,
-    publish: (List<LibrarySong>) -> Unit,
-) {
-    val kind = if (spoken) LibraryApi.KindListLibraryMusic.spoken else LibraryApi.KindListLibraryMusic.music
-    val songs = linkedMapOf<String, LibrarySong>()
-    var after: String? = null
-    do {
-        val page = listLibraryMusic(limit = PAGE_SIZE, after = after, kind = kind)
-        page.items.filter { (it.track.bookId != null) == spoken }.forEach { songs[it.track.id] = it }
-        if (after == null || page.nextAfter == null) publish(songs.values.toList())
-        val next = page.nextAfter ?: break
-        if (next.isEmpty() || next == after) throw java.io.IOException("Invalid folder page")
-        after = next
-    } while (true)
 }
 
 @Composable
@@ -251,5 +225,3 @@ private fun SortMenu(
         }
     }
 }
-
-private const val PAGE_SIZE = 100

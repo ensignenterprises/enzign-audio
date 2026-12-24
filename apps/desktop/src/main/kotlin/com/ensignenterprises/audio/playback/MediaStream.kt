@@ -1,26 +1,22 @@
 package com.ensignenterprises.audio.playback
 
 import com.ensignenterprises.audio.connection.DeviceConnection
-import okhttp3.Call
+import com.ensignenterprises.audio.playback.saved.TrackReader
 import okhttp3.HttpUrl
-import okhttp3.Request
-import okhttp3.Response
 import java.io.Closeable
-import java.io.EOFException
 import java.io.IOException
 import javax.net.ssl.SSLException
 
 /** One read cursor for libmpv. Only cancel() can race the demuxer's reads. */
-internal class MediaStream(private val connection: DeviceConnection, private val url: HttpUrl) : Closeable {
+internal class MediaStream(connection: DeviceConnection, url: HttpUrl) : Closeable {
     constructor(connection: DeviceConnection, path: String) : this(connection, connection.server.mediaUrl(path))
-    private var response: Response? = null
+    private val remote = DesktopRemote(connection.client, url)
+    private val reader = TrackReader(remote, connection.savedPieces(url))
     private var length = -1L
     private var position = 0L
-    private var tag: String? = null
 
-    /** The open response has already sent something. */
-    private var flowing = false
-    @Volatile private var call: Call? = null
+    /** The reader is where [position] says. */
+    private var placed = false
     @Volatile private var cancelled = false
     @Volatile private var failure: Exception? = null
 
@@ -29,57 +25,21 @@ internal class MediaStream(private val connection: DeviceConnection, private val
     }
 
     fun size(): Long {
-        if (length < 0) open()
+        if (length < 0) place()
         return length
     }
 
-    private fun open() {
-        val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
-        if (position > 0) {
-            request.header("Range", "bytes=$position-")
-            // A changed file must not continue the old one.
-            tag?.let { request.header("If-Range", it) }
-        }
-        flowing = false
-        val next = connection.client.newCall(request.build())
-        call = next
-        check(!cancelled)
-        val result = next.execute()
-        response = result
-        if (transientMediaStatus(result.code)) throw StreamInterrupted()
-        val remaining = requireNotNull(result.body).contentLength()
-        if (position == 0L) {
-            check(result.code == 200 && remaining > 0)
-            length = remaining
-            tag = result.header("ETag")
-        } else {
-            check(result.isSuccessful)
-            val expected = "bytes $position-${length - 1}/$length"
-            // Another version of the file has to be opened from its start.
-            if (result.header("Content-Range") != expected || remaining != length - position) throw StreamInterrupted()
-        }
+    private fun place() {
+        // libmpv needs a length, and the server converts nothing for desktop.
+        length = checkNotNull(reader.open(position))
+        placed = true
     }
 
     fun read(bytes: ByteArray, count: Int): Int {
         check(!cancelled && failure == null)
         if (position == size()) return 0
-        return try {
-            receive(bytes, count)
-        } catch (error: IOException) {
-            // mpv stops reading once it is far enough ahead, and the connection can end
-            // meanwhile. Go on from the same byte before it plays what it has and stops.
-            if (cancelled || !flowing) throw error
-            response?.close()
-            response = null
-            receive(bytes, count)
-        }
-    }
-
-    private fun receive(bytes: ByteArray, count: Int): Int {
-        if (response == null) open()
-        val read = requireNotNull(response?.body).byteStream().read(bytes, 0, count)
-        if (read <= 0) throw EOFException()
-        flowing = true
+        if (!placed) place()
+        val read = reader.read(bytes, 0, count)
         position += read
         return read
     }
@@ -87,8 +47,7 @@ internal class MediaStream(private val connection: DeviceConnection, private val
     fun seek(offset: Long): Long {
         if (offset < 0 || (offset > 0 && offset > size())) return -1
         if (position != offset) {
-            response?.close()
-            response = null
+            placed = false
             position = offset
         }
         return position
@@ -96,7 +55,7 @@ internal class MediaStream(private val connection: DeviceConnection, private val
 
     fun cancel() {
         cancelled = true
-        call?.cancel()
+        remote.cancel()
     }
 
     // Never propagate a Java exception through a native callback.
@@ -112,7 +71,7 @@ internal class MediaStream(private val connection: DeviceConnection, private val
 
     override fun close() {
         cancel()
-        response?.close()
+        reader.close()
     }
 }
 

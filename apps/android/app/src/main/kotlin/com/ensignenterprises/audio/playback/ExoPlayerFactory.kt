@@ -5,7 +5,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -29,7 +28,7 @@ internal fun playbackEngine(
         .Builder(
             context,
             ProgressiveMediaSource
-                .Factory(LibraryDataSource.Factory(client))
+                .Factory(LibraryDataSource.Factory(client) { connection?.savedPieces(it) })
                 .setLoadErrorHandlingPolicy(LibraryLoadErrors()),
         ).setLoadControl(
             DefaultLoadControl
@@ -46,20 +45,10 @@ internal fun playbackEngine(
         .apply { preloadConfiguration = ExoPlayer.PreloadConfiguration(NEXT_TRACK_BUFFER_US) }
 }
 
-/**
- * Media3 stops reading once it is far enough ahead, and the connection can end
- * meanwhile. A file goes on from the same byte once, unnoticed. Anything else
- * goes to the service, which can cancel recovery when playback intent changes.
- */
+// Recovery is driven by the service, which can cancel when playback intent changes.
 @OptIn(UnstableApi::class)
-internal class LibraryLoadErrors : DefaultLoadErrorHandlingPolicy() {
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-        val load = loadErrorInfo.loadEventInfo
-        val file = load.responseHeaders.value("Accept-Ranges") == "bytes"
-        val dropped = load.bytesLoaded > 0 && loadErrorInfo.errorCount == 1
-        val refused = loadErrorInfo.exception is HttpDataSource.InvalidResponseCodeException
-        return if (file && dropped && !refused) 0 else C.TIME_UNSET
-    }
+private class LibraryLoadErrors : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long = C.TIME_UNSET
 }
 
 private const val TARGET_BUFFER_MS = 120_000

@@ -38,11 +38,18 @@ internal class DownloadedAnswers(
         return audio(request) ?: online(chain, request)
     }
 
+    /** Whether [url] plays from a download, so that nothing else has to keep it. */
+    fun plays(url: HttpUrl) = download(url) != null
+
     private fun audio(request: Request): Response? {
-        val track = trackId(request.url)?.let { folder.library.tracks[it] }?.takeIf { it.state == SavedState.DONE }
-        val file = track?.let { folder.audio(it.id) }
+        val track = download(request.url) ?: return null
+        return fileAnswer(request, folder.audio(track.id), track)
+    }
+
+    private fun download(url: HttpUrl): SavedTrack? {
+        val track = trackId(url)?.let { folder.library.tracks[it] }
         // Someone may have cleared the files; the server still has them.
-        return if (file == null || file.length() != track.bytes) null else fileAnswer(request, file, track)
+        return track?.takeIf { it.state == SavedState.DONE && folder.audio(it.id).length() == it.bytes }
     }
 
     private fun online(

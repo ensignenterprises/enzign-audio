@@ -2,73 +2,83 @@ package com.ensignenterprises.audio.playback
 
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.HttpDataSource.HttpDataSourceException
 import androidx.media3.datasource.TransferListener
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import okhttp3.Interceptor
+import com.ensignenterprises.audio.playback.saved.TrackPieces
+import com.ensignenterprises.audio.playback.saved.TrackReader
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Response
 import java.io.IOException
-import java.net.HttpURLConnection.HTTP_OK
 
-/**
- * Reads one track for one preparation of the player. Everything after the
- * first bytes must come from the same version of the file: a retagged one has
- * its audio elsewhere. If it changed, the player has to prepare it again.
- */
+/** Reads one track for one preparation of the player, through a [TrackReader]. */
 @OptIn(UnstableApi::class)
-internal class LibraryDataSource private constructor(
-    private val upstream: DataSource,
+internal class LibraryDataSource(
+    private val remotes: Media3Remote.Factory,
+    private val saved: (HttpUrl) -> TrackPieces?,
 ) : DataSource {
-    private var tag: String? = null
+    private var remote: Media3Remote? = null
+    private var reader: TrackReader? = null
+    private var spec: DataSpec? = null
 
     override fun open(dataSpec: DataSpec): Long {
-        val known = tag?.takeIf { dataSpec.position > 0 }
-        val spec = if (known == null) dataSpec else dataSpec.withAdditionalHeaders(mapOf(IF_RANGE to known))
-        val length = upstream.open(spec)
-        if (dataSpec.position == 0L) tag = responseHeaders.value("ETag")
-        return length
+        val fresh = reader == null || spec?.uri != dataSpec.uri
+        spec = dataSpec
+        if (fresh) {
+            val url = dataSpec.uri.toString().toHttpUrl()
+            val opened = remotes.create(url).also { remote = it }
+            reader = TrackReader(opened, saved(url))
+        }
+        val length = reporting(HttpDataSourceException.TYPE_OPEN) { checkNotNull(reader).open(dataSpec.position) }
+        return if (length == null) C.LENGTH_UNSET.toLong() else length - dataSpec.position
     }
 
     override fun read(
         buffer: ByteArray,
         offset: Int,
         length: Int,
-    ): Int = upstream.read(buffer, offset, length)
+    ): Int =
+        if (length == 0) {
+            0
+        } else {
+            reporting(HttpDataSourceException.TYPE_READ) { checkNotNull(reader).read(buffer, offset, length) }
+        }
 
-    override fun addTransferListener(transferListener: TransferListener) {
-        upstream.addTransferListener(transferListener)
+    /** The player's recovery tells errors apart by the kinds that Media3's own sources throw. */
+    private inline fun <T> reporting(
+        type: Int,
+        block: () -> T,
+    ): T =
+        try {
+            block()
+        } catch (error: HttpDataSourceException) {
+            throw error
+        } catch (error: IOException) {
+            throw HttpDataSourceException.createForIOException(error, checkNotNull(spec), type)
+        }
+
+    override fun addTransferListener(transferListener: TransferListener) = Unit
+
+    override fun getUri(): Uri? = spec?.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = remote?.headers.orEmpty()
+
+    /** The player opens it again after a seek, and the reader still knows the version. */
+    override fun close() {
+        remote?.close()
     }
-
-    override fun getUri(): Uri? = upstream.uri
-
-    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
-
-    override fun close() = upstream.close()
 
     class Factory(
         client: OkHttpClient,
+        private val saved: (HttpUrl) -> TrackPieces? = { null },
     ) : DataSource.Factory {
-        private val requests =
-            OkHttpDataSource.Factory(client.newBuilder().addInterceptor(::refuseAnotherVersion).build())
+        private val remotes = Media3Remote.Factory(client)
 
-        override fun createDataSource(): DataSource = LibraryDataSource(requests.createDataSource())
+        override fun createDataSource(): DataSource = LibraryDataSource(remotes, saved)
     }
 }
-
-/** The server answers If-Range with the whole file when it has another version. */
-private fun refuseAnotherVersion(chain: Interceptor.Chain): Response {
-    val response = chain.proceed(chain.request())
-    if (response.code == HTTP_OK && chain.request().header(IF_RANGE) != null) {
-        response.close()
-        throw IOException("The file changed")
-    }
-    return response
-}
-
-internal fun Map<String, List<String>>.value(name: String): String? =
-    entries.find { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
-
-private const val IF_RANGE = "If-Range"

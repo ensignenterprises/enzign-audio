@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.api.models.LibraryArtist
 import com.ensignenterprises.audio.api.models.LibrarySearchHit
 import com.ensignenterprises.audio.connection.DeviceConnection
@@ -28,8 +29,8 @@ internal fun Artists(
     connection: DeviceConnection,
     open: (LibraryArtist) -> Unit,
 ) {
-    PagedResults<LibraryArtist>(fetch = { offset ->
-        connection.library.listLibraryArtists(offset = offset).let { it.items to it.nextOffset }
+    PagedResults<LibraryArtist>(connection, fetch = { library, offset ->
+        library.listLibraryArtists(offset = offset).let { it.items to it.nextOffset }
     }) { artist ->
         LibraryRow(artist.name, null, "›", { open(artist) })
     }
@@ -53,9 +54,9 @@ internal fun Search(
         val term = query.trim()
         if (term.isNotEmpty()) {
             key(term) {
-                PagedResults<LibrarySearchHit>(fetch = { offset ->
+                PagedResults<LibrarySearchHit>(connection, kept = false, fetch = { library, offset ->
                     if (offset == 0) delay(SEARCH_DELAY)
-                    connection.library.searchLibrary(term, offset = offset).let { it.items to it.nextOffset }
+                    library.searchLibrary(term, offset = offset).let { it.items to it.nextOffset }
                 }) { hit ->
                     val id = hit.albumId ?: hit.bookId
                     LibraryRow(hit.title, hit.collection, "›", {
@@ -70,9 +71,12 @@ internal fun Search(
 internal const val MAX_QUERY = 200
 internal const val SEARCH_DELAY = 300L
 
+/** [kept] is false for a search, which this device doesn't keep. */
 @Composable
 internal fun <T> PagedResults(
-    fetch: suspend (Int) -> Pair<kotlin.collections.List<T>, Int?>,
+    connection: DeviceConnection,
+    fetch: suspend (LibraryApi, Int) -> Pair<kotlin.collections.List<T>, Int?>,
+    kept: Boolean = true,
     row: @Composable (T) -> Unit,
 ) {
     var results by remember { mutableStateOf(emptyList<T>()) }
@@ -82,12 +86,18 @@ internal fun <T> PagedResults(
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(request) {
         loading = true
-        val page = loadLibrary { fetch(next ?: 0) }
-        failed = page == null
-        if (page != null) {
-            results = results + page.first
-            next = page.second
+        val start = next ?: 0
+        val before = results
+        val show: (Pair<List<T>, Int?>) -> Unit = { (page, following) ->
+            results = before + page
+            next = following
         }
+        failed =
+            if (kept) {
+                !connection.savedFirst({ fetch(it, start) }, show = show)
+            } else {
+                loadLibrary { fetch(connection.library, start) }?.let(show) == null
+            }
         loading = false
     }
     LazyColumn {

@@ -33,26 +33,27 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
 
     /** All state below is touched only on this queue. */
     let queue = DispatchQueue(label: "com.ensignenterprises.audio.media")
-    private let routes: ServerRoutes
+    let routes: ServerRoutes
     private let trust: PinnedTrust
-    private var sessions: [Route: URLSession] = [:]
-    private var loads: [ObjectIdentifier: Load] = [:]
-    private var downloads: [String: MediaDownload] = [:]
+    var sessions: [Route: URLSession] = [:]
+    var loads: [ObjectIdentifier: Load] = [:]
+    var downloads: [String: MediaDownload] = [:]
     /** Completed downloads, oldest first. */
-    private var finished: [String] = []
+    var finished: [String] = []
     /** The playing track and the next one, the only ones worth downloading whole. */
     private var wanted: Set<String> = []
-    private let directory: URL
+    let directory: URL
     private var closed = false
-    private let activityLock = NSLock()
-    private var transcodeActivity: [String: ContinuousClock.Instant] = [:]
+    let activityLock = NSLock()
+    var transcodeActivity: [String: ContinuousClock.Instant] = [:]
     let failures = MediaFailures()
+    let saved: SavedTracks
 
     private static let resumeDelays: [Double] = [0, 1, 2, 4]
     private static let keptDownloads = 4
     private static let prefetchLimit: Int64 = 100 << 20
 
-    private final class Load {
+    final class Load {
         /** Nil for a track fetched ahead of time. */
         let request: MediaRequest?
         let path: String
@@ -63,8 +64,12 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         var skip: Int64 = 0
         /** Bytes still owed to a bounded data request; nil when it wants everything to the end. */
         var remaining: Int64?
+        /** The server sends only the bytes that were asked for. */
+        var ranged = false
         var delivered = false
         var download: MediaDownload?
+        /** The version of the file that this response comes from. */
+        var version: TrackVersion?
 
         init(request: MediaRequest?, path: String, route: Route, attempts: Int) {
             self.request = request
@@ -74,8 +79,10 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         }
     }
 
-    init(routes: ServerRoutes) {
+    /** [savedAudio] is what played before, or nil for the library inside this app. */
+    init(routes: ServerRoutes, savedAudio: SavedAudio? = nil) {
         self.routes = routes
+        saved = SavedTracks(savedAudio)
         trust = PinnedTrust(server: routes.home)
         directory = Self.downloadDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         super.init()
@@ -119,12 +126,25 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
             guard !self.closed else { return }
             self.wanted = Set([path, playing].compactMap { $0 })
             self.cancelUnwanted()
-            guard let path, self.downloads[path] == nil, let file = try? MediaDownload(directory: self.directory) else { return }
-            self.downloads[path] = file
-            Task {
-                let route = await self.routes.selector.select()
-                self.queue.async { self.beginPrefetch(path, file: file, route: route) }
-            }
+            if let path { self.download(path) }
+        }
+    }
+
+    private func download(_ path: String) {
+        guard !closed, wanted.contains(path), downloads[path] == nil else { return }
+        saved.isMostlySaved(path, check: check) { enough in
+            // An item fetches the few missing pieces by itself.
+            if !enough { self.downloadWhole(path) }
+        }
+    }
+
+    private func downloadWhole(_ path: String) {
+        guard !closed, wanted.contains(path), downloads[path] == nil,
+              let file = try? MediaDownload(directory: directory) else { return }
+        downloads[path] = file
+        Task {
+            let route = await self.routes.selector.select()
+            self.queue.async { self.beginPrefetch(path, file: file, route: route) }
         }
     }
 
@@ -160,8 +180,11 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         cancelUnwanted()
     }
 
-    private func start(_ request: MediaRequest, attempts: Int) {
+    func start(_ request: MediaRequest, attempts: Int) {
         guard !closed, request.isActive else { return }
+        if saved.confirm(request.path, for: request.owner, check: check, then: { self.start(request, attempts: attempts) }) { return }
+        if case .changed = saved.opened(request.owner) { return changed(request) }
+        if serve(request) { return }
         if let file = downloads[request.path], file.accepts(request) { return attach(request, to: file) }
         Task {
             let route = await routes.selector.select()
@@ -182,7 +205,10 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         let load = Load(request: request, path: request.path, route: route, attempts: attempts)
         let offset = request.offset
         load.skip = offset
-        if let end = request.end {
+        let version = saved.version(request.owner)
+        // Everything after the first bytes must come from the same version of the file.
+        if let tag = version?.tag, !tag.isEmpty { urlRequest.setValue(tag, forHTTPHeaderField: "If-Range") }
+        if let end = version.map({ saved.end($0, request.path, from: offset, wanted: request.end) }) ?? request.end {
             guard offset < end else { return request.finish() }
             load.remaining = end - offset
             urlRequest.setValue("bytes=\(offset)-\(end - 1)", forHTTPHeaderField: "Range")
@@ -215,7 +241,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     }
 
     /** Tries a dropped request again. AVPlayer sees the error only once the tries run out. */
-    private func resume(_ request: MediaRequest, attempts: Int, error: Error) {
+    func resume(_ request: MediaRequest, attempts: Int, error: Error) {
         guard !closed, request.isActive else { return }
         // URLSession reports a refused TLS pin as cancelled. Another route may work, but waiting won't help.
         let tries = (error as? URLError)?.code == .cancelled ? 1 : Self.resumeDelays.count
@@ -267,6 +293,12 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         }
         let type = Self.uniformType(http.mimeType)
         let total = Self.totalLength(http)
+        guard follow(Self.version(http), load, whole: http.statusCode == 200) else {
+            loads[ObjectIdentifier(dataTask)] = nil
+            completionHandler(.cancel)
+            if let request = load.request { changed(request) }
+            return
+        }
         guard let request = load.request else {
             do {
                 // AVPlayer streams a very large file in parts instead.
@@ -290,13 +322,17 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
                 || (http.value(forHTTPHeaderField: "Accept-Ranges")?.lowercased().contains("bytes") ?? false)
         )
         // Only a full response to a range request starts at byte 0.
-        if http.statusCode == 206 { load.skip = 0 }
+        if http.statusCode == 206 {
+            load.skip = 0
+            load.ranged = true
+        }
         completionHandler(.allow)
     }
 
     func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let load = loads[ObjectIdentifier(dataTask)] else { return }
         if let file = load.download {
+            saved.received(data, at: file.written, of: load.version, load.path)
             if file.length == nil { activityLock.withLock { transcodeActivity[load.path] = ContinuousClock().now } }
             do {
                 try file.append(data)
@@ -318,13 +354,15 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
             chunk = chunk.prefix(Int(remaining))
         }
         if !chunk.isEmpty { load.delivered = true }
+        saved.received(chunk, at: request.offset, of: load.version, load.path)
         request.respond(with: chunk)
         load.remaining = load.remaining.map { $0 - Int64(chunk.count) }
-        // A server that ignored the range keeps sending; stop once the request has its bytes.
         if load.remaining == 0 {
             loads[ObjectIdentifier(dataTask)] = nil
-            dataTask.cancel()
-            request.finish()
+            // A server that ignored the range keeps sending. Otherwise the connection can be used again.
+            if !load.ranged { dataTask.cancel() }
+            // What follows may be saved already.
+            if load.version != nil { start(request, attempts: 0) } else { request.finish() }
         }
     }
 
@@ -352,51 +390,5 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         } else if let request = load.request {
             resume(request, attempts: load.delivered ? 0 : load.attempts, error: error)
         }
-    }
-
-    // MARK: Downloads
-
-    private func attach(_ request: MediaRequest, to file: MediaDownload) {
-        do {
-            try file.add(request)
-        } catch {
-            for (task, load) in loads where load.download === file {
-                loads[task] = nil
-                load.task?.cancel()
-            }
-            replace(file, path: request.path, attempts: 0, error: error)
-        }
-    }
-
-    private func beginTranscode(_ load: Load, _ request: MediaRequest, type: String) -> Bool {
-        if let file = downloads[load.path], file.accepts(request) {
-            attach(request, to: file)
-            return false
-        }
-        do {
-            let file = try MediaDownload(directory: directory)
-            try file.begin(contentType: type, length: nil)
-            try file.add(request)
-            load.download = file
-            downloads[load.path] = file
-            return true
-        } catch {
-            request.fail(error)
-            return false
-        }
-    }
-
-    /** Requests waiting on a failed download fetch their own bytes, resuming where they stopped. */
-    private func replace(_ file: MediaDownload, path: String, attempts: Int, error: Error) {
-        for request in remove(file, path: path) { resume(request, attempts: attempts, error: error) }
-    }
-
-    private func remove(_ file: MediaDownload, path: String) -> [MediaRequest] {
-        if downloads[path] === file {
-            downloads[path] = nil
-            finished.removeAll { $0 == path }
-        }
-        activityLock.withLock { transcodeActivity[path] = nil }
-        return file.discard()
     }
 }

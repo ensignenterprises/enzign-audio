@@ -1,3 +1,4 @@
+import EnzignAPI
 import EnzignCore
 import SwiftUI
 
@@ -85,8 +86,8 @@ struct ArtistsView: View {
     @Environment(LibrarySession.self) private var session
 
     var body: some View {
-        PagedList { offset in
-            let page = try await session.client.listLibraryArtists(query: .init(limit: 50, offset: offset)).ok.body.json
+        PagedList { client, offset in
+            let page = try await client.listLibraryArtists(query: .init(limit: 50, offset: offset)).ok.body.json
             return Page(items: page.items, next: page.nextOffset)
         } row: { artist in
             NavigationLink(value: LibraryRoute.artist(artist.id, artist.name)) { Text(artist.name) }
@@ -112,9 +113,9 @@ struct SearchView: View {
                     .foregroundStyle(Theme.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                PagedList { offset in
+                PagedList(kept: false) { client, offset in
                     if offset == 0 { try await Task.sleep(nanoseconds: 300_000_000) }
-                    let page = try await session.client.searchLibrary(query: .init(q: term, limit: 50, offset: offset)).ok.body.json
+                    let page = try await client.searchLibrary(query: .init(q: term, limit: 50, offset: offset)).ok.body.json
                     return Page(items: page.items, next: page.nextOffset)
                 } row: { hit in
                     if let id = hit.albumId ?? hit.bookId {
@@ -137,9 +138,14 @@ struct SearchView: View {
     }
 }
 
-/** A list that loads pages from [fetch] as its end comes into view. */
-struct PagedList<Item: Sendable, Row: View>: View {
-    let fetch: (Int) async throws -> Page<Item>
+/**
+ * A list that loads pages from [fetch] as its end comes into view. [kept] is
+ * false for a search, which this device doesn't keep.
+ */
+struct PagedList<Item: Sendable & Equatable, Row: View>: View {
+    @Environment(LibrarySession.self) private var session
+    var kept = true
+    let fetch: (Client, Int) async throws -> Page<Item>
     @ViewBuilder let row: (Item) -> Row
     @State private var items: [Item] = []
     @State private var next: Int? = 0
@@ -168,15 +174,25 @@ struct PagedList<Item: Sendable, Row: View>: View {
         guard !loading, let offset = next else { return }
         loading = true
         defer { loading = false }
+        let before = items
+        var last: Page<Item>?
+        let show = { (page: Page<Item>) in
+            items = before + page.items
+            last = page
+        }
         do {
-            let page = try await fetch(offset)
-            items += page.items
-            next = page.next
+            if kept {
+                try await session.connection.savedFirst({ try await fetch($0, offset) }, show: show)
+            } else {
+                show(try await fetch(session.client, offset))
+            }
+            // Only now, because the view's task for the next page replaces this one.
+            next = last?.next
             failed = false
-        } catch is CancellationError {
-            return
         } catch {
-            failed = true
+            // The task of a row that scrolled away says nothing about the server. The next one starts over.
+            items = before
+            failed = !Task.isCancelled && !(error is CancellationError)
         }
     }
 }

@@ -257,6 +257,10 @@ and the reasons in [decisions/](decisions/).
   - JSON responses to GET requests are gzipped for clients that accept it,
     from 1 KiB up. Media, covers and responses to other methods, which can hold
     a new credential, are not. The engine inside an app never compresses.
+  - Library lists (albums, artists, books, songs and story folders) carry an
+    ETag made from their content, and a matching `If-None-Match` gets 304. The
+    apps keep these lists and show the last ones at once while they ask
+    ([ADR 0024](decisions/0024-saved-audio-on-the-device.md)).
   - Responses carry a server-generated `X-Request-ID`. The info request log
     records that ID, method (nonstandard methods as `other`), route pattern,
     status (0 and `aborted` for a request aborted before any response),
@@ -846,6 +850,14 @@ A connection can end while a paused player or a prepared track waits. When
 the player reads on, the app opens the file again at the same byte, and what is
 already buffered covers the gap. `If-Range` keeps another version of the file
 from continuing the old one. The app then opens the track again.
+
+The apps save audio as it plays and read it from the device the next time
+([ADR 0024](decisions/0024-saved-audio-on-the-device.md)). Pieces of 512 KiB are
+kept for each track and version, up to 2 GiB for each saved server, and only
+missing pieces are downloaded. A `HEAD` request with `If-None-Match` checks a
+saved track when it starts, at most every ten minutes. Without a connection,
+saved pieces play unchecked. The oldest tracks go first when the limit is
+reached. Live conversions and the library inside the app are not saved.
 On stalls and transient network errors the players retry from the current
 position with a bounded delay and stop automatic retries after three
 attempts without sustained progress. Pausing or replacing the queue cancels

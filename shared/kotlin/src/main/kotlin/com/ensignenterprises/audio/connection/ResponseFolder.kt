@@ -76,19 +76,22 @@ internal class ResponseFolder(
 
     private fun measure(): Long {
         // Writes hold the lock, so an unfinished file is left from an app that was closed.
-        val (unfinished, finished) = folder.listFiles().orEmpty().partition { it.name.endsWith(UNFINISHED) }
+        val (unfinished, finished) = files().partition { it.name.endsWith(UNFINISHED) }
         unfinished.forEach(File::delete)
         return finished.sumOf(File::length)
     }
 
     /** Makes some room at once, starting with what was shown longest ago. */
     private fun evict() {
-        for (file in folder.listFiles().orEmpty().sortedBy(File::lastModified)) {
+        for (file in files().sortedBy(File::lastModified)) {
             if (used <= limit - limit / SPARE) return
             val size = file.length()
             if (file.delete()) used -= size
         }
     }
+
+    // Saved audio has a folder of its own in here, and its own limit.
+    private fun files() = folder.listFiles().orEmpty().filter(File::isFile)
 
     private fun file(url: String): File {
         val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray())

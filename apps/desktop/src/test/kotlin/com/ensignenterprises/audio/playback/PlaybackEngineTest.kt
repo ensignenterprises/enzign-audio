@@ -40,7 +40,7 @@ class PlaybackEngineTest {
     private fun wholeFile() = MockResponse().setHeader("ETag", "\"synthetic\"").setBody(Buffer().write(wav))
 
     private fun rest(offset: Int) =
-        MockResponse().setResponseCode(206)
+        MockResponse().setResponseCode(206).setHeader("ETag", "\"synthetic\"")
             .setHeader("Content-Range", "bytes $offset-${wav.lastIndex}/${wav.size}")
             .setBody(Buffer().write(wav, offset, wav.size - offset))
 

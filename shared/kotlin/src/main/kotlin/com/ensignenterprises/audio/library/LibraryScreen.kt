@@ -87,6 +87,9 @@ internal fun LibraryScreen(
     // Recents and favorites drop what was deleted, and follow what was moved.
     LaunchedEffect(uploads.changes, moves.changes) { if (uploads.changes + moves.changes > 0) listening.refresh() }
     val reload = folders.changes + uploads.changes + moves.changes
+    // Before anything loads again, so that no list shows as it was before the change.
+    remember(connection, reload) { if (reload > 0) connection.libraryChanged() }
+    val songs = remember(connection) { SongLists(connection) }
     val albums = rememberShelf(connection, false, reload)
     val books = rememberShelf(connection, true, reload)
     val setup = rememberFolderSetup(connection, folders)
@@ -160,7 +163,8 @@ internal fun LibraryScreen(
                             streaming,
                             profileMenu,
                             uploads.allowed,
-                            moves.changes,
+                            songs,
+                            reload,
                             fit,
                         )
                     }
@@ -209,7 +213,8 @@ private fun LibraryPage(
     streaming: StreamingPages,
     profileMenu: ProfileMenu,
     canUpload: Boolean,
-    moved: Int,
+    songs: SongLists,
+    changes: Int,
     fit: ServerFit,
 ) {
     when (nav.page) {
@@ -247,7 +252,7 @@ private fun LibraryPage(
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.SONGS, Destination.TRACKS, Destination.STORY_FOLDERS ->
-            key(moved) { FolderAudioBrowser(connection, player, nav.page) }
+            key(changes) { FolderAudioBrowser(songs, player, nav.page, changes) }
         Destination.ARTISTS -> Artists(connection) { nav.open("artist/${it.id}", it.name) }
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
         Destination.READER,

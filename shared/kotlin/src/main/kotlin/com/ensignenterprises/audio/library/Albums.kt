@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.connection.DeviceConnection
 import kotlin.math.abs
 
@@ -49,23 +50,12 @@ internal fun rememberShelf(
     LaunchedEffect(connection, books, reload, request) {
         val start = offset ?: return@LaunchedEffect
         loading = true
-        val result =
-            loadLibrary {
-                if (books) {
-                    connection.library.listLibraryBooks(offset = start).let { page ->
-                        page.items.map { it.entry() } to page.nextOffset
-                    }
-                } else {
-                    connection.library.listLibraryAlbums(offset = start).let { page ->
-                        page.items.map { it.entry() } to page.nextOffset
-                    }
-                }
-            }
-        failed = result == null
-        if (result != null) {
-            entries = (entries + result.first).distinctBy { it.id }
-            offset = result.second
+        val before = entries
+        val show: (Pair<List<ShelfEntry>, Int?>) -> Unit = { (page, next) ->
+            entries = (before + page).distinctBy { it.id }
+            offset = next
         }
+        failed = !connection.savedFirst({ it.shelfPage(books, start) }, show = show)
         loading = false
     }
     return ShelfPage(entries, loading, failed, offset != null) {
@@ -73,6 +63,16 @@ internal fun rememberShelf(
         request++
     }
 }
+
+private suspend fun LibraryApi.shelfPage(
+    books: Boolean,
+    offset: Int,
+): Pair<List<ShelfEntry>, Int?> =
+    if (books) {
+        listLibraryBooks(offset = offset).let { page -> page.items.map { it.entry() } to page.nextOffset }
+    } else {
+        listLibraryAlbums(offset = offset).let { page -> page.items.map { it.entry() } to page.nextOffset }
+    }
 
 internal class ShelfPage(
     val entries: List<ShelfEntry>,

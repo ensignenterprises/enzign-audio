@@ -1,0 +1,211 @@
+package com.ensignenterprises.audio.playback.saved
+
+import java.io.Closeable
+import java.io.EOFException
+import java.io.IOException
+import java.io.InterruptedIOException
+
+/** How a platform's player asks the server for a track. One request at a time. */
+internal interface TrackRemote : Closeable {
+    /**
+     * Requests the bytes from [position], up to [end] if it is given. The server
+     * must send another version than [tag] whole, and that has to fail with
+     * [AnotherVersion]. Returns null for a live conversion, which has no length
+     * and can't be opened further in.
+     */
+    fun open(
+        position: Long,
+        end: Long?,
+        tag: String?,
+    ): TrackVersion?
+
+    /** Returns -1 at the end of the answer. */
+    fun read(
+        buffer: ByteArray,
+        offset: Int,
+        count: Int,
+    ): Int
+
+    /** Whether the server still has the version with [tag]. */
+    fun current(tag: String): Boolean
+}
+
+/** The file changed on the server, so the track has to be opened from its start. */
+internal class AnotherVersion : IOException("The file changed")
+
+/**
+ * Reads one track in order, from this device where it can and otherwise from
+ * the server, saving what arrives. This is the only place that opens a track
+ * at an offset. Used on one thread, except [close].
+ */
+internal class TrackReader(
+    private val remote: TrackRemote,
+    private val saved: TrackPieces?,
+) : Closeable {
+    private var version: TrackVersion? = null
+    private var position = 0L
+    private var opened = false
+
+    /** The open answer has already sent something. */
+    private var flowing = false
+    private var piece: Piece? = null
+
+    /** Moves to [offset] and returns the length of the whole track, or null if the server doesn't know. */
+    fun open(offset: Long): Long? {
+        hangUp()
+        position = offset
+        if (version == null) version = confirmed()
+        if (version == null) request()
+        val length = version?.length
+        if (length != null && offset > length) throw EOFException()
+        return length
+    }
+
+    /** Returns -1 at the end of the track. */
+    fun read(
+        buffer: ByteArray,
+        offset: Int,
+        count: Int,
+    ): Int {
+        val version = version
+        return when (position) {
+            version?.length -> -1
+            else -> if (version == null) remote.read(buffer, offset, count) else next(version, buffer, offset, count)
+        }
+    }
+
+    private fun next(
+        version: TrackVersion,
+        buffer: ByteArray,
+        offset: Int,
+        count: Int,
+    ): Int {
+        val room = minOf(count.toLong(), version.length - position).toInt()
+        val local = if (opened) 0 else saved?.read(version, position, buffer, offset, room) ?: 0
+        position += local
+        return if (local > 0) local else download(version, buffer, offset, room)
+    }
+
+    /**
+     * Players stop reading once they are far enough ahead, and the connection
+     * can end meanwhile. This goes on from the same byte before they run out.
+     */
+    private fun download(
+        version: TrackVersion,
+        buffer: ByteArray,
+        offset: Int,
+        count: Int,
+    ): Int =
+        try {
+            receive(version, buffer, offset, count)
+        } catch (error: AnotherVersion) {
+            throw error
+        } catch (error: IOException) {
+            if (!flowing) throw error
+            hangUp()
+            receive(version, buffer, offset, count)
+        }
+
+    private fun receive(
+        version: TrackVersion,
+        buffer: ByteArray,
+        offset: Int,
+        count: Int,
+    ): Int {
+        if (!opened) request()
+        val read = remote.read(buffer, offset, count)
+        if (read <= 0) throw EOFException()
+        flowing = true
+        piece?.add(position, buffer, offset, read)
+        position += read
+        // The rest may be here already.
+        if (position % TrackPieces.PIECE == 0L && saved?.has(version, position / TrackPieces.PIECE) == true) hangUp()
+        return read
+    }
+
+    private fun request() {
+        val known = version
+        val end = known?.let { saved?.missingUntil(it, position) }?.takeIf { it < known.length }
+        flowing = false
+        try {
+            val answer = remote.open(position, end, known?.tag?.ifEmpty { null })
+            opened = true
+            if (known != null && answer != known) throw AnotherVersion()
+            version = answer
+        } catch (error: AnotherVersion) {
+            saved?.forget()
+            throw error
+        }
+        val current = version
+        // Without a tag, nobody could tell later whether the pieces are still right.
+        if (saved == null || current == null || current.tag.isEmpty()) return
+        if (known == null) saved.begin(current)
+        // One that a dropped answer left unfinished goes on.
+        if (piece == null) piece = Piece(saved, current)
+    }
+
+    private fun confirmed(): TrackVersion? {
+        val track = saved ?: return null
+        return track.version?.takeIf { track.recentlyChecked || current(track, it) }
+    }
+
+    /** Whether the server still has [version]. Offline, reading what isn't here will fail by itself. */
+    private fun current(
+        track: TrackPieces,
+        version: TrackVersion,
+    ): Boolean =
+        try {
+            remote.current(version.tag).also { if (it) track.checked() }
+        } catch (error: InterruptedIOException) {
+            // The player moved on, and must not wait for this track.
+            throw error
+        } catch (_: IOException) {
+            true
+        }
+
+    private fun hangUp() {
+        if (opened) remote.close()
+        opened = false
+        flowing = false
+    }
+
+    override fun close() {
+        remote.close()
+        opened = false
+        piece = null
+    }
+
+    /** Collects one piece at a time, from its first byte. */
+    private class Piece(
+        private val track: TrackPieces,
+        private val version: TrackVersion,
+    ) {
+        private val bytes = ByteArray(TrackPieces.PIECE)
+        private var number = -1L
+        private var filled = 0
+
+        fun add(
+            position: Long,
+            buffer: ByteArray,
+            offset: Int,
+            count: Int,
+        ) {
+            var done = 0
+            while (done < count) {
+                val at = position + done
+                val within = (at % TrackPieces.PIECE).toInt()
+                val step = minOf(count - done, TrackPieces.PIECE - within)
+                if (within == 0) {
+                    number = at / TrackPieces.PIECE
+                    filled = 0
+                }
+                if (number == at / TrackPieces.PIECE && filled == within) {
+                    buffer.copyInto(bytes, within, offset + done, offset + done + step)
+                    filled += step
+                    if (filled.toLong() == version.pieceLength(number)) track.save(version, number, bytes, filled)
+                }
+                done += step
+            }
+        }
+    }
+}

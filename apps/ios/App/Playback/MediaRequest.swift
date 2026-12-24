@@ -5,7 +5,7 @@ import Foundation
 final class MediaRequest {
     let loading: AVAssetResourceLoadingRequest
     let path: String
-    private let owner: AVAssetResourceLoader
+    let owner: AVAssetResourceLoader
     private let failures: MediaFailures
 
     init(_ loading: AVAssetResourceLoadingRequest, path: String, owner: AVAssetResourceLoader, failures: MediaFailures) {
@@ -25,7 +25,7 @@ final class MediaRequest {
     }
 
     func describe(contentType: String, length: Int64, ranges: Bool) {
-        guard let info = loading.contentInformationRequest else { return }
+        guard let info = loading.contentInformationRequest, info.contentType == nil else { return }
         info.contentType = contentType
         info.contentLength = length
         info.isByteRangeAccessSupported = ranges

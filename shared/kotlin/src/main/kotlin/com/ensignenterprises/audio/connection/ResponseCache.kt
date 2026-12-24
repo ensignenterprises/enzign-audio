@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.connection
 
 import okhttp3.Interceptor
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -21,6 +22,7 @@ import java.util.concurrent.TimeUnit
  */
 internal class ResponseCache(
     private val folder: ResponseFolder,
+    private val change: ChangeMark? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) : Interceptor,
     Closeable by folder {
@@ -30,8 +32,25 @@ internal class ResponseCache(
         val eligible = request.method == "GET" && plain && PairedOrigin.sameOrigin(request.url)
         if (!eligible) return chain.proceed(request)
         val saved = folder.read(request.url.toString())
-        return if (saved?.fresh(now()) == true) saved.answer(request) else ask(chain, request, saved)
+        return when {
+            request.cacheControl.onlyIfCached ->
+                saved?.takeIf(::showable)?.answer(request) ?: nothingSaved(request)
+            saved?.fresh(now()) == true -> saved.answer(request)
+            else -> ask(chain, request, saved)
+        }
     }
+
+    private fun showable(saved: SavedResponse) = change?.allows(saved) != false
+
+    private fun nothingSaved(request: Request): Response =
+        Response
+            .Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(HTTP_GATEWAY_TIMEOUT)
+            .message("Not saved")
+            .body("".toResponseBody())
+            .build()
 
     private fun ask(
         chain: Interceptor.Chain,
@@ -44,14 +63,18 @@ internal class ResponseCache(
             try {
                 chain.proceed(asked)
             } catch (error: IOException) {
-                if (saved == null || chain.call().isCanceled()) throw error
+                if (saved == null || !showable(saved) || chain.call().isCanceled()) throw error
                 return saved.answer(request)
             }
         return when {
             response.code == HTTP_OK -> keep(request, response)
-            response.code in STILL_GOOD && saved != null -> {
+            response.code == HTTP_NOT_MODIFIED && saved != null -> {
                 response.close()
-                if (response.code == HTTP_NOT_MODIFIED) folder.store(saved.current(now()))
+                folder.store(saved.current(now()))
+                saved.answer(request)
+            }
+            response.code in TUNNEL_DOWN && saved != null && showable(saved) -> {
+                response.close()
                 saved.answer(request)
             }
             else -> {
@@ -102,7 +125,6 @@ internal class ResponseCache(
         const val MAX_ANSWER = 4L * 1024 * 1024
         val OWN_CONDITIONS = listOf("Range", "If-None-Match")
 
-        // The server has nothing newer, or the tunnel to it is down.
-        val STILL_GOOD = setOf(HTTP_NOT_MODIFIED, HTTP_BAD_GATEWAY, HTTP_GATEWAY_TIMEOUT)
+        val TUNNEL_DOWN = setOf(HTTP_BAD_GATEWAY, HTTP_GATEWAY_TIMEOUT)
     }
 }

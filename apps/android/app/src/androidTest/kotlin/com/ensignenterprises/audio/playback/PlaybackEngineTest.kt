@@ -121,6 +121,8 @@ class PlaybackEngineTest {
                             if (from == null) return dropped
                             return MockResponse()
                                 .setResponseCode(206)
+                                .setHeader("ETag", tag)
+                                .setHeader("Content-Type", "audio/wav")
                                 .setHeader("Accept-Ranges", "bytes")
                                 .setHeader("Content-Range", "bytes $from-${wav.lastIndex}/${wav.size}")
                                 .setBody(Buffer().write(wav, from, wav.size - from))

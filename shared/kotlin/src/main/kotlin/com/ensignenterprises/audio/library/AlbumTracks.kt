@@ -59,6 +59,13 @@ import com.ensignenterprises.audio.playlists.AddToPlaylistDialog
 import com.ensignenterprises.audio.progress.BookPosition
 import com.ensignenterprises.audio.progress.newerPosition
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The server's place in a book. Without an answer soon, this device's own place has to do. */
+private suspend fun DeviceConnection.bookProgress(id: String): Progress? =
+    withTimeoutOrNull(PROGRESS_PATIENCE_MS) { loadLibrary { progress.getProgress(ProgressKind.book, id) } }
+
+private const val PROGRESS_PATIENCE_MS = 3_000L
 
 @Composable
 @Suppress("LongParameterList", "LongMethod")
@@ -84,10 +91,17 @@ internal fun CollectionDetail(
             loading = true
             val key = id.substringAfter('/')
             if (id.startsWith("book/")) {
-                book = loadLibrary { connection.library.getLibraryBook(key) }
-                book?.let { remote = loadLibrary { connection.progress.getProgress(ProgressKind.book, it.book.id) } }
+                // Another device may have listened further, so the book opens only once that is known.
+                remote = connection.bookProgress(key)
+                connection.savedFirst({ it.getLibraryBook(key) }, gone = { book = null }) {
+                    book = it
+                    loading = false
+                }
             } else {
-                album = loadLibrary { connection.library.getLibraryAlbum(key) }
+                connection.savedFirst({ it.getLibraryAlbum(key) }, gone = { album = null }) {
+                    album = it
+                    loading = false
+                }
             }
             loading = false
         }

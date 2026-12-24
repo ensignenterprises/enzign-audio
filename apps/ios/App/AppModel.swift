@@ -26,18 +26,21 @@ final class AppModel {
         self.playback = playback
         self.appleMusic = appleMusic
         let networking = AppNetworking()
+        let caches = ServerCaches(root: .cachesDirectory.appending(path: "servers", directoryHint: .isDirectory))
         pairing = PairingModel(
             credentials: KeychainCredentialStore(), settings: defaults, redeemer: Redeemer(networking: networking),
             adminAuthentication: DeviceAuthentication(),
             engine: OnDeviceEngine(),
             downloads: Self.downloadPlace,
+            caches: caches,
             beforeDisconnect: { [weak playback, weak appleMusic] in
                 playback?.attach(nil, positions: nil, cleanVoices: nil)
                 appleMusic?.pauseForOtherPlayback()
             }
         ) { record, id, revoked in
             DeviceConnection(
-                record: record, pairingID: id, networking: networking, place: Self.downloadPlace, unauthorized: revoked
+                record: record, pairingID: id, networking: networking, place: Self.downloadPlace, caches: caches,
+                unauthorized: revoked
             )
         }
         pairing.restore()
