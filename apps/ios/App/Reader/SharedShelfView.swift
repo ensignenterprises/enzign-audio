@@ -126,7 +126,7 @@ struct SharedShelfView: View {
                         progress[id] = reading
                     } else {
                         missed = true
-                        if let book = batch.first(where: { $0.id == id }), let kept = unsent[book] { progress[id] = kept }
+                        if let book = batch.first(where: { $0.id == id }), let kept = unsent[book] { progress[id] = kept.place }
                     }
                 }
             }

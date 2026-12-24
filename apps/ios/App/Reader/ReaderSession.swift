@@ -12,7 +12,6 @@ final class ReaderSession {
     private(set) var position = ReaderPosition()
     private(set) var percent = 0
     var failure: String?
-    private var revision = 0
     private var saver: SharedPlaceSaver?
     private var saving = false
     private var dirty = false
@@ -38,8 +37,7 @@ final class ReaderSession {
                 let data = try await client.readerSource(book)
                 let text = try await ReaderSource.extract(data, format: book.format.rawValue)
                 let reading = try await client.settledPlace(in: book, unsent: unsent)
-                revision = reading.revision
-                saver = SharedPlaceSaver(client: client, book: book, unsent: unsent)
+                saver = SharedPlaceSaver(client: client, book: book, unsent: unsent, opened: reading)
                 loaded = try await Task.detached(priority: .userInitiated) {
                     try ReaderDocument(sharedTitle: book.title, data: text, reading: reading)
                 }.value
@@ -85,14 +83,14 @@ final class ReaderSession {
     }
 
     private var place: SharedReading {
-        SharedReading(revision: revision, chapter: position.chapter, item: position.block + 1,
+        SharedReading(revision: 0, chapter: position.chapter, item: position.block + 1,
                       offset: position.offset, percent: position.percent, marks: marks)
     }
 
     func save() {
         guard let origin, let shelf, dirty else { return }
         // Kept first, because another save may be on its way when the reader closes.
-        if case let .shared(book, _, unsent) = origin { unsent.keep(place, in: book) }
+        saver?.keep(place)
         guard !saving, !conflict else { return }
         switch origin {
         case let .local(id):
@@ -113,7 +111,7 @@ final class ReaderSession {
                 while dirty {
                     dirty = false
                     do {
-                        revision = try await saver.save(place).revision
+                        try await saver.save(place)
                         failure = nil
                         shelf.failure = nil
                     } catch {

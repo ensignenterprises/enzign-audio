@@ -44,6 +44,7 @@ final class LibrarySession {
     private var plays: [Play]
     @ObservationIgnored private let log: PlayLog
     @ObservationIgnored private var sendingPlays = false
+    @ObservationIgnored private var morePlays = false
     /** The server's list, with what this device played since on top. */
     var recent: [ShelfEntry] { recentEntries(listed: listed.entries, listedAt: listed.at, plays: plays) }
     let unsentPlaces: UnsentPlaces
@@ -163,9 +164,13 @@ final class LibrarySession {
 
     /** Plays that can't be sent wait on this device for the next time. */
     func sendPlays() async {
+        morePlays = true
         guard !sendingPlays else { return }
         sendingPlays = true
-        await log.flush(client)
+        while morePlays {
+            morePlays = false
+            await log.flush(client)
+        }
         sendingPlays = false
         plays = log.plays
     }

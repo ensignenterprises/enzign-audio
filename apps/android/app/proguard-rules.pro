@@ -16,6 +16,7 @@
 -keep class com.ensignenterprises.audio.playback.StoryResume { *; }
 -keep class com.ensignenterprises.audio.playback.RepeatMode { *; }
 -keep class com.ensignenterprises.audio.downloads.Saved* { *; }
+-keep class com.ensignenterprises.audio.reader.KeptPlace { *; }
 
 # Spotify's Web API JSON and the sealed Spotify sign-in go through the same reflective
 # Moshi adapters, so their field names must survive too.

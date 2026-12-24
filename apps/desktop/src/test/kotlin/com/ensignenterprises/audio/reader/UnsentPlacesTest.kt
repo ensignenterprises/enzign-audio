@@ -11,7 +11,6 @@ import com.ensignenterprises.audio.platform.DesktopPreferences
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -82,20 +81,77 @@ class UnsentPlacesTest {
         server.enqueue(MockResponse().setResponseCode(409))
         server.enqueue(MockResponse().setBody(json(place(9, chapter = 4))))
         assertTrue(runCatching { reading.save { it.copy(chapter = 6, percent = 60) } }.isFailure)
-        assertNotNull(unsent[book])
+
+        server.enqueue(MockResponse().setBody(json(place(9, chapter = 4))))
+        server.enqueue(MockResponse().setBody(json(place(10, chapter = 6))))
+        assertEquals(6, connection.ebooks.settledPlace(book, unsent).chapter)
+        assertNull(unsent[book])
     }
 
     @Test
-    fun theFurthestPlaceWinsWithTheHighlightsOfBoth() {
-        val here = place(2, chapter = 6, marks = listOf(EbookMark(5, 1, "Here")))
-        val there = place(4, chapter = 2, marks = listOf(EbookMark(1, 1, "There")))
-        val merged = resolvePlace(here, there)
+    fun theShelfAndTheOpenedBookCanSendTheSamePlace() = withServer { server, connection ->
+        unsent.keep(book, KeptPlace(place(2, chapter = 1), place(2, chapter = 6)))
+        // The shelf sent it first: the book's own try is refused, and then finds it there.
+        server.enqueue(MockResponse().setBody(json(place(2, chapter = 1))))
+        server.enqueue(MockResponse().setResponseCode(409))
+        server.enqueue(MockResponse().setBody(json(place(3, chapter = 6))))
+        server.enqueue(MockResponse().setBody("Book"))
+        val reading = connection.ebooks.openShared(book, unsent)
+        assertEquals(3, reading.revision)
+
+        // The same while the book is already open and its save is on the way.
+        server.enqueue(MockResponse().setResponseCode(409))
+        server.enqueue(MockResponse().setBody(json(place(4, chapter = 7))))
+        assertEquals(4, reading.save { it.copy(chapter = 7, percent = 70) }.revision)
+        assertNull(unsent[book])
+    }
+
+    @Test
+    fun aSecondLostAnswerIsNotAConflictEither() = withServer { server, connection ->
+        server.enqueue(MockResponse().setBody(json(place(2, chapter = 1))))
+        server.enqueue(MockResponse().setBody("Book"))
+        val reading = connection.ebooks.openShared(book, unsent)
+        server.enqueue(MockResponse().setResponseCode(504))
+        runCatching { reading.save { it.copy(chapter = 2, percent = 20) } }
+        server.enqueue(MockResponse().setResponseCode(409))
+        server.enqueue(MockResponse().setBody(json(place(3, chapter = 2))))
+        server.enqueue(MockResponse().setResponseCode(504))
+        runCatching { reading.save { it.copy(chapter = 3, percent = 30) } }
+        server.enqueue(MockResponse().setResponseCode(409))
+        server.enqueue(MockResponse().setBody(json(place(4, chapter = 3))))
+        server.enqueue(MockResponse().setBody(json(place(5, chapter = 4))))
+        assertEquals(5, reading.save { it.copy(chapter = 4, percent = 40) }.revision)
+    }
+
+    @Test
+    fun editsAfterALostAnswerSurviveARestart() {
+        val note = EbookMark(5, 1, "Before")
+        val removed = EbookMark(4, 1, "")
+        val base = place(5, chapter = 5, marks = listOf(note, removed))
+        val turned = base.copy(chapter = 6, percent = 60)
+        // The server took the page turn. The reader then edited, removed and went back.
+        val edited = place(5, chapter = 1, marks = listOf(note.copy(note = "After")))
+        val kept = KeptPlace(base, edited, listOf(turned.fingerprint, edited.fingerprint))
+        assertEquals(edited.copy(revision = 6), kept.resolve(turned.copy(revision = 6)))
+    }
+
+    @Test
+    fun onlyWhatEachDeviceChangedIsMerged() {
+        val base = place(2, chapter = 3, marks = listOf(EbookMark(1, 1, "Old"), EbookMark(2, 1, "Gone"), EbookMark(3, 1, "Both")))
+        val here = place(2, chapter = 6, marks = listOf(EbookMark(1, 1, "New"), EbookMark(3, 1, "Mine"), EbookMark(5, 1, "Here")))
+        val there = base.copy(revision = 4, marks = base.marks.dropLast(1) + EbookMark(3, 1, "Theirs") + EbookMark(4, 1, "There"))
+        val merged = KeptPlace(base, here).resolve(there)
         assertEquals(6, merged.chapter)
         assertEquals(4, merged.revision)
-        assertEquals(listOf("There", "Here"), merged.marks.map(EbookMark::note))
+        assertEquals(setOf("New", "Mine\nTheirs", "There", "Here"), merged.marks.map(EbookMark::note).toSet())
+
+        val start = place(2, chapter = 3)
+        fun resolved(here: Int, there: Int) = KeptPlace(start, place(2, here)).resolve(place(4, there)).chapter
         // A device left open on an early page can't pull the place back.
-        assertEquals(6, resolvePlace(place(2, chapter = 2), place(4, chapter = 6)).chapter)
-        // Going back on purpose counts when nothing else changed.
-        assertEquals(1, resolvePlace(place(4, chapter = 1), place(4, chapter = 6)).chapter)
+        assertEquals(6, resolved(here = 2, there = 6))
+        assertEquals(6, resolved(here = 6, there = 2))
+        // Going back on purpose counts when the other device didn't move.
+        assertEquals(1, resolved(here = 1, there = 3))
+        assertEquals(1, resolved(here = 3, there = 1))
     }
 }

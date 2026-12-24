@@ -76,6 +76,9 @@ class RecentPlaysTest {
         val player = DesktopRecentPlays(preferences)
         val songs = PlaybackTimeline(listOf(song("1", "a"), song("2", "b")))
         player.heard(songs, 0)
+        // Adding a song to the queue doesn't start this one again.
+        player.heard(PlaybackTimeline(songs.items + song("3", "a")), 0)
+        player.interrupted()
         player.heard(songs, 1)
         withTimeout(5_000) { while (listening.recent.size < 3) delay(10) }
         assertEquals(listOf("track/2", "track/1", "album/old"), listening.recent.map(ShelfEntry::key))

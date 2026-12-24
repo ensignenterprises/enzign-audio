@@ -11,70 +11,65 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
-import java.io.IOException
 import java.net.HttpURLConnection.HTTP_CONFLICT
 
 internal class SharedReading(
     val api: EbooksApi,
     val id: String,
-    private var current: EbookReading,
+    opened: EbookReading,
     val document: ReaderDocument,
     private val book: Ebook? = null,
     private val unsent: UnsentPlaces? = null,
 ) {
     private val lock = Mutex()
-    private var pending = current
-    val revision: Int get() = current.revision
-    var marks by mutableStateOf(current.marks)
+    private val kept = book?.let { unsent?.get(it) }
 
-    /** Saves without an answer. The server may have taken any one of them. */
-    private val unanswered = ArrayDeque<EbookReading>()
+    /** What the server last confirmed. */
+    private var current = kept?.base ?: opened
+    private var pending = (kept?.place ?: opened).copy(revision = current.revision)
+
+    /** What was sent since. The server may have taken any one, if its answer was lost. */
+    private val sent = kept?.sent.orEmpty().toMutableList()
+    val revision: Int get() = current.revision
+    var marks by mutableStateOf(pending.marks)
 
     suspend fun save(change: (EbookReading) -> EbookReading): EbookReading =
         lock.withLock {
             pending = change(pending)
             if (pending != current) {
-                val place = pending
-                book?.let { unsent?.keep(it, place) }
-                current = send(place)
+                keep()
+                current = send()
+                sent.clear()
+                book?.let { unsent?.forget(it, pending) }
                 pending = current
-                book?.let { unsent?.forget(it, place) }
             }
             current
         }
 
-    private suspend fun send(place: EbookReading): EbookReading {
-        val saved =
-            try {
-                api.saveEbookReading(id, place)
-            } catch (error: HttpException) {
-                val stored = if (error.code() == HTTP_CONFLICT) ownSave() else null
-                if (stored == null) {
-                    if (error.code() != HTTP_CONFLICT) remember(place)
-                    throw error
-                }
-                api.saveEbookReading(id, place.copy(revision = stored.revision))
-            } catch (error: IOException) {
-                remember(place)
-                throw error
-            }
-        unanswered.clear()
-        return saved
-    }
+    private suspend fun send(): EbookReading =
+        try {
+            api.saveEbookReading(id, pending)
+        } catch (error: HttpException) {
+            val stored = if (error.code() == HTTP_CONFLICT) api.getEbookReading(id) else null
+            if (stored == null || !KeptPlace(current, pending, sent).isOwn(stored)) throw error
+            // The conflict was with this device's own save, whose answer was lost.
+            current = stored
+            pending = pending.copy(revision = stored.revision)
+            keep()
+            if (pending == stored) stored else api.saveEbookReading(id, pending)
+        }
 
-    /** A conflict may be with this reader's own save, whose answer was lost. */
-    private suspend fun ownSave(): EbookReading? {
-        val stored = api.getEbookReading(id)
-        return stored.takeIf { unanswered.any { it.samePlace(stored) } }
-    }
-
-    private fun remember(place: EbookReading) {
-        unanswered += place
-        if (unanswered.size > MAX_UNANSWERED) unanswered.removeFirst()
+    /** Before sending, so that closing the app in between loses nothing. */
+    private fun keep() {
+        val print = pending.fingerprint
+        if (print !in sent) sent += print
+        // The first and the latest are the likeliest to have arrived.
+        if (sent.size > MAX_SENT) sent.removeAt(MAX_SENT / 2)
+        book?.let { unsent?.keep(it, KeptPlace(current, pending, sent.toList())) }
     }
 }
 
-private const val MAX_UNANSWERED = 20
+private const val MAX_SENT = 200
 
 internal suspend fun EbooksApi.openShared(
     book: Ebook,

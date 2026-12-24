@@ -107,6 +107,7 @@ internal class DesktopPlaybackEngine(
         if (state.entry == null) return
         retryAt = null
         recovery.reset()
+        plays.interrupted()
         release()
         current = state.copy(
             progress = MpvProgress(position = position, seeks = current.progress.seeks),
@@ -209,7 +210,7 @@ internal class DesktopPlaybackEngine(
             retryAt = null
             recovery.reset()
             native?.pause(true)
-            plays.paused()
+            plays.interrupted()
             current = current.copy(paused = true)
             bookProgress.save(current)
             local.save(current)

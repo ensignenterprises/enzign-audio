@@ -946,9 +946,10 @@ The existing offset field holds the zero-based word index within the block.
 Percentage comes from the word count. Migration 15 provides the stored state.
 When a file is copied again under the same name its ID changes, and the
 server moves the place and highlights to the new ID. A stale revision returns
-409. The apps keep each place on the device until the server takes it. When a
-book opens and another device has saved since, the furthest place wins with
-the highlights of both. PDF text extraction
+409. The apps keep each place on the device until the server takes it, along
+with the state it was changed from. When a book opens and another device has
+saved since, only what each device changed is merged: the furthest place wins
+if both moved, and a note edited on both keeps both texts. PDF text extraction
 can split paragraphs differently on different devices.
 
 The reader renders blocks lazily and restores the saved word. Initial layout

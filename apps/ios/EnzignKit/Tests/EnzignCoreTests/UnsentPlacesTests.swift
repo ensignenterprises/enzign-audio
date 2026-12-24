@@ -4,6 +4,7 @@ import Foundation
 import HTTPTypes
 import XCTest
 
+@MainActor
 final class UnsentPlacesTests: XCTestCase {
     private let book = SharedBook(id: "first-id", title: "Test Book", format: .txt, sizeBytes: 4)
 
@@ -15,61 +16,102 @@ final class UnsentPlacesTests: XCTestCase {
         String(decoding: (try? JSONEncoder().encode(place)) ?? Data(), as: UTF8.self)
     }
 
+    /** Answers GET with [stored], and PUT with each of [saves] in turn. */
+    private func answers(stored: SharedReading, saves: [(Int, SharedReading?)]) -> @Sendable (HTTPRequest) throws -> (Int, String) {
+        let stored = json(stored), saves = saves.map { ($0.0, $0.1.map(json) ?? "{}") }
+        let puts = Counter()
+        return { request in request.method == .get ? (200, stored) : saves[puts.next() - 1] }
+    }
+
+    private func saver(_ server: FakeTransport, _ unsent: UnsentPlaces) -> SharedPlaceSaver {
+        SharedPlaceSaver(client: makeClient(server), book: book, unsent: unsent, opened: place(2, chapter: 1))
+    }
+
+    private func unsentPlaces() -> UnsentPlaces { UnsentPlaces(store: MemoryKeyValues(), pairingKey: "k") }
+
     func testAPlaceTheServerMissedIsThereWhenTheBookOpensAgain() async throws {
-        let unsent = UnsentPlaces(store: MemoryKeyValues(), pairingKey: "k")
+        let unsent = unsentPlaces()
         let server = FakeTransport { _ in throw NetworkDown() }
-        let client = makeClient(server)
-        let saver = SharedPlaceSaver(client: client, book: book, unsent: unsent)
-        do {
-            _ = try await saver.save(place(2, chapter: 6))
-            XCTFail("The server is unreachable")
-        } catch {}
+        try? await saver(server, unsent).save(place(0, chapter: 6))
+        XCTAssertEqual(unsent[book]?.place.chapter, 6)
 
         // The reader closed, and the file was copied again in the meantime.
         let copied = SharedBook(id: "second-id", title: book.title, format: .txt, sizeBytes: 4)
-        let before = json(place(2, chapter: 1)), after = json(place(3, chapter: 6))
-        server.respond = { request in (200, request.method == .get ? before : after) }
-        let reopened = try await client.settledPlace(in: copied, unsent: unsent)
+        server.respond = answers(stored: place(2, chapter: 1), saves: [(200, place(3, chapter: 6))])
+        let reopened = try await makeClient(server).settledPlace(in: copied, unsent: unsent)
         XCTAssertEqual(reopened.chapter, 6)
         XCTAssertEqual(reopened.revision, 3)
         XCTAssertNil(unsent[copied])
     }
 
-    func testALostAnswerIsNotAConflictButAnotherDeviceIs() async throws {
-        let unsent = UnsentPlaces(store: MemoryKeyValues(), pairingKey: "k")
+    func testLostAnswersAreNotConflicts() async throws {
+        let unsent = unsentPlaces()
         let server = FakeTransport { _ in throw NetworkDown() }
-        let saver = SharedPlaceSaver(client: makeClient(server), book: book, unsent: unsent)
-        _ = try? await saver.save(place(2, chapter: 2))
-        let mine = json(place(3, chapter: 2)), saved = json(place(4, chapter: 3))
-        let puts = Counter()
-        server.respond = { request in
-            if request.method == .get { return (200, mine) }
-            return puts.next() == 1 ? (409, "{}") : (200, saved)
-        }
-        let result = try await saver.save(place(2, chapter: 3))
-        XCTAssertEqual(result.revision, 4)
+        let saver = saver(server, unsent)
+        try? await saver.save(place(0, chapter: 2))
+        // The server had taken chapter 2. The answer to chapter 3 is lost as well.
+        server.respond = answers(stored: place(3, chapter: 2), saves: [(409, nil), (504, nil)])
+        try? await saver.save(place(0, chapter: 3))
+        server.respond = answers(stored: place(4, chapter: 3), saves: [(409, nil), (200, place(5, chapter: 4))])
+        try await saver.save(place(0, chapter: 4))
         XCTAssertNil(unsent[book])
-
-        let theirs = json(place(9, chapter: 5))
-        server.respond = { request in request.method == .get ? (200, theirs) : (409, "{}") }
-        do {
-            _ = try await saver.save(place(4, chapter: 4))
-            XCTFail("Another device changed the book")
-        } catch { XCTAssertEqual(error.serverStatus, 409) }
-        XCTAssertEqual(unsent[book]?.chapter, 4)
     }
 
-    func testTheFurthestPlaceWinsWithTheHighlightsOfBoth() {
-        let here = place(2, chapter: 6, marks: [ReaderMark(chapter: 5, item: 1, note: "Here")])
-        let there = place(4, chapter: 2, marks: [ReaderMark(chapter: 1, item: 1, note: "There")])
-        let merged = resolvePlace(kept: here, server: there)
+    func testAnotherDeviceIsAConflictAndKeepsThePlace() async throws {
+        let unsent = unsentPlaces()
+        let server = FakeTransport(respond: answers(stored: place(9, chapter: 4), saves: [(409, nil)]))
+        do {
+            try await saver(server, unsent).save(place(0, chapter: 6))
+            XCTFail("Another device changed the book")
+        } catch { XCTAssertEqual(error.serverStatus, 409) }
+        server.respond = answers(stored: place(9, chapter: 4), saves: [(200, place(10, chapter: 6))])
+        let reopened = try await makeClient(server).settledPlace(in: book, unsent: unsent)
+        XCTAssertEqual(reopened.chapter, 6)
+        XCTAssertNil(unsent[book])
+    }
+
+    func testTheShelfAndTheOpenBookCanSendTheSamePlace() async throws {
+        let unsent = unsentPlaces()
+        let server = FakeTransport { _ in throw NetworkDown() }
+        let saver = saver(server, unsent)
+        try? await saver.save(place(0, chapter: 6))
+        // The shelf sent it first, so the book's own try finds it there.
+        server.respond = answers(stored: place(3, chapter: 6), saves: [(409, nil)])
+        try await saver.save(place(0, chapter: 6))
+        XCTAssertNil(unsent[book])
+        server.respond = answers(stored: place(3, chapter: 6), saves: [(200, place(4, chapter: 7))])
+        try await saver.save(place(0, chapter: 7))
+    }
+
+    func testEditsAfterALostAnswerSurviveARestart() {
+        let note = ReaderMark(chapter: 5, item: 1, note: "Before"), removed = ReaderMark(chapter: 4, item: 1, note: "")
+        let base = place(5, chapter: 5, marks: [note, removed])
+        let turned = place(6, chapter: 6, marks: base.marks)
+        // The server took the page turn. The reader then edited, removed and went back.
+        let edited = place(5, chapter: 1, marks: [ReaderMark(chapter: 5, item: 1, note: "After")])
+        let kept = KeptPlace(base: base, place: edited, sent: [turned.fingerprint, edited.fingerprint])
+        XCTAssertEqual(kept.resolve(turned), edited.with(revision: 6))
+    }
+
+    func testOnlyWhatEachDeviceChangedIsMerged() {
+        let mark = { (chapter: Int, note: String) in ReaderMark(chapter: chapter, item: 1, note: note) }
+        let base = place(2, chapter: 3, marks: [mark(1, "Old"), mark(2, "Gone"), mark(3, "Both")])
+        let here = place(2, chapter: 6, marks: [mark(1, "New"), mark(3, "Mine"), mark(5, "Here")])
+        let there = place(4, chapter: 3, marks: [mark(1, "Old"), mark(2, "Gone"), mark(3, "Theirs"), mark(4, "There")])
+        let merged = KeptPlace(base: base, place: here).resolve(there)
         XCTAssertEqual(merged.chapter, 6)
         XCTAssertEqual(merged.revision, 4)
-        XCTAssertEqual(merged.marks.map(\.note), ["There", "Here"])
+        XCTAssertEqual(Set(merged.marks.map(\.note)), ["New", "Mine\nTheirs", "There", "Here"])
+
+        let resolved = { (here: Int, there: Int) in
+            KeptPlace(base: self.place(2, chapter: 3), place: self.place(2, chapter: here)).resolve(self.place(4, chapter: there)).chapter
+        }
         // A device left open on an early page can't pull the place back.
-        XCTAssertEqual(resolvePlace(kept: place(2, chapter: 2), server: place(4, chapter: 6)).chapter, 6)
-        // Going back on purpose counts when nothing else changed.
-        XCTAssertEqual(resolvePlace(kept: place(4, chapter: 1), server: place(4, chapter: 6)).chapter, 1)
+        XCTAssertEqual(resolved(2, 6), 6)
+        XCTAssertEqual(resolved(6, 2), 6)
+        // Going back on purpose counts when the other device didn't move.
+        XCTAssertEqual(resolved(1, 3), 1)
+        XCTAssertEqual(resolved(3, 1), 1)
     }
 }
 

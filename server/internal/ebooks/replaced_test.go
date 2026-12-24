@@ -41,6 +41,11 @@ func TestReadingSurvivesReplacedFile(t *testing.T) {
 	if _, err := s.save(ctx, "p", only(), apigen.EbookReading{Chapter: 5, Item: 3, Percent: 40, Marks: []apigen.EbookMark{mark}}); err != nil {
 		t.Fatal(err)
 	}
+	// Saved before the server kept filenames: opening the shelf adds them.
+	if _, err := database.ExecContext(ctx, `UPDATE ebook_reading SET filename=NULL`); err != nil {
+		t.Fatal(err)
+	}
+	only()
 	later := time.Now().Add(time.Hour)
 	if err := os.Chtimes(file, later, later); err != nil {
 		t.Fatal(err)

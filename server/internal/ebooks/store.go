@@ -7,12 +7,13 @@ import (
 	"errors"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
 // reading returns a profile's saved place. A file that was copied again has a
 // new ID, so its place moves there from the ID the same filename had before.
 func (s *Service) reading(ctx context.Context, profile, id, filename string) (apigen.EbookReading, error) {
-	state, err := s.stored(ctx, profile, id, filename)
+	state, err := s.stored(ctx, profile, id)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return state, err
 	}
@@ -23,29 +24,43 @@ func (s *Service) reading(ctx context.Context, profile, id, filename string) (ap
 		return state, err
 	}
 	// Read again even if nothing moved: another request may have moved it.
-	state, err = s.stored(ctx, profile, id, filename)
+	state, err = s.stored(ctx, profile, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return apigen.EbookReading{Marks: []apigen.EbookMark{}}, nil
 	}
 	return state, err
 }
 
-// stored reads one row, and names the file of a place saved without one.
-func (s *Service) stored(ctx context.Context, profile, id, filename string) (apigen.EbookReading, error) {
+func (s *Service) stored(ctx context.Context, profile, id string) (apigen.EbookReading, error) {
 	var state apigen.EbookReading
 	var raw string
-	var named bool
-	if err := s.database.QueryRowContext(ctx, `SELECT state, filename IS NOT NULL FROM ebook_reading
-		WHERE profile_id=? AND ebook_id=?`, profile, id).Scan(&raw, &named); err != nil {
+	if err := s.database.QueryRowContext(ctx, `SELECT state FROM ebook_reading
+		WHERE profile_id=? AND ebook_id=?`, profile, id).Scan(&raw); err != nil {
 		return state, err
 	}
-	if !named {
-		if _, err := s.database.ExecContext(ctx, `UPDATE ebook_reading SET filename=? WHERE profile_id=? AND ebook_id=?`,
-			filename, profile, id); err != nil {
-			return state, err
+	return state, json.Unmarshal([]byte(raw), &state)
+}
+
+// nameReadings adds the filename to places saved before filenames were kept,
+// for every profile. filenames maps the IDs on the shelf to their files.
+func (s *Service) nameReadings(ctx context.Context, filenames map[string]string) error {
+	unnamed, err := db.QueryRows(ctx, s.database, func(row db.Scanner) (id string, err error) {
+		return id, row.Scan(&id)
+	}, `SELECT DISTINCT ebook_id FROM ebook_reading WHERE filename IS NULL`)
+	if err != nil {
+		return err
+	}
+	for _, id := range unnamed {
+		filename, ok := filenames[id]
+		if !ok {
+			continue
+		}
+		if _, err := s.database.ExecContext(ctx, `UPDATE ebook_reading SET filename=?
+			WHERE ebook_id=? AND filename IS NULL`, filename, id); err != nil {
+			return err
 		}
 	}
-	return state, json.Unmarshal([]byte(raw), &state)
+	return nil
 }
 
 // Compare and swap in a single statement so two readers cannot silently

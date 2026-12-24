@@ -1,7 +1,7 @@
 -- +goose Up
 -- An ebook ID changes whenever its file is copied again. The filename lets a
 -- place and its highlights follow the book to the new ID. It is null for a
--- place saved before this migration, until a reader next loads that place.
+-- place saved before this migration, until someone next opens the shelf.
 ALTER TABLE ebook_reading ADD COLUMN filename TEXT;
 
 -- +goose Down

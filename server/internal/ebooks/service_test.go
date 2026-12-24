@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
 func TestShelfRejectsLinksAndOldVersions(t *testing.T) {
@@ -18,7 +19,12 @@ func TestShelfRejectsLinksAndOldVersions(t *testing.T) {
 	if err := os.Symlink(path, filepath.Join(dir, "link.epub")); err != nil {
 		t.Skip("symlinks unsupported")
 	}
-	s := New(dir, nil)
+	database, err := db.Open(filepath.Join(t.TempDir(), "shelf.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	s := New(dir, database)
 	page, err := s.list(t.Context(), apigen.ListEbooksParams{})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Title != "Test" {
 		t.Fatalf("unexpected shelf: %v %v", page, err)

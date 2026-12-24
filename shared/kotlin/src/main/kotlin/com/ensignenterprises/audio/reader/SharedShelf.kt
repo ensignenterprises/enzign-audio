@@ -251,7 +251,7 @@ private class SharedShelfState(
                                     throw cancelled
                                 } catch (_: Exception) {
                                     missed = true
-                                    unsent?.get(book)?.let { book.id to it }
+                                    unsent?.get(book)?.let { book.id to it.place }
                                 }
                             }
                         }.awaitAll()

@@ -1,0 +1,81 @@
+package com.ensignenterprises.audio.reader
+
+import com.ensignenterprises.audio.api.infrastructure.Serializer
+import com.ensignenterprises.audio.api.models.EbookMark
+import com.ensignenterprises.audio.api.models.EbookReading
+import okio.ByteString.Companion.encodeUtf8
+
+/** A place in a shared book that the server hasn't confirmed. */
+internal data class KeptPlace(
+    /** What the server last confirmed. The reader went on from here. */
+    val base: EbookReading,
+    val place: EbookReading,
+    /** Fingerprints of what was sent since. The server may have taken any one. */
+    val sent: List<String> = emptyList(),
+) {
+    fun isOwn(stored: EbookReading) = stored.samePlace(base) || stored.fingerprint in sent
+
+    /**
+     * The place to go on from when the server has [stored]. If that came from
+     * another device, only what changed on one side is taken from that side.
+     */
+    fun resolve(stored: EbookReading): EbookReading {
+        if (stored.revision == base.revision || isOwn(stored)) return place.copy(revision = stored.revision)
+        val here =
+            when {
+                stored.sameSpot(base) -> place
+                place.sameSpot(base) -> stored
+                else -> maxOf(stored, place, furthest)
+            }
+        return here.copy(revision = stored.revision, marks = mergeMarks(base.marks, place.marks, stored.marks))
+    }
+}
+
+internal fun EbookReading.samePlace(other: EbookReading) = copy(revision = other.revision) == other
+
+internal val EbookReading.fingerprint: String
+    get() =
+        adapter
+            .toJson(copy(revision = 0))
+            .encodeUtf8()
+            .sha256()
+            .hex()
+            .take(FINGERPRINT)
+
+private fun EbookReading.sameSpot(other: EbookReading) = copy(revision = other.revision, marks = other.marks) == other
+
+private fun mergeMarks(
+    base: List<EbookMark>,
+    here: List<EbookMark>,
+    there: List<EbookMark>,
+): List<EbookMark> {
+    val (old, ours, theirs) = listOf(base, here, there).map { marks -> marks.associateBy { it.chapter to it.item } }
+    return (theirs.keys + ours.keys)
+        .mapNotNull { key ->
+            val mine = ours[key]
+            val other = theirs[key]
+            when {
+                mine == old[key] -> other
+                other == old[key] || mine == other -> mine
+                mine == null || other == null -> mine ?: other
+                else -> mine.copy(note = joinNotes(mine.note, other.note))
+            }
+        }.take(MAX_MARKS)
+}
+
+/** Both devices edited the note, so both texts stay, as far as they fit. */
+private fun joinNotes(
+    mine: String,
+    other: String,
+): String {
+    val joined = listOf(mine, other).filter(String::isNotBlank).joinToString("\n")
+    val length = joined.codePointCount(0, joined.length).coerceAtMost(MAX_NOTE)
+    return joined.substring(0, joined.offsetByCodePoints(0, length))
+}
+
+private val adapter = Serializer.moshi.adapter(EbookReading::class.java)
+private val furthest =
+    compareBy(EbookReading::percent, EbookReading::chapter, EbookReading::item, EbookReading::offset)
+private const val MAX_MARKS = 100
+private const val MAX_NOTE = 512
+private const val FINGERPRINT = 16

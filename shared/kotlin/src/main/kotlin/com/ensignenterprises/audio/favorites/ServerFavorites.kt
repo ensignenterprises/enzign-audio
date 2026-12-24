@@ -28,6 +28,8 @@ internal class ServerFavorites(
     var failed by mutableStateOf(false)
         private set
     private val pending = mutableStateMapOf<String, Boolean>()
+    private val saving = mutableSetOf<String>()
+    private var saves = 0
 
     val shelf: List<ShelfEntry> get() = items.mapNotNull { it.album?.entry() ?: it.book?.entry() }
     val tracks: List<LibraryTrack> get() = items.mapNotNull { it.track }
@@ -39,12 +41,18 @@ internal class ServerFavorites(
 
     suspend fun refresh() {
         if (moveDeviceFavorites(deviceFavorites(), api::addFavorite)) forgetDeviceFavorites()
-        val list = loadLibrary { api.listFavorites() }
-        failed = list == null
-        if (list != null) {
+        failed = !reload()
+    }
+
+    /** A list asked for before a save finished can't know of it, so it is left out. */
+    private suspend fun reload(): Boolean {
+        val before = saves
+        val list = loadLibrary { api.listFavorites() } ?: return false
+        if (before == saves) {
             items = list.items
-            pending.clear()
+            pending.keys.retainAll(saving)
         }
+        return true
     }
 
     /** Flips a favorite at once and settles it when the server answers. */
@@ -55,15 +63,23 @@ internal class ServerFavorites(
         val key = "$kind/$id"
         val wanted = !contains(kind, id)
         pending[key] = wanted
+        saving += key
         val saved =
-            loadLibrary {
-                if (wanted) api.addFavorite(kind, id) else api.removeFavorite(kind, id)
-            } != null
-        val list = if (saved) loadLibrary { api.listFavorites() } else null
-        if (list != null) items = list.items
-        // Saved, but the list didn't load: what was tapped stays until it does.
-        if (list != null || !saved) pending.remove(key)
+            try {
+                loadLibrary {
+                    if (wanted) api.addFavorite(kind, id) else api.removeFavorite(kind, id)
+                } != null
+            } finally {
+                saving -= key
+            }
         failed = !saved
+        if (saved) {
+            saves++
+            // If the list doesn't load, what was tapped stays until it does.
+            reload()
+        } else {
+            pending.remove(key)
+        }
     }
 }
 
