@@ -69,6 +69,7 @@ struct RootView: View {
                 app.narrator.session?.save()
             }
             if scenePhase == .active { app.pairing.resumeOnDevice() }
+            if scenePhase == .active, let session = app.session { Task { await session.checkServer() } }
             if scenePhase == .active, app.pairing.identity == nil { app.pairing.refreshIdentity() }
         }
         .onOpenURL { url in

@@ -83,6 +83,17 @@ docker compose run --rm server restore /data/backups/FILE
 docker compose up -d
 ```
 
+On a new machine, install the server and start it once. Then put the backup
+where the server can read it, with the values from `.env`, and restore it the
+same way:
+
+```sh
+sudo install -d -m 700 -o APP_UID -g APP_GID ENZIGN_DATA/backups
+sudo install -m 600 -o APP_UID -g APP_GID FILE ENZIGN_DATA/backups/
+```
+
+Paired devices find the new machine only if it has the old one's address.
+
 ## More settings
 
 - **Share ebooks:** set `EBOOK_DIR` in `.env` to a folder of TXT, EPUB and PDF
@@ -98,7 +109,7 @@ docker compose up -d
   ```sh
   cosign verify ghcr.io/ensignenterprises/enzign-archive:beta \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --certificate-identity-regexp '^https://github.com/ensignenterprises/enzign-audio/\.github/workflows/server-release\.yml@'
+    --certificate-identity-regexp '^https://github.com/ensignenterprises/enzign-audio/\.github/workflows/server-release\.yml@refs/(heads/main|tags/v[0-9.]+)$'
   ```
 
 - **Build the image yourself:** run `mise run deploy:image` in a copy of this

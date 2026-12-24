@@ -18,18 +18,30 @@ import com.ensignenterprises.audio.connection.serverFit
 import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.platform.LocalOpenUri
 import com.ensignenterprises.audio.welcome.SERVER_UPDATE_URL
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
-/** Asks the paired server its version once per connection. A server that doesn't answer isn't judged. */
+/**
+ * Asks the paired server its version until it answers, and goes on asking while
+ * something needs an update, so the notice leaves once that is done.
+ */
 @Composable
 internal fun rememberServerFit(connection: DeviceConnection): ServerFit {
     val fit by produceState(ServerFit.OK, connection) {
         value = ServerFit.OK
-        if (!connection.onDevice) {
-            loadLibrary { connection.system.getSystemInfo() }?.let { value = serverFit(it) }
+        while (!connection.onDevice) {
+            val info = loadLibrary { connection.system.getSystemInfo() }
+            if (info != null) value = serverFit(info)
+            if (info != null && value == ServerFit.OK) break
+            delay(if (info == null) RETRY else RECHECK)
         }
     }
     return fit
 }
+
+private val RETRY = 30.seconds
+private val RECHECK = 5.minutes
 
 /** Shows when the app and the server have drifted apart, and nothing otherwise. */
 @Composable

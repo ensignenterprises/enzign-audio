@@ -1389,16 +1389,18 @@ up and restore a server.
 and arm64 ([0007](decisions/0007-updates-and-releases.md)). A push to `main`
 that changes the server or `deploy/` publishes `0.2.0-dev.<run number>` and
 moves `beta`. A `v1.2.3` tag publishes `1.2.3` and moves `stable`. The workflow
-runs `deploy:smoke` first, attaches an SBOM and build provenance, signs the
-image with Cosign under its own identity and only then moves the channel.
+publishes only commits on `main`. It runs `deploy:smoke` first, attaches an SBOM
+and build provenance, signs the image with Cosign under its own identity and
+only then moves the channel, never to an older version.
 
 `enzign-audio backup [FILE]` copies the database of a running server with
-SQLite's `VACUUM INTO` over a separate read-only connection, checks the copy
-and makes it readable only by the server's user. Without a file name it goes to
+SQLite's `VACUUM INTO` over a separate read-only connection, checks the copy,
+makes it readable only by the server's user and names it once it is complete. Without a file name it goes to
 `<data-dir>/backups/`; pruning old snapshots never removes it. `enzign-audio
-restore FILE` needs the server stopped. It refuses files that aren't this
-server's database or come from a newer version, and keeps the replaced
-database as [Today](#today) describes. The next start upgrades an older backup.
+restore FILE` needs the server stopped. It adds the changes from a `-wal` file
+beside the backup, upgrades a copy to make sure the file is this server's
+database, refuses one from a newer version, and keeps the replaced database as
+[Today](#today) describes. The next start upgrades an older backup.
 
 To run an image built from source, use `mise run deploy:image` for this
 machine's architecture. For another one, pass the platform, move the file with

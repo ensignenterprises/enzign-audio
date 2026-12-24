@@ -11,8 +11,9 @@ on:
     paths: ['server/**', 'deploy/**', '.github/workflows/server-release.yml']
     tags: ['v*']
 
+# One run at a time for each channel, so two tags can't race for stable.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref_type }}
   cancel-in-progress: false
 
 permissions:
@@ -35,6 +36,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check that the commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::$GITHUB_REF_NAME is not on main, so it can't be published"; exit 1; }
       # No caches: a publishing job should only run code from this commit.
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
@@ -83,9 +89,21 @@ jobs:
             -t "$IMAGE_NAME:$VERSION" --metadata-file "$RUNNER_TEMP/image.json" --push server
           echo "DIGEST=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >>"$GITHUB_ENV"
 
-      # The channel moves only once the image it will name is signed.
+      # The channel moves only once the image it will name is signed, and never
+      # backwards: an older server can't open a newer one's database.
       - name: Sign, then move the channel
         run: |
           cosign sign --yes "$IMAGE_NAME@$DIGEST"
+          echo "Published $IMAGE_NAME:$VERSION ($DIGEST)" >>"$GITHUB_STEP_SUMMARY"
+          current=""
+          if docker buildx imagetools inspect "$IMAGE_NAME:$CHANNEL" >/dev/null 2>&1; then
+            current=$(docker buildx imagetools inspect "$IMAGE_NAME:$CHANNEL" --format '{{json .Image}}' |
+              jq -er 'to_entries[0].value.config.Labels["org.opencontainers.image.version"]')
+          fi
+          newest=$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -n 1)
+          if [ "$newest" != "$VERSION" ]; then
+            echo "::warning::$CHANNEL stays on $current, which is newer than $VERSION"
+            exit 0
+          fi
           docker buildx imagetools create -t "$IMAGE_NAME:$CHANNEL" "$IMAGE_NAME@$DIGEST"
-          echo "Published $IMAGE_NAME:$VERSION as $CHANNEL ($DIGEST)" >>"$GITHUB_STEP_SUMMARY"
+          echo "Moved $CHANNEL from ${current:-nothing} to $VERSION" >>"$GITHUB_STEP_SUMMARY"
