@@ -14,6 +14,8 @@ final class PlaybackEngine {
 
     var onEvent: (Event) -> Void = { _ in }
     var loader: MediaLoader?
+    /** Audio kept on this device, which plays from its files. */
+    var downloads: DownloadFolder?
     /** Stories to play cleaned up. */
     var cleanVoices: CleanVoices?
 
@@ -156,13 +158,23 @@ final class PlaybackEngine {
     }
 
     private func makeItem(_ source: QueueItem) -> AVPlayerItem? {
-        guard let loader, let url = MediaLoader.url(for: path(source)) else { return nil }
-        let asset = AVURLAsset(url: url)
-        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        guard let asset = downloaded(source) ?? streamed(source) else { return nil }
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain
         item.preferredForwardBufferDuration = 120
         return item
+    }
+
+    /** The files have no name extension, so AVFoundation is told what they are. */
+    private func downloaded(_ source: QueueItem) -> AVURLAsset? {
+        downloads?.media(path(source)).map { AVURLAsset(url: $0.file, options: [AVURLAssetOverrideMIMETypeKey: $0.track.type]) }
+    }
+
+    private func streamed(_ source: QueueItem) -> AVURLAsset? {
+        guard let loader, let url = MediaLoader.url(for: path(source)) else { return nil }
+        let asset = AVURLAsset(url: url)
+        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        return asset
     }
 
     private func openItem() {
@@ -263,7 +275,8 @@ final class PlaybackEngine {
     }
 
     private func downloadAhead(_ next: QueueItem?) {
-        loader?.prefetch(next.map { path($0) }, playing: source.map { path($0) })
+        let missing = next.map { path($0) }.flatMap { downloads?.media($0) == nil ? $0 : nil }
+        loader?.prefetch(missing, playing: source.map { path($0) })
     }
 
     /** On a slow connection the current track gets the bandwidth until it is well ahead. */

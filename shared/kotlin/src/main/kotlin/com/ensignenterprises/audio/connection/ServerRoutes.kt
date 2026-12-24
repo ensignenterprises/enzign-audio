@@ -31,6 +31,7 @@ import kotlin.time.TimeSource
 internal class ServerRoutes(
     record: PairingRecord,
     private val tunnels: Tunnels,
+    private val downloads: Interceptor? = null,
     private val unauthorized: () -> Unit,
 ) : Closeable {
     private val home = record.lan?.let { HomeRoute(PinnedServer(it.address, it.pin), it.credential) }
@@ -49,6 +50,8 @@ internal class ServerRoutes(
             .followRedirects(false)
             .followSslRedirects(false)
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            // First, so that downloads answer whatever the route.
+            .apply { downloads?.let(::addInterceptor) }
             .addInterceptor(::route)
             .build()
 

@@ -7,6 +7,7 @@ import com.ensignenterprises.audio.connection.LocalEngine
 import com.ensignenterprises.audio.connection.ON_DEVICE
 import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.Tunnels
+import com.ensignenterprises.audio.downloads.DownloadPlace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ internal class PairingRepository(
     private val stopPlayback: suspend (DeviceConnection) -> Unit = {},
     private val readProfile: suspend (DeviceConnection) -> Profile? = { it.profiles.getMe().profile },
     private val engine: LocalEngine? = null,
+    private val downloads: DownloadPlace? = null,
 ) {
     private val mutex = Mutex()
     private val redeemMutex = Mutex()
@@ -62,6 +64,7 @@ internal class PairingRepository(
                 attempt {
                     val index = store.readIndex() ?: migrate()
                     mutableSaved.value = index
+                    downloads?.sweep(index.records.mapTo(HashSet()) { it.id })
                     index.active?.let { open(it.id, if (it.onDevice) null else store.read(it.id)) }
                         ?: publish(PairingState.Unpaired())
                 }.onFailure { publish(PairingState.Unpaired(LostConnection.STORAGE)) }
@@ -340,7 +343,8 @@ internal class PairingRepository(
         id: String,
         record: PairingRecord,
     ): DeviceConnection =
-        DeviceConnection(record, tunnels) {
+        // The library inside this app already plays without a connection.
+        DeviceConnection(record, tunnels, downloads?.of(id)?.takeIf { record.onDeviceId == null }) {
             // Nobody can revoke the app's own library, and removing it deletes files.
             if (record.onDeviceId == null) scope.launch { serialized { removeLocked(id, LostConnection.REVOKED) } }
         }
@@ -358,6 +362,7 @@ internal class PairingRepository(
         if (reason == null && cleared.isFailure) throw IOException("Could not remove profile", cleared.exceptionOrNull())
         val savedIndex = attempt { store.writeIndex(next) }
         if (active) closeCurrent()
+        downloads?.remove(id)
         mutableSaved.value = next
         if (active) {
             val error = if (cleared.isFailure || savedIndex.isFailure) LostConnection.STORAGE else reason

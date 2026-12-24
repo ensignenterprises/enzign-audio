@@ -58,6 +58,8 @@ final class LibrarySession {
     let household: HouseholdModel
     let uploads: UploadsModel
     let artwork: LibraryArtwork<UIImage>
+    /** Nil for the library inside this app, which is already on the device. */
+    let downloads: Downloads?
     private(set) var recent: [ShelfEntry] = []
     private(set) var continuing: [ShelfEntry] = []
     /** Increases when something moves between music and stories. */
@@ -69,7 +71,7 @@ final class LibrarySession {
 
     var client: Client { connection.client }
 
-    init(connection: DeviceConnection, defaults: DefaultsStore) {
+    init(connection: DeviceConnection, defaults: DefaultsStore, metered: @escaping () -> Bool = { false }) {
         self.connection = connection
         self.defaults = defaults
         let client = connection.client
@@ -87,6 +89,9 @@ final class LibrarySession {
         household = HouseholdModel(client: client)
         uploads = UploadsModel(client: client, onDevice: connection.onDevice)
         artwork = LibraryArtwork(client: client)
+        downloads = connection.downloads.map {
+            Downloads(folder: $0, client: client, fetcher: AudioFetcher(routes: connection.routes), metered: metered)
+        }
     }
 
     /** Whether the library inside this app has loaded and holds nothing yet. */
@@ -127,6 +132,7 @@ final class LibrarySession {
         async let version: Void = checkServer()
         _ = await (albumShelf, bookShelf, listening, liked, roots, version)
         if folders.access.setupNeeded, !setupDismissed { setupOpen = true }
+        await downloads?.start()
     }
 
     /** Run again when the app comes back, as after an update. A server that doesn't answer isn't judged. */

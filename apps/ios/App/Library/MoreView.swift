@@ -30,6 +30,9 @@ struct MoreView: View {
                 NavigationLink(value: LibraryRoute.search("")) { Label("Search", systemImage: "magnifyingglass") }
                 NavigationLink(value: LibraryRoute.favorites) { Label("Favorites", systemImage: "heart") }
                 NavigationLink(value: LibraryRoute.playlists) { Label("Playlists", systemImage: "music.note.list") }
+                if session.downloads != nil {
+                    NavigationLink(value: LibraryRoute.downloads) { Label("Downloads", systemImage: "arrow.down.circle") }
+                }
                 if session.uploads.allowed {
                     NavigationLink(value: LibraryRoute.uploads) {
                         Label(onDevice ? "Add music" : "Upload audio", systemImage: "plus")

@@ -9,6 +9,12 @@ import com.ensignenterprises.audio.api.apis.ProfilesApi
 import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.api.apis.SystemApi
 import com.ensignenterprises.audio.api.apis.UploadsApi
+import com.ensignenterprises.audio.downloads.DownloadFolder
+import com.ensignenterprises.audio.downloads.DownloadPlace
+import com.ensignenterprises.audio.downloads.DownloadSource
+import com.ensignenterprises.audio.downloads.DownloadedAnswers
+import com.ensignenterprises.audio.downloads.Downloads
+import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.uploads.Uploads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,12 +31,15 @@ import java.time.Duration
 internal class DeviceConnection(
     record: PairingRecord,
     tunnels: Tunnels,
+    downloadPlace: DownloadPlace? = null,
     unauthorized: (DeviceConnection) -> Unit,
 ) : Closeable {
     var record = record
         private set
     val server = PairedOrigin
-    private val routes = ServerRoutes(record, tunnels) { unauthorized(this) }
+    private val downloadFolder = downloadPlace?.let { DownloadFolder(it.folder) }
+    private val routes =
+        ServerRoutes(record, tunnels, downloadFolder?.let(::DownloadedAnswers)) { unauthorized(this) }
 
     /** Whether this is the library inside this app rather than a server's. */
     val onDevice = record.onDeviceId != null
@@ -73,6 +82,17 @@ internal class DeviceConnection(
     /** Files being added to this library. */
     val uploadQueue by lazy { Uploads(uploads, library, scope, onDevice) }
 
+    private val savedDownloads =
+        lazy {
+            downloadFolder?.let {
+                val source = DownloadSource(library, playlists, client) { loadLibrary { system.getHealth() } != null }
+                Downloads(it, source, scope, checkNotNull(downloadPlace).rules)
+            }
+        }
+
+    /** What this device keeps for listening without a connection, or null for the library inside the app. */
+    val downloads: Downloads? by savedDownloads
+
     val devices: DevicesApi by lazy { server.api(client).createService(DevicesApi::class.java) }
 
     fun markApproved() {
@@ -80,7 +100,10 @@ internal class DeviceConnection(
     }
 
     /** The device changed networks, so the next request tries home first. */
-    fun networkChanged() = routes.networkChanged()
+    fun networkChanged() {
+        routes.networkChanged()
+        if (savedDownloads.isInitialized()) downloads?.networkChanged()
+    }
 
     override fun close() {
         if (work.isInitialized()) scope.cancel()

@@ -76,6 +76,7 @@ final class PlaybackModel: StoryPlayer {
         showPlayer = false
         engine.loader?.close()
         engine.loader = connection.map { MediaLoader(routes: $0.routes) }
+        engine.downloads = connection?.downloads
         engine.cleanVoices = cleanVoices
         controls.library = artwork
         voice?.cancel()

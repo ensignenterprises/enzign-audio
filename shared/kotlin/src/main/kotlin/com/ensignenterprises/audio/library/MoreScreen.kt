@@ -43,6 +43,7 @@ internal fun MoreScreen(
             put(Destination.SEARCH, Icons.Default.Search)
             put(Destination.FAVORITES, Icons.Default.FavoriteBorder)
             put(Destination.PLAYLISTS, Icons.AutoMirrored.Filled.List)
+            if (!onDevice) put(Destination.DOWNLOADS, ArchiveIcons.download)
             if (canUpload) put(Destination.UPLOADS, Icons.Default.Add)
             // Only admins can change what the server indexes.
             if (owner && !onDevice) put(Destination.FOLDERS, Icons.Default.Settings)

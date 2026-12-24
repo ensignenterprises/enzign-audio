@@ -48,6 +48,8 @@ import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.api.models.Progress
 import com.ensignenterprises.audio.api.models.ProgressKind
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.downloads.DownloadButton
+import com.ensignenterprises.audio.downloads.SavedKind
 import com.ensignenterprises.audio.favorites.ServerFavorites
 import com.ensignenterprises.audio.platform.LocalNotice
 import com.ensignenterprises.audio.playback.PlaybackEngine
@@ -61,7 +63,7 @@ import com.ensignenterprises.audio.progress.newerPosition
 import kotlinx.coroutines.launch
 
 @Composable
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 internal fun CollectionDetail(
     id: String,
     connection: DeviceConnection,
@@ -113,7 +115,19 @@ internal fun CollectionDetail(
                     book?.let { newerPosition(listening.history.position(entry.id), remote) }
                 }
                 val favorites = listening.favorites
-                TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, deletes, play) {
+                val download: @Composable () -> Unit = { DownloadCollection(entry, connection) }
+                TrackList(
+                    entry,
+                    tracks,
+                    resume,
+                    favorites,
+                    connection.playlists,
+                    player,
+                    invalid,
+                    deletes,
+                    play,
+                    download,
+                ) {
                     moves?.let { MoveCollection(entry, connection.library, it) { to -> moved(id, to) } }
                 }
             }
@@ -133,6 +147,7 @@ private fun TrackList(
     invalid: Boolean,
     deletes: DeviceDeletes?,
     play: (Int, Long, Boolean) -> Unit,
+    download: @Composable () -> Unit,
     moveButton: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -168,6 +183,7 @@ private fun TrackList(
                         }
                     }
                 }
+                download()
                 deletes?.let { DeleteActions(it, tracks) }
             }
         }
@@ -251,6 +267,15 @@ private fun DetailHeader(
             }
         }
     }
+}
+
+@Composable
+private fun DownloadCollection(
+    entry: ShelfEntry,
+    connection: DeviceConnection,
+) {
+    val downloads = connection.downloads ?: return
+    DownloadButton(downloads, if (entry.book) SavedKind.BOOK else SavedKind.ALBUM, entry.id)
 }
 
 @Composable

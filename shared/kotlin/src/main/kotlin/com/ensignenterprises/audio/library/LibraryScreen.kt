@@ -32,6 +32,7 @@ import com.ensignenterprises.audio.folders.LibrarySetupScreen
 import com.ensignenterprises.audio.folders.rememberFolderSetup
 import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.home.HomePage
+import com.ensignenterprises.audio.home.OfflineNotice
 import com.ensignenterprises.audio.home.ServerFitNotice
 import com.ensignenterprises.audio.home.rememberServerFit
 import com.ensignenterprises.audio.licenses.LicenseText
@@ -77,6 +78,7 @@ internal fun LibraryScreen(
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
     val folders = rememberLibraryFolders(connection)
     val fit = rememberServerFit(connection)
+    LaunchedEffect(connection) { connection.downloads?.start() }
     val uploads = rememberUploads(connection)
     LaunchedEffect(uploads, page) {
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
@@ -144,6 +146,8 @@ internal fun LibraryScreen(
                         UploadScreen(uploads, audioPicker)
                     } else if (page == Destination.LICENSES) {
                         LicensesScreen(nav::open)
+                    } else if (page == Destination.DOWNLOADS) {
+                        DownloadsPage(connection, player, nav)
                     } else {
                         LibraryPage(
                             nav,
@@ -212,6 +216,7 @@ private fun LibraryPage(
         Destination.HOME ->
             HomePage(albums, books, listening.server, nav, connection.onDevice) {
                 ServerFitNotice(fit, folders.isOwner)
+                OfflineNotice(connection.downloads, listOf(albums, books)) { nav.navigate(Destination.DOWNLOADS) }
             }
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES ->
@@ -250,6 +255,7 @@ private fun LibraryPage(
         Destination.APPLE_MUSIC,
         Destination.UPLOADS,
         Destination.LICENSES,
+        Destination.DOWNLOADS,
         -> Unit
     }
 }

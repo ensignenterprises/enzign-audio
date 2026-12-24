@@ -50,6 +50,9 @@ final class NetworkMonitor {
     private var last: NWPath.Status?
     private var lastInterfaces: [NWInterface.InterfaceType] = []
 
+    /** Whether this connection costs money or the user asked to save data. */
+    var metered: Bool { monitor.currentPath.isExpensive || monitor.currentPath.isConstrained }
+
     func start(onChange: @escaping @MainActor () -> Void) {
         monitor.pathUpdateHandler = { [weak self] path in
             let interfaces = path.availableInterfaces.map(\.type).filter { path.usesInterfaceType($0) }

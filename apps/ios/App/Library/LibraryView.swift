@@ -23,6 +23,7 @@ enum LibraryRoute: Hashable {
     case reader
     case spotify
     case licenses
+    case downloads
     case appleMusic
 }
 
@@ -136,6 +137,7 @@ extension View {
                 case .spotify: SpotifyView()
                 case .appleMusic: AppleMusicView()
                 case .licenses: LicensesView()
+                case .downloads: DownloadsDestination()
                 }
             }
             .toolbar {
@@ -145,6 +147,14 @@ extension View {
                     }
                 }
             }
+    }
+}
+
+private struct DownloadsDestination: View {
+    @Environment(LibrarySession.self) private var session
+
+    var body: some View {
+        if let downloads = session.downloads { DownloadsView(downloads: downloads) }
     }
 }
 
@@ -165,6 +175,17 @@ struct HomeView: View {
     private var shelves: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ServerFitNotice(fit: session.fit, owner: session.folders.access.isOwner)
+            if session.albums.failed || session.books.failed, session.downloads?.library.collections.isEmpty == false {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Your server can’t be reached. Your downloads still play.").foregroundStyle(Theme.ivory)
+                    NavigationLink("Open downloads", value: LibraryRoute.downloads).foregroundStyle(Theme.gold)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Theme.surfaceVariant, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+            }
             if !session.continuing.isEmpty {
                 Text("Continue listening").font(Theme.serif(24)).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
                 CoverStrip(entries: session.continuing)

@@ -19,6 +19,8 @@ no account and no router setup.
 - **Everything together:** music with playlists and shuffle, audiobooks with
   chapters, bookmarks and saved places, and an ebook reader that reads aloud
   in natural voices, highlighting each word.
+- **Offline:** download albums, stories and playlists from your server for
+  flights and dead zones.
 - **At home and away:** phones reach your server from anywhere through an
   encrypted tunnel. Desktop connects on your home network.
 - **Your household:** a profile for each person, with their own favorites,
