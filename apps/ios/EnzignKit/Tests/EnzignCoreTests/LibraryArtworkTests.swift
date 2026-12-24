@@ -50,7 +50,7 @@ final class LibraryArtworkTests: XCTestCase {
     private var time = Date(timeIntervalSince1970: 1000)
 
     private func artwork(limit: Int = 100, bytes: Int = 10) -> LibraryArtwork<String> {
-        LibraryArtwork(client: Client(serverURL: URL(string: "https://server.invalid")!, transport: server), limit: limit) {
+        LibraryArtwork(client: makeClient(server), limit: limit) {
             [unowned self] in time
         } decode: { data in
             .init(image: String(decoding: data, as: UTF8.self), bytes: bytes)

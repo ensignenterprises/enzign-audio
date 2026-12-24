@@ -95,19 +95,12 @@ public final class LibraryArtwork<Image: Sendable> {
 
     private func fetch(_ item: CoverItem) async -> Image? {
         do {
-            switch try await client.getLibraryCover(path: .init(kind: item.kind, itemId: item.id)) {
-            case let .ok(response):
-                let data = try await Data(collecting: response.body.jpeg, upTo: 4 << 20)
-                guard let cover = await decode(data) else { return nil }
-                keep(cover, for: item)
-                return cover.image
-            case .notFound:
-                remember(missing: item)
-                return nil
-            default:
-                return nil
-            }
+            let picture = try await client.getLibraryCover(path: .init(kind: item.kind, itemId: item.id)).ok.body.jpeg
+            guard let cover = try await decode(Data(collecting: picture, upTo: 4 << 20)) else { return nil }
+            keep(cover, for: item)
+            return cover.image
         } catch {
+            if error.serverStatus == 404 { remember(missing: item) }
             return nil
         }
     }
