@@ -17,6 +17,7 @@ import java.net.HttpURLConnection.HTTP_FORBIDDEN
 import java.net.HttpURLConnection.HTTP_NOT_FOUND
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** What this app last heard about the server's version. */
@@ -34,10 +35,20 @@ internal data class UpdateSnapshot(
     val offer get() = update?.version?.takeIf { update.state == ServerUpdate.State.available }
 
     /** Whether the offered version was tried and didn't work. */
-    val offerFailed get() = offer != null && update?.last?.version == offer && update?.last?.outcome == "rolled-back"
+    val offerFailed: Boolean
+        get() {
+            val last = update?.last
+            return offer != null && last?.version == offer && last?.outcome == "rolled-back"
+        }
 }
 
-/** Asks an admin's server about new versions, and to install them. */
+/** Whether to suggest the version on offer. */
+internal val UpdateSnapshot.offered get() = offer != null && !offerFailed
+
+/**
+ * Asks an admin's server about new versions, and to install them. Belongs to
+ * the connection, so that turning the phone doesn't lose an update that runs.
+ */
 internal class ServerUpdates(
     private val system: SystemApi,
     private val busyWait: Duration = 2.seconds,
@@ -49,13 +60,31 @@ internal class ServerUpdates(
     private val asking = Mutex()
     val snapshot = mutableSnapshot.asStateFlow()
 
+    private val mutableAppDue = MutableStateFlow(false)
+
+    /** Set once the server runs a new version that this app was to follow. */
+    val appDue = mutableAppDue.asStateFlow()
+
     /** Keeps [snapshot] current until it is cancelled. */
     suspend fun follow() {
+        var unclear = 0
         while (true) {
             ask { getServerUpdate() }
             val now = snapshot.value
-            withTimeoutOrNull(if (now.busy || !now.answering) busyWait else IDLE_WAIT) { wake.receive() }
+            // The updater is also off for a moment while it replaces itself.
+            val clear = now.answering && now.update?.state != ServerUpdate.State.off
+            unclear = if (clear) 0 else unclear + 1
+            withTimeoutOrNull(updateWait(now, unclear, busyWait)) { wake.receive() }
         }
+    }
+
+    /** Installs the version on offer, and then sets [appDue] if that worked. */
+    suspend fun installThenApp() {
+        if (install()) mutableAppDue.value = true
+    }
+
+    fun appStarted() {
+        mutableAppDue.value = false
     }
 
     suspend fun check() {
@@ -89,8 +118,24 @@ internal class ServerUpdates(
                     }
                 }
         }
-
-    private companion object {
-        val IDLE_WAIT = 1.hours
-    }
 }
+
+private const val RESTART_POLLS = 300
+private const val MAX_DOUBLINGS = 6
+
+/**
+ * How long to wait before asking again. Quick only while the server works on
+ * something, or for the ten minutes a restart may take. After [unclear] answers
+ * in a row that said nothing, a minute at first and up to an hour.
+ */
+internal fun updateWait(
+    now: UpdateSnapshot,
+    unclear: Int,
+    busyWait: Duration,
+): Duration =
+    when {
+        now.answering && now.busy -> busyWait
+        now.installing && unclear <= RESTART_POLLS -> busyWait
+        unclear > 0 -> minOf(1.minutes * (1 shl minOf(unclear - 1, MAX_DOUBLINGS)), 1.hours)
+        else -> 1.hours
+    }

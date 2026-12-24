@@ -33,8 +33,13 @@ the helper settles what 0007 left open, and changes two of its details.
   the new version in a trial container without network ports or remote access.
   Once it answers with the right version, reads the library and serves part of
   a file, the real server starts on it. Any failure puts back the old image and
-  the backup. Each step is journaled, so an update cut off by a reboot is
-  undone when the updater starts again.
+  the backup. Each step is journaled, so the updater deals with an update that a
+  reboot cut off when it starts again.
+- **A database that people used is never replaced.** The updater remembers the
+  server's last start. If the server started again without it, by hand or at
+  boot, the updater keeps that server and its data, whatever version it is. If
+  that server doesn't answer, the updater keeps trying to start it and leaves
+  the decision to restore the backup to a person.
 - **Images keep their local name.** The updater gives the verified image the
   name `IMAGE` already has in `.env`. It never edits `.env` or `compose.yaml`,
   so a server that needs new Compose settings must also run without them.

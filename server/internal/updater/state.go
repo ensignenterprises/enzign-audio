@@ -30,6 +30,9 @@ type journal struct {
 	Version string `json:"version"`
 	Old     Image  `json:"old"`
 	Backup  string `json:"backup"`
+	// LastStart is the last start of the server that the updater knows about. A
+	// later one means that people may have used the database since.
+	LastStart string `json:"lastStart"`
 }
 
 // memory is what the updater keeps between runs.

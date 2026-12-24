@@ -73,4 +73,4 @@ deps:
   updates:
     mayDependOn: [apigen]
   updater:
-    mayDependOn: [platform]
+    mayDependOn: [platform, apigen]

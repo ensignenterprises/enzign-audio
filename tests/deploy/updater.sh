@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Updates a real server with a real updater from deploy/compose.yaml: a good
-# version, one that ruins the database, and one whose update is cut off. The
+# version, one that ruins the database, one whose update is cut off, and one
+# that someone finishes by hand. The
 # images come from a registry this script runs, and the updater is built to
 # trust it (UPDATER_TAGS=smoke), because only the release workflow can sign.
-# Needs Docker with Buildx and Compose, and jq.
+# Needs Docker with Buildx and Compose, jq and out/fixtures (`mise run fixtures`).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -62,6 +63,18 @@ start_update() { # version
   wait_for ".state == \"available\" and .version == \"$1\""
   admin -X POST -H 'Content-Type: application/json' -d "{\"version\":\"$1\"}" "$api/system/update" >/dev/null
 }
+kill_during_trial() {
+  for _ in $(seq 600); do
+    [ -z "$(docker ps -q --filter "name=^/$project-trial$")" ] || break
+    sleep 0.1
+  done
+  docker kill "$(container updater)" >/dev/null
+}
+# The container of a service, which `compose ps -a` mixes up with the trial.
+container() {
+  docker ps -aq --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1" --filter label=com.docker.compose.oneoff=False
+}
 add_profile() { admin -X POST -H 'Content-Type: application/json' -d "{\"displayName\":\"$1\"}" "$api/profiles" >/dev/null; }
 profiles() { admin "$api/profiles" | jq -c '[.items[].displayName] | sort'; }
 expect() { # version, profiles
@@ -75,6 +88,7 @@ rm -rf "$work"
 mkdir -p "$work/project" "$work/library/Music" "$work/library/Stories"
 install -d -m 0700 "$work/data"
 cp deploy/compose.yaml "$work/project/"
+cp out/fixtures/tagged.* "$work/library/Music/" # so that the trial has audio to play
 cat >"$work/project/.env" <<ENV
 COMPOSE_PROJECT_NAME=$project
 COMPOSE_PROFILES=updates
@@ -93,7 +107,7 @@ ENV
 echo "Building and publishing test versions"
 docker rm -fv "$registry" >/dev/null 2>&1 || true
 docker run -d --name "$registry" -p 127.0.0.1:15000:5000 "$registry_image" >/dev/null
-for v in 1 2 4; do build "0.2.0-dev.$v" "" "Enzign Archive" "0.2.0-dev.$v"; done
+for v in 1 2 4 5; do build "0.2.0-dev.$v" "" "Enzign Archive" "0.2.0-dev.$v"; done
 for v in 1 2; do build "0.2.0-dev.$v" updater "Enzign Archive updater" "updater-0.2.0-dev.$v"; done
 # Version 3 destroys the database as soon as it starts.
 # Docker's own builder, because a separate one doesn't see local images.
@@ -108,19 +122,25 @@ docker image rm "$repo:updater-0.2.0-dev.1" >/dev/null
 
 compose up -d --wait --wait-timeout 120 >/dev/null 2>&1
 docker network connect --alias registry "${project}_default" "$registry"
-first_updater=$(docker inspect -f '{{.Image}}' "$(compose ps -q updater)")
+first_updater=$(docker inspect -f '{{.Image}}' "$(container updater)")
 add_profile Before
 admin -X POST "$api/system/update/check" >/dev/null
 wait_for '.state == "current" and .channel == "beta"'
 if compose exec -T server test -e /var/run/docker.sock </dev/null; then fail "the server can see Docker"; fi
 echo "ok: the server is up to date and has no access to Docker"
 
+for _ in $(seq 60); do # until the first scan has found the audio
+  songs=$(admin "$api/library/music?limit=1" | jq '.items | length')
+  [ "$songs" = 0 ] || break
+  sleep 1
+done
 offer 0.2.0-dev.2
 start_update 0.2.0-dev.2
 wait_for '.last.outcome == "installed" and .last.version == "0.2.0-dev.2"'
+grep -q 'checks_audio=true' <<<"$(compose logs --no-color updater)" || fail "the trial did not have to play audio"
 expect 0.2.0-dev.2 '["Before","Owner"]'
 for _ in $(seq 60); do
-  updater=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(compose ps -q updater)" 2>/dev/null || true)
+  updater=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(container updater)" 2>/dev/null || true)
   [ "$updater" != 0.2.0-dev.2 ] || break
   sleep 1
 done
@@ -142,12 +162,8 @@ echo "ok: a version that ruined the database was rolled back, with nothing lost"
 
 offer 0.2.0-dev.4
 start_update 0.2.0-dev.4
-for _ in $(seq 600); do
-  [ -z "$(docker ps -q --filter "name=^/$project-trial$")" ] || break
-  sleep 0.1
-done
-docker kill "$(compose ps -q updater)" >/dev/null
-docker start "$(compose ps -aq updater)" >/dev/null
+kill_during_trial
+docker start "$(container updater)" >/dev/null
 wait_for '.last.version == "0.2.0-dev.4" and .last.outcome == "rolled-back"'
 expect 0.2.0-dev.2 '["After","Before","Owner"]'
 [ -z "$(docker ps -aq --filter "name=^/$project-trial$")" ] || fail "the trial container is still there"
@@ -161,3 +177,28 @@ code=$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:${SMOKE_PORT:-
 kept=$(find "$work/data/backups" -name 'before-update-*.db' | wc -l)
 [ "$kept" = 3 ] || fail "$kept backups are kept, want 3"
 echo "ok: the same version installed afterwards, and three backups are kept"
+
+policy() { docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$(container server)"; }
+[ "$(policy)" = always ] || fail "the server's restart policy is $(policy), want always"
+offer 0.2.0-dev.5
+start_update 0.2.0-dev.5
+kill_during_trial
+[ "$(policy)" = no ] || fail "Docker may start the stopped server at boot"
+docker rm -f "$project-trial" >/dev/null
+compose up -d --no-deps server >/dev/null 2>&1
+for _ in $(seq 60); do
+  add_profile Later 2>/dev/null && break
+  sleep 1
+done
+docker start "$(container updater)" >/dev/null
+wait_for '.last.version == "0.2.0-dev.5" and .last.outcome == "installed"'
+expect 0.2.0-dev.5 '["After","Before","Later","Owner"]'
+[ "$(policy)" = always ] || fail "the server's restart policy is $(policy), want always"
+echo "ok: a server that someone started during an update kept what people did"
+
+sed -i '/^COMPOSE_PROFILES/d' "$work/project/.env"
+compose rm -sf updater >/dev/null 2>&1
+[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=updater)" ] ||
+  fail "the updater is still there after turning it off"
+wait_for '.state == "off"'
+echo "ok: the updater can be turned off"

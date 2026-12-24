@@ -24,7 +24,7 @@ internal fun UpdateNotice(
     val server = updates.serverSnapshot()
     val app = updates.appState()
     val installing = server?.installing == true
-    val offered = server?.offer != null && !server.offerFailed
+    val offered = server?.offered == true
     val restart = app == AppUpdate.READY && !offered
     val waiting = offered || restart || app == AppUpdate.AVAILABLE
     if (!installing && !waiting) return

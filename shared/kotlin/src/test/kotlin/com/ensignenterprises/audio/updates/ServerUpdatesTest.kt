@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,7 +25,9 @@ import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
 import java.time.OffsetDateTime
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private const val NEW = "0.2.0-dev.2"
@@ -114,20 +117,35 @@ class ServerUpdatesTest {
 
     @Test
     fun updatesTheAppOnlyOnceTheServerRunsTheNewVersion() {
-        for ((outcome, starts) in listOf("installed" to 1, "rolled-back" to 0)) {
+        for ((outcome, due) in listOf("installed" to true, "rolled-back" to false)) {
             val app = FakeApp()
-            val api =
-                ScriptedServer(
-                    { update(State.installing) },
-                    { update(State.current, outcome = outcome) },
-                )
+            val api = ScriptedServer({ update(State.installing) }, { update(State.current, outcome = outcome) })
             follow(api) { server ->
-                Updates(server, app, this).start()
+                val updates = Updates(server, app, this)
+                updates.start()
                 server.snapshot.first { it.update?.last != null }
-                // The install returns in this scope after the snapshot it waited for.
-                withTimeout(1.seconds) { while (app.starts < starts) kotlinx.coroutines.yield() }
+                if (due) server.appDue.first { it } else repeat(100) { yield() }
+                assertEquals(outcome, due, server.appDue.value)
             }
-            assertEquals(outcome, starts, app.starts)
+            assertEquals(outcome, 0, app.starts)
+        }
+    }
+
+    @Test
+    fun aVersionThatFailedDoesNotHoldUpTheApp() {
+        val app = FakeApp()
+        val api = ScriptedServer({ update(State.available, outcome = "rolled-back") })
+        follow(api) { server ->
+            val updates = Updates(server, app, this)
+            assertTrue(server.snapshot.value.offered)
+            server.install()
+            server.snapshot.first { it.offerFailed }
+            assertFalse(server.snapshot.value.offered)
+            updates.start()
+            assertEquals(1, app.starts)
+            assertEquals(1, api.installs.size)
+            updates.retryServer()
+            while (api.installs.size < 2) yield()
         }
     }
 
@@ -136,9 +154,25 @@ class ServerUpdatesTest {
         runBlocking {
             val app = FakeApp()
             Updates(null, app, this).start()
-            kotlinx.coroutines.yield()
             assertEquals(1, app.starts)
         }
+
+    @Test
+    fun asksOftenOnlyWhileAnUpdateRuns() {
+        val quick = 2.seconds
+        val away = UpdateSnapshot(answering = false)
+        assertEquals(1.minutes, updateWait(away, unclear = 1, quick))
+        assertEquals(4.minutes, updateWait(away, unclear = 3, quick))
+        assertEquals(1.hours, updateWait(away, unclear = 50, quick))
+        val installing = UpdateSnapshot(update(State.installing))
+        assertEquals(quick, updateWait(installing, unclear = 0, quick))
+        assertEquals(quick, updateWait(installing.copy(answering = false), unclear = 300, quick))
+        assertEquals(1.hours, updateWait(installing.copy(answering = false), unclear = 301, quick))
+        // A check that was running when the server went away is no reason to hurry.
+        assertEquals(1.minutes, updateWait(UpdateSnapshot(update(State.checking), answering = false), 1, quick))
+        assertEquals(1.minutes, updateWait(UpdateSnapshot(update(State.off)), unclear = 1, quick))
+        assertEquals(1.hours, updateWait(UpdateSnapshot(update(State.current)), unclear = 0, quick))
+    }
 
     @Test
     fun knowsAServerWithoutUpdates() {

@@ -1537,10 +1537,13 @@ the server mounts read-only. `internal/platform/updateipc` has the messages,
   `IMAGE`. A trial container (`<project>-trial`, no ports, remote access off)
   must answer with the right version, list albums and, if the old version could,
   serve part of a track. Then `docker compose up -d` starts the real one.
-- **Undoing.** On any failure the old image gets its name back, `enzign-audio
-  restore` puts the backup back and the old version starts. `updater.json` in the
-  `updater-state` volume records the phase before each change, so an updater that
-  was cut off undoes the update when it starts again.
+- **Undoing.** On any failure `enzign-audio restore` puts the backup back, the old
+  image gets its name back and the old version starts. `updater.json` in the
+  `updater-state` volume records the phase before each change, and the server
+  container's last start. An updater that was cut off undoes the update when it
+  starts again, unless the server has started since. Then people may have used
+  it, so it stays, with its data. Until the update ends, Docker's restart policy
+  for the stopped server is `no`, so a reboot can't start it in between.
 - **Afterwards.** It keeps one previous image and three backups, and replaces its
   own container with the updater of the same version (`updater-<version>`).
 
@@ -1552,8 +1555,8 @@ In the apps, admins get an Update button on the home page and under More >
 Updates. It updates the server, follows it through the restart, and on Android
 then starts Google Play's in-app update. On iOS the page opens TestFlight.
 Desktop apps update the server only. `tests/deploy/updater.sh` updates a real
-server from a local registry: a good version, one that ruins the database, and
-one whose updater is killed halfway.
+server from a local registry: a good version, one that ruins the database, one
+whose updater is killed halfway, and one that someone finishes by hand.
 
 ### Move from Local Audio
 

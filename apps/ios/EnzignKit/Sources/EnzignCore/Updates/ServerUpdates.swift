@@ -37,13 +37,28 @@ public final class ServerUpdates {
 
     /** Keeps this current until the task is cancelled. */
     public func follow() async {
+        var unclear = 0
         while !Task.isCancelled {
             await ask { try await $0.getServerUpdate().ok.body.json }
-            let wait: Duration = busy || !answering ? busyWait : .seconds(3600)
+            // The updater is also off for a moment while it replaces itself.
+            unclear = answering && update?.state != .off ? 0 : unclear + 1
+            let wait = wait(unclear: unclear)
             let nap = Task { _ = try? await Task.sleep(for: wait) }
             self.nap = nap
             await withTaskCancellationHandler { await nap.value } onCancel: { nap.cancel() }
         }
+    }
+
+    /**
+     * How long to wait before asking again. Quick only while the server works on
+     * something, or for the ten minutes a restart may take. After [unclear]
+     * answers in a row that said nothing, a minute at first and up to an hour.
+     */
+    func wait(unclear: Int) -> Duration {
+        if answering, busy { return busyWait }
+        if installing, unclear <= 300 { return busyWait }
+        guard unclear > 0 else { return .seconds(3600) }
+        return .seconds(min(60 << min(unclear - 1, 6), 3600))
     }
 
     public func check() async {

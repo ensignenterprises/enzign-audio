@@ -73,6 +73,26 @@ final class ServerUpdatesTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(updates.setback).contains("went back"))
     }
 
+    func testAsksOftenOnlyWhileAnUpdateRuns() async throws {
+        let away = ServerUpdates(client: makeClient(FakeTransport { _ in throw NetworkDown() }))
+        await away.check()
+        XCTAssertFalse(away.answering)
+        XCTAssertEqual(away.wait(unclear: 1), .seconds(60))
+        XCTAssertEqual(away.wait(unclear: 3), .seconds(240))
+        XCTAssertEqual(away.wait(unclear: 50), .seconds(3600))
+
+        let script = Script([nil])
+        let updates = updates(script)
+        let following = Task { await updates.follow() }
+        try await wait(updates) { $0.offer != nil }
+        XCTAssertEqual(updates.wait(unclear: 0), .seconds(3600))
+        await updates.install()
+        try await wait(updates) { $0.installing && !$0.answering }
+        following.cancel()
+        XCTAssertEqual(updates.wait(unclear: 300), .milliseconds(1))
+        XCTAssertEqual(updates.wait(unclear: 301), .seconds(3600))
+    }
+
     func testKnowsAServerWithoutUpdates() async throws {
         for (status, body) in [(404, "{}"), (200, Script.json("off"))] {
             let transport = FakeTransport { _ in (status, body) }

@@ -12,39 +12,39 @@ const selfService = "updater"
 // ReplaceSelf returns a function that moves this container to the updater of a
 // version. A container can't replace itself, so a short-lived one made from
 // the new image does it: see Handoff.
-func (c Compose) ReplaceSelf(source Source, verifier Verifier) func(context.Context, string) error {
-	return func(ctx context.Context, version string) error {
+func (c Compose) ReplaceSelf(source Source, verifier Verifier) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, version string) (bool, error) {
 		server, err := c.Image(ctx, service)
 		if err != nil {
-			return err
+			return false, err
 		}
 		channel, err := channelOf(server.Name)
 		if err != nil {
-			return err
+			return false, err
 		}
 		release, err := find(ctx, source, verifier, channel, "updater-"+version, updaterTitle)
 		if err != nil {
-			return err
+			return false, err
 		}
 		own, err := c.Image(ctx, selfService)
 		if err != nil || !newer(release.Version, own.Version) {
-			return err
+			return false, err
 		}
 		id, err := c.Pull(ctx, release.Ref())
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := c.Tag(ctx, id, own.Name); err != nil {
-			return err
+			return false, err
 		}
 		self, err := os.Hostname()
 		if err != nil {
-			return err
+			return false, err
 		}
 		_, err = c.docker(ctx, "run", "--detach", "--rm", "--volumes-from", self, "--network", "none",
 			"--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", "--security-opt", "no-new-privileges:true",
 			id, "handoff", c.Project, c.Dir, own.ID)
-		return err
+		return err == nil, err
 	}
 }
 

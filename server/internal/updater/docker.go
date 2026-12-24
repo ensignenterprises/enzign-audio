@@ -2,6 +2,7 @@ package updater
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -86,9 +87,11 @@ func (c Compose) inspect(ctx context.Context, kind, name, format string, into an
 	return json.Unmarshal(raw, into)
 }
 
-// container returns the ID of a service's container, or "" without one.
+// container returns the ID of a service's container, or "" without one. Compose
+// would also list one-off containers, such as the trial.
 func (c Compose) container(ctx context.Context, service string) (string, error) {
-	out, err := c.compose(ctx, "ps", "--all", "--quiet", service)
+	out, err := c.docker(ctx, "ps", "--all", "--quiet", "--no-trunc", "--filter", "label="+projectLabel+"="+c.Project,
+		"--filter", "label=com.docker.compose.service="+service, "--filter", "label=com.docker.compose.oneoff=False")
 	id, _, _ := strings.Cut(string(out), "\n")
 	return id, err
 }
@@ -102,9 +105,27 @@ type Image struct {
 	Version string
 }
 
-// Image returns the image a service's container was made from. It fails if
-// Compose would now use another one, because an update would then also apply
-// changes that nobody asked it to.
+// settings is what the Compose file now says about a service.
+type settings struct {
+	Image   string `json:"image"`
+	Restart string `json:"restart"`
+}
+
+func (c Compose) settings(ctx context.Context, service string) (settings, error) {
+	raw, err := c.compose(ctx, "config", "--format", "json")
+	if err != nil {
+		return settings{}, err
+	}
+	var project struct {
+		Services map[string]settings `json:"services"`
+	}
+	err = json.Unmarshal(raw, &project)
+	return project.Services[service], err
+}
+
+// Image returns the image a service's container was made from. It fails if the
+// Compose file now names another one, because an update would then also apply a
+// change that nobody asked it to.
 func (c Compose) Image(ctx context.Context, service string) (Image, error) {
 	id, err := c.container(ctx, service)
 	if err != nil {
@@ -118,20 +139,12 @@ func (c Compose) Image(ctx context.Context, service string) (Image, error) {
 		return Image{}, err
 	}
 	image := Image{ID: found[0], Name: found[1]}
-	raw, err := c.compose(ctx, "config", "--format", "json")
+	now, err := c.settings(ctx, service)
 	if err != nil {
 		return Image{}, err
 	}
-	var project struct {
-		Services map[string]struct {
-			Image string `json:"image"`
-		} `json:"services"`
-	}
-	if err := json.Unmarshal(raw, &project); err != nil {
-		return Image{}, err
-	}
-	if now := project.Services[service].Image; now != image.Name {
-		return Image{}, fmt.Errorf("service %s runs %s but is set to %s: run docker compose up -d first", service, image.Name, now)
+	if now.Image != image.Name {
+		return Image{}, fmt.Errorf("service %s runs %s but is set to %s: run docker compose up -d first", service, image.Name, now.Image)
 	}
 	var labels map[string]string
 	if err := c.inspect(ctx, "image", image.ID, "{{json .Config.Labels}}", &labels); err != nil {
@@ -163,9 +176,30 @@ func (c Compose) Forget(ctx context.Context, id string) error {
 	return err
 }
 
-// Stop stops the server and keeps its container.
+// LastStart identifies the server's container and when it last started. It is
+// different after any start, whoever caused it.
+func (c Compose) LastStart(ctx context.Context) (string, error) {
+	id, err := c.container(ctx, service)
+	if err != nil || id == "" {
+		return "", err
+	}
+	out, err := c.docker(ctx, "container", "inspect", "--format", "{{.Id}} {{.State.StartedAt}}", id)
+	return string(out), err
+}
+
+// Stop stops the server and keeps its container. Docker must not start it again
+// by itself, as it otherwise does after a reboot, until Start.
 func (c Compose) Stop(ctx context.Context) error {
-	_, err := c.compose(ctx, "stop", service)
+	id, err := c.container(ctx, service)
+	if err != nil {
+		return err
+	}
+	if id != "" {
+		if _, err := c.docker(ctx, "update", "--restart", "no", id); err != nil {
+			return err
+		}
+	}
+	_, err = c.compose(ctx, "stop", service)
 	return err
 }
 
@@ -177,9 +211,19 @@ func (c Compose) Backup(ctx context.Context, file string) error {
 	return err
 }
 
-// Restore puts a backup back into the stopped server.
+// Restore puts a backup back into the stopped server. The database it replaces
+// becomes backups/undone-update.db, and takes the place of an earlier one.
 func (c Compose) Restore(ctx context.Context, file string) error {
-	_, err := c.compose(ctx, "run", "--rm", "--no-deps", "-T", service, "restore", file)
+	_, err := c.compose(ctx, "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", service, "-c", `
+cd /data || exit
+seen=" $(echo enzign-audio.db*.before-restore-*) "
+enzign-audio restore "$1" || exit
+rm -f backups/undone-update.db*
+for f in enzign-audio.db*.before-restore-*; do
+  case "$seen" in *" $f "*) continue ;; esac
+  name=${f%.before-restore-*}
+  mv "$f" "backups/undone-update${name#enzign-audio}" || true
+done`, "sh", file)
 	return err
 }
 
@@ -253,7 +297,41 @@ func (c Compose) Start(ctx context.Context, version string) error {
 			return err
 		}
 	}
+	if err := c.allowRestarts(ctx, id); err != nil {
+		return err
+	}
 	return c.ready(ctx, id, version, false)
+}
+
+// allowRestarts takes back what Stop did, because Compose doesn't notice it.
+func (c Compose) allowRestarts(ctx context.Context, id string) error {
+	now, err := c.settings(ctx, service)
+	if err != nil {
+		return err
+	}
+	_, err = c.docker(ctx, "update", "--restart", cmp.Or(now.Restart, "no"), id)
+	return err
+}
+
+// Serving returns the version of the running server. It leaves one that answers
+// alone, and starts it otherwise.
+func (c Compose) Serving(ctx context.Context) (string, error) {
+	id, err := c.container(ctx, service)
+	if err != nil {
+		return "", err
+	}
+	if id != "" {
+		if version, err := c.version(ctx, id); err == nil {
+			return version, c.allowRestarts(ctx, id)
+		}
+	}
+	if err := c.Start(ctx, ""); err != nil {
+		return "", err
+	}
+	if id, err = c.container(ctx, service); err != nil {
+		return "", err
+	}
+	return c.version(ctx, id)
 }
 
 // lastLine returns the end of a program's output, which says what went wrong.

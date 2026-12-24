@@ -27,8 +27,9 @@ type Options struct {
 	Verifier Verifier
 	// StateDir keeps what must survive a restart.
 	StateDir string
-	// ReplaceSelf moves the updater itself to a version, after the server.
-	ReplaceSelf func(ctx context.Context, version string) error
+	// ReplaceSelf moves the updater itself to a version, after the server. It
+	// reports whether this process is about to be replaced.
+	ReplaceSelf func(ctx context.Context, version string) (bool, error)
 	Log         *slog.Logger
 }
 
@@ -37,17 +38,20 @@ type Updater struct {
 	host     Host
 	source   Source
 	verifier Verifier
-	self     func(context.Context, string) error
+	self     func(context.Context, string) (bool, error)
 	log      *slog.Logger
 	store    store
 	now      func() time.Time
 	retry    time.Duration
+	linger   time.Duration
 	jobs     sync.WaitGroup
 
 	mu     sync.Mutex
 	memory memory
 	status updateipc.Status
 	offer  Release
+	// replacing is set while another container takes this one's place.
+	replacing bool
 }
 
 // New returns an Updater that remembers what earlier ones did. Call Recover
@@ -55,7 +59,7 @@ type Updater struct {
 func New(o Options) (*Updater, error) {
 	u := &Updater{
 		host: o.Host, source: o.Source, verifier: o.Verifier, self: o.ReplaceSelf, log: o.Log,
-		store: store{filepath.Join(o.StateDir, "updater.json")}, now: time.Now, retry: 30 * time.Second,
+		store: store{filepath.Join(o.StateDir, "updater.json")}, now: time.Now, retry: 30 * time.Second, linger: 30 * time.Second,
 	}
 	var err error
 	if u.memory, err = u.store.load(); err != nil {
@@ -113,7 +117,7 @@ func (u *Updater) Install(ctx context.Context, version string) error {
 }
 
 func (u *Updater) busy() bool {
-	return u.status.State == updateipc.Checking || u.status.State == updateipc.Installing
+	return u.replacing || u.status.State == updateipc.Checking || u.status.State == updateipc.Installing
 }
 
 func (u *Updater) check(ctx context.Context) {
@@ -171,23 +175,56 @@ func (u *Updater) trust(channel Channel, release Release) error {
 
 func (u *Updater) run(ctx context.Context, release Release) {
 	u.log.Info("installing", "version", release.Version, "digest", release.Digest)
-	err := u.install(ctx, release)
+	outcome, err := u.install(ctx, release)
 	switch {
-	case err == nil:
-		u.log.Info("installed", "version", release.Version)
-		u.finish(release.Version, updateipc.Installed)
-		if err := u.self(ctx, release.Version); err != nil {
-			u.log.Warn("the updater itself stays on its version", "error", err)
-		}
-	case ctx.Err() != nil:
-		u.log.Warn("stopping during an update; it is undone at the next start")
-	case errors.Is(err, errUndone):
-		u.log.Error("the update failed", "version", release.Version, "error", err)
-		u.finish(release.Version, updateipc.RolledBack)
-	default:
+	case errors.Is(err, errNotOffer):
+		u.log.Info("the server is already newer than the offer", "version", release.Version)
+		u.mu.Lock()
+		u.offer = Release{}
+		u.status = updateipc.Status{State: updateipc.Unknown, Channel: u.status.Channel, Last: u.memory.Last}
+		u.mu.Unlock()
+		return
+	case outcome == "":
+		u.log.Warn("stopping during an update; the next start finishes with it", "error", err)
+		return
+	case err != nil:
 		u.log.Error("the update did not start", "version", release.Version, "error", err)
-		u.finish(release.Version, updateipc.Failed)
 	}
+	u.log.Info("finished", "version", release.Version, "outcome", outcome)
+	u.finish(release.Version, outcome)
+	if outcome == updateipc.Installed {
+		u.replaceSelf(ctx, release.Version)
+	}
+}
+
+// replaceSelf moves the updater to the server's new version. It first gives the
+// apps time to hear how the update went, because nobody answers meanwhile.
+func (u *Updater) replaceSelf(ctx context.Context, version string) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(u.linger):
+	}
+	u.mu.Lock()
+	if u.busy() {
+		u.mu.Unlock()
+		return // the next update does it
+	}
+	u.replacing = true
+	u.mu.Unlock()
+	started, err := u.self(ctx, version)
+	if err != nil {
+		u.log.Warn("the updater itself stays on its version", "error", err)
+	}
+	if started { // This process ends any moment, unless that fails.
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Minute):
+		}
+	}
+	u.mu.Lock()
+	u.replacing = false
+	u.mu.Unlock()
 }
 
 func (u *Updater) setStep(step updateipc.Step) {

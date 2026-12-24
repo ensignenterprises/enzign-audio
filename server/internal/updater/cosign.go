@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -27,8 +28,14 @@ func (c Cosign) Verify(ctx context.Context, ref, identity string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if _, ran := errors.AsType[*exec.ExitError](err); !ran {
+	exit, ran := errors.AsType[*exec.ExitError](err)
+	if !ran {
 		return fmt.Errorf("run cosign: %w", err)
 	}
-	return fmt.Errorf("%w: %s", errNotVerified, lastLine(out))
+	// Cosign exits with 10 and up when a signature is missing or wrong, and with
+	// 1 for a signature by someone else, but also when it can't reach Sigstore.
+	if exit.ExitCode() >= 10 || bytes.Contains(out, []byte("no matching")) {
+		return fmt.Errorf("%w: %s", errNotVerified, lastLine(out))
+	}
+	return fmt.Errorf("check the signature: %s", lastLine(out))
 }

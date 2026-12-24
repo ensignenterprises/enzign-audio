@@ -30,11 +30,11 @@ internal fun UpdatesScreen(updates: Updates) {
         Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (server != null) ServerCard(server)
+        if (server != null) ServerCard(server, updates::retryServer)
         updates.app?.let { AppCard(it.version, app) }
         when {
             server?.installing == true -> Unit
-            server?.offer != null || app == AppUpdate.AVAILABLE ->
+            server?.offered == true || app == AppUpdate.AVAILABLE ->
                 Button(onClick = updates::start, Modifier.fillMaxWidth()) { Text("Update") }
             app == AppUpdate.READY ->
                 Button(onClick = updates::start, Modifier.fillMaxWidth()) { Text("Restart to finish") }
@@ -47,7 +47,10 @@ internal fun UpdatesScreen(updates: Updates) {
 }
 
 @Composable
-private fun ServerCard(server: UpdateSnapshot) {
+private fun ServerCard(
+    server: UpdateSnapshot,
+    retry: () -> Unit,
+) {
     val openUri = LocalOpenUri.current
     UpdateCard("Server", server.update?.currentVersion) {
         Text(server.headline())
@@ -59,6 +62,7 @@ private fun ServerCard(server: UpdateSnapshot) {
             )
         }
         server.setback()?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (server.offerFailed) TextButton(onClick = retry) { Text("Try it again") }
         if (!server.supported || server.update?.state == ServerUpdate.State.off) {
             TextButton(onClick = { openUri(SERVER_UPDATE_URL) }) { Text("How to turn it on") }
         }
