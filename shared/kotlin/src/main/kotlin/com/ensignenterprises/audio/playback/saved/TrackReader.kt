@@ -4,6 +4,7 @@ import java.io.Closeable
 import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 
 /** How a platform's player asks the server for a track. One request at a time. */
 internal interface TrackRemote : Closeable {
@@ -39,6 +40,16 @@ internal interface TrackRemote : Closeable {
 
 /** The file changed on the server, so the track has to be opened from its start. */
 internal class AnotherVersion : IOException("The file changed")
+
+/**
+ * Whether asking for the rest is wrong: the file changed, or the player moved
+ * on and is waiting for its thread. Players wrap an interruption, and a timeout
+ * is one only by its type.
+ */
+private fun IOException.isFinal(): Boolean {
+    val causes = generateSequence<Throwable>(this) { it.cause }
+    return this is AnotherVersion || causes.any { it is InterruptedIOException && it !is SocketTimeoutException }
+}
 
 /**
  * Reads one track in order, from this device where it can and otherwise from
@@ -107,9 +118,8 @@ internal class TrackReader(
         while (true) {
             try {
                 return receive(version, buffer, offset, count)
-            } catch (error: AnotherVersion) {
-                throw error
             } catch (error: IOException) {
+                if (error.isFinal()) throw error
                 opened = false
                 if (!remote.drop(error) || tries-- == 0) throw error
             }

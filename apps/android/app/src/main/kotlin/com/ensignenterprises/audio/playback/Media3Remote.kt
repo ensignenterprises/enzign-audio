@@ -35,13 +35,15 @@ internal class Media3Remote private constructor(
         tag: String?,
     ): TrackVersion? {
         val length = end?.minus(position) ?: C.LENGTH_UNSET.toLong()
+        // Media3 asks for the whole file then, and gets it whatever its version is.
+        val whole = position == 0L && end == null
         val spec =
             DataSpec
                 .Builder()
                 .setUri(Uri.parse(url.toString()))
                 .setPosition(position)
                 .setLength(length)
-                .setHttpRequestHeaders(tag?.let { mapOf(IF_RANGE to it) }.orEmpty())
+                .setHttpRequestHeaders(tag?.takeUnless { whole }?.let { mapOf(IF_RANGE to it) }.orEmpty())
                 .build()
         val rest =
             try {

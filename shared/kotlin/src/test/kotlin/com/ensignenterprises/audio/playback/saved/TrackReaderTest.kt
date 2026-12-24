@@ -13,6 +13,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import kotlin.random.Random
 
 class TrackReaderTest {
@@ -120,6 +121,20 @@ class TrackReaderTest {
         server.offline = true
         val other = TrackReader(server, null)
         assertThrows(IOException::class.java) { other.readTo(track.size) }
+    }
+
+    @Test
+    fun aPlayerThatMovedOnGetsItsThreadBackAtOnce() {
+        server.dropAfter = 300_000
+        server.trouble = IOException("wrapped by the player", InterruptedIOException())
+        TrackReader(server, null).use { reader ->
+            assertThrows(IOException::class.java) { reader.readTo(track.size) }
+        }
+        assertEquals(listOf("0-"), server.requests)
+        // A timeout has the same type, but the song still needs its rest.
+        server.dropAfter = 300_000
+        server.trouble = SocketTimeoutException()
+        TrackReader(server, null).use { reader -> assertArrayEquals(track, reader.readTo(track.size)) }
     }
 
     @Test
@@ -243,6 +258,7 @@ class TrackReaderTest {
         var live = false
         var interrupted = false
         var dropAfter: Int? = null
+        var trouble = IOException("dropped")
 
         /** How many requests fail after an answer broke off. */
         var refused = 0
@@ -283,7 +299,7 @@ class TrackReaderTest {
             val drop = dropAfter
             if (drop != null && sent >= drop) {
                 dropAfter = null
-                throw IOException("dropped")
+                throw trouble
             }
             val size = minOf(count, end - next, (drop ?: Int.MAX_VALUE) - sent)
             if (size == 0) return -1
