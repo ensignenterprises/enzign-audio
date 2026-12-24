@@ -5,6 +5,7 @@ The Go standard library and runtime (go.dev)
 golang.org/x/crypto
 golang.org/x/exp
 golang.org/x/image
+golang.org/x/mobile
 golang.org/x/net
 golang.org/x/sync
 golang.org/x/sys

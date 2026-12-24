@@ -8,7 +8,11 @@ set -euo pipefail
 app="${1:?usage: tools/ios-privacy-check.sh APP}"
 manifest="$app/PrivacyInfo.xcprivacy"
 [ -f "$manifest" ] || { echo "::error::$app has no PrivacyInfo.xcprivacy"; exit 1; }
-symbols="$(nm -u "$app/EnzignArchive"; strings -a "$app/EnzignArchive" | grep -E '^(systemUptime|creationDate|modificationDate|activeInputModes)$' || true)"
+undefined="$(nm -u "$app/EnzignArchive")"
+[ -n "$undefined" ] || { echo "::error::nm found no symbols in $app/EnzignArchive"; exit 1; }
+text="$(strings -a "$app/EnzignArchive")"
+symbols="$undefined
+$(grep -E '^(systemUptime|creationDate|modificationDate|activeInputModes)$' <<<"$text" || true)"
 
 missing=0
 check() {

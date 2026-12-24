@@ -21,7 +21,7 @@ struct CoverArt: View {
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if let image {
                 Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }
             } else {
@@ -34,6 +34,8 @@ struct CoverArt: View {
             guard let item, let image = await session?.artwork.load(item) else { return }
             loaded = (item, image)
         }
+        // SwiftUI keeps the state of rows that scrolled away, and only the cache is bounded.
+        .onDisappear { loaded = nil }
     }
 }
 

@@ -31,8 +31,8 @@ def go(directory, *args, **env):
     ).stdout
 
 
-def modules(directory, package, tags, system, arch):
-    listed = go(directory, "list", "-deps", "-tags", tags, "-f", "{{with .Module}}{{.Path}}\t{{.Dir}}{{end}}", package, GOOS=system, GOARCH=arch)
+def modules(directory, packages, tags, system, arch):
+    listed = go(directory, "list", "-deps", "-tags", tags, "-f", "{{with .Module}}{{.Path}}\t{{.Dir}}{{end}}", *packages, GOOS=system, GOARCH=arch)
     return dict(line.split("\t") for line in listed.splitlines() if line)
 
 
@@ -48,9 +48,10 @@ def collect():
     tags = "".join(pathlib.Path(tailcat, "build-tags.txt").read_text().split()) + ",ts_omit_ssh"
     found = {}
     for system in ("android", "ios"):
-        found.update(modules("transport", "./mobile", tags, system, "arm64"))
+        # gomobile bind adds its own runtime to the package it is given.
+        found.update(modules("transport", ["./mobile", "golang.org/x/mobile/bind/seq"], tags, system, "arm64"))
     for system in ("linux", "windows"):
-        found.update(modules("server", "./cmd/enzign-engine", "", system, "amd64"))
+        found.update(modules("server", ["./cmd/enzign-engine"], "", system, "amd64"))
 
     by_text = {}
     for module, folder in found.items():

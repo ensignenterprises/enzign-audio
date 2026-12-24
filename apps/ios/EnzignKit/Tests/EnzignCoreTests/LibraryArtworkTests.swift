@@ -88,6 +88,18 @@ final class LibraryArtworkTests: XCTestCase {
         XCTAssertEqual(loaded, "/library/covers/book/b1")
     }
 
+    func testRemembersALimitedNumberOfMissingCovers() async {
+        let artwork = artwork()
+        server.status = 404
+        for id in 0..<600 {
+            time += 0.01
+            _ = await artwork.load(CoverItem(.album, "\(id)"))
+        }
+        XCTAssertEqual(artwork.missing.count, 512)
+        XCTAssertNil(artwork.missing[CoverItem(.album, "0")])
+        XCTAssertNotNil(artwork.missing[CoverItem(.album, "599")])
+    }
+
     func testAServerErrorIsNotRememberedAsMissing() async {
         let artwork = artwork()
         server.status = 500

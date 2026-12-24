@@ -56,7 +56,8 @@ public final class LibraryArtwork<Image: Sendable> {
     private var kept: [CoverItem: Kept] = [:]
     private var bytes = 0
     private var uses = 0
-    private var missing: [CoverItem: Date] = [:]
+    /** Until when not to ask again, for at most 512 covers. */
+    private(set) var missing: [CoverItem: Date] = [:]
 
     public init(
         client: Client, limit: Int, now: @escaping () -> Date = Date.init,
@@ -101,7 +102,7 @@ public final class LibraryArtwork<Image: Sendable> {
                 keep(cover, for: item)
                 return cover.image
             case .notFound:
-                missing[item] = now().addingTimeInterval(60)
+                remember(missing: item)
                 return nil
             default:
                 return nil
@@ -109,6 +110,15 @@ public final class LibraryArtwork<Image: Sendable> {
         } catch {
             return nil
         }
+    }
+
+    private func remember(missing item: CoverItem) {
+        if missing.count >= 512 {
+            let now = now()
+            missing = missing.filter { $0.value > now }
+            if missing.count >= 512, let oldest = missing.min(by: { $0.value < $1.value }) { missing[oldest.key] = nil }
+        }
+        missing[item] = now().addingTimeInterval(60)
     }
 
     private func keep(_ cover: Decoded, for item: CoverItem) {
