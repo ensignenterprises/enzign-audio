@@ -45,7 +45,6 @@ public final class DeviceConnection: Sendable {
         storageKey = pairingID.uuidString
         // The library inside this app is as quick to ask.
         let folder = record.onDevice ? nil : caches?.folder(for: pairingID)
-        savedAudio = folder.map { SavedAudio(folder: $0.appendingPathComponent("audio")) }
         change = folder.map { ChangeMark(file: $0.appendingPathComponent("changed")) }
         answers = folder.map { AnswerStore(folder: $0.appendingPathComponent("answers")) }
         let home = record.lan.flatMap { try? PinnedServer(address: $0.address, pin: $0.pin) }
@@ -62,6 +61,7 @@ public final class DeviceConnection: Sendable {
             unauthorized: unauthorized
         )
         self.routes = routes
+        savedAudio = folder.map { SavedAudio(folder: $0.appendingPathComponent("audio"), savesData: { routes.savesData }) }
         let kept = record.onDevice ? nil : place.map { DownloadFolder($0.folder(pairingID)) }
         downloads = kept
         // Downloads answer first, then what this device keeps from the last visit, then the server.

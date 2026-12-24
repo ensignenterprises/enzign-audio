@@ -166,15 +166,33 @@ func (c *Cache) Adopt(key, path string) error {
 	return nil
 }
 
+// MakeRoom lets go of files until size more bytes fit, or returns false if
+// they never will.
+func (c *Cache) MakeRoom(size int64) bool {
+	if size > c.limit {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.evictTo(c.limit - size)
+	return true
+}
+
 // evict makes some room at once, so that it does not run for every file.
 func (c *Cache) evict() {
-	if c.used <= c.limit {
+	if c.used > c.limit {
+		c.evictTo(c.limit * 9 / 10)
+	}
+}
+
+func (c *Cache) evictTo(target int64) {
+	if c.used <= target {
 		return
 	}
 	files := c.files()
 	slices.SortFunc(files, func(a, b cachedFile) int { return a.modified.Compare(b.modified) })
 	for _, file := range files {
-		if c.used <= c.limit*9/10 {
+		if c.used <= target {
 			return
 		}
 		if filepath.Ext(file.path) != unfinished && os.Remove(file.path) == nil {

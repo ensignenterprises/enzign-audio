@@ -8,16 +8,21 @@ import EnzignCore
  */
 @MainActor
 final class SmallerCopies {
+    var next: [QueueItem] = []
     private var asked: [String] = []
 
-    func prepare(_ next: [QueueItem], on connection: DeviceConnection?) {
-        guard let connection, connection.routes.savesData else { return }
-        let new = next.map(\.id).filter { !asked.contains($0) }
-        asked = next.map(\.id)
-        guard !new.isEmpty else { return }
+    /** Call as playback goes on, because someone can leave home in the middle of a song. */
+    func ask(_ connection: DeviceConnection?) {
+        guard let connection, connection.routes.savesData else {
+            asked = []
+            return
+        }
+        let wanted = next.map(\.id)
+        guard !wanted.allSatisfy(asked.contains) else { return }
+        asked = wanted
         Task {
-            // In order, because the server makes the last one after the one it is making.
-            for id in new { _ = try? await connection.client.prewarmTrack(path: .init(trackId: id)) }
+            // Asking for one again is cheap, and the server may have dropped it for another player.
+            for id in wanted { _ = try? await connection.client.prewarmTrack(path: .init(trackId: id)) }
         }
     }
 }

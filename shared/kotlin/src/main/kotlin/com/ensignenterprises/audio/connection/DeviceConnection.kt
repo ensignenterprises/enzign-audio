@@ -50,7 +50,7 @@ internal class DeviceConnection(
     val server = PairedOrigin
     private val downloadFolder = downloadPlace?.let { DownloadFolder(it.folder) }
     private val downloaded = downloadFolder?.let(::DownloadedAnswers)
-    private val savedAudio = cacheFolder?.let { SavedAudio(File(it, "audio")) }
+    private val savedAudio = cacheFolder?.let { SavedAudio(File(it, "audio")) { savesData } }
     private val change = cacheFolder?.let { ChangeMark(File(it, "marks/changed")) }
     private val answers = cacheFolder?.let { ResponseCache(ResponseFolder(it), change) }
     private val routes = ServerRoutes(record, tunnels, downloaded, answers, quality) { unauthorized(this) }

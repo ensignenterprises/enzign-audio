@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,9 @@ const highQuality = "high"
 // highRate is transparent for nearly everyone, at about a quarter of a CD.
 const highRate = "256k"
 
+// highWaiting is enough for two people who each play a queue.
+const highWaiting = 4
+
 // highCopies keeps finished AAC copies of lossless tracks across restarts. A
 // player gets one only once it is whole, so it seeks as in the original.
 type highCopies struct {
@@ -31,7 +36,7 @@ type highCopies struct {
 
 	mu      sync.Mutex
 	running bool
-	next    string // the last track asked for while another was being made
+	waiting []string // the last tracks asked for while another was being made
 	idle    sync.WaitGroup
 }
 
@@ -136,7 +141,7 @@ type highFile struct {
 func (f highFile) Unchanged() bool { return f.original.Unchanged() }
 
 // prepareHigh makes a copy in the background, one at a time. A player that
-// skips ahead only needs the last track it asked for.
+// skips ahead only needs the last tracks it asked for.
 func (s *Service) prepareHigh(id string) {
 	h := s.high
 	if h == nil {
@@ -149,20 +154,21 @@ func (s *Service) prepareHigh(id string) {
 		return
 	}
 	if h.running {
-		h.next = id
+		h.waiting = append(slices.DeleteFunc(h.waiting, func(other string) bool { return other == id }), id)
+		h.waiting = h.waiting[max(0, len(h.waiting)-highWaiting):]
 		return
 	}
 	h.running = true
 	h.idle.Go(func() {
-		for id != "" {
+		for more := true; more; {
 			// Failing only means that players get the original.
 			_ = s.makeHigh(id)
 			h.mu.Lock()
-			id, h.next = h.next, ""
-			h.running = id != "" && h.ctx.Err() == nil
-			if !h.running {
-				id = ""
+			more = len(h.waiting) > 0 && h.ctx.Err() == nil
+			if more {
+				id, h.waiting = h.waiting[0], h.waiting[1:]
 			}
+			h.running = more
 			h.mu.Unlock()
 		}
 	})
@@ -176,13 +182,14 @@ func (s *Service) makeHigh(id string) error {
 		return err
 	}
 	defer func() { _ = source.File.Close() }()
-	if !lossless(source) {
-		// A phone may still need it converted.
-		s.prewarm(id)
-		return nil
-	}
 	key := highKey(id, source)
 	if _, made := s.high.files.Find(key); made {
+		return nil
+	}
+	size := highSize(source.Duration)
+	if !lossless(source) || !s.high.files.MakeRoom(size) {
+		// A phone may still need it converted.
+		s.prewarmInTurn(ctx, id)
 		return nil
 	}
 	input, err := transcodeInputFile(source.File)
@@ -198,7 +205,7 @@ func (s *Service) makeHigh(id string) error {
 	run, stop := context.WithCancelCause(ctx)
 	watched := make(chan struct{})
 	go func() { defer close(watched); watchTranscodeInput(run, source.File, stop) }()
-	cmd := highCommand(run, s.ffmpeg, input, source.AudioStream, audioproc.DescriptorPath(), path)
+	cmd := highCommand(run, s.ffmpeg, input, source.AudioStream, audioproc.DescriptorPath(), path, size)
 	var length transcodeLength
 	cmd.Stderr = &length
 	if err = cmd.Start(); err == nil {
@@ -221,13 +228,19 @@ func (s *Service) makeHigh(id string) error {
 	return s.high.files.Adopt(key+"-"+digest, path)
 }
 
+// highSize is more than a copy of this length needs, with its index.
+func highSize(length time.Duration) int64 {
+	const bytesPerSecond = 32_000
+	return int64(length.Seconds()*bytesPerSecond*1.1) + 64<<10
+}
+
 // highCommand writes an ordinary MP4 with its index first. Sample rates that
 // need no more than CD quality to sound the same are kept, higher ones aren't.
-func highCommand(ctx context.Context, binary string, file *os.File, audioStream int, descriptor, output string) *exec.Cmd {
+func highCommand(ctx context.Context, binary string, file *os.File, audioStream int, descriptor, output string, limit int64) *exec.Cmd {
 	return decodeCommand(ctx, binary, file, audioStream, descriptor, nil, []string{
 		"-af", "aformat=sample_rates=48000|44100|32000|24000|22050|16000",
 		"-c:a", "aac", "-profile:a", "aac_low", "-ac", "2", "-b:a", highRate, "-threads:a", "1",
-		"-f", "mp4", "-movflags", "+faststart", "-progress", "pipe:2", "-y", output,
+		"-f", "mp4", "-movflags", "+faststart", "-progress", "pipe:2", "-fs", strconv.FormatInt(limit, 10), "-y", output,
 	})
 }
 

@@ -16,6 +16,8 @@ internal class SavedAudio(
     private val limit: Long = LIMIT,
     private val spare: Long = SPARE_SPACE,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Whether tracks come as smaller copies now. */
+    val savesData: () -> Boolean = { false },
 ) : Closeable {
     private var used = -1L
     private var closed = false

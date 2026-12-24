@@ -101,6 +101,19 @@ func TestAdoptsFinishedFiles(t *testing.T) {
 			t.Fatalf("%s found %q", prefix, name)
 		}
 	}
+	if cache.MakeRoom(101) || !cache.MakeRoom(20) || cache.used != 80 {
+		t.Fatalf("%d bytes used after making room for 20", cache.used)
+	}
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "two-digest"), past, past); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.Find("two-"); !cache.MakeRoom(60) || cache.used != 40 || !ok {
+		t.Fatalf("%d bytes used after making room for 60", cache.used)
+	}
+	if _, ok := cache.Find("two-"); ok {
+		t.Fatal("kept the file that was read longest ago")
+	}
 	file, ok := cache.OpenFile("one-digest")
 	if !ok {
 		t.Fatal("can't open an adopted file")

@@ -20,6 +20,7 @@ class TrackReaderTest {
     val temporary = TemporaryFolder()
     private val folder get() = File(temporary.root, "audio")
     private var clock = System.currentTimeMillis()
+    private var savesData = false
     private val url = "https://paired-server.invalid/api/v1/media/tracks/synthetic".toHttpUrl()
     private val track = Random(1).nextBytes(PIECE * 3 + 1000)
     private val server = FakeServer(track)
@@ -27,7 +28,7 @@ class TrackReaderTest {
     private fun audio(
         limit: Long = Long.MAX_VALUE,
         spare: Long = 0,
-    ) = SavedAudio(folder, limit, spare) { clock }
+    ) = SavedAudio(folder, limit, spare, { clock }) { savesData }
 
     private fun reader(audio: SavedAudio = audio()) = TrackReader(server, audio.track(url))
 
@@ -200,6 +201,32 @@ class TrackReaderTest {
         }
         val saved = urls.map { audio.track(it).version != null }
         assertEquals(listOf(false, true, true), saved)
+    }
+
+    @Test
+    fun aLiveConversionDoesNotGoOnInACopyThatWasFinishedMeanwhile() {
+        server.live = true
+        reader().use { reader ->
+            reader.readTo(PIECE)
+            // The player goes back to the start with what it learned from the conversion.
+            assertNull(reader.open(0))
+            server.live = false
+            assertThrows(AnotherVersion::class.java) { reader.open(0) }
+        }
+        assertArrayEquals(track, reader().use { it.readTo(track.size) })
+    }
+
+    @Test
+    fun aSmallerCopyIsCheckedAgainAtHome() {
+        server.replace(track, "\"high-synthetic\"")
+        savesData = true
+        repeat(2) { reader().use { it.readTo(track.size) } }
+        assertEquals(listOf("0-"), server.requests)
+        savesData = false
+        val original = Random(2).nextBytes(PIECE * 5)
+        server.replace(original, "\"original\"")
+        assertArrayEquals(original, reader().use { it.readTo(original.size) })
+        assertEquals(listOf("0-", "check", "0-"), server.requests)
     }
 
     private class FakeServer(

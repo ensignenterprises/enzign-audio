@@ -25,7 +25,7 @@ func TestHighQualityOfConvertedTracks(t *testing.T) {
 		}
 	}
 	root := t.TempDir()
-	for codec, name := range map[string]string{"alac": "lossless.m4a", "wmav2": "lossy.wma"} {
+	for name, codec := range map[string]string{"lossless.m4a": "alac", "first.wma": "wmav2", "second.wma": "wmav2"} {
 		noise := "anoisesrc=color=white:seed=1:duration=2:amplitude=0.3:sample_rate=48000"
 		command := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", noise, "-ac", "2", "-c:a", codec, filepath.Join(root, name))
 		if data, err := command.CombinedOutput(); err != nil {
@@ -48,15 +48,20 @@ func TestHighQualityOfConvertedTracks(t *testing.T) {
 	var scan apigen.LibraryScan
 	headers := libraryRequest(t, app, http.MethodPost, APIBase+"/library/scans", http.StatusAccepted, &scan, root)
 	waitLibraryScan(t, app, headers.Get("Location"), root)
-	// Asks for a copy and waits for one whose tag starts with prefix.
-	prepared := func(title, query, prefix string) (url, tag string, body []byte) {
+	find := func(title string) apigen.LibrarySearchHit {
 		var hits apigen.LibrarySearchPage
 		libraryRequest(t, app, http.MethodGet, APIBase+"/library/search?q="+title, http.StatusOK, &hits, root)
 		if len(hits.Items) != 1 {
 			t.Fatalf("got %d results for %s", len(hits.Items), title)
 		}
-		url = hits.Items[0].MediaUrl + "?formats=mp4:aac&quality=high"
-		mediaRequest(t, app, http.MethodPost, APIBase+"/library/prewarm/"+hits.Items[0].Id+query, nil, http.StatusAccepted)
+		return hits.Items[0]
+	}
+	ask := func(title, query string) {
+		mediaRequest(t, app, http.MethodPost, APIBase+"/library/prewarm/"+find(title).Id+query, nil, http.StatusAccepted)
+	}
+	// Waits for a copy whose tag starts with prefix.
+	prepared := func(title, prefix string) (url, tag string, body []byte) {
+		url = find(title).MediaUrl + "?formats=mp4:aac&quality=high"
 		deadline := time.Now().Add(20 * time.Second)
 		for {
 			head := mediaRequest(t, app, http.MethodHead, url, nil, http.StatusOK)
@@ -70,16 +75,23 @@ func TestHighQualityOfConvertedTracks(t *testing.T) {
 		}
 	}
 
-	// Not worth a high-quality copy, but still in need of a conversion that seeks.
-	if _, tag, _ := prepared("lossy", "?quality=high", `"`); strings.HasPrefix(tag, `"high-`) {
-		t.Fatalf("made a high-quality copy of a lossy track: %s", tag)
+	// A player asks for two at once. They are not worth a high-quality copy,
+	// but still need a conversion that seeks.
+	ask("first", "?quality=high")
+	ask("second", "?quality=high")
+	for _, title := range []string{"first", "second"} {
+		if _, tag, _ := prepared(title, `"`); strings.HasPrefix(tag, `"high-`) {
+			t.Fatalf("made a high-quality copy of a lossy track: %s", tag)
+		}
 	}
 
-	url, first, playing := prepared("lossless", "", `"`)
+	ask("lossless", "")
+	url, first, playing := prepared("lossless", `"`)
 	if strings.HasPrefix(first, `"high-`) {
 		t.Fatalf("the temporary copy has tag %s", first)
 	}
-	_, better, _ := prepared("lossless", "?quality=high", `"high-`)
+	ask("lossless", "?quality=high")
+	_, better, _ := prepared("lossless", `"high-`)
 	rest := mediaRequest(t, app, http.MethodGet, url, map[string]string{"Range": "bytes=100-199", "If-Range": first}, http.StatusPartialContent)
 	if !bytes.Equal(rest.Body.Bytes(), playing[100:200]) || rest.Header().Get("ETag") != first {
 		t.Fatal("the song changed to the better copy while it played")

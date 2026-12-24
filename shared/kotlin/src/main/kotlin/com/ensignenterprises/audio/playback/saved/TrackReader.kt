@@ -43,6 +43,9 @@ internal class TrackReader(
     private val saved: TrackPieces?,
 ) : Closeable {
     private var version: TrackVersion? = null
+
+    /** It began with a live conversion. A copy that was finished meanwhile is another file. */
+    private var live = false
     private var position = 0L
     private var opened = false
 
@@ -54,7 +57,7 @@ internal class TrackReader(
     fun open(offset: Long): Long? {
         hangUp()
         position = offset
-        if (version == null) version = confirmed()
+        if (version == null && !live) version = confirmed()
         if (version == null) request()
         val length = version?.length
         if (length != null && offset > length) throw EOFException()
@@ -130,8 +133,9 @@ internal class TrackReader(
         try {
             val answer = remote.open(position, end, known?.tag?.ifEmpty { null })
             opened = true
-            if (known != null && answer != known) throw AnotherVersion()
+            if (answer != known && (known != null || live)) throw AnotherVersion()
             version = answer
+            live = answer == null
         } catch (error: AnotherVersion) {
             saved?.forget()
             throw error

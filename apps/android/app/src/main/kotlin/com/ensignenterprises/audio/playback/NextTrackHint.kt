@@ -30,9 +30,9 @@ internal class NextTrackHint(
         if (saves != saved) asked = emptyList()
         saved = saves
         val wanted = player.following(if (saves) 2 else 1).filter { needsCopy(it, saves) }.map { it.mediaId }
-        val new = wanted - asked.toSet()
+        // Asking for one again is cheap, and the server may have dropped it for another player.
+        if (!asked.containsAll(wanted)) request(wanted)
         asked = wanted
-        if (new.isNotEmpty()) request(new)
     }
 
     private fun needsCopy(

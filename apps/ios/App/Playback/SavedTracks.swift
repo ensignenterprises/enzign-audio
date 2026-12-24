@@ -14,6 +14,8 @@ final class SavedTracks {
         /** Nothing has arrived for this item yet. */
         case new
         case version(TrackVersion)
+        /** A live conversion. A copy that was finished meanwhile is another file. */
+        case live
         /** The file changed, so this item can't go on. */
         case changed
     }
@@ -101,8 +103,11 @@ final class SavedTracks {
             // Another item may have started to save the new one.
             if let track = audio?.track(path), track.version == playing { track.forget() }
             return false
+        case .live:
+            if version != nil { item.opened = .changed }
+            return version == nil
         case .new:
-            if let version { item.opened = .version(version) }
+            item.opened = version.map { .version($0) } ?? .live
             return true
         }
     }

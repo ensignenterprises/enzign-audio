@@ -11,6 +11,9 @@ internal data class TrackVersion(
     val length: Long,
     val type: String,
 ) {
+    /** Whether this is a smaller copy of a lossless file, which only plays away from home. */
+    val smaller get() = tag.startsWith("\"high-")
+
     /** How long piece [number] is when it is whole. */
     fun pieceLength(number: Long): Long = minOf(TrackPieces.PIECE.toLong(), length - number * TrackPieces.PIECE)
 

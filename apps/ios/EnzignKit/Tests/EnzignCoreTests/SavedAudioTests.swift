@@ -107,6 +107,18 @@ final class SavedAudioTests: XCTestCase {
         XCTAssertTrue(track.recentlyChecked)
     }
 
+    func testChecksASmallerCopyAgainAtHome() {
+        for away in [true, false] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let track = SavedAudio(folder: folder, spare: 0, savesData: { away }).track("/one")
+            track.begin(TrackVersion(tag: "\"high-synthetic\"", length: 10, type: "audio/mp4"))
+            XCTAssertEqual(track.recentlyChecked, away)
+            track.begin(version)
+            XCTAssertTrue(track.recentlyChecked)
+        }
+    }
+
     func testRemovesTheTrackPlayedLongestAgo() {
         let audio = audio(limit: Int64(bytes.count) * 2 + 10_000)
         for name in ["/one", "/two", "/three"] {

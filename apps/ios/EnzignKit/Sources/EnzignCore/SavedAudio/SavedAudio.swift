@@ -10,6 +10,8 @@ public final class SavedAudio: @unchecked Sendable {
     private let limit: Int64
     private let spare: Int64
     let now: @Sendable () -> Date
+    /** Whether tracks come as smaller copies now. */
+    let savesData: @Sendable () -> Bool
     private let lock = NSRecursiveLock()
     private var used: Int64?
     /** Apart from [lock], because closing must not wait for files. */
@@ -17,12 +19,14 @@ public final class SavedAudio: @unchecked Sendable {
     private var closed = false
 
     public init(
-        folder: URL, limit: Int64 = 2 << 30, spare: Int64 = 1 << 30, now: @escaping @Sendable () -> Date = Date.init
+        folder: URL, limit: Int64 = 2 << 30, spare: Int64 = 1 << 30, now: @escaping @Sendable () -> Date = Date.init,
+        savesData: @escaping @Sendable () -> Bool = { false }
     ) {
         self.folder = folder
         self.limit = limit
         self.spare = spare
         self.now = now
+        self.savesData = savesData
     }
 
     /** [path] names the track and the formats or cleaned version asked for. */

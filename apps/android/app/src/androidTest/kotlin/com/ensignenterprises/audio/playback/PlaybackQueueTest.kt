@@ -33,10 +33,10 @@ class PlaybackQueueTest {
     @Test
     fun requestsAacAndPreparesOnlyWhatComesNext() =
         withPlayer { player ->
-            val tracks = listOf("mp3", "alac", "wmav2", "flac").map { track(it, it).copy(codec = it) }
+            val tracks = listOf("mp3", "alac", "wmav2", "flac", "opus").map { track(it, it).copy(codec = it) }
             Media3Engine(player).playTracks(tracks, 0, server)
             assertEquals(
-                listOf(null, "mp4:aac", "mp4:aac", null),
+                listOf(null, "mp4:aac", "mp4:aac", null, null),
                 player.items.map { it.requestMetadata.mediaUri?.getQueryParameter("formats") },
             )
             val requests = mutableListOf<String>()
@@ -52,11 +52,12 @@ class PlaybackQueueTest {
             listener.update(player)
             listener.update(player)
             assertEquals(listOf("alac", "flac"), requests)
-            player.seekTo(0, 0)
+            // The one that is still to come is asked for again, in case the server never got to it.
+            player.seekTo(2, 0)
             listener.update(player)
-            player.seekTo(3, 0)
+            player.seekTo(4, 0)
             listener.update(player)
-            assertEquals(listOf("alac", "flac", "alac"), requests)
+            assertEquals(listOf("alac", "flac", "flac", "opus"), requests)
         }
 
     @Test
