@@ -35,6 +35,6 @@ internal fun rememberListening(connection: DeviceConnection): Listening {
             )
         }
     LaunchedEffect(listening) { listening.favorites.refresh() }
-    LaunchedEffect(listening) { listening.server.refresh() }
+    LaunchedEffect(listening) { listening.server.follow() }
     return listening
 }

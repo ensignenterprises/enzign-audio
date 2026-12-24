@@ -58,8 +58,7 @@ struct SeriesPlayButton: View {
             }
         }
         try Task.checkCancellation()
-        guard let first = stories.first else { return }
+        guard !stories.isEmpty else { return }
         playback.playStoryFolder(stories, at: 0, positions: positions)
-        session.listened(ShelfEntry(first.book))
     }
 }

@@ -281,6 +281,11 @@ internal class ReaderNarration(
         scope.launch { saveLock.withLock { write(at) } }
     }
 
+    /** Runs [send] beyond the page that asked for it, so that closing a book doesn't stop its save. */
+    fun deliver(send: suspend () -> Unit) {
+        scope.launch { send() }
+    }
+
     fun persistScroll(
         book: ReaderDocument,
         scroll: ReaderScroll,

@@ -69,10 +69,8 @@ struct StoryFolderDetailView: View {
     }
 
     private func play(_ stories: [LibraryBookDetail], at index: Int) {
-        let book = stories[index].book
         let positions = progress(for: stories).compactMap { $0 }
         playback.playStoryFolder(stories, at: index, positions: Dictionary(uniqueKeysWithValues: positions.map { ($0.bookId, $0) }))
-        session.listened(ShelfEntry(book))
     }
 
     private func load() async {

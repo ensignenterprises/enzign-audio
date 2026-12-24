@@ -24,8 +24,9 @@ struct SharedShelfView: View {
         books.compactMap { book in
             guard let id = ids[book.id] else { return nil }
             let progress = progress[book.id]
+            let started = progress.map { $0.revision > 0 || $0.chapter > 0 || $0.item > 0 } ?? false
             let opened = book.id == lastRead ? Date(timeIntervalSince1970: 1) :
-                (progress?.revision ?? 0) > 0 ? Date(timeIntervalSince1970: 0) : Date.distantPast
+                started ? Date(timeIntervalSince1970: 0) : Date.distantPast
             return ReaderBook(id: id, title: book.title, position: ReaderPosition(
                 chapter: progress?.chapter ?? 0, block: (progress?.item ?? 0) - 1,
                 offset: progress?.offset ?? 0, percent: progress?.percent ?? 0
@@ -57,9 +58,9 @@ struct SharedShelfView: View {
             if let entry = metadata.first(where: { $0.id == selected }),
                let book = books.first(where: { ids[$0.id] == entry.id }) {
                 if listen {
-                    ReaderPageView(model: model, source: .shared(book, session.client), listenOnOpen: true)
+                    ReaderPageView(model: model, source: .shared(book, session.client, session.unsentPlaces), listenOnOpen: true)
                 } else {
-                    ReaderBookPreview(book: entry, source: .shared(book, session.client), model: model, close: {
+                    ReaderBookPreview(book: entry, source: .shared(book, session.client, session.unsentPlaces), model: model, close: {
                         selected = nil
                     })
                 }
@@ -109,19 +110,29 @@ struct SharedShelfView: View {
 
     private func readProgress(for entries: [SharedBook]) async {
         let client = session.client
+        let unsent = session.unsentPlaces
+        var missed = false
         for start in stride(from: 0, to: entries.count, by: 4) {
             if Task.isCancelled { return }
             let batch = entries[start..<min(start + 4, entries.count)]
             await withTaskGroup(of: (String, SharedReading?).self) { tasks in
                 for book in batch {
                     tasks.addTask {
-                        let reading = try? await client.getEbookReading(path: .init(ebookId: book.id)).ok.body.json
-                        return (book.id, reading)
+                        (book.id, try? await client.settledPlace(in: book, unsent: unsent))
                     }
                 }
-                for await (id, reading) in tasks { if let reading { progress[id] = reading } }
+                for await (id, reading) in tasks {
+                    if let reading {
+                        progress[id] = reading
+                    } else {
+                        missed = true
+                        if let book = batch.first(where: { $0.id == id }), let kept = unsent[book] { progress[id] = kept.place }
+                    }
+                }
             }
         }
+        // Without this a book that didn't load looks as if it was never opened.
+        if missed, !Task.isCancelled { error = "Couldn’t load your place in some books. Pull to refresh." }
     }
 
     private func upload(_ url: URL) async {
@@ -142,12 +153,12 @@ struct SharedShelfView: View {
 
 enum ReaderOrigin {
     case local(UUID)
-    case shared(SharedBook, Client)
+    case shared(SharedBook, Client, UnsentPlaces)
 
     func matches(_ other: ReaderOrigin) -> Bool {
         switch (self, other) {
         case let (.local(left), .local(right)): left == right
-        case let (.shared(left, _), .shared(right, _)): left.id == right.id
+        case let (.shared(left, _, _), .shared(right, _, _)): left.id == right.id
         default: false
         }
     }

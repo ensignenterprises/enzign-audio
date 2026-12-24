@@ -113,8 +113,16 @@ func (s *Service) list(ctx context.Context, params apigen.ListEbooksParams) (api
 		return apigen.EbookPage{}, invalid
 	}
 	books := []apigen.Ebook{}
-	err := s.visit(ctx, func(_ *os.Root, i item) bool { books = append(books, i.book); return true })
+	filenames := map[string]string{}
+	err := s.visit(ctx, func(_ *os.Root, i item) bool {
+		books = append(books, i.book)
+		filenames[i.book.Id] = i.info.Name()
+		return true
+	})
 	if err != nil {
+		return apigen.EbookPage{}, err
+	}
+	if err := s.nameReadings(ctx, filenames); err != nil {
 		return apigen.EbookPage{}, err
 	}
 	slices.SortFunc(books, func(a, b apigen.Ebook) int {

@@ -11,6 +11,8 @@ import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.library.ShelfEntry
 import com.ensignenterprises.audio.library.entry
 import com.ensignenterprises.audio.library.loadLibrary
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
 import java.io.IOException
 
@@ -29,6 +31,11 @@ internal class ServerFavorites(
         private set
     private val pending = mutableStateMapOf<String, Boolean>()
 
+    /** How many taps on each favorite are still being saved. */
+    private val saving = mutableMapOf<String, Int>()
+    private val turn = Mutex()
+    private var saves = 0
+
     val shelf: List<ShelfEntry> get() = items.mapNotNull { it.album?.entry() ?: it.book?.entry() }
     val tracks: List<LibraryTrack> get() = items.mapNotNull { it.track }
 
@@ -39,9 +46,18 @@ internal class ServerFavorites(
 
     suspend fun refresh() {
         if (moveDeviceFavorites(deviceFavorites(), api::addFavorite)) forgetDeviceFavorites()
-        val list = loadLibrary { api.listFavorites() }
-        failed = list == null
-        if (list != null) items = list.items
+        failed = !reload()
+    }
+
+    /** A list asked for before a save finished can't know of it, so it is left out. */
+    private suspend fun reload(): Boolean {
+        val before = saves
+        val list = loadLibrary { api.listFavorites() } ?: return false
+        if (before == saves) {
+            items = list.items
+            pending.keys.retainAll(saving.keys)
+        }
+        return true
     }
 
     /** Flips a favorite at once and settles it when the server answers. */
@@ -52,13 +68,27 @@ internal class ServerFavorites(
         val key = "$kind/$id"
         val wanted = !contains(kind, id)
         pending[key] = wanted
+        saving[key] = (saving[key] ?: 0) + 1
         val saved =
-            loadLibrary {
-                if (wanted) api.addFavorite(kind, id) else api.removeFavorite(kind, id)
-            } != null
-        if (saved) loadLibrary { api.listFavorites() }?.let { items = it.items }
-        pending.remove(key)
+            try {
+                // In turn, so that the last of two quick taps also reaches the server last.
+                turn.withLock {
+                    loadLibrary {
+                        if (wanted) api.addFavorite(kind, id) else api.removeFavorite(kind, id)
+                    } != null
+                }
+            } finally {
+                val left = saving.getValue(key) - 1
+                if (left == 0) saving -= key else saving[key] = left
+            }
         failed = !saved
+        if (saved) {
+            saves++
+            // If the list doesn't load, what was tapped stays until it does.
+            reload()
+        } else if (key !in saving) {
+            pending.remove(key)
+        }
     }
 }
 

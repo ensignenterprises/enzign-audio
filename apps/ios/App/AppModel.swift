@@ -71,9 +71,11 @@ final class AppModel {
                 if playback?.isPlaying == true { playback?.pause() }
             }
         }
+        playback.heard = { [weak self] entry in self?.session?.played(entry) }
         monitor.start { [weak self] in
             self?.pairing.networkChanged()
             self?.playback.flushPositions()
+            if let session = self?.session { Task { await session.sendPlays() } }
             self?.session?.downloads?.networkChanged()
         }
         sync()

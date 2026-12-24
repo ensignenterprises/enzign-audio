@@ -24,6 +24,9 @@ final class PlaybackModel: StoryPlayer {
     private(set) var otherQueueKind: PlaybackKind?
     var showPlayer = false
     @ObservationIgnored var willPlay: () -> Void = {}
+    /** Called once for each item as it becomes audible, and again when it goes on after a pause. */
+    @ObservationIgnored var heard: (ShelfEntry) -> Void = { _ in }
+    @ObservationIgnored private var heardItem = false
 
     private let engine = PlaybackEngine()
     private let progress = PlaybackProgress()
@@ -201,6 +204,7 @@ final class PlaybackModel: StoryPlayer {
     func pauseForInterruption() {
         let wasPlaying = isPlaying
         isPlaying = false
+        heardItem = false
         buffering = false
         engine.pause()
         if wasPlaying {
@@ -333,6 +337,7 @@ final class PlaybackModel: StoryPlayer {
         if sleep.atEnd { sleep.cancel() }
         audio.cancelResume()
         isPlaying = false
+        heardItem = false
         buffering = false
         failed = false
         queue = entry.queue
@@ -391,6 +396,8 @@ final class PlaybackModel: StoryPlayer {
                 seek(to: boundary)
             } else if advanced {
                 lastPlayedAt = Date()
+                if !heardItem, let queue { heard(queue.playedEntry) }
+                heardItem = true
                 savePosition(force: false)
                 checkpoint(force: false)
             }

@@ -24,9 +24,7 @@ import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.ShelfPreferences
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -87,9 +85,7 @@ private fun SharedBookPage(
             }
         },
         onMarks = { marks ->
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                withContext(NonCancellable) { shelf.save(opened) { it.copy(marks = marks) } }
-            }
+            shelf.save(opened) { it.copy(marks = marks) }
         },
         onClose = shelf::dismiss,
         shared = opened,
@@ -106,7 +102,7 @@ private fun SharedShelfBrowse(
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         ReaderToolbar("Shared books", close) {
-            TextButton(enabled = !shelf.busy, onClick = { scope.launch { shelf.browse(0) } }) { Text("Refresh") }
+            TextButton(enabled = !shelf.busy, onClick = { scope.launch { shelf.refresh() } }) { Text("Refresh") }
         }
         if (owner) {
             val upload =
@@ -145,6 +141,7 @@ private class SharedShelfState(
     private val narration: ReaderNarration,
     private val preferences: ShelfPreferences?,
 ) {
+    private val unsent = preferences?.let(::UnsentPlaces)
     var books by mutableStateOf(emptyList<Ebook>())
         private set
     var progress by mutableStateOf(emptyMap<String, EbookReading>())
@@ -174,7 +171,8 @@ private class SharedShelfState(
         listen: Boolean = false,
     ) = attempt("Couldn’t open this book") {
         val book = books[id.toInt()]
-        selected = narration.sharedReading?.takeIf { it.api === api && it.id == book.id } ?: api.openShared(book)
+        val attached = narration.sharedReading?.takeIf { it.api === api && it.id == book.id }
+        selected = attached ?: api.openShared(book, unsent)
         if (listen) read(true)
     }
 
@@ -199,19 +197,26 @@ private class SharedShelfState(
         listen = false
     }
 
-    suspend fun save(
+    fun save(
         opened: SharedReading,
         change: (EbookReading) -> EbookReading,
     ) {
-        library.attempt("Couldn’t save to the server") {
-            try {
-                progress = progress + (opened.id to opened.save(change))
-            } catch (failure: HttpException) {
-                if (failure.code() == 409 && narration.sharedReading === opened) {
-                    narration.stop(rememberSpot = false)
-                }
-                throw failure
+        opened.edit(change)
+        progress = progress + (opened.id to opened.place)
+        narration.deliver {
+            library.attempt("Your place is kept on this device until the server answers.") { send(opened) }
+        }
+    }
+
+    private suspend fun send(opened: SharedReading) {
+        try {
+            opened.send()
+            progress = progress + (opened.id to opened.place)
+        } catch (failure: HttpException) {
+            if (failure.code() == 409 && narration.sharedReading === opened) {
+                narration.stop(rememberSpot = false)
             }
+            throw failure
         }
     }
 
@@ -230,27 +235,37 @@ private class SharedShelfState(
         }
     }
 
-    suspend fun loadProgress() {
-        books.filterNot { it.id in progress }.chunked(4).forEach { group ->
+    suspend fun refresh() {
+        browse(0)
+        loadProgress(again = true)
+    }
+
+    suspend fun loadProgress(again: Boolean = false) {
+        var missed = false
+        books.filter { again || it.id !in progress }.chunked(4).forEach { group ->
             val batch =
                 coroutineScope {
                     group
                         .map { book ->
                             async {
                                 try {
-                                    book.id to api.getEbookReading(book.id)
+                                    book.id to api.settledPlace(book, unsent)
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
-                                    null
+                                    missed = true
+                                    unsent?.get(book)?.let { book.id to it.place }
                                 }
                             }
                         }.awaitAll()
                         .filterNotNull()
                 }
             // A slow shelf request must not overwrite the progress just saved by the open book.
-            progress = batch.toMap() + progress
+            val newer = batch.filter { (id, place) -> place.revision >= (progress[id]?.revision ?: 0) }
+            progress = progress + newer
         }
+        // Without this a book that didn't load looks as if it was never opened.
+        if (missed) library.error = "Couldn’t load your place in some books. Tap Refresh."
     }
 
     fun metadata(): List<ReaderBook> =
@@ -262,7 +277,7 @@ private class SharedShelfState(
                 ReaderPosition(spot?.chapter ?: 0, spot?.item ?: 0, spot?.offset ?: 0, spot?.percent ?: 0),
                 when {
                     book.id == lastRead -> 2
-                    (spot?.revision ?: 0) > 0 -> 1
+                    spot != null && (spot.revision > 0 || spot.chapter > 0 || spot.item > 0) -> 1
                     else -> 0
                 },
                 sizeBytes = book.sizeBytes,
@@ -292,10 +307,12 @@ private suspend fun ReaderLibraryState.attempt(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (exception: HttpException) {
-        error = if (exception.code() == 409) "Conflict. Reopen to check the server copy." else failure
+        error = if (exception.code() == 409) CONFLICT else failure
     } catch (_: ReaderImportException.TooLarge) {
         error = "Limit: 32 MiB source and 8 MiB of readable text."
     } catch (_: Exception) {
         error = failure
     }
 }
+
+private const val CONFLICT = "Another device changed this book. Reopen it to go on from the furthest place."

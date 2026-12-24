@@ -6,8 +6,8 @@ public typealias LibraryBook = Components.Schemas.LibraryBook
 public typealias LibraryStoryFolder = Components.Schemas.LibraryStoryFolder
 public typealias FavoriteKind = Components.Schemas.FavoriteKind
 
-/** An album or book as shelves, recents and favorites show it. */
-public struct ShelfEntry: Hashable, Sendable, Identifiable {
+/** An album or book as shelves, recents and favorites show it. In recents it can also be a song. */
+public struct ShelfEntry: Hashable, Codable, Sendable, Identifiable {
     public let itemId: String
     public let title: String
     public let artist: String?
@@ -18,6 +18,33 @@ public struct ShelfEntry: Hashable, Sendable, Identifiable {
     public let seriesIndex: Double?
     public let folder: LibraryStoryFolder?
     public let folderCard: Bool
+    /** Set for a song, which opens its album. */
+    public private(set) var song: Song?
+
+    public struct Song: Hashable, Codable, Sendable {
+        let albumId: String?
+        let album: String
+    }
+
+    public init(song id: String, title: String, artist: String?, albumId: String?, album: String) {
+        self.init(id: id, title: title, artist: artist, isBook: false)
+        song = Song(albumId: albumId, album: album)
+    }
+
+    /** The song, or the story that a spoken track is part of. */
+    init(played track: LibraryTrack) {
+        if let book = track.bookId {
+            self.init(id: book, title: track.collection ?? track.title, artist: track.artist, isBook: true)
+        } else {
+            self.init(song: track.id, title: track.title, artist: track.artist, albumId: track.albumId, album: track.collection ?? track.title)
+        }
+    }
+
+    /** What opens for this entry: a song has no page of its own. */
+    public var page: ShelfEntry {
+        guard let song, let album = song.albumId else { return self }
+        return ShelfEntry(id: album, title: song.album, artist: artist, isBook: false)
+    }
 
     public init(
         id: String, title: String, artist: String?, isBook: Bool, count: Int = 0,
@@ -59,12 +86,14 @@ public struct ShelfEntry: Hashable, Sendable, Identifiable {
     }
 
     /** Unique across albums and books. */
-    public var id: String { (folderCard ? "story-folder/" : isBook ? "book/" : "album/") + itemId }
-    public var kind: FavoriteKind { isBook ? .book : .album }
+    public var id: String { (folderCard ? "story-folder/" : isBook ? "book/" : song == nil ? "album/" : "track/") + itemId }
+    public var kind: FavoriteKind { isBook ? .book : song == nil ? .album : .track }
 }
 
 extension Components.Schemas.Recent {
-    public var entry: ShelfEntry? { album.map(ShelfEntry.init) ?? book.map(ShelfEntry.init) }
+    public var entry: ShelfEntry? {
+        album.map { ShelfEntry($0) } ?? book.map { ShelfEntry($0) } ?? track.map { ShelfEntry(played: $0) }
+    }
 }
 
 extension Components.Schemas.Favorite {

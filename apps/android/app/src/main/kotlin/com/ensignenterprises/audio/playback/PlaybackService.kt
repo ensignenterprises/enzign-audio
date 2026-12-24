@@ -18,6 +18,7 @@ import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.pairing.PairingState
 import com.ensignenterprises.audio.platform.AndroidPreferences
+import com.ensignenterprises.audio.progress.PlayLog
 import com.ensignenterprises.audio.progress.ProgressUploader
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -44,6 +45,7 @@ class PlaybackService : MediaSessionService() {
     private var prewarm: Job? = null
     private var positions: BookPositions? = null
     private var uploader: ProgressUploader? = null
+    private var plays: PlayLog? = null
     private var connection: DeviceConnection? = null
     private var playerForUnpaired = true
     private lateinit var audible: AudibleOwner
@@ -71,6 +73,7 @@ class PlaybackService : MediaSessionService() {
                     localQueue?.save()
                 }
                 uploader?.flush()
+                connection?.let { plays?.flush(it.progress) }
             }
         }
         session =
@@ -117,6 +120,8 @@ class PlaybackService : MediaSessionService() {
         val preferences = paired?.let { AndroidPreferences(getSharedPreferences("shelf-" + it.libraryKey, 0)) }
         val upload = paired?.let { ProgressUploader(it.progress, requireNotNull(preferences)) }
         uploader = upload
+        plays = preferences?.let(::PlayLog)
+        plays?.let { engine.addListener(RecentPlays(it)) }
         val queuePreferences =
             paired?.let { AndroidPreferences(getSharedPreferences(playbackPreferencesKey(it.libraryKey), 0)) }
         localQueue = queuePreferences?.let { Media3LocalQueue(engine, it) }
@@ -153,6 +158,7 @@ class PlaybackService : MediaSessionService() {
         positions?.detach(player)
         positions = null
         uploader = null
+        plays = null
         localQueue?.let {
             player.removeListener(it)
             it.save()

@@ -20,7 +20,7 @@ func TestReadingCompareAndSwap(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(t.TempDir(), database)
-	initial, err := s.reading(ctx, "p", "a")
+	initial, err := s.reading(ctx, "p", "a", "a.txt")
 	if err != nil || initial.Revision != 0 || initial.Marks == nil {
 		t.Fatal("missing initial state")
 	}
@@ -28,7 +28,7 @@ func TestReadingCompareAndSwap(t *testing.T) {
 		ch := make(chan error, 2)
 		for _, note := range []string{"first", "second"} {
 			go func() {
-				_, err := s.writeReading(ctx, "p", "a", apigen.EbookReading{Revision: revision, Marks: []apigen.EbookMark{{Note: note}}})
+				_, err := s.writeReading(ctx, "p", "a", "a.txt", apigen.EbookReading{Revision: revision, Marks: []apigen.EbookMark{{Note: note}}})
 				ch <- err
 			}()
 		}
@@ -39,7 +39,7 @@ func TestReadingCompareAndSwap(t *testing.T) {
 		if a != nil || !errors.Is(b, conflict) {
 			t.Fatalf("concurrent saves: %v, %v", a, b)
 		}
-		state, err := s.reading(ctx, "p", "a")
+		state, err := s.reading(ctx, "p", "a", "a.txt")
 		if err != nil || state.Revision != revision+1 || len(state.Marks) != 1 {
 			t.Fatalf("invalid state: %+v, %v", state, err)
 		}

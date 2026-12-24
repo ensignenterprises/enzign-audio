@@ -256,7 +256,7 @@ struct ReaderPageView: View {
         await session.open(source, model: model)
         guard session.document != nil, !Task.isCancelled else { return }
         if shownChapter == nil {
-            if case let .shared(book, _) = source, let key = app.session?.connection.storageKey {
+            if case let .shared(book, _, _) = source, let key = app.session?.connection.storageKey {
                 UserDefaults.standard.set(book.id, forKey: "reader.lastShared." + key)
             }
             reveal(position, centered: false)

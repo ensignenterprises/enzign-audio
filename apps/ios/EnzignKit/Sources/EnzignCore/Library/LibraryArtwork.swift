@@ -16,7 +16,11 @@ public struct CoverItem: Hashable, Sendable {
 
 extension ShelfEntry {
     /** A card for a whole story folder has no artwork of its own. */
-    public var cover: CoverItem? { folderCard ? nil : CoverItem(isBook ? .book : .album, itemId) }
+    public var cover: CoverItem? {
+        if folderCard { return nil }
+        if let song, song.albumId == nil { return CoverItem(.track, itemId) }
+        return CoverItem(isBook ? .book : .album, page.itemId)
+    }
 }
 
 extension QueueItem {
