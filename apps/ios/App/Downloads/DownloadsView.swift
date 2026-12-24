@@ -32,7 +32,7 @@ struct DownloadsView: View {
         .removeDownload(
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             unfinished: removing.flatMap { downloads.library.progress($0.id) }?.finished == false
-        ) { [removing] in
+        ) { [removing = removing] in
             if let removing { await downloads.remove(removing.id) }
         }
     }

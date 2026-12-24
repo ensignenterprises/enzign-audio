@@ -523,6 +523,38 @@ the entry and offers to try again.
 iOS may move an app's storage on an update. The engine finds its folders by
 kind and repoints the catalog, so IDs, playlists and positions survive.
 
+## Offline downloads
+
+Albums, stories and playlists of a paired server have a Download button on all
+three apps ([ADR 0025](decisions/0025-offline-downloads.md)). More > Downloads
+lists what is kept, its size and what is still arriving, and removes it.
+
+Each saved server has a folder with `index.json`, the audio files, and the
+server's answers for the details and covers. File names are hashes on Android
+and desktop and encoded IDs on iOS. Android keeps it in the app's private files,
+desktop in the app's data directory, and iOS in Application Support, left out of
+backups. Removing the server from the app, or a 401 from it, deletes the folder.
+
+On Android and desktop, `DownloadedAnswers` is the first interceptor of the
+connection's HTTP client. It answers requests for downloaded audio from the
+file, with byte ranges, the saved ETag and `If-Range`, so Media3 and libmpv play
+it like a stream. It answers saved details and covers only when the request
+fails or the tunnel reports 502 or 504. On iOS `SavedAnswers` does that for the
+API client, and AVPlayer opens the audio file itself. Requests for a cleaned
+voice, and iOS's request for a converted copy, still go to the server.
+
+One file downloads at a time while the app runs. It asks for the format the
+device's player would. An unfinished file continues with `Range` and `If-Range`
+when the server still has that version. A response without a length counts as
+complete when it ends without an error. After a failed try the queue waits 5
+seconds, then twice as long each time up to two minutes, and starts at once when
+the network changes. Phones wait for an unmetered connection unless Download on
+mobile data is on. Downloads stop while less than 200 MiB would be left free. A
+track the server answers 404 for is marked as gone, and the rest still plays.
+
+When a library opens, the app asks the server again what each saved collection
+holds, adds new tracks and deletes files that no collection names any more.
+
 ## Library
 
 Configure roots with repeatable `-library` flags, for example

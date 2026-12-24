@@ -35,8 +35,9 @@ same ground.
 
   Have a NAS, home server or spare laptop? Run the free Enzign Archive server
   and play your whole library from it, at home and away. Pair your phone by
-  scanning a QR code or pasting an invite link. Each person in your household
-  gets their own profile.
+  scanning a QR code or pasting an invite link. Download albums, stories and
+  playlists to listen without a connection. Each person in your household gets
+  their own profile.
 
   At home, the app connects to your server over a pinned, encrypted connection.
   Away from home, it can reach your server through an encrypted tailcat tunnel.
