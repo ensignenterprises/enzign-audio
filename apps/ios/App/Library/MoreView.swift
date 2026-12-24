@@ -147,20 +147,17 @@ struct PagedList<Item: Sendable & Equatable, Row: View>: View {
     var kept = true
     let fetch: (Client, Int) async throws -> Page<Item>
     @ViewBuilder let row: (Item) -> Row
-    @State private var items: [Item] = []
-    @State private var next: Int? = 0
-    @State private var failed = false
-    @State private var loading = false
+    @State private var pages: PagedItems<Item>?
 
     var body: some View {
         List {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in row(item).listRowBackground(Theme.background) }
+            ForEach(Array((pages?.items ?? []).enumerated()), id: \.offset) { _, item in row(item).listRowBackground(Theme.background) }
             Group {
-                if failed {
-                    RetryRow(message: "Couldn’t load the library.") { Task { await load() } }
-                } else if next != nil {
-                    ProgressView().frame(maxWidth: .infinity).task(id: next) { await load() }
-                } else if items.isEmpty {
+                if let pages, pages.failed {
+                    RetryRow(message: "Couldn’t load the library.") { Task { await pages.loadMore() } }
+                } else if pages == nil || pages?.next != nil {
+                    ProgressView().frame(maxWidth: .infinity).task(id: pages?.next) { await pages?.loadMore() }
+                } else if pages?.items.isEmpty == true {
                     Text("No results").foregroundStyle(Theme.muted)
                 }
             }
@@ -168,31 +165,21 @@ struct PagedList<Item: Sendable & Equatable, Row: View>: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .onAppear {
+            if let pages { Task { await pages.resume() } } else { pages = makePages() }
+        }
+        // A search for an earlier term, or a page that was left, asks for nothing more.
+        .onDisappear { pages?.stop() }
     }
 
-    private func load() async {
-        guard !loading, let offset = next else { return }
-        loading = true
-        defer { loading = false }
-        let before = items
-        var last: Page<Item>?
-        let show = { (page: Page<Item>) in
-            items = before + page.items
-            last = page
-        }
-        do {
+    private func makePages() -> PagedItems<Item> {
+        let session = session, kept = kept, fetch = fetch
+        return PagedItems { offset, show in
             if kept {
                 try await session.connection.savedFirst({ try await fetch($0, offset) }, show: show)
             } else {
                 show(try await fetch(session.client, offset))
             }
-            // Only now, because the view's task for the next page replaces this one.
-            next = last?.next
-            failed = false
-        } catch {
-            // The task of a row that scrolled away says nothing about the server. The next one starts over.
-            items = before
-            failed = !Task.isCancelled && !(error is CancellationError)
         }
     }
 }

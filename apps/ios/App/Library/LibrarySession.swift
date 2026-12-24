@@ -5,64 +5,20 @@ import Observation
 import UIKit
 
 /** A paginated shelf of albums or books, loaded a page at a time. */
-@MainActor
-@Observable
-final class Shelf {
-    private(set) var entries: [ShelfEntry] = []
-    private(set) var loading = false
-    private(set) var failed = false
-    private(set) var next: Int? = 0
-    private var generation = 0
-    private let connection: DeviceConnection
-    private let fetch: (Client, Int) async throws -> Page<ShelfEntry>
+typealias Shelf = PagedItems<ShelfEntry>
 
-    init(connection: DeviceConnection, fetch: @escaping (Client, Int) async throws -> Page<ShelfEntry>) {
-        self.connection = connection
-        self.fetch = fetch
-    }
-
-    /**
-     * Loads the next page. It can show twice: as it was at the last visit, and
-     * as it is. [next] changes only after that, because views load by it.
-     */
-    func loadMore() async {
-        guard !loading, let offset = next else { return }
-        loading = true
-        let generation = generation
-        let before = entries
-        var last: Page<ShelfEntry>?
-        let show = { (page: Page<ShelfEntry>) in
-            guard generation == self.generation else { return }
+extension PagedItems where Item == ShelfEntry {
+    convenience init(connection: DeviceConnection, fetch: @escaping (Client, Int) async throws -> Page<ShelfEntry>) {
+        self.init(joined: { before, page in
             // A saved page can overlap one that is newer.
             var seen = Set(before.map(\.id))
-            self.entries = before + page.items.filter { seen.insert($0.id).inserted }
-            last = page
-        }
-        var problem: Error?
-        do {
-            try await connection.savedFirst({ try await self.fetch($0, offset) }, show: show)
-        } catch {
-            problem = error
-        }
-        guard generation == self.generation else { return }
-        loading = false
-        // The task of a view that went away says nothing about the server. The next one starts over.
-        if Task.isCancelled || problem is CancellationError {
-            entries = before
-            return
-        }
-        if let last { next = last.next }
-        failed = problem != nil && last == nil
+            return before + page.filter { seen.insert($0.id).inserted }
+        }, fetch: { offset, show in
+            try await connection.savedFirst({ try await fetch($0, offset) }, show: show)
+        })
     }
 
-    /** Starts over. A load that is still running no longer counts. */
-    func reload() async {
-        generation += 1
-        loading = false
-        entries = []
-        next = 0
-        await loadMore()
-    }
+    var entries: [ShelfEntry] { items }
 }
 
 /**
