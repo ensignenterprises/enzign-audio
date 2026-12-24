@@ -16,7 +16,7 @@ internal class CollectionDetail(
     val title: String,
     val artist: String?,
     val tracks: List<LibraryTrack>,
-    val covers: Set<String>,
+    val covers: List<String>,
     val json: ByteArray,
 )
 
@@ -49,7 +49,7 @@ internal class DownloadSource(
             detail.album.title,
             detail.album.artist,
             detail.tracks,
-            setOf("album/" + detail.album.id),
+            listOf("album/" + detail.album.id),
             json(detail, LibraryAlbumDetail::class.java),
         )
 
@@ -58,13 +58,13 @@ internal class DownloadSource(
             detail.book.title,
             detail.book.author ?: detail.book.artist,
             detail.parts,
-            setOf("book/" + detail.book.id),
+            listOf("book/" + detail.book.id),
             json(detail, LibraryBookDetail::class.java),
         )
 
     private fun playlist(detail: PlaylistDetail): CollectionDetail {
         val tracks = detail.items.mapNotNull { it.track }
-        val covers = tracks.mapTo(LinkedHashSet()) { artworkKey(it.id, it.albumId, it.bookId) }
+        val covers = tracks.map { artworkKey(it.id, it.albumId, it.bookId) }.distinct()
         return CollectionDetail(detail.playlist.name, null, tracks, covers, json(detail, PlaylistDetail::class.java))
     }
 

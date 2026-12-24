@@ -31,6 +31,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.milliseconds
 
 class DownloadsTest {
@@ -47,6 +49,19 @@ class DownloadsTest {
     @Volatile private var online = true
 
     @Volatile private var metered = false
+
+    /** A track the server answers 500 for, and one whose answer always breaks off. */
+    @Volatile private var failing: String? = null
+
+    @Volatile private var breaking: String? = null
+
+    @Volatile private var unknownLength = false
+
+    @Volatile private var slow = false
+
+    @Volatile private var albumMoved = false
+
+    @Volatile private var wrongRange = false
 
     @Before
     fun start() {
@@ -168,6 +183,113 @@ class DownloadsTest {
         }
 
     @Test
+    fun aTrackTheServerCannotSendIsSetAsideAndTriedLater() =
+        runBlocking {
+            failing = "one"
+            val downloads = downloads(folder())
+            downloads.add(SavedKind.ALBUM, "a")
+            val stuck = downloads.until { it.hold == Hold.SERVER_TROUBLE }
+            assertEquals(1, stuck.library.progress("album/a")?.done)
+            failing = null
+            downloads.networkChanged()
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            Unit
+        }
+
+    @Test
+    fun aTrackThatKeepsBreakingDoesNotBlockTheRest() =
+        runBlocking {
+            breaking = "one"
+            val downloads = downloads(folder())
+            downloads.add(SavedKind.ALBUM, "a")
+            val stuck = downloads.until { it.hold == Hold.SERVER_TROUBLE }
+            assertEquals(SavedState.DONE, stuck.library.tracks["two"]?.state)
+        }
+
+    @Test
+    fun aMissingTrackIsTriedAgainWhenTheServerListsIt() =
+        runBlocking {
+            val bytes = checkNotNull(audio.remove("one"))
+            val first = downloads(folder())
+            first.add(SavedKind.ALBUM, "a")
+            first.until { it.library.tracks["one"]?.state == SavedState.MISSING && it.current == null }
+            audio["one"] = bytes
+            val next = downloads(folder())
+            next.start()
+            next.until { it.library.progress("album/a")?.done == 2 }
+            Unit
+        }
+
+    @Test
+    fun aConversionStopsBeforeTheDeviceIsFull() =
+        runBlocking {
+            unknownLength = true
+            audio["one"] = ByteArray(20 * 1024 * 1024)
+            val space = AtomicLong(SPARE + 10)
+            // Something else, or this file, uses up the room meanwhile.
+            val folder = DownloadFolder(File(files.root, "pairing")) { space.getAndSet(SPARE - 1) }
+            val downloads = downloads(folder)
+            downloads.add(SavedKind.ALBUM, "a")
+            downloads.until { it.hold == Hold.NO_SPACE }
+            assertFalse(folder.unfinished("one").exists())
+        }
+
+    @Test
+    fun turningMobileDataOffStopsTheTrackThatIsArriving() =
+        runBlocking {
+            metered = true
+            slow = true
+            val downloads = downloads(folder(), DownloadRules(metered = { metered }))
+            downloads.useMobileData(true)
+            downloads.until { it.library.mobileData }
+            downloads.add(SavedKind.ALBUM, "a")
+            downloads.until { it.current == "one" && it.received > 0 }
+            downloads.useMobileData(false)
+            val held = downloads.until { it.hold == Hold.MOBILE_DATA }
+            assertEquals(0, held.library.progress("album/a")?.done)
+        }
+
+    @Test
+    fun aDownloadedAlbumStillOpensAfterTheServerMovedIt() =
+        runBlocking {
+            val folder = folder()
+            val downloads = downloads(folder)
+            downloads.add(SavedKind.ALBUM, "a")
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            albumMoved = true
+            assertEquals(2, library(client(folder)).getLibraryAlbum("a").tracks.size)
+            downloads.start()
+            downloads.remove("album/a")
+            downloads.until { it.library.collections.isEmpty() }
+            assertFalse(folder.answer(coverPath("album/a")).exists())
+            assertFalse(folder.answer(checkNotNull(detailPath("album/a"))).exists())
+        }
+
+    @Test
+    fun aRangeThatStartsElsewhereIsNotAppended() =
+        runBlocking {
+            breakOnce = true
+            wrongRange = true
+            val downloads = downloads(folder())
+            downloads.add(SavedKind.ALBUM, "a")
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            assertArrayEquals(audio["one"], folder().audio("one").readBytes())
+        }
+
+    @Test
+    fun anIndexThatCannotBeReadIsLeftAlone() =
+        runBlocking {
+            val root = File(files.root, "pairing")
+            // Reading a folder fails the way a failing disk does.
+            File(root, "index.json/x").mkdirs()
+            val kept = File(root, "audio/kept").apply { parentFile?.mkdirs() }.apply { writeText("audio") }
+            val downloads = downloads(folder())
+            downloads.start()
+            assertFalse(downloads.add(SavedKind.ALBUM, "a"))
+            assertTrue(kept.exists())
+        }
+
+    @Test
     fun downloadsGoOnOnceTheServerIsBack() =
         runBlocking {
             val downloads = downloads(folder())
@@ -187,7 +309,7 @@ class DownloadsTest {
             .retryOnConnectionFailure(false)
             .addInterceptor(DownloadedAnswers(folder))
             .addInterceptor { chain ->
-                val url = chain.request().url.newBuilder().scheme("http").host(server.hostName).port(server.port).build()
+                val url = chain.request().url.newBuilder().scheme("http").host("127.0.0.1").port(server.port).build()
                 chain.proceed(chain.request().newBuilder().url(url).build())
             }.build()
 
@@ -211,7 +333,7 @@ class DownloadsTest {
         if (!online) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
         val path = request.path.orEmpty()
         return when {
-            path == "/api/v1/library/albums/a" -> {
+            path == "/api/v1/library/albums/a" && !albumMoved -> {
                 val entry = """{"id":"a","title":"Album","artist":"Someone","trackCount":${album.size},"hasCover":true}"""
                 json("""{"album":$entry,"tracks":[${album.joinToString { track(it) }}]}""")
             }
@@ -231,6 +353,7 @@ class DownloadsTest {
         id: String,
     ): MockResponse {
         val bytes = audio[id] ?: return MockResponse().setResponseCode(404)
+        if (id == failing) return MockResponse().setResponseCode(500)
         val range = request.getHeader("Range")
         ranges += range
         val from = range?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
@@ -239,8 +362,13 @@ class DownloadsTest {
                 .setHeader("Content-Type", "audio/flac")
                 .setHeader("ETag", "\"$id\"")
                 .setBody(Buffer().write(bytes, from, bytes.size - from))
-        if (range != null) response.setResponseCode(206).setHeader("Content-Range", "bytes $from-${bytes.size - 1}/${bytes.size}")
-        if (breakOnce) {
+        if (range != null) {
+            val start = if (wrongRange) from + 1 else from
+            response.setResponseCode(206).setHeader("Content-Range", "bytes $start-${bytes.size - 1}/${bytes.size}")
+        }
+        if (unknownLength || id == breaking) response.removeHeader("ETag").setChunkedBody(Buffer().write(bytes), CHUNK)
+        if (slow) response.throttleBody(SIZE / 100L, 50, TimeUnit.MILLISECONDS)
+        if (breakOnce || id == breaking) {
             breakOnce = false
             response.setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
         }
@@ -255,6 +383,8 @@ class DownloadsTest {
 
     private companion object {
         const val SIZE = 200_000
+        const val CHUNK = 64 * 1024
+        const val SPARE = 200L * 1024 * 1024
         const val TIME = "2026-12-24T00:00:00Z"
     }
 }

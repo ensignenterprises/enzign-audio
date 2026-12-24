@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /** Why nothing is being downloaded although something is waiting. */
-internal enum class Hold { NO_CONNECTION, MOBILE_DATA, NO_SPACE }
+internal enum class Hold { NO_CONNECTION, MOBILE_DATA, NO_SPACE, SERVER_TROUBLE }
 
 internal data class DownloadsState(
     val library: SavedLibrary = SavedLibrary(),

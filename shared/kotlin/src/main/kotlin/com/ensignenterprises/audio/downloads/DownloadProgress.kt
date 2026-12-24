@@ -32,6 +32,7 @@ internal fun Hold.message(): String =
         Hold.NO_CONNECTION -> "Waiting for your server. Downloads go on when it can be reached."
         Hold.MOBILE_DATA -> "Waiting for Wi-Fi."
         Hold.NO_SPACE -> "There isn’t enough free space on this device."
+        Hold.SERVER_TROUBLE -> "Your server couldn’t send some tracks. The app will try again later."
     }
 
 private const val KILO = 1000.0

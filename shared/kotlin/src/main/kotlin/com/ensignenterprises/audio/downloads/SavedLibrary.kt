@@ -12,6 +12,8 @@ internal data class SavedCollection(
     val title: String,
     val artist: String?,
     val tracks: List<String>,
+    /** The covers that show it, such as album/ID. */
+    val covers: List<String> = emptyList(),
 ) {
     /** Names it the way the library's pages do, such as album/ID. */
     val key get() = kind.name.lowercase() + "/" + id
@@ -36,6 +38,13 @@ internal data class SavedLibrary(
 ) {
     val bytes get() = tracks.values.sumOf { it.bytes }
 
+    /** The server's answers that these collections need without a connection. */
+    val answers: Set<String>
+        get() =
+            collections.flatMapTo(HashSet()) { collection ->
+                collection.covers.map(::coverPath) + listOfNotNull(detailPath(collection.key))
+            }
+
     fun collection(key: String) = collections.find { it.key == key }
 
     fun nextWaiting(skipped: Set<String>): SavedTrack? =
@@ -53,7 +62,8 @@ internal data class SavedLibrary(
         val known = collections.any { it.key == collection.key }
         val replaced = collections.map { if (it.key == collection.key) collection else it }
         val listed = if (known) replaced else collections + collection
-        val added = wanted.associate { it.id to (tracks[it.id]?.takeIf { old -> old.path == it.path } ?: it) }
+        // The server lists a missing track again, as after its drive came back, so it is worth another try.
+        val added = wanted.associateBy { it.id }.filterValues { !has(it) }
         return copy(collections = listed, tracks = tracks + added).pruned()
     }
 
@@ -63,6 +73,11 @@ internal data class SavedLibrary(
     fun with(track: SavedTrack): SavedLibrary {
         val wanted = track.id in tracks
         return if (wanted) copy(tracks = tracks + (track.id to track)) else this
+    }
+
+    private fun has(track: SavedTrack): Boolean {
+        val known = tracks[track.id]
+        return known != null && known.path == track.path && known.state != SavedState.MISSING
     }
 
     private fun pruned(): SavedLibrary {

@@ -20,13 +20,14 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.net.HttpURLConnection.HTTP_BAD_GATEWAY
 import java.net.HttpURLConnection.HTTP_GATEWAY_TIMEOUT
+import java.net.HttpURLConnection.HTTP_NOT_FOUND
 import java.net.HttpURLConnection.HTTP_OK
 import java.net.HttpURLConnection.HTTP_PARTIAL
 
 /**
  * Answers for the server from this device's downloads. Downloaded audio always
  * plays from its file. Details and covers come from the server while it can be
- * reached. The players and pages above don't know the difference.
+ * reached and still has them. The players and pages above don't know the difference.
  */
 internal class DownloadedAnswers(
     private val folder: DownloadFolder,
@@ -57,7 +58,7 @@ internal class DownloadedAnswers(
                 if (chain.call().isCanceled() || !saved.exists()) throw error
                 null
             }
-        if (response != null && (response.code !in UNREACHABLE || !saved.exists())) return response
+        if (response != null && (response.code !in USE_SAVED || !saved.exists())) return response
         response?.close()
         val type = if (path.startsWith(coverPath(""))) "image/jpeg" else "application/json"
         return answer(request, HTTP_OK, saved, 0, saved.length(), Headers.headersOf("Content-Type", type))
@@ -65,7 +66,9 @@ internal class DownloadedAnswers(
 
     private companion object {
         val READS = setOf("GET", "HEAD")
-        val UNREACHABLE = setOf(HTTP_BAD_GATEWAY, HTTP_GATEWAY_TIMEOUT)
+
+        // The tunnel can't reach the server, or the server moved or lost what is still kept here.
+        val USE_SAVED = setOf(HTTP_BAD_GATEWAY, HTTP_GATEWAY_TIMEOUT, HTTP_NOT_FOUND)
     }
 }
 

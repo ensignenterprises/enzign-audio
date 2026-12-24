@@ -27,9 +27,8 @@ internal class Downloads(
 
     /** Goes on where the last run stopped and picks up what changed on the server. */
     fun start() {
-        if (records.library.collections.isEmpty()) return
         scope.launch {
-            if (!queue.running) withContext(Dispatchers.IO) { folder.sweep() }
+            withContext(Dispatchers.IO) { folder.sweep() }
             queue.resume()
             records.library.collections.forEach { saved ->
                 source.detail(saved.kind, saved.id)?.let { keep(saved.kind, saved.id, it, isNew = false) }
@@ -46,20 +45,26 @@ internal class Downloads(
     fun remove(key: String) {
         scope.launch {
             records.change { it.without(key) }
-            queue.dropRemoved()
+            queue.stopUnwanted()
+            // Windows can't delete a file that was still being written.
+            withContext(Dispatchers.IO) { folder.sweep() }
         }
     }
 
     fun useMobileData(allowed: Boolean) {
         scope.launch {
             records.change { it.copy(mobileData = allowed) }
+            queue.stopUnwanted()
             queue.resume()
         }
     }
 
     /** Tries again at once if something is waiting. Any thread may call it. */
     fun networkChanged() {
-        scope.launch { if (queue.running) queue.resume() }
+        scope.launch {
+            queue.stopUnwanted()
+            if (queue.running) queue.resume()
+        }
     }
 
     private suspend fun keep(
@@ -69,7 +74,7 @@ internal class Downloads(
         isNew: Boolean,
     ): Boolean {
         val wanted = detail.tracks.distinctBy { it.id }
-        val collection = SavedCollection(kind, id, detail.title, detail.artist, wanted.map { it.id })
+        val collection = SavedCollection(kind, id, detail.title, detail.artist, wanted.map { it.id }, detail.covers)
         val kept =
             records.change({ folder.saveAnswer(checkNotNull(detailPath(collection.key)), detail.json) }) { library ->
                 // Someone may have removed it while the server was answering.
