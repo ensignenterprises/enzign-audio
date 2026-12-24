@@ -80,19 +80,17 @@ internal class SharedReading(
         confirm(place.copy(revision = revision))
         // The reader may have moved on in the meantime. Those places still have to go.
         sent.removeAll(prints)
-        if (pending == current) {
-            sent.clear()
+        if (pending == current && sent.isEmpty()) {
             book?.let { unsent?.forget(it, pending) }
-        } else if (isLatest()) {
-            keep()
+        } else {
+            keepAgain()
         }
     }
 
     private fun confirm(stored: EbookReading) {
-        val latest = isLatest()
         current = stored
         pending = pending.copy(revision = stored.revision)
-        if (latest && pending != current) keep()
+        if (pending != current) keepAgain()
     }
 
     /** False once the book was opened again and went on from there. */
@@ -102,11 +100,24 @@ internal class SharedReading(
     }
 
     private fun keep() {
+        remember()
+        book?.let { unsent?.keep(it, KeptPlace(current, pending, sent.toList())) }
+    }
+
+    /**
+     * Brings this reader's own record up to date. Without one the place has
+     * arrived, and a reopened book may have gone on, so none is written.
+     */
+    private fun keepAgain() {
+        val own = book?.let { unsent?.get(it) }?.place?.samePlace(pending) == true
+        if (own) keep() else remember()
+    }
+
+    private fun remember() {
         val print = pending.fingerprint
         if (print !in sent) sent += print
         // The first and the latest are the likeliest to have arrived.
         if (sent.size > MAX_SENT) sent.removeAt(MAX_SENT / 2)
-        book?.let { unsent?.keep(it, KeptPlace(current, pending, sent.toList())) }
     }
 }
 

@@ -99,6 +99,49 @@ final class UnsentPlacesTests: XCTestCase {
         XCTAssertNil(unsent[book])
     }
 
+    /** Runs [during] on the main actor while the first PUT is out, before its answer arrives. */
+    private func send(
+        _ saver: SharedPlaceSaver, _ server: FakeTransport, first: SharedReading,
+        then rest: @escaping @Sendable (HTTPRequest) throws -> (Int, String), during: @escaping @MainActor @Sendable () -> Void
+    ) async throws {
+        let answer = json(first), puts = Counter()
+        server.respond = { request in
+            guard request.method == .put, puts.next() == 1 else { return try rest(request) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated(during) }
+            return (200, answer)
+        }
+        try await saver.send()
+    }
+
+    func testALateAnswerToAClosedReaderBringsNothingBack() async throws {
+        let unsent = unsentPlaces(), server = FakeTransport(), book = book
+        let closed = saver(server, unsent)
+        closed.keep(place(0, chapter: 2))
+        let further = place(0, chapter: 6)
+        let rest = answers(stored: place(5, chapter: 1), saves: [(409, nil)])
+        try? await send(closed, server, first: place(3, chapter: 2), then: rest) {
+            closed.keep(further)
+            // The reopened book sent chapter 6, went back to chapter 1 and sent that too.
+            unsent.forget(further, in: book)
+        }
+        XCTAssertNil(unsent[book])
+    }
+
+    func testAnUndoneChangeThatAnotherSaveSentIsUndoneThereToo() async throws {
+        let unsent = unsentPlaces(), server = FakeTransport()
+        let saver = saver(server, unsent)
+        let start = place(0, chapter: 2), further = place(0, chapter: 6)
+        saver.keep(start)
+        // Meanwhile the shelf sent chapter 6.
+        let rest = answers(stored: place(4, chapter: 6), saves: [(409, nil), (200, place(5, chapter: 2))])
+        try await send(saver, server, first: place(3, chapter: 2), then: rest) {
+            saver.keep(further)
+            saver.keep(start)
+        }
+        XCTAssertNil(unsent[book])
+        XCTAssertEqual(server.sent.count, 4)
+    }
+
     func testUndoingAnUnsentHighlightStaysUndone() async throws {
         let unsent = unsentPlaces()
         let server = FakeTransport { _ in throw NetworkDown() }

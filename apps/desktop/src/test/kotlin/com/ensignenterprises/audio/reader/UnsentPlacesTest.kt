@@ -192,6 +192,45 @@ class UnsentPlacesTest {
     }
 
     @Test
+    fun aLateAnswerToAClosedReaderBringsNothingBack() = withServer { server, connection ->
+        server.enqueue(MockResponse().setBody(json(place(2, chapter = 1))))
+        server.enqueue(MockResponse().setBody("Book"))
+        val closed = connection.ebooks.openShared(book, unsent)
+        server.enqueue(MockResponse().setBody(json(place(3, chapter = 2))).setHeadersDelay(500, TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setResponseCode(409))
+        server.enqueue(MockResponse().setBody(json(place(5, chapter = 1))))
+        coroutineScope {
+            launch { runCatching { closed.save { it.copy(chapter = 2, percent = 20) } } }
+            repeat(3) { withContext(Dispatchers.IO) { server.request() } }
+            closed.edit { it.copy(chapter = 6, percent = 60) }
+            // The reopened book sent chapter 6, went back to chapter 1 and sent that too.
+            unsent.forget(book, place(2, chapter = 6))
+        }
+        assertNull(unsent[book])
+    }
+
+    @Test
+    fun anUndoneChangeThatAnotherSaveSentIsUndoneThereToo() = withServer { server, connection ->
+        server.enqueue(MockResponse().setBody(json(place(2, chapter = 1))))
+        server.enqueue(MockResponse().setBody("Book"))
+        val reading = connection.ebooks.openShared(book, unsent)
+        server.enqueue(MockResponse().setBody(json(place(3, chapter = 2))).setHeadersDelay(500, TimeUnit.MILLISECONDS))
+        // Meanwhile the shelf sent chapter 6.
+        server.enqueue(MockResponse().setResponseCode(409))
+        server.enqueue(MockResponse().setBody(json(place(4, chapter = 6))))
+        server.enqueue(MockResponse().setBody(json(place(5, chapter = 2))))
+        coroutineScope {
+            launch { reading.save { it.copy(chapter = 2, percent = 20) } }
+            repeat(3) { withContext(Dispatchers.IO) { server.request() } }
+            reading.edit { it.copy(chapter = 6, percent = 60) }
+            reading.edit { it.copy(chapter = 2, percent = 20) }
+        }
+        assertEquals(5, reading.revision)
+        assertEquals(2, reading.place.chapter)
+        assertNull(unsent[book])
+    }
+
+    @Test
     fun editsAfterALostAnswerSurviveARestart() {
         val note = EbookMark(5, 1, "Before")
         val removed = EbookMark(4, 1, "")

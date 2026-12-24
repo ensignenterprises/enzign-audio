@@ -148,28 +148,38 @@ public final class SharedPlaceSaver {
         confirm(place.with(revision: revision))
         // The reader may have moved on in the meantime. Those places still have to go.
         sent.removeAll(where: prints.contains)
-        if pending == current {
-            sent = []
+        if pending == current, sent.isEmpty {
             unsent.forget(pending, in: book)
-        } else if isLatest {
-            write()
+        } else {
+            writeAgain()
         }
     }
 
     private func confirm(_ stored: SharedReading) {
-        let latest = isLatest
         current = stored
         pending = pending.with(revision: stored.revision)
-        if latest, pending != current { write() }
+        if pending != current { writeAgain() }
     }
 
     /** False once the book was opened again and went on from there. */
     private var isLatest: Bool { unsent[book]?.place.isSamePlace(as: pending) ?? true }
 
     private func write() {
+        remember()
+        unsent.keep(KeptPlace(base: current, place: pending, sent: sent), in: book)
+    }
+
+    /**
+     * Brings this reader's own record up to date. Without one the place has
+     * arrived, and a reopened book may have gone on, so none is written.
+     */
+    private func writeAgain() {
+        if unsent[book]?.place.isSamePlace(as: pending) == true { write() } else { remember() }
+    }
+
+    private func remember() {
         if !sent.contains(pending.fingerprint) { sent.append(pending.fingerprint) }
         // The first and the latest are the likeliest to have arrived.
         if sent.count > Self.maxSent { sent.remove(at: Self.maxSent / 2) }
-        unsent.keep(KeptPlace(base: current, place: pending, sent: sent), in: book)
     }
 }
