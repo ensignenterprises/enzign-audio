@@ -64,7 +64,10 @@ internal class SongList(
     }
 }
 
-/** Loads every page, and shows the first one while the others arrive. */
+/**
+ * Loads every page, and shows the first one while the others arrive. Asks for large pages, because
+ * each one waits for the one before it. An older server ignores that and sends [PAGE_SIZE] songs.
+ */
 private suspend fun LibraryApi.allSongs(
     spoken: Boolean,
     first: (List<LibrarySong>) -> Unit,
@@ -73,7 +76,7 @@ private suspend fun LibraryApi.allSongs(
     val songs = linkedMapOf<String, LibrarySong>()
     var after: String? = null
     do {
-        val page = listLibraryMusic(limit = PAGE_SIZE, after = after, kind = kind)
+        val page = listLibraryMusic(limit = PAGE_SIZE, after = after, kind = kind, bulk = true)
         page.items.filter { (it.track.bookId != null) == spoken }.forEach { songs[it.track.id] = it }
         if (after == null) first(songs.values.toList())
         val next = page.nextAfter ?: break

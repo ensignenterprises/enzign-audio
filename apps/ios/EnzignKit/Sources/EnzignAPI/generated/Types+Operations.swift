@@ -3705,20 +3705,31 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/library/music/GET/query/kind`.
                 public var kind: Operations.ListLibraryMusic.Input.Query.KindPayload?
+                /// For loading the whole list in few requests. The server ignores limit
+                /// and sends up to 1,000 items, or fewer if they have many chapters.
+                /// Follow nextAfter until it is absent. Older servers ignore this and
+                /// use limit.
+                ///
+                ///
+                /// - Remark: Generated from `#/paths/library/music/GET/query/bulk`.
+                public var bulk: Swift.Bool?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - limit:
                 ///   - after: Resume after this track ID.
                 ///   - kind: Select music or spoken audio.
+                ///   - bulk: For loading the whole list in few requests. The server ignores limit
                 public init(
                     limit: Components.Parameters.LibraryLimit? = nil,
                     after: Swift.String? = nil,
-                    kind: Operations.ListLibraryMusic.Input.Query.KindPayload? = nil
+                    kind: Operations.ListLibraryMusic.Input.Query.KindPayload? = nil,
+                    bulk: Swift.Bool? = nil
                 ) {
                     self.limit = limit
                     self.after = after
                     self.kind = kind
+                    self.bulk = bulk
                 }
             }
             public var query: Operations.ListLibraryMusic.Input.Query

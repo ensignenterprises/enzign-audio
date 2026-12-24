@@ -233,14 +233,22 @@ func (h *HTTPHandlers) ListLibraryMusic(ctx context.Context, req apigen.ListLibr
 	if req.Params.After != nil {
 		after = *req.Params.After
 	}
+	bulk := req.Params.Bulk != nil && *req.Params.Bulk
+	if bulk {
+		p.limit = bulkSongs
+	}
 	songs, err := h.svc.store.browse().FolderAudio(ctx, p.limit, after, spoken)
 	if err != nil {
 		return nil, err
 	}
+	fit := min(len(songs), p.limit)
+	if bulk {
+		fit = bulkLength(songs[:fit])
+	}
 	var next *string
-	if len(songs) > p.limit {
-		songs = songs[:p.limit]
-		next = &songs[p.limit-1].Track.Id
+	if len(songs) > fit {
+		songs = songs[:fit]
+		next = &songs[fit-1].Track.Id
 	}
 	for i, song := range songs {
 		songs[i].Track.MediaUrl = h.mediaURL(song.Track.Id)

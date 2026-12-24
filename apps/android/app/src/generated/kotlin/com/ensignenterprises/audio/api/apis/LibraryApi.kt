@@ -287,10 +287,11 @@ interface LibraryApi {
      * @param limit  (optional, default to 50)
      * @param after Resume after this track ID. (optional)
      * @param kind Select music or spoken audio. (optional, default to Kind.music)
+     * @param bulk For loading the whole list in few requests. The server ignores limit and sends up to 1,000 items, or fewer if they have many chapters. Follow nextAfter until it is absent. Older servers ignore this and use limit.  (optional, default to false)
      * @return [LibraryMusicPage]
      */
     @GET("library/music")
-    suspend fun listLibraryMusic(@Query("limit") limit: kotlin.Int? = 50, @Query("after") after: kotlin.String? = null, @Query("kind") kind: KindListLibraryMusic? = KindListLibraryMusic.music): LibraryMusicPage
+    suspend fun listLibraryMusic(@Query("limit") limit: kotlin.Int? = 50, @Query("after") after: kotlin.String? = null, @Query("kind") kind: KindListLibraryMusic? = KindListLibraryMusic.music, @Query("bulk") bulk: kotlin.Boolean? = false): LibraryMusicPage
 
     /**
      * GET library/roots

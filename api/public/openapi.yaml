@@ -431,6 +431,14 @@ paths:
         - $ref: "#/components/parameters/LibraryLimit"
         - {in: query, name: after, description: Resume after this track ID., schema: {type: string}}
         - {in: query, name: kind, description: Select music or spoken audio., schema: {type: string, enum: [music, spoken], default: music}}
+        - name: bulk
+          in: query
+          schema: {type: boolean, default: false}
+          description: |
+            For loading the whole list in few requests. The server ignores limit
+            and sends up to 1,000 items, or fewer if they have many chapters.
+            Follow nextAfter until it is absent. Older servers ignore this and
+            use limit.
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":

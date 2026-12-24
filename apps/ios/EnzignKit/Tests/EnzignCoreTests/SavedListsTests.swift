@@ -11,6 +11,7 @@ private final class ListServer: Networking, ClientTransport, @unchecked Sendable
     private var _titles: [String]
     private var _up = true
     private var _gone = false
+    private var _old = true
     private var _answers: [Int] = []
 
     init(_ titles: [String]) { _titles = titles }
@@ -26,6 +27,11 @@ private final class ListServer: Networking, ClientTransport, @unchecked Sendable
     var gone: Bool {
         get { lock.withLock { _gone } }
         set { lock.withLock { _gone = newValue } }
+    }
+    /** Whether the server is from before large pages. */
+    var old: Bool {
+        get { lock.withLock { _old } }
+        set { lock.withLock { _old = newValue } }
     }
     var answers: [Int] { lock.withLock { _answers } }
 
@@ -59,9 +65,11 @@ private final class ListServer: Networking, ClientTransport, @unchecked Sendable
 
     private func songs(_ path: String) -> String {
         let all = titles
-        let after = URLComponents(string: path)?.queryItems?.first { $0.name == "after" }?.value
+        let query = URLComponents(string: path)?.queryItems ?? []
+        let after = query.first { $0.name == "after" }?.value
+        let size = !old && query.contains { $0.name == "bulk" && $0.value == "true" } ? 1000 : 100
         let from = after.flatMap { all.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
-        let page = all.dropFirst(from).prefix(100)
+        let page = all.dropFirst(from).prefix(size)
         let items = page.map {
             #"{"rootId":"root","folders":[],"track":{"id":"\#($0)","mediaUrl":"/\#($0)","title":"\#($0)","durationMs":1000,"codec":"mp3","hasCover":false,"chapters":[]}}"#
         }
@@ -126,6 +134,17 @@ final class SavedListsTests: XCTestCase {
         server.titles.removeFirst()
         await list.refresh(changes: 1)
         XCTAssertEqual(list.songs.map(\.track.title), server.titles)
+    }
+
+    func testALongListLoadsInFewRequests() async throws {
+        server.old = false
+        server.titles = (0..<1050).map { "Title\($0 + 1000)" }
+        for _ in 0..<2 {
+            let list = SongList(connection: try connection(), spoken: false)
+            await list.refresh(changes: 0)
+            XCTAssertEqual(list.songs.map(\.track.title), server.titles)
+        }
+        XCTAssertEqual(server.answers, [200, 200, 304, 304])
     }
 
     func testSongsFromTheLastVisitCanPlayWithoutTheServer() async throws {

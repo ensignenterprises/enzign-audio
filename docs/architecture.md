@@ -722,7 +722,10 @@ with an error. If the catalog changes during paging, run it again.
 `GET /api/v1/library/music` pages through indexed audio by track ID.
 The default is music. Set `kind=spoken` for each part's order within its
 story and each story's order within its immediate folder. Pass `nextAfter`
-as `after` to continue even if earlier rows disappear.
+as `after` to continue even if earlier rows disappear. The apps add
+`bulk=true` to load a whole list in few requests: a page then has up to
+1,000 items, or about 2 MiB if they have many chapters, so that the apps can
+keep each answer.
 Members can browse relative folder names beneath each opaque root ID. This
 reads the index only. Admin controls for choosing server folders stay separate.
 The Songs tab lists music across all library roots. Play all and Shuffle all
