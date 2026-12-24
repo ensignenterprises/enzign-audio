@@ -2,6 +2,7 @@ package ebooks
 
 import (
 	"context"
+	"path/filepath"
 	"unicode/utf8"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
@@ -13,28 +14,31 @@ const (
 )
 
 func (s *Service) load(ctx context.Context, profile, id string) (apigen.EbookReading, error) {
-	if err := s.available(ctx, id); err != nil {
+	filename, err := s.filename(ctx, id)
+	if err != nil {
 		return apigen.EbookReading{}, err
 	}
-	return s.reading(ctx, profile, id)
+	return s.reading(ctx, profile, id, filename)
 }
 
-func (s *Service) available(ctx context.Context, id string) error {
+// filename is the name on the shelf of an available book.
+func (s *Service) filename(ctx context.Context, id string) (string, error) {
 	file, _, err := s.open(ctx, id)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return file.Close()
+	return filepath.Base(file.Name()), file.Close()
 }
 
 func (s *Service) save(ctx context.Context, profile, id string, state apigen.EbookReading) (apigen.EbookReading, error) {
 	if !validReading(state) {
 		return state, invalidReading
 	}
-	if err := s.available(ctx, id); err != nil {
+	filename, err := s.filename(ctx, id)
+	if err != nil {
 		return state, err
 	}
-	return s.writeReading(ctx, profile, id, state)
+	return s.writeReading(ctx, profile, id, filename, state)
 }
 
 func validReading(state apigen.EbookReading) bool {
