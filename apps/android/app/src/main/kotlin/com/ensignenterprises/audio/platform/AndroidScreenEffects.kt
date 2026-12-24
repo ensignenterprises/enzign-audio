@@ -48,6 +48,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
                 // No browser registered on this device.
             }
         },
+        LocalAppFiles provides { context.assets.open(it) },
         LocalNotice provides { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
         LocalReader provides reader,
         LocalPlayerDialog provides DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),

@@ -2,27 +2,32 @@
 
 **Your music, audiobooks and books in one place, on hardware you own.**
 
-Enzign Archive is an open-source, self-hosted server for everything you listen
-to and read, plus native apps for iPhone, Android and desktop. Run the server
-on a NAS, home server or spare laptop. Scan a QR code with the app and you're
-connected, at home or away, with no account and no router setup. No
-server yet? The apps also play music and audiobooks you add to the device.
+Enzign Archive is an open-source app for iPhone, Android and desktop that plays
+your music and audiobooks and reads your ebooks aloud. Add files to the app and
+start listening, or run the free server on a NAS, home server or spare laptop
+and reach your whole library from every device. Pairing takes one QR code, with
+no account and no router setup.
 
-> **Early preview.** [Install the server on a NAS](docs/architecture.md#install-on-a-nas)
-> or try the [desktop builds](#desktop-preview) on your home network. See the
-> [roadmap](docs/roadmap.md) for platform coverage.
+> **Early preview.** [Run your own server](deploy/README.md) with Docker, or try
+> the [desktop builds](#desktop-preview) on your home network. The phone apps
+> are in testing and not in the stores yet. See the [roadmap](docs/roadmap.md).
 
 ## Why
 
 - **Private:** your library and listening history stay on your hardware. No
   ads, no tracking.
-- **Everything together:** music, audiobooks, ebooks with narration, lyrics
-  and karaoke, plus imports from services like Spotify and Apple Music, where
-  they allow it.
-- **Easy to keep running:** one Update button for the app and the server, with
-  automatic rollback if anything goes wrong.
+- **Everything together:** music with playlists and shuffle, audiobooks with
+  chapters, bookmarks and saved places, and an ebook reader that reads aloud
+  in natural voices, highlighting each word.
+- **At home and away:** phones reach your server from anywhere through an
+  encrypted tunnel. Desktop connects on your home network.
+- **Your household:** a profile for each person, with their own favorites,
+  playlists and progress.
+- **Safe to upgrade:** the server snapshots its database before each upgrade
+  and rolls back if the upgrade fails.
 
-Read the full [vision](docs/vision.md).
+Lyrics, karaoke, playlist imports and one-tap server updates are planned. See
+the [roadmap](docs/roadmap.md) and the full [vision](docs/vision.md).
 
 ## Repository
 

@@ -73,12 +73,14 @@ jobs:
           # Streaming services (ADR 0017), from ios-beta environment variables. The
           # Spotify client ID is public; empty hides Spotify. Apple Music shows only
           # when APPLE_MUSIC_ENABLED is true and the App ID has the MusicKit service.
-          SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
-          APPLE_MUSIC_ENABLED: ${{ vars.APPLE_MUSIC_ENABLED == 'true' && 'YES' || 'NO' }}
+          # Tag builds are the ones offered to the public, so they leave out both:
+          # Spotify admits only accounts on the publisher's tester list.
+          SPOTIFY_CLIENT_ID: ${{ github.ref_type != 'tag' && vars.SPOTIFY_CLIENT_ID || '' }}
+          APPLE_MUSIC_ENABLED: ${{ github.ref_type != 'tag' && vars.APPLE_MUSIC_ENABLED == 'true' && 'YES' || 'NO' }}
         run: |
           set -o pipefail
           if [ -z "$SPOTIFY_CLIENT_ID" ]; then
-            echo "::notice::SPOTIFY_CLIENT_ID is not set in the ios-beta environment, so this build hides Spotify."
+            echo "::notice::This build hides Spotify: it is a public release, or SPOTIFY_CLIENT_ID is not set."
           elif ! [[ "$SPOTIFY_CLIENT_ID" =~ ^[0-9a-f]{32}$ ]]; then
             echo "::error::SPOTIFY_CLIENT_ID must be the 32-character client ID from the Spotify dashboard"; exit 1
           fi

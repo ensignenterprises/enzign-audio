@@ -18,6 +18,8 @@ internal fun showsWelcome(
  */
 internal fun leavesConnectOnBack(pairingBusy: Boolean): Boolean = !pairingBusy
 
-/** The page that explains how to run a server: the NAS install steps, on the main branch. */
-internal const val SERVER_INSTALL_URL =
-    "https://github.com/ensignenterprises/enzign-audio/blob/main/docs/architecture.md#install-on-a-nas"
+/** The page that explains how to run a server, on the main branch. */
+internal const val SERVER_INSTALL_URL = "https://github.com/ensignenterprises/enzign-audio/blob/main/deploy/README.md"
+
+/** Where that page explains how to update one. */
+internal const val SERVER_UPDATE_URL = "$SERVER_INSTALL_URL#update"

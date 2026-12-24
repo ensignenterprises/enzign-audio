@@ -2087,6 +2087,13 @@ components:
           description: Supported API major versions, such as "v1".
           items:
             type: string
+        apiRevision:
+          type: integer
+          minimum: 1
+          description: |
+            Grows by one when v1 gains something the apps rely on. Servers
+            from before it existed leave it out, which counts as 0. An app
+            asks for a server update when this is below the revision it needs.
         capabilities:
           type: array
           description: |

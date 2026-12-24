@@ -2,6 +2,7 @@ import EnzignAPI
 import EnzignCore
 import Foundation
 import Observation
+import UIKit
 
 /** A paginated shelf of albums or books, loaded a page at a time. */
 @MainActor
@@ -56,10 +57,13 @@ final class LibrarySession {
     let playlists: PlaylistsModel
     let household: HouseholdModel
     let uploads: UploadsModel
+    let artwork: LibraryArtwork<UIImage>
     private(set) var recent: [ShelfEntry] = []
     private(set) var continuing: [ShelfEntry] = []
     /** Increases when something moves between music and stories. */
     private(set) var moves = 0
+    /** Whether the server is recent enough for this app, and this app for the server. */
+    private(set) var fit: ServerFit = .ok
     var setupOpen = false
     private let defaults: DefaultsStore
 
@@ -82,6 +86,7 @@ final class LibrarySession {
         playlists = PlaylistsModel(client: client)
         household = HouseholdModel(client: client)
         uploads = UploadsModel(client: client, onDevice: connection.onDevice)
+        artwork = LibraryArtwork(client: client)
     }
 
     /** Whether the library inside this app has loaded and holds nothing yet. */
@@ -119,8 +124,15 @@ final class LibrarySession {
         async let listening: Void = refreshListening()
         async let liked: Void = favorites.refresh()
         async let roots: Void = folders.refresh()
-        _ = await (albumShelf, bookShelf, listening, liked, roots)
+        async let version: Void = checkServer()
+        _ = await (albumShelf, bookShelf, listening, liked, roots, version)
         if folders.access.setupNeeded, !setupDismissed { setupOpen = true }
+    }
+
+    /** Run again when the app comes back, as after an update. A server that doesn't answer isn't judged. */
+    func checkServer() async {
+        guard !connection.onDevice, let info = try? await client.getSystemInfo().ok.body.json else { return }
+        fit = ServerFit(info)
     }
 
     func refreshListening() async {

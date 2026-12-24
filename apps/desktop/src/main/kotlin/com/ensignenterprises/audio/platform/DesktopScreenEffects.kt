@@ -14,11 +14,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.ensignenterprises.audio.controls.MediaCommand
 import com.ensignenterprises.audio.playback.LocalPlayerDialog
 import com.ensignenterprises.audio.profile.LocalProfileRemovalMenu
+import com.ensignenterprises.audio.reader.DesktopKokoroAssets
 import com.ensignenterprises.audio.reader.DesktopReader
 import com.ensignenterprises.audio.reader.LocalReader
 import java.awt.Frame
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import java.io.FileNotFoundException
+import java.io.InputStream
 import java.nio.file.Path
 
 internal class DesktopBack {
@@ -91,6 +94,7 @@ internal fun DesktopScreenEffects(
                 notice("Couldn’t open the browser.")
             }
         },
+        LocalAppFiles provides ::openAppFile,
         LocalNotice provides notice,
         LocalReader provides reader,
         LocalProfileRemovalMenu provides { label, remove, row ->
@@ -100,6 +104,14 @@ internal fun DesktopScreenEffects(
         content = content,
     )
 }
+
+/** Licenses are in the app's own jar; the narration files beside it bring theirs. */
+internal fun openAppFile(path: String): InputStream =
+    if (path.startsWith("kokoro/")) {
+        DesktopKokoroAssets().open(path.removePrefix("kokoro/"))
+    } else {
+        DesktopReader::class.java.getResourceAsStream("/$path") ?: throw FileNotFoundException(path)
+    }
 
 @Composable
 private fun OnWindowStop(frame: Frame, stop: () -> Unit) {

@@ -7,11 +7,16 @@ import (
 	"time"
 )
 
+// apiRevision grows by one when v1 gains something the apps rely on. Raise the
+// revision the apps need along with it.
+const apiRevision = 1
+
 // Info describes this server to apps.
 type Info struct {
 	Name         string
 	Version      string
 	APIVersions  []string
+	APIRevision  int
 	Capabilities []string
 }
 
@@ -36,6 +41,7 @@ func New(name, version string, capabilities []string, database DatabaseHealth) *
 			Name:         name,
 			Version:      version,
 			APIVersions:  []string{"v1"},
+			APIRevision:  apiRevision,
 			Capabilities: slices.Compact(caps),
 		},
 		database: database,

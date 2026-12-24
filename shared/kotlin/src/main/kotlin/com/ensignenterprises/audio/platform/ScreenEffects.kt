@@ -2,11 +2,16 @@ package com.ensignenterprises.audio.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import java.io.FileNotFoundException
+import java.io.InputStream
 
 internal val LocalBackHandler = staticCompositionLocalOf<@Composable (Boolean, () -> Unit) -> Unit> { { _, _ -> } }
 internal val LocalOnStop = staticCompositionLocalOf<@Composable (() -> Unit) -> Unit> { {} }
 internal val LocalOpenUri = staticCompositionLocalOf<(String) -> Unit> { {} }
 internal val LocalNotice = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/** Opens a file the app ships with, by its path among them. Throws an IOException when it's missing. */
+internal val LocalAppFiles = staticCompositionLocalOf<(String) -> InputStream> { { throw FileNotFoundException(it) } }
 internal val LocalSystemBars = staticCompositionLocalOf<@Composable (Boolean) -> Unit> { {} }
 
 @Composable

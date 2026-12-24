@@ -61,6 +61,7 @@ struct MoreView: View {
                     }
                 }
             }
+            AboutSection()
         }
         .scrollContentBackground(.hidden)
         .navigationTitle("More")

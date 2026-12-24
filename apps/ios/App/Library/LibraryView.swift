@@ -22,6 +22,7 @@ enum LibraryRoute: Hashable {
     case household
     case reader
     case spotify
+    case licenses
     case appleMusic
 }
 
@@ -134,6 +135,7 @@ extension View {
                 case .reader: ReaderShelfView()
                 case .spotify: SpotifyView()
                 case .appleMusic: AppleMusicView()
+                case .licenses: LicensesView()
                 }
             }
             .toolbar {
@@ -162,6 +164,7 @@ struct HomeView: View {
 
     private var shelves: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
+            ServerFitNotice(fit: session.fit, owner: session.folders.access.isOwner)
             if !session.continuing.isEmpty {
                 Text("Continue listening").font(Theme.serif(24)).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
                 CoverStrip(entries: session.continuing)
@@ -169,7 +172,7 @@ struct HomeView: View {
             if let recent = session.recent.first {
                 NavigationLink(value: recent) {
                     HStack(spacing: 18) {
-                        CoverArt(title: recent.title, book: recent.isBook)
+                        CoverArt(title: recent.title, book: recent.isBook, item: recent.cover)
                             .frame(width: 106, height: recent.isBook ? 106 / bookRatio : 106)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(recent.title).font(Theme.serif(24)).foregroundStyle(Theme.ivory).lineLimit(2)
@@ -217,7 +220,8 @@ private struct CompactRow: View {
     var body: some View {
         NavigationLink(value: entry) {
             HStack(spacing: 14) {
-                CoverArt(title: entry.title, book: entry.isBook).frame(width: entry.isBook ? 38 : 48, height: 48)
+                CoverArt(title: entry.title, book: entry.isBook, item: entry.cover)
+                    .frame(width: entry.isBook ? 38 : 48, height: 48)
                 VStack(alignment: .leading) {
                     Text(entry.title).foregroundStyle(Theme.ivory).lineLimit(1)
                     if let artist = entry.artist { Text(artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1) }

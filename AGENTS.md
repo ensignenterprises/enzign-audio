@@ -35,6 +35,7 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
    the one exception).
 5. **License.** Apache-2.0. Add only dependencies with compatible licenses;
    GPL code may not be linked into anything we ship. Anything else needs an ADR.
+   Credit a new Kotlin or Swift dependency in `NOTICE`, which the apps show.
 6. **Updates are safe.** Server updates are signed, staged, health-checked and
    rolled back automatically on failure. Never ship a migration without a
    tested rollback path (snapshot restore).
@@ -48,6 +49,7 @@ These need an accepted decision record (ADR) to change. See [docs/decisions](doc
 | `apps/android` | Native Android app. |
 | `apps/ios` | Native iPhone and iPad app (SwiftUI). |
 | `apps/desktop` | Compose Desktop app for Windows and Linux. |
+| `shared/licenses` | Licences of the Go libraries in the apps, written by `mise run licenses`. |
 | `shared/kotlin` | Shared Android and desktop Compose screens, feature state and interfaces for native services. Both Gradle projects compile this source directory. |
 | `transport/` | The tailcat bridge embedded in the apps (Go; Android via gomobile). |
 | `workers/<name>` | Optional add-ons, such as GPU lyrics and narration (not created yet). |

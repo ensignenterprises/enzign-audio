@@ -7,7 +7,7 @@ usable.
 ## M0: Foundation
 - [x] Repo layout, AGENTS.md, ADRs 0001–0010, CI gate
 - [x] Server skeleton with contract-generated health and info endpoints
-- [ ] Branch protection requiring `gate`; private vulnerability reporting on
+- [x] Branch protection requiring `gate`; private vulnerability reporting on
 
 ## M1: Server core: library and streaming
 - [x] Platform: SQLite (modernc, WAL), Goose migrations, snapshot before migrate
@@ -98,15 +98,18 @@ Desktop:
 Then:
 - [x] Android remote pairing over tailcat: pasted or scanned invite, owner approval, home first with automatic tunnel fallback
 - [ ] Physical-device proof away from home: lossless playback on carrier data, locked screen, battery
-- [ ] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile and the library engine's Go modules)
+- [x] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile and the library engine's Go modules)
 - [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
 
 ## M4: Updates and releases
-- [ ] Signed multi-arch images and binaries, SBOM, provenance; beta and stable channels
+- [x] Signed multi-arch server images with SBOM and provenance; beta and stable channels
+- [x] Install guide, and commands to back up and restore a server
+- [x] Apps say when the server or the app is too old for the other
+- [ ] Signed server binaries without Docker
 - [ ] Updater helper for Docker Compose installs, with snapshot and automatic rollback
 - [ ] In-app Update: app only, or app and server
 - [ ] Store pipelines: App Store submission from the TestFlight pipeline, Play internal, beta and production tracks, desktop feeds
-- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI (draft Play icon, feature graphic and copy are in `apps/android/store/`)
+- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI (drafts of the text and Play artwork are in `apps/android/store/` and `apps/ios/store/`)
 
 ## M5: Port Local Audio features
 Reach parity with Local Audio, then move the owner's household over. The
@@ -135,7 +138,7 @@ Before the switch:
 - [ ] In-car device proof: locked narration, word highlighting, calls, navigation instructions, short signal loss and reconnecting after a stop
 - [ ] Save queues longer than 500 items for server handoff
 - [x] Embedded and sidecar cover art on the server and Android
-- [ ] Display local cover art on iOS
+- [x] Display local cover art on iOS
 - [x] Display local cover art on desktop
 - [x] Server music loudness analysis and Android attenuation
 - [ ] Album gain and sample-accurate changes for gapless Android playback
@@ -187,7 +190,7 @@ After the switch:
 - [x] Sign in to Spotify on Android without a server, browse playlists, liked songs and saved albums, and play them through the Spotify app (ADR 0017)
 - [x] Apple Music on Android, built around the publisher's MusicKit for Android SDK and a developer token signed in CI (ADR 0017)
 - [x] Spotify App Remote playback and Apple Music playback without a server on iOS (ADR 0017)
-- [ ] Publisher keys for release builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers; the MusicKit App Service; the MusicKit key and SDK for Android
+- [ ] Public releases leave out Spotify and Apple Music until Spotify allows more than its tester list. Publisher keys for test builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers; the MusicKit App Service; the MusicKit key and SDK for Android
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files
 - [x] Apple Music playback on iOS (MusicKit)
 - [ ] Send-to-Kindle; Project Gutenberg, LibriVox and podcasts

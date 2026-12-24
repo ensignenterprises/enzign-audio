@@ -3,7 +3,6 @@ package com.ensignenterprises.audio.welcome
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,10 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,15 +39,13 @@ import com.ensignenterprises.audio.reader.ReaderLibrary
 import com.ensignenterprises.audio.reader.ReadingMiniPlayer
 import com.ensignenterprises.audio.streaming.StreamingAccount
 
-private const val DISABLED_ROW_ALPHA = 0.5f
-
 private enum class WelcomePage { CHOICES, BOOKS, SPOTIFY, APPLE_MUSIC }
 
 /**
  * What a phone with no paired server shows first. [onConnect] starts the QR pairing
  * flow. [onDevice] opens the library inside this app, or is null in a build without
  * one. The on-phone bookshelf and the streaming services need no server, so they open
- * from here directly; a service this build can't sign in to shows as coming soon.
+ * from here directly; a service this build can't sign in to is left out.
  */
 @Composable
 @Suppress("LongParameterList", "LongMethod")
@@ -59,8 +53,8 @@ internal fun WelcomeScreen(
     onConnect: () -> Unit,
     onDevice: (() -> Unit)? = null,
     notice: String? = null,
-    spotify: StreamingAccount? = StreamingAccount.Unavailable,
-    appleMusic: StreamingAccount? = StreamingAccount.Unavailable,
+    spotify: StreamingAccount = StreamingAccount.Unavailable,
+    appleMusic: StreamingAccount = StreamingAccount.Unavailable,
     spotifyPage: @Composable (Modifier) -> Unit = {},
     appleMusicPage: @Composable (Modifier) -> Unit = {},
     bookshelf: (@Composable (Modifier) -> Unit)? = null,
@@ -123,8 +117,8 @@ internal fun WelcomeScreen(
             WelcomeLink(ArchiveIcons.server, WelcomeText.WELCOME_NO_SERVER) {
                 openUri(SERVER_INSTALL_URL)
             }
-            spotify?.let { StreamingRow(it, SPOTIFY_LABELS) { page = WelcomePage.SPOTIFY } }
-            appleMusic?.let { StreamingRow(it, APPLE_MUSIC_LABELS) { page = WelcomePage.APPLE_MUSIC } }
+            StreamingRow(spotify, SPOTIFY_LABELS) { page = WelcomePage.SPOTIFY }
+            StreamingRow(appleMusic, APPLE_MUSIC_LABELS) { page = WelcomePage.APPLE_MUSIC }
         }
     }
 }
@@ -162,26 +156,24 @@ private fun WelcomeHeading() {
     )
 }
 
-/** A streaming service's labels: coming soon, sign in, and the signed-in library. */
+/** A streaming service's labels: sign in, and the signed-in library. */
 private class StreamingLabels(
-    val comingSoon: String,
     val signIn: String,
     val library: String,
 )
 
 private val SPOTIFY_LABELS =
     StreamingLabels(
-        WelcomeText.WELCOME_SPOTIFY,
         WelcomeText.WELCOME_SPOTIFY_SIGN_IN,
         WelcomeText.WELCOME_SPOTIFY_LIBRARY,
     )
 private val APPLE_MUSIC_LABELS =
     StreamingLabels(
-        WelcomeText.WELCOME_APPLE_MUSIC,
         WelcomeText.WELCOME_APPLE_MUSIC_SIGN_IN,
         WelcomeText.WELCOME_APPLE_MUSIC_LIBRARY,
     )
 
+/** Each service gets a generic music icon, never its own logo or colours. */
 @Composable
 private fun StreamingRow(
     account: StreamingAccount,
@@ -189,7 +181,7 @@ private fun StreamingRow(
     open: () -> Unit,
 ) {
     when (account) {
-        StreamingAccount.Unavailable -> ComingSoonRow(labels.comingSoon)
+        StreamingAccount.Unavailable -> Unit
         StreamingAccount.SignedIn -> WelcomeLink(ArchiveIcons.music, labels.library, open)
         else -> WelcomeLink(ArchiveIcons.music, labels.signIn, open)
     }
@@ -204,22 +196,5 @@ private fun WelcomeLink(
     TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
         Text(label, Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurface)
-    }
-}
-
-/** A service this build can't use: a generic music icon and a label, never the service's own logo or colours. */
-@Composable
-private fun ComingSoonRow(label: String) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .alpha(DISABLED_ROW_ALPHA)
-            .semantics(mergeDescendants = true) { disabled() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(ArchiveIcons.music, contentDescription = null)
-        Text(label)
     }
 }

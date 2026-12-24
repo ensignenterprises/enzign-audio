@@ -1044,6 +1044,11 @@ type SpokenPosition struct {
 
 // SystemInfo defines model for SystemInfo.
 type SystemInfo struct {
+	// ApiRevision Grows by one when v1 gains something the apps rely on. Servers
+	// from before it existed leave it out, which counts as 0. An app
+	// asks for a server update when this is below the revision it needs.
+	ApiRevision *int `json:"apiRevision,omitempty"`
+
 	// ApiVersions Supported API major versions, such as "v1".
 	ApiVersions []string `json:"apiVersions"`
 

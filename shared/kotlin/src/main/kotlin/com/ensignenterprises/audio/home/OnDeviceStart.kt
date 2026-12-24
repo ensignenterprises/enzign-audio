@@ -25,17 +25,19 @@ import com.ensignenterprises.audio.progress.ServerListening
 
 /** The home shelves, or where to begin when the library inside this app is empty. */
 @Composable
+@Suppress("LongParameterList")
 internal fun HomePage(
     albums: ShelfPage,
     books: ShelfPage,
     listening: ServerListening,
     nav: LibraryNavigation,
     onDevice: Boolean,
+    notice: @Composable () -> Unit = {},
 ) {
     if (onDevice && albums.empty && books.empty) {
         OnDeviceStart { nav.navigate(Destination.UPLOADS) }
     } else {
-        HomeShelf(albums, books, listening, nav::open, nav::navigate)
+        HomeShelf(albums, books, listening, nav::open, nav::navigate, notice)
     }
 }
 

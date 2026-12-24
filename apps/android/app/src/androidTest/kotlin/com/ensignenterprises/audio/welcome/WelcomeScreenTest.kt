@@ -5,7 +5,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -56,17 +55,16 @@ class WelcomeScreenTest {
     }
 
     @Test
-    fun streamingServicesWithoutKeysAreComingSoonAndCannotBeUsed() {
+    fun streamingServicesWithoutKeysAreLeftOut() {
         show()
-        rule.onNodeWithText("Spotify — coming soon").assertIsDisplayed().assertIsNotEnabled()
-        rule.onNodeWithText("Apple Music — coming soon").assertIsDisplayed().assertIsNotEnabled()
+        rule.onNodeWithText("Spotify", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Apple Music", substring = true).assertDoesNotExist()
     }
 
     @Test
     fun spotifySignInOpensWithoutAServerAndBackReturnsToTheWelcomePage() {
         show(spotify = StreamingAccount.SignedOut)
-        rule.onNodeWithText("Spotify — coming soon").assertDoesNotExist()
-        rule.onNodeWithText("Apple Music — coming soon").assertIsDisplayed()
+        rule.onNodeWithText("Apple Music", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Sign in to Spotify").assertHasClickAction().performClick()
         rule.onNodeWithText("Test Spotify").assertIsDisplayed()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

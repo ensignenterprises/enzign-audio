@@ -5,7 +5,7 @@ import com.ensignenterprises.audio.BuildConfig
 /**
  * The publisher's Spotify app: its public client ID and the redirect URI registered
  * with it. There's no client secret; sign-in uses PKCE. A build without these keeps
- * Spotify as "coming soon".
+ * no Spotify.
  */
 internal data class SpotifyConfig(
     val clientId: String,
