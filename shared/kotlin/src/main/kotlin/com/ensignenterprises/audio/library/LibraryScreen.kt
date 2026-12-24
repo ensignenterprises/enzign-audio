@@ -32,6 +32,7 @@ import com.ensignenterprises.audio.folders.LibrarySetupScreen
 import com.ensignenterprises.audio.folders.rememberFolderSetup
 import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.home.HomePage
+import com.ensignenterprises.audio.home.OfflineNotice
 import com.ensignenterprises.audio.home.ServerFitNotice
 import com.ensignenterprises.audio.home.rememberServerFit
 import com.ensignenterprises.audio.licenses.LicenseText
@@ -215,6 +216,7 @@ private fun LibraryPage(
         Destination.HOME ->
             HomePage(albums, books, listening.server, nav, connection.onDevice) {
                 ServerFitNotice(fit, folders.isOwner)
+                OfflineNotice(connection.downloads, listOf(albums, books)) { nav.navigate(Destination.DOWNLOADS) }
             }
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES ->

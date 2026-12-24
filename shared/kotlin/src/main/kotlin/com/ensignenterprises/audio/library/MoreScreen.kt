@@ -11,7 +11,6 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -44,7 +43,7 @@ internal fun MoreScreen(
             put(Destination.SEARCH, Icons.Default.Search)
             put(Destination.FAVORITES, Icons.Default.FavoriteBorder)
             put(Destination.PLAYLISTS, Icons.AutoMirrored.Filled.List)
-            if (!onDevice) put(Destination.DOWNLOADS, Icons.Default.KeyboardArrowDown)
+            if (!onDevice) put(Destination.DOWNLOADS, ArchiveIcons.download)
             if (canUpload) put(Destination.UPLOADS, Icons.Default.Add)
             // Only admins can change what the server indexes.
             if (owner && !onDevice) put(Destination.FOLDERS, Icons.Default.Settings)

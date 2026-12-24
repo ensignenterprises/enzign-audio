@@ -40,6 +40,11 @@ internal object ArchiveIcons {
             "reader",
             "M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21",
         )
+    val download =
+        icon(
+            "download",
+            "M12 4V15 M7 10L12 15L17 10 M5 20H19",
+        )
     val pause =
         icon(
             "pause",

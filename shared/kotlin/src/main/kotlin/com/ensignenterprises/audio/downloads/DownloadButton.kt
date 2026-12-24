@@ -1,6 +1,8 @@
 package com.ensignenterprises.audio.downloads
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -10,6 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.ensignenterprises.audio.library.ArchiveIcons
 import com.ensignenterprises.audio.platform.LocalNotice
 import kotlinx.coroutines.launch
 
@@ -29,9 +34,12 @@ internal fun DownloadButton(
     var removing by remember(id) { mutableStateOf(false) }
     val key = kind.name.lowercase() + "/" + id
     val progress = state.library.progress(key)
+    // Lines its text up with the buttons above it.
+    val edge = Modifier.padding(horizontal = 8.dp)
     if (progress == null) {
         TextButton(
             enabled = !asking,
+            modifier = edge,
             onClick = {
                 asking = true
                 scope.launch {
@@ -39,13 +47,19 @@ internal fun DownloadButton(
                     asking = false
                 }
             },
-        ) { Text("Download") }
+        ) { DownloadLabel("Download") }
     } else {
-        TextButton(onClick = { removing = true }) { Text(progress.label()) }
+        TextButton(onClick = { removing = true }, modifier = edge) { DownloadLabel(progress.label()) }
     }
     if (removing) {
         RemoveDownload(progress?.finished == false, { removing = false }) { downloads.remove(key) }
     }
+}
+
+@Composable
+private fun DownloadLabel(text: String) {
+    Icon(ArchiveIcons.download, null)
+    Text(text, Modifier.padding(start = 8.dp))
 }
 
 @Composable

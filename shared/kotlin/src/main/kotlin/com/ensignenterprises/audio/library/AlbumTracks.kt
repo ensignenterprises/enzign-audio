@@ -63,7 +63,7 @@ import com.ensignenterprises.audio.progress.newerPosition
 import kotlinx.coroutines.launch
 
 @Composable
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 internal fun CollectionDetail(
     id: String,
     connection: DeviceConnection,
@@ -115,9 +115,20 @@ internal fun CollectionDetail(
                     book?.let { newerPosition(listening.history.position(entry.id), remote) }
                 }
                 val favorites = listening.favorites
-                TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, deletes, play) {
+                val download: @Composable () -> Unit = { DownloadCollection(entry, connection) }
+                TrackList(
+                    entry,
+                    tracks,
+                    resume,
+                    favorites,
+                    connection.playlists,
+                    player,
+                    invalid,
+                    deletes,
+                    play,
+                    download,
+                ) {
                     moves?.let { MoveCollection(entry, connection.library, it) { to -> moved(id, to) } }
-                    DownloadCollection(entry, connection)
                 }
             }
         }
@@ -136,6 +147,7 @@ private fun TrackList(
     invalid: Boolean,
     deletes: DeviceDeletes?,
     play: (Int, Long, Boolean) -> Unit,
+    download: @Composable () -> Unit,
     moveButton: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -171,6 +183,7 @@ private fun TrackList(
                         }
                     }
                 }
+                download()
                 deletes?.let { DeleteActions(it, tracks) }
             }
         }
