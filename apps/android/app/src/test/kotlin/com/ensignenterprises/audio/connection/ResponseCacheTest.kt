@@ -26,7 +26,8 @@ class ResponseCacheTest {
         limit: Long = 1 shl 20,
     ): ServerRoutes {
         val cache = ResponseCache(ResponseFolder(folder, limit)) { clock }
-        return ServerRoutes(PairingRecord(lan = server.record), NoTunnels, cache = cache) { error("Unexpected revocation") }
+        val record = PairingRecord(lan = server.record)
+        return ServerRoutes(record, NoTunnels, cache = cache) { error("Unexpected revocation") }
     }
 
     private fun ServerRoutes.get(
