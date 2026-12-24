@@ -29,11 +29,28 @@ public final class DownloadFolder: @unchecked Sendable {
     private let lock = NSLock()
     private var saved: SavedLibrary
     private var revision = 0
+    /** False while the index can't be read. Then nothing may be saved or swept, or the audio it names is lost. */
+    private let readable: Bool
+    /** Space for ordinary writes; nil when the system won't say. */
+    let freeSpace: @Sendable () -> Int64?
 
-    public init(_ root: URL) {
+    private var index: URL { root.appendingPathComponent("index.json") }
+
+    public convenience init(_ root: URL) {
+        self.init(root) {
+            let values = try? FileManager.default.attributesOfFileSystem(forPath: root.deletingLastPathComponent().path)
+            return (values?[.systemFreeSize] as? NSNumber)?.int64Value
+        }
+    }
+
+    init(_ root: URL, freeSpace: @escaping @Sendable () -> Int64?) {
         self.root = root
-        let index = try? Data(contentsOf: root.appendingPathComponent("index.json"))
-        saved = index.flatMap { try? JSONDecoder().decode(SavedLibrary.self, from: $0) } ?? SavedLibrary()
+        self.freeSpace = freeSpace
+        let file = root.appendingPathComponent("index.json")
+        let data = try? Data(contentsOf: file)
+        readable = data != nil || !FileManager.default.fileExists(atPath: file.path)
+        // A damaged index can't come back. The server still has everything it named.
+        saved = data.flatMap { try? JSONDecoder().decode(SavedLibrary.self, from: $0) } ?? SavedLibrary()
     }
 
     public var library: SavedLibrary { lock.withLock { saved } }
@@ -64,35 +81,53 @@ public final class DownloadFolder: @unchecked Sendable {
 
     /**
      * Saves the index first and then deletes files it no longer names, so a
-     * crash only leaves files behind. An older [revision] that comes late is ignored.
+     * crash only leaves files behind. On a full device the files go first, to
+     * make room for the index. An older [revision] that comes late is ignored.
      */
     func save(_ changed: SavedLibrary, revision number: Int) throws {
+        guard readable else { throw CocoaError(.fileReadUnknown) }
         try lock.withLock {
             guard number > revision else { return }
+            let body = try JSONEncoder().encode(changed)
             try makeFolder(root)
-            try JSONEncoder().encode(changed).write(to: root.appendingPathComponent("index.json"), options: .atomic)
-            let dropped = Set(saved.tracks.keys).subtracting(changed.tracks.keys)
-            let forgotten = Set(saved.collections.map(\.id)).subtracting(changed.collections.map(\.id))
+            do {
+                try Self.replace(index, with: body)
+            } catch {
+                deleteForgotten(changed)
+                try Self.replace(index, with: body)
+            }
+            deleteForgotten(changed)
             saved = changed
             revision = number
-            for id in dropped { [audio(id), unfinished(id), version(id)].forEach(Self.delete) }
-            for id in forgotten { Self.detailPath(id).map { Self.delete(file("answers", $0)) } }
         }
     }
 
-    /** Deletes audio left by an app that was closed midway. Call it before any download starts. */
+    private func deleteForgotten(_ changed: SavedLibrary) {
+        for id in Set(saved.tracks.keys).subtracting(changed.tracks.keys) {
+            [audio(id), unfinished(id), version(id)].forEach(Self.delete)
+        }
+        for path in saved.answers.subtracting(changed.answers) { Self.delete(file("answers", path)) }
+    }
+
+    /** A rename that outlives a power cut must not name an empty file, so the bytes reach the disk first. */
+    private static func replace(_ target: URL, with body: Data) throws {
+        let temporary = target.appendingPathExtension("new")
+        defer { delete(temporary) }
+        try body.write(to: temporary)
+        let handle = try FileHandle(forWritingTo: temporary)
+        try handle.synchronize()
+        try handle.close()
+        guard rename(temporary.path, target.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /** Deletes audio that no download names, such as after an app was closed midway. */
     func sweep() {
+        guard readable else { return }
         let wanted = Set(library.tracks.keys.flatMap { [audio($0), unfinished($0), version($0)].map(\.lastPathComponent) })
         let folder = root.appendingPathComponent("audio", isDirectory: true)
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where !wanted.contains(name) {
             Self.delete(folder.appendingPathComponent(name))
         }
-    }
-
-    /** Space for ordinary writes; nil when the system won't say. */
-    var freeSpace: Int64? {
-        let values = try? FileManager.default.attributesOfFileSystem(forPath: root.deletingLastPathComponent().path)
-        return (values?[.systemFreeSize] as? NSNumber)?.int64Value
     }
 
     func makeFolder(_ url: URL) throws {

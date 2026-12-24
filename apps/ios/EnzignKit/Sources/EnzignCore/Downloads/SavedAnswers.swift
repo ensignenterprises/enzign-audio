@@ -4,8 +4,8 @@ import OpenAPIRuntime
 
 /**
  * Shows downloaded albums, stories and playlists when the server can't be
- * reached: their details and covers come from this device then. Pages above
- * don't know the difference.
+ * reached or no longer has them: their details and covers come from this
+ * device then. Pages above don't know the difference.
  */
 struct SavedAnswers: ClientTransport {
     let server: any ClientTransport
@@ -20,8 +20,8 @@ struct SavedAnswers: ClientTransport {
         }
         do {
             let answer = try await server.send(request, body: body, baseURL: baseURL, operationID: operationID)
-            // The tunnel reports a server it can't reach this way.
-            if answer.0.status.code != 502, answer.0.status.code != 504 { return answer }
+            // The tunnel can't reach the server, or the server moved or lost what is still kept here.
+            if ![502, 504, 404].contains(answer.0.status.code) { return answer }
         } catch {
             if Task.isCancelled || error is CancellationError { throw error }
         }

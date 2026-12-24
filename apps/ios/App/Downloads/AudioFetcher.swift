@@ -7,7 +7,7 @@ struct AudioFetcher: AudioFetching {
 
     func fetch(_ download: UnfinishedDownload, received: @escaping @Sendable (Int64) -> Void) async -> Fetched {
         let route = await routes.selector.select()
-        guard var request = try? routes.mediaRequest(path: download.track.path, route: route) else { return .tryAgain }
+        guard var request = try? routes.mediaRequest(path: download.track.path, route: route) else { return .offline }
         for (name, value) in download.headers { request.setValue(value, forHTTPHeaderField: name) }
         let transfer = AudioTransfer(download: download, trust: PinnedTrust(server: routes.home), received: received) {
             [routes, url = request.url] status in routes.mediaFinished(route: route, url: url, status: status)
@@ -31,7 +31,10 @@ private final class AudioTransfer: NSObject, URLSessionDataDelegate, @unchecked 
     private let answered: @Sendable (Int?) -> Void
     private var outcome: Fetched?
     private var reported = Date.distantPast
+    /** A task cancelled early can end before anyone waits for its result. */
+    private let lock = NSLock()
     private var continuation: CheckedContinuation<Fetched, Never>?
+    private var result: Fetched?
 
     init(
         download: UnfinishedDownload, trust: PinnedTrust,
@@ -44,8 +47,20 @@ private final class AudioTransfer: NSObject, URLSessionDataDelegate, @unchecked 
     }
 
     func run(_ task: URLSessionDataTask, _ continuation: CheckedContinuation<Fetched, Never>) {
-        self.continuation = continuation
-        task.resume()
+        let ended = lock.withLock {
+            if result == nil { self.continuation = continuation }
+            return result
+        }
+        if let ended { continuation.resume(returning: ended) } else { task.resume() }
+    }
+
+    private func end(_ outcome: Fetched) {
+        let waiting = lock.withLock {
+            defer { continuation = nil }
+            result = outcome
+            return continuation
+        }
+        waiting?.resume(returning: outcome)
     }
 
     func urlSession(
@@ -68,14 +83,16 @@ private final class AudioTransfer: NSObject, URLSessionDataDelegate, @unchecked 
     ) {
         guard let http = response as? HTTPURLResponse else { return completionHandler(.cancel) }
         answered(http.statusCode)
-        outcome = download.begin(
+        outcome = download.begin(AudioAnswer(
             status: http.statusCode, tag: http.value(forHTTPHeaderField: "ETag"), type: http.mimeType,
+            contentRange: http.value(forHTTPHeaderField: "Content-Range"),
             length: http.expectedContentLength >= 0 ? http.expectedContentLength : nil
-        )
+        ))
         completionHandler(outcome == nil ? .allow : .cancel)
     }
 
     func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard outcome == nil else { return }
         do {
             try download.append(data)
         } catch {
@@ -90,8 +107,6 @@ private final class AudioTransfer: NSObject, URLSessionDataDelegate, @unchecked 
 
     func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if error != nil, outcome == nil, (error as? URLError)?.code != .cancelled { answered(nil) }
-        let result = outcome ?? (error == nil ? download.finish() : download.interrupted())
-        continuation?.resume(returning: result)
-        continuation = nil
+        end(outcome ?? (error == nil ? download.finish() : download.interrupted()))
     }
 }

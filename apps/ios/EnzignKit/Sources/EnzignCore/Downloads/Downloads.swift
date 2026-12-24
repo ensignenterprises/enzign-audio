@@ -5,13 +5,14 @@ import OpenAPIRuntime
 
 /** Why nothing is being downloaded although something is waiting. */
 public enum DownloadHold: Sendable {
-    case noConnection, mobileData, noSpace
+    case noConnection, mobileData, noSpace, serverTrouble
 
     public var message: String {
         switch self {
         case .noConnection: "Waiting for your server. Downloads go on when it can be reached."
         case .mobileData: "Waiting for Wi-Fi."
         case .noSpace: "There isn’t enough free space on this device."
+        case .serverTrouble: "Your server couldn’t send some tracks. The app will try again later."
         }
     }
 }
@@ -36,10 +37,14 @@ public final class Downloads {
     @ObservationIgnored private let metered: () -> Bool
     @ObservationIgnored private let patience: Duration
     @ObservationIgnored private var revision = 0
-    @ObservationIgnored private var skipped: Set<String> = []
+    /** Tracks to leave for later in this pass, and how often each one broke off. */
+    @ObservationIgnored private var aside: Set<String> = []
+    @ObservationIgnored private var broken: [String: Int] = [:]
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var fetching: (id: String, task: Task<Fetched, Never>)?
     @ObservationIgnored private var pause: Task<Void, Never>?
+    /** Something changed since the last try began, so don't wait before the next one. */
+    @ObservationIgnored private var woken = false
     @ObservationIgnored private var closed = false
 
     public init(
@@ -56,9 +61,7 @@ public final class Downloads {
 
     /** Goes on where the last run stopped and picks up what changed on the server. */
     public func start() async {
-        guard !library.collections.isEmpty else { return }
-        let folder = folder
-        if worker == nil { await Task.detached { folder.sweep() }.value }
+        await sweep()
         resume()
         for saved in library.collections {
             if let detail = try? await detail(saved.kind, saved.itemId) {
@@ -75,17 +78,23 @@ public final class Downloads {
 
     public func remove(_ id: String) async {
         await change { $0.remove(id) }
-        if let fetching, library.tracks[fetching.id] == nil { fetching.task.cancel() }
+        await stopUnwanted()
+        // The track that was arriving may have left its file.
+        await sweep()
     }
 
     public func useMobileData(_ allowed: Bool) async {
         await change { $0.mobileData = allowed }
+        await stopUnwanted()
         resume()
     }
 
     /** Tries again at once if something is waiting. */
     public func networkChanged() {
-        if worker != nil { resume() }
+        Task {
+            await stopUnwanted()
+            if worker != nil { resume() }
+        }
     }
 
     /** Stops for good, keeping what is there. */
@@ -148,7 +157,8 @@ public final class Downloads {
         let wanted = detail.tracks.filter { seen.insert($0.id).inserted }
             .map { SavedTrack(id: $0.id, title: $0.title, path: MediaFormats.path($0.mediaUrl)) }
         let collection = SavedCollection(
-            kind: kind, itemId: itemId, title: detail.title, artist: detail.artist, tracks: wanted.map(\.id)
+            kind: kind, itemId: itemId, title: detail.title, artist: detail.artist, tracks: wanted.map(\.id),
+            covers: detail.covers.map(DownloadFolder.coverPath)
         )
         guard await change({ library in
             if isNew || library.collection(id) != nil { library.keep(collection, wanted: wanted) }
@@ -180,34 +190,66 @@ public final class Downloads {
         return saved
     }
 
+    private func sweep() async {
+        let folder = folder
+        await Task.detached { folder.sweep() }.value
+    }
+
     // MARK: Queue
 
+    private var mustWaitForWifi: Bool { !library.mobileData && metered() }
+
+    /** Tries everything that is waiting again, at once. */
     private func resume() {
         guard !closed else { return }
-        skipped = []
+        aside = []
+        woken = true
         pause?.cancel()
         if worker == nil { worker = Task { await work() } }
     }
 
+    /** Stops the track that is arriving if nothing wants it any more, or if it has to wait for Wi-Fi. */
+    private func stopUnwanted() async {
+        guard let fetching, library.tracks[fetching.id] == nil || mustWaitForWifi else { return }
+        fetching.task.cancel()
+        _ = await fetching.task.value
+    }
+
     private func work() async {
         var wait = patience
-        while !closed, let track = library.nextWaiting(skipping: skipped) {
-            if !library.mobileData, metered() { hold = .mobileData } else { hold = await fetch(track) }
+        while !closed {
+            woken = false
+            if let track = library.nextWaiting(skipping: aside) {
+                if mustWaitForWifi { hold = .mobileData } else { hold = await fetch(track) }
+            } else if library.nextWaiting(skipping: []) != nil {
+                hold = .serverTrouble
+            } else {
+                break
+            }
             current = nil
             received = 0
-            if hold == nil {
-                wait = patience
-            } else {
-                let sleep = Task { _ = try? await Task.sleep(for: wait) }
-                pause = sleep
-                await sleep.value
+            if hold == .serverTrouble {
+                await rest(patience * 60)
+                aside = []
+            } else if hold != nil {
+                await rest(wait)
                 // Something woke it, so the next failure waits only a little again.
-                wait = sleep.isCancelled ? patience : min(wait * 2, .seconds(120))
-                pause = nil
+                wait = woken ? patience : min(wait * 2, .seconds(120))
+            } else {
+                wait = patience
             }
         }
         hold = nil
         worker = nil
+    }
+
+    /** Waits, unless something changed since the last try began. */
+    private func rest(_ duration: Duration) async {
+        guard !woken, !closed else { return }
+        let sleep = Task { _ = try? await Task.sleep(for: duration) }
+        pause = sleep
+        await sleep.value
+        pause = nil
     }
 
     /** Returns why the rest must wait, or nil to go on. */
@@ -226,22 +268,37 @@ public final class Downloads {
         fetching = (track.id, task)
         let fetched = await task.value
         fetching = nil
-        // It was removed while it was arriving.
-        guard library.tracks[track.id] != nil else {
-            await change { _ in }
-            return nil
-        }
+        // It was removed, or has to wait for Wi-Fi now.
+        if task.isCancelled { return nil }
         switch fetched {
-        case let .done(done): return await change { $0.update(done) } ? nil : .noSpace
+        case let .done(done): return await finish(done)
         case .missing:
             var missing = track
             missing.state = .missing
-            return await change { $0.update(missing) } ? nil : .noSpace
-        case .refused:
-            skipped.insert(track.id)
+            return await finish(missing)
+        case .failed:
+            aside.insert(track.id)
             return nil
-        case .tryAgain: return .noConnection
+        case let .broken(progressed): return afterBreak(track, progressed: progressed)
+        case .offline: return afterBreak(track, progressed: false)
         case .noSpace: return .noSpace
         }
+    }
+
+    private func finish(_ track: SavedTrack) async -> DownloadHold? {
+        broken[track.id] = nil
+        return await change { $0.update(track) } ? nil : .noSpace
+    }
+
+    /**
+     * One break is likely the network's. After several the others get a turn,
+     * because the connection may break over this file alone.
+     */
+    private func afterBreak(_ track: SavedTrack, progressed: Bool) -> DownloadHold? {
+        let times = progressed ? 0 : (broken[track.id] ?? 0) + 1
+        broken[track.id] = times
+        guard times >= 3 else { return .noConnection }
+        aside.insert(track.id)
+        return nil
     }
 }

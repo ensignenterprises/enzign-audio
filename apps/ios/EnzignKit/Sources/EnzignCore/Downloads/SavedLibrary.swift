@@ -12,13 +12,16 @@ public struct SavedCollection: Codable, Equatable, Sendable, Identifiable {
     public let title: String
     public let artist: String?
     public let tracks: [String]
+    /** The API paths of the covers that show it. */
+    let covers: [String]
 
-    public init(kind: SavedKind, itemId: String, title: String, artist: String?, tracks: [String]) {
+    init(kind: SavedKind, itemId: String, title: String, artist: String?, tracks: [String], covers: [String] = []) {
         self.kind = kind
         self.itemId = itemId
         self.title = title
         self.artist = artist
         self.tracks = tracks
+        self.covers = covers
     }
 
     /** Names it the way shelves do, such as album/ID. */
@@ -54,6 +57,11 @@ public struct SavedLibrary: Codable, Equatable, Sendable {
 
     public var bytes: Int64 { tracks.values.reduce(0) { $0 + $1.bytes } }
 
+    /** The server's answers that these collections need without a connection. */
+    var answers: Set<String> {
+        Set(collections.flatMap { $0.covers + [DownloadFolder.detailPath($0.id)].compactMap { $0 } })
+    }
+
     public func collection(_ id: String) -> SavedCollection? { collections.first { $0.id == id } }
 
     func nextWaiting(skipping skipped: Set<String>) -> SavedTrack? {
@@ -72,7 +80,11 @@ public struct SavedLibrary: Codable, Equatable, Sendable {
         } else {
             collections.append(collection)
         }
-        for track in wanted where tracks[track.id]?.path != track.path { tracks[track.id] = track }
+        for track in wanted {
+            // The server lists a missing track again, as after its drive came back, so it is worth another try.
+            if let known = tracks[track.id], known.path == track.path, known.state != .missing { continue }
+            tracks[track.id] = track
+        }
         prune()
     }
 
