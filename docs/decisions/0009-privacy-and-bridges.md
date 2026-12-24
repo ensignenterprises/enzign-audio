@@ -1,6 +1,6 @@
 # 0009. Privacy promise and service bridges
 
-Status: Accepted
+Status: Accepted. Update checks also contact Sigstore since [0027](0027-updater-for-docker-installs.md).
 Date: 2026-12-10
 
 ## Context

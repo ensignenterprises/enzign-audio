@@ -1,6 +1,6 @@
 # 0027. The updater for Docker installs, and updating the apps
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-24
 
 ## Context
