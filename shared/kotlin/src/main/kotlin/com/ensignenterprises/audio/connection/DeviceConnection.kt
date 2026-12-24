@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import java.io.Closeable
+import java.io.File
 import java.security.MessageDigest
 import java.time.Duration
 
@@ -32,14 +33,16 @@ internal class DeviceConnection(
     record: PairingRecord,
     tunnels: Tunnels,
     downloadPlace: DownloadPlace? = null,
+    cacheFolder: File? = null,
     unauthorized: (DeviceConnection) -> Unit,
 ) : Closeable {
     var record = record
         private set
     val server = PairedOrigin
     private val downloadFolder = downloadPlace?.let { DownloadFolder(it.folder) }
+    private val answers = cacheFolder?.let { ResponseCache(ResponseFolder(it)) }
     private val routes =
-        ServerRoutes(record, tunnels, downloadFolder?.let(::DownloadedAnswers)) { unauthorized(this) }
+        ServerRoutes(record, tunnels, downloadFolder?.let(::DownloadedAnswers), answers) { unauthorized(this) }
 
     /** Whether this is the library inside this app rather than a server's. */
     val onDevice = record.onDeviceId != null

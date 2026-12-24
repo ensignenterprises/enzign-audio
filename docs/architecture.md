@@ -254,6 +254,9 @@ and the reasons in [decisions/](decisions/).
     unmatched routes, unsupported methods and unexpected failures. A handler
     panic returns a generic 500 if the headers are still pending, or aborts
     an already committed response.
+  - JSON responses to GET requests are gzipped for clients that accept it,
+    from 1 KiB up. Media, covers and responses to other methods, which can hold
+    a new credential, are not. The engine inside an app never compresses.
   - Responses carry a server-generated `X-Request-ID`. The info request log
     records that ID, method (nonstandard methods as `other`), route pattern,
     status (0 and `aborted` for a request aborted before any response),
@@ -793,12 +796,19 @@ picture on that file, then looks beside it for cover, folder or front images
 in JPEG or PNG format. The catalog's `hasCover` still describes embedded art.
 The server verifies the audio file before serving either type of cover.
 After retagging an audio file, rescan to refresh its identity. The server
-processes one cover at a time, rejects images over 12 MiB or 12 million
+prepares two covers at a time, rejects images over 12 MiB or 12 million
 pixels, removes metadata
-and sends JPEGs up to 768 pixels on the longest edge. Android and desktop keep a
-16 MiB memory cache for the connected library, and iOS 64 MiB. All draw a tile
-when art is missing. On iOS the lock screen shows the same artwork.
-It remembers up to 512 missing covers for a minute. Connection failures can
+and makes JPEGs of 768, 384 and 192 pixels on the longest edge from one read of
+the original. It keeps up to 256 MiB of them in `covers/` in the data directory,
+named by hashes. `size` asks for the smallest that has enough pixels. A response
+has an ETag and may be kept for a day.
+
+Android and desktop ask for the size they show. They keep up to 64 MiB of
+covers for each saved server in the device's cache folder and check one again
+after a day. Removing the server from the app deletes them. Android and desktop
+keep a 16 MiB memory cache for the connected library, and iOS 64 MiB. All draw a
+tile when art is missing. On iOS the lock screen shows the same artwork.
+The apps remember up to 512 missing covers for a minute. Connection failures can
 retry on the next load.
 
 The expanded music player on all three apps shows measured levels from
@@ -831,6 +841,10 @@ the current book, part and position with one tap while connected.
 
 The players target up to two minutes of audio ahead and prepare one
 successor. Actual buffering depends on the decoder, memory and connection.
+Android also keeps the last minute, so skipping back needs no download.
+A connection can end while a paused player or a prepared track waits. When
+the player reads on, the app opens the file again at the same byte, and what is
+already buffered covers the gap.
 On stalls and transient network errors the players retry from the current
 position with a bounded delay and stop automatic retries after three
 attempts without sustained progress. Pausing or replacing the queue cancels
@@ -1012,8 +1026,9 @@ copy cannot fit, live streaming still works.
 without a fixed length, validators or seeking. Configure FFmpeg with
 `ENZIGN_AUDIO_FFMPEG` or `-ffmpeg` (default `ffmpeg`). Two concurrent
 transcodes are allowed. A GET that needs a third returns 503 with
-`Retry-After: 1`. Both original and transcoded streams have a rolling
-30-second write deadline. A blocked write aborts the response. A disconnect,
+`Retry-After: 1`. A write that is blocked for 30 seconds aborts a transcode. An
+original or a cached copy waits for 30 minutes, because players stop reading
+when they have enough audio. A disconnect,
 timed-out write or source edit cancels FFmpeg and releases the transcode slot.
 On Unix, cancellation kills the process group.
 

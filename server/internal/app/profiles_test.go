@@ -21,7 +21,7 @@ func TestStartupBootstrapsLocalAdminOnce(t *testing.T) {
 	const firstName, secondName = "Test First Owner", "Test Second Owner"
 	start := func(name string) profiles.Profile {
 		t.Helper()
-		cfg, err := config.Load([]string{"-owner-name", name}, func(string) string { return "" })
+		cfg, err := config.Load([]string{"-data-dir", t.TempDir(), "-owner-name", name}, func(string) string { return "" })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,6 +70,7 @@ func TestStartupFailsWhenOwnerCannotBeCreated(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
 	cfg.OwnerName = " "
 	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database, netip.AddrPort{})
 	if application != nil || !errors.Is(err, profiles.ErrInvalidName) {
@@ -89,7 +90,7 @@ func TestUnusedOwnerNameDoesNotBlockRestart(t *testing.T) {
 	if err := profiles.New(database).EnsureOwner(t.Context(), "Test Owner"); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.Load([]string{"-owner-name", " "}, func(string) string { return "" })
+	cfg, err := config.Load([]string{"-data-dir", t.TempDir(), "-owner-name", " "}, func(string) string { return "" })
 	if err != nil {
 		t.Fatalf("config rejected an owner name it may never use: %v", err)
 	}

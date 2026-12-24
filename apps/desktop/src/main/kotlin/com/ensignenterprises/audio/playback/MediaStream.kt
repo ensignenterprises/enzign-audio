@@ -16,6 +16,10 @@ internal class MediaStream(private val connection: DeviceConnection, private val
     private var response: Response? = null
     private var length = -1L
     private var position = 0L
+    private var tag: String? = null
+
+    /** The open response has already sent something. */
+    private var flowing = false
     @Volatile private var call: Call? = null
     @Volatile private var cancelled = false
     @Volatile private var failure: Exception? = null
@@ -31,7 +35,12 @@ internal class MediaStream(private val connection: DeviceConnection, private val
 
     private fun open() {
         val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
-        if (position > 0) request.header("Range", "bytes=$position-")
+        if (position > 0) {
+            request.header("Range", "bytes=$position-")
+            // A changed file must not continue the old one.
+            tag?.let { request.header("If-Range", it) }
+        }
+        flowing = false
         val next = connection.client.newCall(request.build())
         call = next
         check(!cancelled)
@@ -42,6 +51,7 @@ internal class MediaStream(private val connection: DeviceConnection, private val
         if (position == 0L) {
             check(result.code == 200 && remaining > 0)
             length = remaining
+            tag = result.header("ETag")
         } else {
             check(result.code == 206 && remaining == length - position)
             check(result.header("Content-Range") == "bytes $position-${length - 1}/$length")
@@ -51,9 +61,23 @@ internal class MediaStream(private val connection: DeviceConnection, private val
     fun read(bytes: ByteArray, count: Int): Int {
         check(!cancelled && failure == null)
         if (position == size()) return 0
+        return try {
+            receive(bytes, count)
+        } catch (error: IOException) {
+            // mpv stops reading once it is far enough ahead, and the connection can end
+            // meanwhile. Go on from the same byte before it plays what it has and stops.
+            if (cancelled || !flowing) throw error
+            response?.close()
+            response = null
+            receive(bytes, count)
+        }
+    }
+
+    private fun receive(bytes: ByteArray, count: Int): Int {
         if (response == null) open()
         val read = requireNotNull(response?.body).byteStream().read(bytes, 0, count)
         if (read <= 0) throw EOFException()
+        flowing = true
         position += read
         return read
     }

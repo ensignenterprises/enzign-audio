@@ -37,6 +37,60 @@ class PlaybackEngineTest {
         }
     }
 
+    private fun wholeFile() = MockResponse().setHeader("ETag", "\"synthetic\"").setBody(Buffer().write(wav))
+
+    private fun rest(offset: Int) =
+        MockResponse().setResponseCode(206)
+            .setHeader("Content-Range", "bytes $offset-${wav.lastIndex}/${wav.size}")
+            .setBody(Buffer().write(wav, offset, wav.size - offset))
+
+    /** Reads up to the end of the file, or to the first failure. */
+    private fun MediaStream.readAll(): ByteArray {
+        val received = Buffer()
+        val chunk = ByteArray(4096)
+        while (true) {
+            val read = transfer { read(chunk, chunk.size).toLong() }.toInt()
+            if (read <= 0) return received.readByteArray()
+            received.write(chunk, 0, read)
+        }
+    }
+
+    @Test
+    fun aDroppedStreamGoesOnFromTheSameByte() {
+        SyntheticHttpsServer().use { server ->
+            val connection = DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}
+            var resumed = 0
+            server.dispatch(object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val offset = request.getHeader("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt()
+                        ?: return wholeFile().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                    assertEquals("\"synthetic\"", request.getHeader("If-Range"))
+                    // The server drops a second connection too, once it has sent more.
+                    return rest(offset).apply { if (resumed++ == 0) socketPolicy = SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY }
+                }
+            })
+            MediaStream(connection, "/fixture.wav").use { stream ->
+                assertArrayEquals(wav, stream.readAll())
+                stream.checkFailure()
+            }
+            assertEquals(2, resumed)
+        }
+    }
+
+    @Test
+    fun aStreamThatCannotGoOnIsReportedAsInterrupted() {
+        SyntheticHttpsServer().use { server ->
+            val connection = DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}
+            server.enqueue(wholeFile().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+            server.enqueue(MockResponse().setResponseCode(503))
+            MediaStream(connection, "/fixture.wav").use { stream ->
+                assertTrue(stream.readAll().size < wav.size)
+                assertThrows(StreamInterrupted::class.java) { stream.checkFailure() }
+            }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test(timeout = 15000)
     fun bundledPlayerDecodesPausesSeeksAndReachesEnd() {
         SyntheticHttpsServer().use { server ->

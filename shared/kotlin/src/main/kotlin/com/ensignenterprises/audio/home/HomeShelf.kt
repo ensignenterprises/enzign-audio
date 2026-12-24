@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.automirrored.filled.List
@@ -24,7 +22,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ensignenterprises.audio.library.BOOK_RATIO
 import com.ensignenterprises.audio.library.Cover
 import com.ensignenterprises.audio.library.CoverStrip
 import com.ensignenterprises.audio.library.Destination
@@ -65,10 +62,7 @@ internal fun HomeShelf(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    Cover(
-                        recent,
-                        Modifier.width(106.dp).aspectRatio(if (recent.book) BOOK_RATIO else 1f),
-                    )
+                    Cover(recent, 106.dp)
                     Column {
                         Text(
                             recent.title,

@@ -32,6 +32,7 @@ internal class ServerRoutes(
     record: PairingRecord,
     private val tunnels: Tunnels,
     private val downloads: Interceptor? = null,
+    private val cache: ResponseCache? = null,
     private val unauthorized: () -> Unit,
 ) : Closeable {
     private val home = record.lan?.let { HomeRoute(PinnedServer(it.address, it.pin), it.credential) }
@@ -52,6 +53,8 @@ internal class ServerRoutes(
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             // First, so that downloads answer whatever the route.
             .apply { downloads?.let(::addInterceptor) }
+            // Before the route too, so that an answer from home also counts away.
+            .apply { cache?.let(::addInterceptor) }
             .addInterceptor(::route)
             .build()
 
@@ -264,6 +267,7 @@ internal class ServerRoutes(
                 closed = true
                 tunnel.also { tunnel = null }
             }
+        cache?.close()
         client.dispatcher.cancelAll()
         client.connectionPool.evictAll()
         open?.close()

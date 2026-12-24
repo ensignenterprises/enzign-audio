@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -257,7 +255,7 @@ private fun DetailHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Cover(entry, Modifier.width(114.dp).aspectRatio(if (entry.book) BOOK_RATIO else 1f))
+        Cover(entry, 114.dp)
         Column(Modifier.weight(1f)) {
             Text(entry.title, fontFamily = FontFamily.Serif, fontSize = 23.sp)
             entry.artist?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }

@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -16,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
 import kotlin.random.Random
@@ -23,9 +26,11 @@ import kotlin.random.Random
 @Composable
 internal fun Cover(
     entry: ShelfEntry,
-    modifier: Modifier,
+    width: Dp,
 ) {
-    Cover(entry.title, modifier, entry.book, entry.key.takeUnless { entry.folderCard })
+    val ratio = if (entry.book) BOOK_RATIO else 1f
+    val modifier = Modifier.width(width).aspectRatio(ratio)
+    Cover(entry.title, modifier, entry.book, entry.key.takeUnless { entry.folderCard }, edge = width / ratio)
 }
 
 // Keep the title-based tile while loading and when artwork is unavailable.
@@ -36,8 +41,9 @@ internal fun Cover(
     modifier: Modifier = Modifier,
     book: Boolean = false,
     itemKey: String? = null,
+    edge: Dp = Dp.Infinity,
 ) {
-    val artwork = libraryImage(itemKey)
+    val artwork = libraryImage(itemKey, edge)
     val shape = RoundedCornerShape(if (book) 4.dp else 10.dp)
     if (artwork != null) {
         Image(artwork, null, modifier.clip(shape), contentScale = ContentScale.Crop)

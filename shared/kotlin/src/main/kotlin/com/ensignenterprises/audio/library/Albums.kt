@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -103,8 +102,8 @@ internal fun CoverStrip(
 ) {
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(entries, key = { it.key }) { item ->
-            Column(Modifier.width(122.dp).clickable { open(item) }) {
-                Cover(item, Modifier.fillMaxWidth().aspectRatio(if (item.book) BOOK_RATIO else 1f))
+            Column(Modifier.width(STRIP_COVER).clickable { open(item) }) {
+                Cover(item, STRIP_COVER)
                 Caption(item)
             }
         }
@@ -126,6 +125,7 @@ private fun Caption(item: ShelfEntry) {
 }
 
 internal const val BOOK_RATIO = .72f
+private val STRIP_COVER = 122.dp
 
 @Composable
 internal fun RecordBin(
@@ -157,7 +157,7 @@ internal fun RecordBin(
                         }.clickable { open(item) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Cover(item, Modifier.fillMaxWidth().aspectRatio(1f))
+                    Cover(item, width)
                     Text(
                         item.title,
                         Modifier.padding(top = 12.dp),
@@ -201,7 +201,7 @@ internal fun LazyListScope.shelfRows(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Cover(item, Modifier.width(54.dp).aspectRatio(if (item.book) BOOK_RATIO else 1f))
+            Cover(item, 54.dp)
             Column(Modifier.weight(1f)) { Caption(item) }
             if (item.count > 0) Text(item.count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

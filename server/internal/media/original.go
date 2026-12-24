@@ -18,7 +18,7 @@ func (s *Service) serveOriginal(w http.ResponseWriter, r *http.Request, id, cont
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("ETag", etag)
-	output := &originalWriter{ResponseWriter: w, ctx: r.Context(), stream: httpx.NewStreamWriter(w, s.writeTimeout)}
+	output := &originalWriter{ResponseWriter: w, ctx: r.Context(), stream: httpx.NewStreamWriter(w, s.pauseTimeout)}
 	http.ServeContent(output, r, "", source.Modified, source.File)
 	if !source.File.Unchanged() {
 		if output.started {

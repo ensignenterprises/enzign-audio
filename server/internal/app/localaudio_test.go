@@ -52,7 +52,7 @@ func TestImportLocalAudioEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, err := config.Load([]string{"-library", "music=" + filepath.Join(fixtures, "Music"),
+	cfg, err := config.Load([]string{"-data-dir", t.TempDir(), "-library", "music=" + filepath.Join(fixtures, "Music"),
 		"-library", "spoken=" + filepath.Join(fixtures, "Spoken"), "-ffprobe", ffprobe, "-owner-name", "Rain"},
 		func(string) string { return "" })
 	if err != nil {

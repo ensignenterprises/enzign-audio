@@ -104,6 +104,7 @@ func TestSetupNeededWithoutRoots(t *testing.T) {
 func newLibraryApp(t *testing.T, roots []config.LibraryRoot) *App {
 	t.Helper()
 	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
 	cfg.Remote = false
 	cfg.LibraryRoots = roots
 	database, err := db.Open(filepath.Join(t.TempDir(), "enzign-audio.db"))

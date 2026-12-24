@@ -162,7 +162,7 @@ private fun ExpandedPlayback(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect))
+            PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect), coverWidth / aspect)
             PlaybackTitle(progress, cues.getOrNull(activeCue), onOpen)
             if (library != null && !progress.isBook) {
                 TrackVisualizer(library, progress)

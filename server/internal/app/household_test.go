@@ -32,6 +32,7 @@ func newHousehold(t *testing.T) *household {
 func householdWithShelf(t *testing.T, dir string) *household {
 	t.Helper()
 	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
 	cfg.Remote = false
 	cfg.EbookDir = dir
 	database, err := db.Open(filepath.Join(t.TempDir(), "enzign-audio.db"))

@@ -16,6 +16,7 @@ import (
 
 func TestEbookShelf(t *testing.T) {
 	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
 	cfg.Remote = false
 	cfg.EbookDir = t.TempDir()
 	for _, name := range []string{"Alpha.pdf", "Bravo.epub", "Charlie.TXT", ".hidden.txt", "secret.db"} {

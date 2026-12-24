@@ -125,19 +125,23 @@ interface LibraryApi {
     /**
      * GET library/covers/{kind}/{itemId}
      * Load local album, audiobook or track artwork
-     *
+     * Clients may keep a cover for as long as Cache-Control allows, then ask again with If-None-Match.
      * Responses:
      *  - 200: A JPEG thumbnail up to 768 pixels on the longest edge, with metadata removed.
+     *  - 304: The client's thumbnail is current.
+     *  - 400: RFC 9457 problem details.
      *  - 401: The LAN HTTPS request did not provide a valid device credential.
      *  - 404: RFC 9457 problem details.
      *  - 500: RFC 9457 problem details.
      *
      * @param kind
      * @param itemId
+     * @param size Pixels needed on the longest edge. The server sends the smallest thumbnail it prepares that is at least this large, or the largest one. Omit for the largest.  (optional)
+     * @param ifNoneMatch ETags of the thumbnails the client already has. (optional)
      * @return [ResponseBody]
      */
     @GET("library/covers/{kind}/{itemId}")
-    suspend fun getLibraryCover(@Path("kind") kind: kotlin.String, @Path("itemId") itemId: kotlin.String): ResponseBody
+    suspend fun getLibraryCover(@Path("kind") kind: kotlin.String, @Path("itemId") itemId: kotlin.String, @Query("size") size: kotlin.Int? = null, @Header("If-None-Match") ifNoneMatch: kotlin.String? = null): ResponseBody
 
     /**
      * GET library/scans/{scanId}

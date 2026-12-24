@@ -20,6 +20,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/filecache"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/voiceclean"
@@ -33,6 +34,9 @@ import (
 
 // APIBase is where the v1 contract is mounted.
 const APIBase = "/api/v1"
+
+// coverCacheBytes holds the thumbnails of a few thousand albums.
+const coverCacheBytes = 256 << 20
 
 // api combines each feature's handlers into the generated interface.
 // Add one embedded field per feature.
@@ -116,6 +120,11 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 			return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))
 		}
 	}
+	covers, err := filecache.Open(filepath.Join(cfg.DataDir, "covers"), coverCacheBytes)
+	if err != nil {
+		// Covers still work, made again for every request.
+		log.Warn("cover thumbnails can't be kept", "error", err)
+	}
 	var capabilities []string
 	if streaming.CleansVoices() {
 		capabilities = append(capabilities, media.VoiceCapability)
@@ -125,7 +134,7 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 		ShelfHandlers:     ebooks.NewHandlers(ebooks.New(cfg.EbookDir, database)),
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(streaming),
-		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL, cfg.FFmpeg),
+		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL, cfg.FFmpeg, covers),
 		ListeningHandlers: progress.NewHandlers(progress.New(database, progressItems{catalog}), trackURL),
 		PlaylistHandlers:  playlists.NewHandlers(playlists.New(database, playlistTracks{catalog}), trackURL),
 		DeviceHandlers:    remote.NewHandlers(devices),
@@ -143,7 +152,11 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 		BaseRouter:       mux,
 		ErrorHandlerFunc: httpx.BadRequest,
 	})
-	handler := httpx.LogRequests(log, limitBodies(httpx.ProblemOnUnmatched(mux)))
+	routes := limitBodies(httpx.ProblemOnUnmatched(mux))
+	if libraryDir == "" { // Inside an app nothing crosses a network.
+		routes = httpx.CompressJSON(routes)
+	}
+	handler := httpx.LogRequests(log, routes)
 	if err := devices.Serve(ctx, handler); err != nil {
 		return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))
 	}
