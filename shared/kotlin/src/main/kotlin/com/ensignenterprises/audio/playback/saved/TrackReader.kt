@@ -28,6 +28,13 @@ internal interface TrackRemote : Closeable {
 
     /** Whether the server still has the version with [tag]. */
     fun current(tag: String): Boolean
+
+    /**
+     * Closes an answer that broke off, and the connections that nothing else
+     * uses. The next request could otherwise go out on the broken one. Returns
+     * false if the server refused, so that asking again at once can't help.
+     */
+    fun drop(error: IOException): Boolean
 }
 
 /** The file changed on the server, so the track has to be opened from its start. */
@@ -48,9 +55,6 @@ internal class TrackReader(
     private var live = false
     private var position = 0L
     private var opened = false
-
-    /** The open answer has already sent something. */
-    private var flowing = false
     private var piece: Piece? = null
 
     /** Moves to [offset] and returns the length of the whole track, or null if the server doesn't know. */
@@ -98,16 +102,19 @@ internal class TrackReader(
         buffer: ByteArray,
         offset: Int,
         count: Int,
-    ): Int =
-        try {
-            receive(version, buffer, offset, count)
-        } catch (error: AnotherVersion) {
-            throw error
-        } catch (error: IOException) {
-            if (!flowing) throw error
-            hangUp()
-            receive(version, buffer, offset, count)
+    ): Int {
+        var tries = if (opened) RESUMES else 0
+        while (true) {
+            try {
+                return receive(version, buffer, offset, count)
+            } catch (error: AnotherVersion) {
+                throw error
+            } catch (error: IOException) {
+                opened = false
+                if (!remote.drop(error) || tries-- == 0) throw error
+            }
         }
+    }
 
     private fun receive(
         version: TrackVersion,
@@ -118,7 +125,6 @@ internal class TrackReader(
         if (!opened) request()
         val read = remote.read(buffer, offset, count)
         if (read <= 0) throw EOFException()
-        flowing = true
         piece?.add(position, buffer, offset, read)
         position += read
         // The rest may be here already.
@@ -129,7 +135,6 @@ internal class TrackReader(
     private fun request() {
         val known = version
         val end = known?.let { saved?.missingUntil(it, position) }?.takeIf { it < known.length }
-        flowing = false
         try {
             val answer = remote.open(position, end, known?.tag?.ifEmpty { null })
             opened = true
@@ -170,13 +175,16 @@ internal class TrackReader(
     private fun hangUp() {
         if (opened) remote.close()
         opened = false
-        flowing = false
     }
 
     override fun close() {
         remote.close()
         opened = false
         piece = null
+    }
+
+    private companion object {
+        const val RESUMES = 2
     }
 
     /** Collects one piece at a time, from its first byte. */

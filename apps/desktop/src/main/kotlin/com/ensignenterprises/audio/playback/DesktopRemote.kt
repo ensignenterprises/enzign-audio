@@ -9,6 +9,7 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.IOException
 
 /** Requests a track for libmpv. Only cancel() can race the demuxer's reads. */
 internal class DesktopRemote(private val client: OkHttpClient, private val url: HttpUrl) : TrackRemote {
@@ -47,6 +48,12 @@ internal class DesktopRemote(private val client: OkHttpClient, private val url: 
     fun cancel() {
         cancelled = true
         call?.cancel()
+    }
+
+    override fun drop(error: IOException): Boolean {
+        close()
+        client.connectionPool.evictAll()
+        return error !is StreamInterrupted
     }
 
     override fun close() {

@@ -110,6 +110,12 @@ class TrackReaderTest {
         // The piece that was cut in two is whole.
         reader().use { reader -> assertArrayEquals(track, reader.readTo(track.size)) }
         assertEquals(2, server.requests.size)
+        // The next request can meet the same trouble before it gets an answer.
+        server.dropAfter = 300_000
+        server.refused = 1
+        TrackReader(server, null).use { reader -> assertArrayEquals(track, reader.readTo(track.size)) }
+        assertEquals(listOf("0-", "300000-", "300000-"), server.requests.drop(2))
+        assertEquals(3, server.drops)
         // A dropped answer that can't be continued is for the player to handle.
         server.offline = true
         val other = TrackReader(server, null)
@@ -237,6 +243,10 @@ class TrackReaderTest {
         var live = false
         var interrupted = false
         var dropAfter: Int? = null
+
+        /** How many requests fail after an answer broke off. */
+        var refused = 0
+        var drops = 0
         private var tag = "\"first\""
         private var next = 0
         private var end = 0
@@ -256,7 +266,7 @@ class TrackReaderTest {
             tag: String?,
         ): TrackVersion? {
             requests += "$position-${end ?: ""}"
-            if (offline) throw IOException("offline")
+            if (offline || (tag != null && refused-- > 0)) throw IOException("offline")
             if (tag != null && tag != this.tag) throw AnotherVersion()
             next = position.toInt()
             this.end = end?.toInt() ?: body.size
@@ -288,6 +298,11 @@ class TrackReaderTest {
             if (interrupted) throw InterruptedIOException()
             if (offline) throw IOException("offline")
             return tag == this.tag
+        }
+
+        override fun drop(error: IOException): Boolean {
+            drops++
+            return true
         }
 
         override fun close() = Unit
