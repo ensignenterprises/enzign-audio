@@ -29,6 +29,7 @@ internal enum class Destination(
     APPLE_MUSIC("Apple Music"),
     LICENSES("Open-source licenses"),
     DOWNLOADS("Downloads"),
+    UPDATES("Updates"),
 }
 
 /** On the device there is nowhere to upload to; files are added to the app. */
@@ -50,6 +51,7 @@ private val morePages =
         Destination.APPLE_MUSIC,
         Destination.LICENSES,
         Destination.DOWNLOADS,
+        Destination.UPDATES,
     )
 
 internal class LibraryNavigation(

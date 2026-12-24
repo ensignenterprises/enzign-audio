@@ -25,11 +25,12 @@ no account and no router setup.
   encrypted tunnel. Desktop connects on your home network.
 - **Your household:** a profile for each person, with their own favorites,
   playlists and progress.
-- **Safe to upgrade:** the server snapshots its database before each upgrade
-  and rolls back if the upgrade fails.
+- **Safe to upgrade:** update the server with one tap in the app. It checks the
+  release's signature, backs up its database first and rolls back if the new
+  version doesn't work.
 
-Lyrics, karaoke, playlist imports and one-tap server updates are planned. See
-the [roadmap](docs/roadmap.md) and the full [vision](docs/vision.md).
+Lyrics, karaoke and playlist imports are planned. See the
+[roadmap](docs/roadmap.md) and the full [vision](docs/vision.md).
 
 ## Repository
 

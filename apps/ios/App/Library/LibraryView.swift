@@ -25,6 +25,7 @@ enum LibraryRoute: Hashable {
     case licenses
     case downloads
     case appleMusic
+    case updates
 }
 
 private enum LibraryTab: Hashable {
@@ -54,6 +55,9 @@ struct LibraryView: View {
             }
         }
         .task { await session.start() }
+        .task(id: session.folders.access.isOwner) {
+            if session.folders.access.isOwner, !session.connection.onDevice { await session.updates.follow() }
+        }
         .onChange(of: session.folders.changes) { Task { await session.libraryChanged() } }
         .onChange(of: session.uploads.changes) { Task { await session.libraryChanged() } }
         .onChange(of: session.moves) {
@@ -137,6 +141,7 @@ extension View {
                 case .spotify: SpotifyView()
                 case .appleMusic: AppleMusicView()
                 case .licenses: LicensesView()
+                case .updates: UpdatesView()
                 case .downloads: DownloadsDestination()
                 }
             }
@@ -177,6 +182,7 @@ struct HomeView: View {
 
     private var shelves: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
+            UpdateNotice(updates: session.updates)
             ServerFitNotice(fit: session.fit, owner: session.folders.access.isOwner)
             if session.offline, session.downloads?.library.collections.isEmpty == false {
                 VStack(alignment: .leading, spacing: 10) {

@@ -37,6 +37,7 @@ final class LibrarySession {
     let playlists: PlaylistsModel
     let household: HouseholdModel
     let uploads: UploadsModel
+    let updates: ServerUpdates
     let artwork: LibraryArtwork<UIImage>
     /** Nil for the library inside this app, which is already on the device. */
     let downloads: Downloads?
@@ -84,6 +85,7 @@ final class LibrarySession {
         folders = FoldersModel(client: client)
         playlists = PlaylistsModel(client: client)
         household = HouseholdModel(client: client)
+        updates = ServerUpdates(client: client)
         uploads = UploadsModel(client: client, onDevice: connection.onDevice)
         artwork = LibraryArtwork(client: client)
         downloads = connection.downloads.map {

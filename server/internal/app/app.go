@@ -31,6 +31,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/progress"
 	"github.com/ensignenterprises/enzign-audio/server/internal/remote"
 	"github.com/ensignenterprises/enzign-audio/server/internal/system"
+	"github.com/ensignenterprises/enzign-audio/server/internal/updates"
 	"github.com/ensignenterprises/enzign-audio/server/internal/uploads"
 )
 
@@ -62,6 +63,7 @@ type api struct {
 	*playlists.PlaylistHandlers
 	*progress.ListeningHandlers
 	*uploads.UploadHandlers
+	*updates.UpdateHandlers
 }
 
 var _ apigen.StrictServerInterface = api{}
@@ -155,6 +157,7 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 		ProfileHandlers:   profiles.NewHandlers(household, devices),
 		FavoriteHandlers:  favorites.NewHandlers(favorites.New(database, favoriteItems{catalog}), trackURL),
 		UploadHandlers:    uploads.NewHandlers(uploader),
+		UpdateHandlers:    updates.NewHandlers(updates.New(cfg.Updater, buildinfo.Version)),
 	}, []apigen.StrictMiddlewareFunc{media.PlaybackRequest}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpx.BadRequest,
 		ResponseErrorHandlerFunc: httpx.InternalError,

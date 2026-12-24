@@ -50,6 +50,10 @@ import com.ensignenterprises.audio.reader.ReaderLibrary
 import com.ensignenterprises.audio.reader.ReaderNavigation
 import com.ensignenterprises.audio.reader.ReadingMiniPlayer
 import com.ensignenterprises.audio.streaming.StreamingPages
+import com.ensignenterprises.audio.updates.UpdateNotice
+import com.ensignenterprises.audio.updates.Updates
+import com.ensignenterprises.audio.updates.UpdatesScreen
+import com.ensignenterprises.audio.updates.rememberUpdates
 import com.ensignenterprises.audio.uploads.AudioPicker
 import com.ensignenterprises.audio.uploads.UploadScreen
 import com.ensignenterprises.audio.uploads.rememberUploads
@@ -87,6 +91,7 @@ internal fun LibraryScreen(
     }
     val folders = rememberLibraryFolders(connection)
     val fit = rememberServerFit(connection)
+    val updates = rememberUpdates(connection, folders.isOwner)
     LaunchedEffect(connection) { connection.downloads?.start() }
     val uploads = rememberUploads(connection)
     LaunchedEffect(uploads, page) {
@@ -158,6 +163,8 @@ internal fun LibraryScreen(
                         UploadScreen(uploads, audioPicker)
                     } else if (page == Destination.LICENSES) {
                         LicensesScreen(nav::open)
+                    } else if (page == Destination.UPDATES) {
+                        UpdatesScreen(updates)
                     } else if (page == Destination.DOWNLOADS) {
                         DownloadsPage(connection, player, nav)
                     } else {
@@ -175,6 +182,7 @@ internal fun LibraryScreen(
                             songs,
                             reload,
                             fit,
+                            updates,
                         )
                     }
                 }
@@ -225,11 +233,13 @@ private fun LibraryPage(
     songs: SongLists,
     changes: Int,
     fit: ServerFit,
+    updates: Updates,
 ) {
     when (nav.page) {
         Destination.HOME ->
             HomePage(albums, books, listening.server, nav, connection.onDevice) {
-                ServerFitNotice(fit, folders.isOwner)
+                UpdateNotice(updates) { nav.navigate(Destination.UPDATES) }
+                ServerFitNotice(fit, folders.isOwner) { nav.navigate(Destination.UPDATES) }
                 OfflineNotice(connection.downloads, fit, listOf(albums, books)) { nav.navigate(Destination.DOWNLOADS) }
             }
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
@@ -259,6 +269,7 @@ private fun LibraryPage(
                 handoff = { if (player != null) QueueHandoff(connection.progress, player) },
                 onDevice = connection.onDevice,
                 connectsAway = connection.record.remote != null,
+                updatable = updates.possible,
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.SONGS, Destination.TRACKS, Destination.STORY_FOLDERS ->
@@ -271,6 +282,7 @@ private fun LibraryPage(
         Destination.UPLOADS,
         Destination.LICENSES,
         Destination.DOWNLOADS,
+        Destination.UPDATES,
         -> Unit
     }
 }

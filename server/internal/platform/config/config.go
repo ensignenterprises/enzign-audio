@@ -57,6 +57,9 @@ type Config struct {
 	Relay Relay
 	// MemberUploads lets member profiles upload files, not only admins.
 	MemberUploads bool
+	// Updater is the socket of the program that installs new versions (ADR
+	// 0027). Nothing listening there means the server has no updater.
+	Updater string
 }
 
 // DefaultLibraryWorkers is the normal limit on concurrent library probes.
@@ -163,6 +166,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		c.VoiceCacheMiB = n
 	}
 	c.EbookDir = getenv(envPrefix + "EBOOK_DIR")
+	c.Updater = getenv(envPrefix + "UPDATER")
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTPS listen address (IP:port)")

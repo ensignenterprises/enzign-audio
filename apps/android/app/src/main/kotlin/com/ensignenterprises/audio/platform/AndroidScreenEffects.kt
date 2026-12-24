@@ -25,6 +25,8 @@ import com.ensignenterprises.audio.playback.LocalPlayerDialog
 import com.ensignenterprises.audio.profile.InviteSharing
 import com.ensignenterprises.audio.reader.AndroidReader
 import com.ensignenterprises.audio.reader.LocalReader
+import com.ensignenterprises.audio.updates.LocalAppUpdates
+import com.ensignenterprises.audio.updates.PlayUpdates
 
 @Composable
 internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
@@ -35,6 +37,11 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
             { name -> AndroidPreferences(context.getSharedPreferences(name, 0)) }
         }
     val reader = remember(context) { AndroidReader(context) }
+    val activity = LocalActivity.current
+    val updates = remember(activity) { activity?.let(::PlayUpdates) }
+    DisposableEffect(updates) { onDispose { updates?.close() } }
+    // An update can finish downloading while the app is in the background.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { updates?.check() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (reader.narration.playing) reader.narration.persist() }
     CompositionLocalProvider(
         LocalPreferences provides preferences,
@@ -51,6 +58,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
         LocalAppFiles provides { context.assets.open(it) },
         LocalNotice provides { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
         LocalReader provides reader,
+        LocalAppUpdates provides updates,
         LocalPlayerDialog provides DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         content = content,
     )

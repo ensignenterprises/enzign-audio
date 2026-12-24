@@ -44,7 +44,8 @@ docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing."
 
 container() {
   docker ps -aq --filter "label=com.docker.compose.project=$project" \
-    --filter label=com.docker.compose.service=server | head -n1
+    --filter label=com.docker.compose.service=server \
+    --filter label=com.docker.compose.oneoff=False | head -n1
 }
 
 dir=${1:-}
@@ -289,6 +290,17 @@ if docker compose exec -T server curl -fsS -o /dev/null --unix-socket /data/admi
 else
   note "health: no answer"
 fi
+
+say "Updates from the app"
+updater=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
+  --filter label=com.docker.compose.service=updater --format '{{.Status}}' | head -n1)
+case ",$(setting COMPOSE_PROFILES)," in
+  *,updates,*) note "on, and its container is: ${updater:-not created}" ;;
+  *)
+    note "off: to update with one tap, add COMPOSE_PROFILES=updates to $dir/.env and run: docker compose up -d"
+    [ -z "$updater" ] || note "but its container is still here ($updater). Remove it: docker compose rm -sf updater"
+    ;;
+esac
 
 say "Uploads"
 report_uploads

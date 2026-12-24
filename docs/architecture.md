@@ -14,6 +14,8 @@ and the reasons in [decisions/](decisions/).
   Each app holds the revision it needs. Its home page asks for a server update
   when the server is behind, and for an app update when the server has dropped
   the app's API version. A server that reports no revision counts as 0.
+  `/api/v1/system/update` lets admins see and start server updates (see
+  [Updates from the apps](#updates-from-the-apps)).
   Device and pairing endpoints live under `/api/v1/devices` (see
   [Pairing and remote access](#pairing-and-remote-access)).
 - `server/` is one Go binary, `enzign-audio`:
@@ -1513,6 +1515,51 @@ revoke DEVICE-ID`. To rescan the library, run
 The data folder must be on a local disk, because the admin socket doesn't work
 on a network share.
 
+### Updates from the apps
+
+`updater` in `deploy/compose.yaml` runs `cmd/enzign-updater`, a second image
+(`--target updater`) with the Docker and Cosign command-line tools
+([0027](decisions/0027-updater-for-docker-installs.md)). It runs only while
+`COMPOSE_PROFILES` in `.env` has `updates`. It mounts the Docker socket and the
+Compose folder read-only, and has no network port. The server reaches it through
+`updater.sock` in the `updater-socket` volume, which only `APP_UID` can open and
+the server mounts read-only. `internal/platform/updateipc` has the messages,
+`internal/updates` is the server's side and `internal/updater` does the work.
+
+- **Checking.** Reading the status starts a check if the last one is over six
+  hours old. The channel is the tag of `IMAGE`: `beta` or `stable`. The updater
+  resolves it at GHCR to a digest and reads the version from the image's labels,
+  checking every document against its digest. `cosign verify` then requires a
+  signature by `server-release.yml` from `main` for beta, or from the tag
+  `v<version>` for stable. A version older than one trusted before is refused.
+- **Installing.** Pull by digest, stop the server, `enzign-audio backup` to
+  `<data-dir>/backups/before-update-<time>.db`, and give the new image the name in
+  `IMAGE`. A trial container (`<project>-trial`, no ports, remote access off)
+  must answer with the right version, list albums and, if the old version could,
+  serve part of a track. Then `docker compose up -d` starts the real one.
+- **Undoing.** On any failure the old image gets its name back, its `enzign-audio
+  restore` puts the backup back and the old version starts. The order matters: a
+  restore tries the backup out with the migrations of the version that runs it,
+  and `docker compose up` by anyone else must start the old one. `updater.json` in the
+  `updater-state` volume records the phase before each change, and the server
+  container's last start. An updater that was cut off undoes the update when it
+  starts again, unless the server has started since. Then people may have used
+  it, so it stays, with its data. Until the update ends, Docker's restart policy
+  for the stopped server is `no`, so a reboot can't start it in between.
+- **Afterwards.** It keeps one previous image and three backups, and replaces its
+  own container with the updater of the same version (`updater-<version>`).
+
+The updater never edits `compose.yaml` or `.env`, and refuses to update while
+they hold changes that aren't applied to the image. A release that needs new
+Compose settings must also run without them.
+
+In the apps, admins get an Update button on the home page and under More >
+Updates. It updates the server, follows it through the restart, and on Android
+then starts Google Play's in-app update. On iOS the page opens TestFlight.
+Desktop apps update the server only. `tests/deploy/updater.sh` updates a real
+server from a local registry: a good version, one that ruins the database, one
+whose updater is killed halfway, and one that someone finishes by hand.
+
 ### Move from Local Audio
 
 Start the server once so it creates its
@@ -1597,7 +1644,6 @@ container but leaves the data and library folders untouched.
 ## Planned shape (summary)
 
 See the ADRs for details: native apps that reach the server through a tailcat
-loopback bridge in `transport/` ([0006](decisions/0006-connectivity-tailcat.md)), a separate
-updater ([0007](decisions/0007-updates-and-releases.md)) and optional
+loopback bridge in `transport/` ([0006](decisions/0006-connectivity-tailcat.md)) and optional
 workers ([0008](decisions/0008-optional-workers.md)). Move each into
 "Today" as it lands.

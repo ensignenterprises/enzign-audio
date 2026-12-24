@@ -28,6 +28,9 @@ components:
   progress:  { in: internal/progress }
   localaudio: { in: internal/localaudio }
   uploads:   { in: internal/uploads }
+  updates:   { in: internal/updates }
+  # The updater is a program of its own (ADR 0027). No server package may use it.
+  updater:   { in: internal/updater }
 commonComponents:
   - platform
   - httpx
@@ -39,10 +42,10 @@ deps:
   main:
     # The guarded HTTP integration test decodes generated responses; the admin
     # subcommands call the server through the generated client (ADR 0012).
-    mayDependOn: [app, apigen, apiclient, embedded]
+    mayDependOn: [app, apigen, apiclient, embedded, updater]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, ebooks, system, library, media, profiles, remote, favorites, playlists, progress, localaudio, uploads]
+    mayDependOn: [apigen, ebooks, system, library, media, profiles, remote, favorites, playlists, progress, localaudio, uploads, updates]
   ebooks:
     mayDependOn: [apigen]
   system:
@@ -67,3 +70,7 @@ deps:
     mayDependOn: [apigen]
   uploads:
     mayDependOn: [apigen]
+  updates:
+    mayDependOn: [apigen]
+  updater:
+    mayDependOn: [platform, apigen]

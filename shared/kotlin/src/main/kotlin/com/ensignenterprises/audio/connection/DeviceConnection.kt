@@ -17,6 +17,7 @@ import com.ensignenterprises.audio.downloads.Downloads
 import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.playback.saved.SavedAudio
 import com.ensignenterprises.audio.playback.saved.TrackPieces
+import com.ensignenterprises.audio.updates.ServerUpdates
 import com.ensignenterprises.audio.uploads.Uploads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +99,8 @@ internal class DeviceConnection(
     val profiles: ProfilesApi by lazy { server.api(client).createService(ProfilesApi::class.java) }
 
     val system: SystemApi by lazy { server.api(client).createService(SystemApi::class.java) }
+
+    val updates by lazy { ServerUpdates(system) }
 
     val uploads: UploadsApi by lazy {
         val timeout = Duration.ofMinutes(2)

@@ -56,13 +56,47 @@ for them.
 
 ## Update
 
-```sh
-docker compose pull && docker compose up -d
-```
+When a new version is out, an admin sees **Update** on the app's home page and
+under **More > Updates**. One tap downloads it, checks that this project signed
+it, backs up the database and restarts the server. If the new version doesn't
+work, the server goes back to the old one by itself. Your phone's app store
+updates the app; on Android the same button starts that too.
 
-The server copies its database first and puts it back if the upgrade fails.
+A second container, the updater, does this. It needs control of Docker on this
+machine, which the server itself never gets. `COMPOSE_PROFILES=updates` in `.env`
+turns it on. To turn it off, clear that line and run
+`docker compose rm -sf updater`.
+
+**If you installed the server before it had an updater,** add it once, in the
+server's folder:
+
+1. Get the new Compose file and see what differs from yours:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/ensignenterprises/enzign-audio/main/deploy/compose.yaml -o compose.new.yaml
+   diff compose.yaml compose.new.yaml
+   ```
+
+2. If you changed your `compose.yaml` yourself, copy those changes into
+   `compose.new.yaml`. Otherwise the server starts without them.
+
+3. Use the new file, keep the old one, and turn the updater on:
+
+   ```sh
+   cp compose.yaml compose.old.yaml && mv compose.new.yaml compose.yaml
+   echo 'COMPOSE_PROFILES=updates' >> .env
+   docker compose pull && docker compose up -d
+   ```
+
 `IMAGE` in `.env` picks the channel: `:stable` for releases, `:beta` for every
-change, or a version such as `:1.0.0` to stay on one.
+change, or a version such as `:1.0.0` to stay on one without updates. To update
+by hand, run `docker compose pull && docker compose up -d`. The server also
+copies its database before an upgrade and puts it back if that fails.
+
+Each update keeps a copy of the database as `backups/before-update-*.db` in your
+data folder, three at most. After an update that was undone, the database it had
+changed is `backups/undone-update.db`. `docker compose logs updater` shows what
+the updater did.
 
 ## Back up
 

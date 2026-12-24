@@ -163,9 +163,9 @@ description = "Build the server image for this machine as $IMAGE (default enzign
 run = 'docker buildx build -f deploy/Dockerfile --build-arg VERSION="$(git describe --tags --always --dirty)" -t "${IMAGE:-enzign-archive:local}" --load server'
 
 [tasks."deploy:smoke"]
-description = "Run the image through deploy/compose.yaml with synthetic audio"
+description = "Run the image through deploy/compose.yaml with synthetic audio, then update a server with the updater"
 depends = ["fixtures", "deploy:image"]
-run = "tests/deploy/smoke.sh"
+run = ["tests/deploy/smoke.sh", "tests/deploy/updater.sh"]
 
 # ---- Desktop ----------------------------------------------------------------
 

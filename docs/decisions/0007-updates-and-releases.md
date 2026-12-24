@@ -1,6 +1,6 @@
 # 0007. Signed releases, channels, one-click updates
 
-Status: Accepted
+Status: Accepted. The separate channel metadata and its expiry date are superseded by [0027](0027-updater-for-docker-installs.md).
 Date: 2026-12-10
 
 ## Context

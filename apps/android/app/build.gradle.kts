@@ -318,6 +318,7 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.play.app.update) // Not open source; accepted in ADR 0027.
     if (spotifyRedirectUri != null) {
         implementation(files(spotifyAppRemote))
         implementation(libs.gson) // App Remote's default JSON mapper.

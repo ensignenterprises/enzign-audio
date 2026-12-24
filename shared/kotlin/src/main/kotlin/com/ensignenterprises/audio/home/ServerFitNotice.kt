@@ -16,8 +16,6 @@ import com.ensignenterprises.audio.connection.ServerFit
 import com.ensignenterprises.audio.connection.message
 import com.ensignenterprises.audio.connection.serverFit
 import com.ensignenterprises.audio.library.loadLibrary
-import com.ensignenterprises.audio.platform.LocalOpenUri
-import com.ensignenterprises.audio.welcome.SERVER_UPDATE_URL
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -48,14 +46,14 @@ private val RECHECK = 5.minutes
 internal fun ServerFitNotice(
     fit: ServerFit,
     owner: Boolean,
+    openUpdates: () -> Unit,
 ) {
     val message = fit.message(owner) ?: return
-    val openUri = LocalOpenUri.current
     Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text(message)
             if (fit == ServerFit.SERVER_TOO_OLD && owner) {
-                TextButton(onClick = { openUri(SERVER_UPDATE_URL) }) { Text("How to update") }
+                TextButton(onClick = openUpdates) { Text("Update the server") }
             }
         }
     }

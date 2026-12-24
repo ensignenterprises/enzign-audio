@@ -20,7 +20,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0004](0004-api-contract-openapi.md) | OpenAPI 3.1 contract, generated code | Accepted |
 | [0005](0005-native-clients.md) | Native apps: SwiftUI, Kotlin/Compose | Accepted |
 | [0006](0006-connectivity-tailcat.md) | Pair and connect over tailcat | Accepted |
-| [0007](0007-updates-and-releases.md) | Signed releases, channels, one-click updates | Accepted |
+| [0007](0007-updates-and-releases.md) | Signed releases, channels, one-click updates | Accepted; partly superseded by 0027 |
 | [0008](0008-optional-workers.md) | Optional workers over one pull protocol | Accepted |
 | [0009](0009-privacy-and-bridges.md) | Privacy promise and service bridges | Accepted |
 | [0010](0010-license-and-identifiers.md) | Apache-2.0 and permanent identifiers | Accepted |
@@ -40,6 +40,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0024](0024-saved-audio-on-the-device.md) | Keep played audio and library lists on the device | Accepted |
 | [0025](0025-offline-downloads.md) | Offline downloads are files each app keeps for itself | Proposed |
 | [0026](0026-smaller-copies-away-from-home.md) | Smaller copies of lossless music away from home | Accepted |
+| [0027](0027-updater-for-docker-installs.md) | The updater for Docker installs, and updating the apps | Accepted |
 
 ## Template
 

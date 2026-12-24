@@ -1568,6 +1568,152 @@ extension Components {
                 case capabilities
             }
         }
+        /// - Remark: Generated from `#/components/schemas/ServerUpdate`.
+        public struct ServerUpdate: Codable, Hashable, Sendable {
+            /// off means this server has no updater. unknown means it has not
+            /// looked yet, or could not; see problem.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/state`.
+            @frozen public enum StatePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case off = "off"
+                case unknown = "unknown"
+                case checking = "checking"
+                case current = "current"
+                case available = "available"
+                case installing = "installing"
+            }
+            /// off means this server has no updater. unknown means it has not
+            /// looked yet, or could not; see problem.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/state`.
+            public var state: Components.Schemas.ServerUpdate.StatePayload
+            /// The version that is answering.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/currentVersion`.
+            public var currentVersion: Swift.String
+            /// Which releases the server follows, beta or stable.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/channel`.
+            public var channel: Swift.String?
+            /// The version on offer or being installed.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/version`.
+            public var version: Swift.String?
+            /// While installing: downloading, backing-up, testing, restarting or
+            /// rolling-back. Treat others as working.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/step`.
+            public var step: Swift.String?
+            /// Why the last look failed: unreachable, not-verified (the release
+            /// is not signed by this project, or older than one seen before) or
+            /// not-set-up (the server runs an image that follows no channel).
+            /// Treat others as unreachable.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/problem`.
+            public var problem: Swift.String?
+            /// When the server last looked.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/checkedAt`.
+            public var checkedAt: Foundation.Date?
+            /// - Remark: Generated from `#/components/schemas/ServerUpdate/last`.
+            public var last: Components.Schemas.ServerUpdateResult?
+            /// Creates a new `ServerUpdate`.
+            ///
+            /// - Parameters:
+            ///   - state: off means this server has no updater. unknown means it has not
+            ///   - currentVersion: The version that is answering.
+            ///   - channel: Which releases the server follows, beta or stable.
+            ///   - version: The version on offer or being installed.
+            ///   - step: While installing: downloading, backing-up, testing, restarting or
+            ///   - problem: Why the last look failed: unreachable, not-verified (the release
+            ///   - checkedAt: When the server last looked.
+            ///   - last:
+            public init(
+                state: Components.Schemas.ServerUpdate.StatePayload,
+                currentVersion: Swift.String,
+                channel: Swift.String? = nil,
+                version: Swift.String? = nil,
+                step: Swift.String? = nil,
+                problem: Swift.String? = nil,
+                checkedAt: Foundation.Date? = nil,
+                last: Components.Schemas.ServerUpdateResult? = nil
+            ) {
+                self.state = state
+                self.currentVersion = currentVersion
+                self.channel = channel
+                self.version = version
+                self.step = step
+                self.problem = problem
+                self.checkedAt = checkedAt
+                self.last = last
+            }
+            public enum CodingKeys: String, CodingKey {
+                case state
+                case currentVersion
+                case channel
+                case version
+                case step
+                case problem
+                case checkedAt
+                case last
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ServerUpdateResult`.
+        public struct ServerUpdateResult: Codable, Hashable, Sendable {
+            /// The version that was to be installed.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdateResult/version`.
+            public var version: Swift.String
+            /// installed, rolled-back (it did not work, and the previous version
+            /// is back) or failed (nothing was changed). Treat others as failed.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerUpdateResult/outcome`.
+            public var outcome: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ServerUpdateResult/finishedAt`.
+            public var finishedAt: Foundation.Date
+            /// Creates a new `ServerUpdateResult`.
+            ///
+            /// - Parameters:
+            ///   - version: The version that was to be installed.
+            ///   - outcome: installed, rolled-back (it did not work, and the previous version
+            ///   - finishedAt:
+            public init(
+                version: Swift.String,
+                outcome: Swift.String,
+                finishedAt: Foundation.Date
+            ) {
+                self.version = version
+                self.outcome = outcome
+                self.finishedAt = finishedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case outcome
+                case finishedAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/InstallServerUpdateRequest`.
+        public struct InstallServerUpdateRequest: Codable, Hashable, Sendable {
+            /// The version the person agreed to, from ServerUpdate.
+            ///
+            /// - Remark: Generated from `#/components/schemas/InstallServerUpdateRequest/version`.
+            public var version: Swift.String
+            /// Creates a new `InstallServerUpdateRequest`.
+            ///
+            /// - Parameters:
+            ///   - version: The version the person agreed to, from ServerUpdate.
+            public init(version: Swift.String) {
+                self.version = version
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/CleanVoiceRequest`.
         public struct CleanVoiceRequest: Codable, Hashable, Sendable {
             /// Where in the file playback will start.
