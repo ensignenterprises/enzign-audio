@@ -10,7 +10,8 @@ public enum Fetched: Equatable, Sendable {
     case failed
     /** The answer broke off, because of the network or this file. Progressed if the next try starts further on. */
     case broken(progressed: Bool)
-    case noSpace
+    /** It didn't fit. The next try needs this much room besides the reserve. */
+    case noSpace(needed: Int64)
 }
 
 /** Gets one audio file for [Downloads], such as with URLSession. */
@@ -89,15 +90,18 @@ public final class UnfinishedDownload: @unchecked Sendable {
         }
         self.answer = answer
         // The old start of a file that has to begin again only takes up room.
-        if offset == 0 { discard() }
-        guard hasRoom(for: answer.length ?? 0) else { return .noSpace }
+        if offset == 0 {
+            discard()
+            written = 0
+        }
+        guard hasRoom(for: answer.length ?? 0) else { return .noSpace(needed: stillNeeded) }
         do {
             let part = folder.unfinished(track.id)
             if offset == 0 {
                 try folder.makeFolder(part.deletingLastPathComponent())
                 // The version goes first: without it an unfinished file starts over.
                 try Data(answer.tag.utf8).write(to: folder.version(track.id))
-                guard FileManager.default.createFile(atPath: part.path, contents: nil) else { return .noSpace }
+                guard FileManager.default.createFile(atPath: part.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
             }
             let handle = try FileHandle(forWritingTo: part)
             try handle.truncate(atOffset: UInt64(offset))
@@ -106,7 +110,7 @@ public final class UnfinishedDownload: @unchecked Sendable {
             checkAt = written + Self.checkEvery
             return nil
         } catch {
-            return .broken(progressed: false)
+            return interrupted()
         }
     }
 
@@ -153,9 +157,18 @@ public final class UnfinishedDownload: @unchecked Sendable {
         guard let answer else { return .offline }
         guard Self.writers.holds(ticket, folder.unfinished(track.id)) else { return .broken(progressed: false) }
         let resumable = !answer.tag.isEmpty
+        let full = !hasRoom(for: 0)
         // Without a version it can't be continued.
         if !resumable { discard() }
-        return hasRoom(for: 0) ? .broken(progressed: resumable && written > offset) : .noSpace
+        return full ? .noSpace(needed: stillNeeded) : .broken(progressed: resumable && written > offset)
+    }
+
+    private var stillNeeded: Int64 {
+        let arrived = written - offset
+        // It says nothing about its length, but it is longer than this.
+        guard let answer, let length = answer.length else { return arrived + Self.checkEvery }
+        // Without a version it starts over.
+        return answer.tag.isEmpty ? length : length - arrived
     }
 
     private func hasRoom(for bytes: Int64) -> Bool {

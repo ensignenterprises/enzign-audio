@@ -46,6 +46,8 @@ private final class MusicServer: ClientTransport, AudioFetching, @unchecked Send
             let items = ["two", "three"].map { #"{"id":"i\#($0)","trackId":"\#($0)","addedAt":"\#(time)","track":\#(track($0))}"# }
             text = #"{"playlist":{"id":"p","name":"List","itemCount":2,"createdAt":"\#(time)","updatedAt":"\#(time)"},"items":["#
                 + items.joined(separator: ",") + "]}"
+        case "/system/health":
+            text = #"{"status":"ok"}"#
         case let path? where path.hasPrefix("/library/covers/"):
             type = "image/jpeg"
             text = "picture"
@@ -335,6 +337,71 @@ final class DownloadsTests: XCTestCase {
         XCTAssertEqual(old.finish(), .broken(progressed: false))
         guard case .done = new.finish() else { return XCTFail("not done") }
         XCTAssertEqual(try Data(contentsOf: folder.audio("one")), Data([1, 1, 2, 2]))
+    }
+
+    func testWithoutAServerItKeepsWaitingForTheConnection() async {
+        let downloads = downloads(folder())
+        server.stalls = true
+        _ = await downloads.add(.album, "a")
+        await settle { downloads.received == 400 }
+        server.online = false
+        server.stalls = false
+        await downloads.useMobileData(true)
+        metered = true
+        await downloads.useMobileData(false)
+        metered = false
+        downloads.networkChanged()
+        await settle { downloads.hold == .noConnection }
+        // Long enough for several tries at each track.
+        for _ in 0..<300 {
+            XCTAssertNotEqual(downloads.hold, .serverTrouble)
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        server.online = true
+        downloads.networkChanged()
+        await settle { downloads.library.progress("album/a")?.finished == true }
+    }
+
+    func testATrackThatDoesNotFitIsFetchedOnceAndLetsOthersGoFirst() async {
+        server.unknownLength = true
+        server.audio["one"] = Data(count: 40 << 20)
+        let place = root.appendingPathComponent("pairing")
+        // Room for about 20 MB and the small track.
+        let folder = DownloadFolder(place) {
+            let files = FileManager.default.enumerator(atPath: place.path)?.allObjects as? [String] ?? []
+            let used = files.reduce(Int64(0)) { sum, name in
+                var isFolder: ObjCBool = false
+                let path = place.appendingPathComponent(name).path
+                _ = FileManager.default.fileExists(atPath: path, isDirectory: &isFolder)
+                return isFolder.boolValue ? sum : sum + DownloadFolder.size(URL(fileURLWithPath: path))
+            }
+            return UnfinishedDownload.spareBytes + (20 << 20) - used
+        }
+        let downloads = downloads(folder)
+        _ = await downloads.add(.album, "a")
+        await settle { downloads.hold == .noSpace && downloads.library.tracks["two"]?.state == .done }
+        let asked = server.asked.count
+        downloads.networkChanged()
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        await settle { downloads.hold == .noSpace }
+        XCTAssertEqual(server.asked.count, asked)
+    }
+
+    func testAnswersNoDownloadNeedsAreSwept() async throws {
+        let folder = folder()
+        let answers = root.appendingPathComponent("pairing/answers")
+        try FileManager.default.createDirectory(at: answers, withIntermediateDirectories: true)
+        try Data([1]).write(to: answers.appendingPathComponent("old"))
+        let downloads = downloads(folder)
+        _ = await downloads.add(.album, "a")
+        await downloads.start()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: answers.appendingPathComponent("old").path))
+        XCTAssertTrue(folder.hasAnswer("/library/albums/a"))
+        XCTAssertTrue(folder.hasAnswer("/library/covers/album/a"))
+        // A cover that arrives after its download was removed is not kept.
+        await downloads.remove("album/a")
+        try folder.saveAnswer(Data([1]), for: "/library/covers/album/a")
+        XCTAssertFalse(folder.hasAnswer("/library/covers/album/a"))
     }
 
     func testGoesOnOnceTheServerIsBack() async {

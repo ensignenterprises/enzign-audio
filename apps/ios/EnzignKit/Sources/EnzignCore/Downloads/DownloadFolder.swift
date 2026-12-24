@@ -73,10 +73,14 @@ public final class DownloadFolder: @unchecked Sendable {
 
     func hasAnswer(_ path: String) -> Bool { FileManager.default.fileExists(atPath: file("answers", path).path) }
 
+    /** Saves nothing if no download names it any more. */
     func saveAnswer(_ data: Data, for path: String) throws {
-        let target = file("answers", path)
-        try makeFolder(target.deletingLastPathComponent())
-        try data.write(to: target, options: .atomic)
+        try lock.withLock {
+            guard saved.answers.contains(path) else { return }
+            let target = file("answers", path)
+            try makeFolder(target.deletingLastPathComponent())
+            try data.write(to: target, options: .atomic)
+        }
     }
 
     /**
@@ -120,13 +124,17 @@ public final class DownloadFolder: @unchecked Sendable {
         guard rename(temporary.path, target.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
-    /** Deletes audio that no download names, such as after an app was closed midway. */
+    /** Deletes files that no download names, such as after an app was closed midway. */
     func sweep() {
         guard readable else { return }
-        let wanted = Set(library.tracks.keys.flatMap { [audio($0), unfinished($0), version($0)].map(\.lastPathComponent) })
-        let folder = root.appendingPathComponent("audio", isDirectory: true)
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where !wanted.contains(name) {
-            Self.delete(folder.appendingPathComponent(name))
+        lock.withLock {
+            let audio = saved.tracks.keys.flatMap { [self.audio($0), unfinished($0), version($0)] }
+            let wanted = Set((audio + saved.answers.map { file("answers", $0) }).map(\.lastPathComponent))
+            for name in ["audio", "answers"] {
+                let folder = root.appendingPathComponent(name, isDirectory: true)
+                let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+                for file in files where !wanted.contains(file) { Self.delete(folder.appendingPathComponent(file)) }
+            }
         }
     }
 

@@ -37,9 +37,11 @@ public final class Downloads {
     @ObservationIgnored private let metered: () -> Bool
     @ObservationIgnored private let patience: Duration
     @ObservationIgnored private var revision = 0
-    /** Tracks to leave for later in this pass, and how often each one broke off. */
-    @ObservationIgnored private var aside: Set<String> = []
+    /** Tracks to leave for later in this pass and why, and how often each one broke off. */
+    @ObservationIgnored private var aside: [String: DownloadHold] = [:]
     @ObservationIgnored private var broken: [String: Int] = [:]
+    /** How much room each track that didn't fit still needs, so it isn't fetched only to be thrown away again. */
+    @ObservationIgnored private var needs: [String: Int64] = [:]
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var fetching: (id: String, task: Task<Fetched, Never>)?
     @ObservationIgnored private var pause: Task<Void, Never>?
@@ -81,6 +83,8 @@ public final class Downloads {
         await stopUnwanted()
         // The track that was arriving may have left its file.
         await sweep()
+        // What didn't fit may fit now.
+        if worker != nil { resume() }
     }
 
     public func useMobileData(_ allowed: Bool) async {
@@ -148,11 +152,6 @@ public final class Downloads {
         let id = SavedCollection.id(kind, itemId)
         // Someone may have removed it while the server was answering.
         guard isNew || library.collection(id) != nil, let path = DownloadFolder.detailPath(id) else { return true }
-        let folder = folder
-        do { try await Task.detached { try folder.saveAnswer(detail.json, for: path) }.value } catch {
-            hold = .noSpace
-            return false
-        }
         var seen = Set<String>()
         let wanted = detail.tracks.filter { seen.insert($0.id).inserted }
             .map { SavedTrack(id: $0.id, title: $0.title, path: MediaFormats.path($0.mediaUrl)) }
@@ -163,6 +162,13 @@ public final class Downloads {
         guard await change({ library in
             if isNew || library.collection(id) != nil { library.keep(collection, wanted: wanted) }
         }) else { return false }
+        let folder = folder
+        do { try await Task.detached { try folder.saveAnswer(detail.json, for: path) }.value } catch {
+            // Without it the page couldn't open offline.
+            if isNew { await remove(id) }
+            hold = .noSpace
+            return false
+        }
         resume()
         for cover in detail.covers { await saveCover(cover) }
         return true
@@ -202,7 +208,8 @@ public final class Downloads {
     /** Tries everything that is waiting again, at once. */
     private func resume() {
         guard !closed else { return }
-        aside = []
+        aside = [:]
+        broken = [:]
         woken = true
         pause?.cancel()
         if worker == nil { worker = Task { await work() } }
@@ -219,18 +226,19 @@ public final class Downloads {
         var wait = patience
         while !closed {
             woken = false
-            if let track = library.nextWaiting(skipping: aside) {
+            let track = library.nextWaiting(skipping: Set(aside.keys))
+            if let track {
                 if mustWaitForWifi { hold = .mobileData } else { hold = await fetch(track) }
             } else if library.nextWaiting(skipping: []) != nil {
-                hold = .serverTrouble
+                hold = aside.values.contains(.noSpace) ? .noSpace : .serverTrouble
             } else {
                 break
             }
             current = nil
             received = 0
-            if hold == .serverTrouble {
+            if track == nil {
                 await rest(patience * 60)
-                aside = []
+                aside = [:]
             } else if hold != nil {
                 await rest(wait)
                 // Something woke it, so the next failure waits only a little again.
@@ -254,6 +262,9 @@ public final class Downloads {
 
     /** Returns why the rest must wait, or nil to go on. */
     private func fetch(_ track: SavedTrack) async -> DownloadHold? {
+        if let needed = needs[track.id], let free = folder.freeSpace(), free < needed + UnfinishedDownload.spareBytes {
+            return setAside(track, .noSpace)
+        }
         current = track
         received = 0
         hold = nil
@@ -276,13 +287,23 @@ public final class Downloads {
             var missing = track
             missing.state = .missing
             return await finish(missing)
-        case .failed:
-            aside.insert(track.id)
-            return nil
+        case .failed: return setAside(track, .serverTrouble)
         case let .broken(progressed): return afterBreak(track, progressed: progressed)
-        case .offline: return afterBreak(track, progressed: false)
-        case .noSpace: return .noSpace
+        case .offline:
+            // The connection can also break before the answer because of this file alone.
+            let up = (try? await client.getHealth().ok) != nil
+            return up ? afterBreak(track, progressed: false) : .noConnection
+        case let .noSpace(needed):
+            needs[track.id] = needed
+            // A smaller one may still fit.
+            return setAside(track, .noSpace)
         }
+    }
+
+    /** Lets the others go first. [reason] shows once nothing else is left to fetch. */
+    private func setAside(_ track: SavedTrack, _ reason: DownloadHold) -> DownloadHold? {
+        aside[track.id] = reason
+        return nil
     }
 
     private func finish(_ track: SavedTrack) async -> DownloadHold? {
@@ -297,8 +318,6 @@ public final class Downloads {
     private func afterBreak(_ track: SavedTrack, progressed: Bool) -> DownloadHold? {
         let times = progressed ? 0 : (broken[track.id] ?? 0) + 1
         broken[track.id] = times
-        guard times >= 3 else { return .noConnection }
-        aside.insert(track.id)
-        return nil
+        return times >= 3 ? setAside(track, .serverTrouble) : .noConnection
     }
 }
