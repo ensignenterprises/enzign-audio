@@ -10,33 +10,75 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import retrofit2.HttpException
+import java.io.IOException
+import java.net.HttpURLConnection.HTTP_CONFLICT
 
 internal class SharedReading(
     val api: EbooksApi,
     val id: String,
     private var current: EbookReading,
     val document: ReaderDocument,
+    private val book: Ebook? = null,
+    private val unsent: UnsentPlaces? = null,
 ) {
     private val lock = Mutex()
     private var pending = current
     val revision: Int get() = current.revision
     var marks by mutableStateOf(current.marks)
 
+    /** Saves without an answer. The server may have taken any one of them. */
+    private val unanswered = ArrayDeque<EbookReading>()
+
     suspend fun save(change: (EbookReading) -> EbookReading): EbookReading =
         lock.withLock {
             pending = change(pending)
             if (pending != current) {
-                current = api.saveEbookReading(id, pending)
+                val place = pending
+                book?.let { unsent?.keep(it, place) }
+                current = send(place)
                 pending = current
+                book?.let { unsent?.forget(it, place) }
             }
             current
         }
+
+    private suspend fun send(place: EbookReading): EbookReading {
+        val saved =
+            try {
+                api.saveEbookReading(id, place)
+            } catch (error: HttpException) {
+                if (error.code() != HTTP_CONFLICT) {
+                    remember(place)
+                    throw error
+                }
+                // The conflict may be with this reader's own save, whose answer was lost.
+                val stored = api.getEbookReading(id)
+                if (unanswered.none { it.samePlace(stored) }) throw error
+                api.saveEbookReading(id, place.copy(revision = stored.revision))
+            } catch (error: IOException) {
+                remember(place)
+                throw error
+            }
+        unanswered.clear()
+        return saved
+    }
+
+    private fun remember(place: EbookReading) {
+        unanswered += place
+        if (unanswered.size > MAX_UNANSWERED) unanswered.removeFirst()
+    }
 }
 
-internal suspend fun EbooksApi.openShared(book: Ebook): SharedReading =
+private const val MAX_UNANSWERED = 20
+
+internal suspend fun EbooksApi.openShared(
+    book: Ebook,
+    unsent: UnsentPlaces? = null,
+): SharedReading =
     withContext(Dispatchers.IO) {
         if (book.sizeBytes > MAX_SOURCE) throw ReaderImportException.TooLarge()
-        val state = getEbookReading(book.id)
+        val state = settledPlace(book, unsent)
         val text =
             getEbookContent(book.id).use { body ->
                 importText("book." + book.format.value, body.byteStream(), ::pdfText)
@@ -49,5 +91,7 @@ internal suspend fun EbooksApi.openShared(book: Ebook): SharedReading =
             book.id,
             state,
             ReaderDocument(metadata.copy(lastOpened = if (state.revision > 0) 1 else 0), readerChapters(text), key),
+            book,
+            unsent,
         )
     }
