@@ -20,7 +20,8 @@ OURS = "github.com/ensignenterprises/"
 # The heading of a GNU licence. Other licences mention them by name.
 GNU = re.compile(r"^\W*GNU (AFFERO |LESSER |LIBRARY )?GENERAL PUBLIC LICENSE\W*$", re.IGNORECASE | re.MULTILINE)
 TEXTS = re.compile(r"(LICEN[CS]E|COPYING|NOTICE|PATENTS)([.\-].*)?", re.IGNORECASE)
-RULE = "=" * 72
+# Short enough for a phone, where the apps show this file.
+RULE = "-" * 24
 
 
 def go(directory, *args, **env):
@@ -66,9 +67,9 @@ def collect():
     root = pathlib.Path(go("server", "env", "GOROOT").strip())
     by_text.setdefault(texts(root), []).append("The Go standard library and runtime (go.dev)")
 
-    parts = ["Go libraries in the Enzign Archive apps. Written by tools/go-licenses.py; don't edit."]
+    parts = ["Go libraries in the Enzign Archive apps, each group with its license."]
     for text, names in sorted(by_text.items(), key=lambda entry: min(entry[1])):
-        parts.append("\n".join([RULE, *sorted(names), RULE, "", text]))
+        parts.append("\n".join([RULE, "", *sorted(names), "", text]))
     return "\n\n".join(parts) + "\n"
 
 

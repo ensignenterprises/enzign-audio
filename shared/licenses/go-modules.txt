@@ -1,6 +1,7 @@
-Go libraries in the Enzign Archive apps. Written by tools/go-licenses.py; don't edit.
+Go libraries in the Enzign Archive apps, each group with its license.
 
-========================================================================
+------------------------
+
 The Go standard library and runtime (go.dev)
 golang.org/x/crypto
 golang.org/x/exp
@@ -12,7 +13,6 @@ golang.org/x/sys
 golang.org/x/term
 golang.org/x/text
 golang.org/x/time
-========================================================================
 
 Copyright 2009 The Go Authors.
 
@@ -65,9 +65,9 @@ infringement, or inducement of patent infringement, then any patent
 rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
-========================================================================
+------------------------
+
 filippo.io/edwards25519
-========================================================================
 
 Copyright (c) 2009 The Go Authors. All rights reserved.
 
@@ -97,11 +97,11 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/alexbrainman/sspi
 github.com/kr/fs
 github.com/remyoudompheng/bigfft
-========================================================================
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
 
@@ -131,9 +131,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/anmitsu/go-shlex
-========================================================================
 
 Copyright (c) anmitsu <anmitsu.s@gmail.com>
 
@@ -156,9 +156,9 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/apapsch/go-jsonmerge/v2
-========================================================================
 
 MIT License
 
@@ -182,9 +182,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/coder/websocket
-========================================================================
 
 Copyright (c) 2025 Coder
 
@@ -200,9 +200,9 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/creachadair/msync
-========================================================================
 
 Copyright (C) 2022, Michael J. Fromberger
 All Rights Reserved.
@@ -231,9 +231,9 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
 OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/creack/pty
-========================================================================
 
 Copyright (c) 2011 Keith Rarick
 
@@ -259,9 +259,9 @@ OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/dblohm7/wingoes
-========================================================================
 
 BSD 3-Clause License
 
@@ -293,9 +293,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/dustin/go-humanize
-========================================================================
 
 Copyright (c) 2005-2008  Dustin Sallings <dustin@spy.net>
 
@@ -319,9 +319,9 @@ SOFTWARE.
 
 <http://www.opensource.org/licenses/mit-license.php>
 
-========================================================================
+------------------------
+
 github.com/fxamacker/cbor/v2
-========================================================================
 
 MIT License
 
@@ -345,9 +345,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/gaissmai/bart
-========================================================================
 
 MIT License
 
@@ -371,9 +371,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/go-json-experiment/json
-========================================================================
 
 Copyright (c) 2020 The Go Authors. All rights reserved.
 
@@ -403,9 +403,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/godbus/dbus/v5
-========================================================================
 
 Copyright (c) 2013, Georg Reinke (<guelfey at gmail dot com>), Google
 All rights reserved.
@@ -433,9 +433,9 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/gofrs/flock
-========================================================================
 
 Copyright (c) 2018-2025, The Gofrs
 Copyright (c) 2015-2020, Tim Heckman
@@ -466,9 +466,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/golang/groupcache
-========================================================================
 
 Apache License
 Version 2.0, January 2004
@@ -662,10 +662,10 @@ third-party archives.
    See the License for the specific language governing permissions and
    limitations under the License.
 
-========================================================================
+------------------------
+
 github.com/google/btree
 github.com/oapi-codegen/runtime
-========================================================================
 
 Apache License
                            Version 2.0, January 2004
@@ -869,9 +869,9 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-========================================================================
+------------------------
+
 github.com/google/uuid
-========================================================================
 
 Copyright (c) 2009,2014 Google Inc. All rights reserved.
 
@@ -901,9 +901,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/hdevalence/ed25519consensus
-========================================================================
 
 Copyright (c) 2009 The Go Authors. All rights reserved.
 Copyright (c) 2020 Henry de Valence. All rights reserved.
@@ -934,9 +934,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/jsimonetti/rtnetlink
-========================================================================
 
 MIT License
 ===========
@@ -949,9 +949,9 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/klauspost/compress
-========================================================================
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
 Copyright (c) 2019 Klaus Post. All rights reserved.
@@ -1258,9 +1258,9 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/mattn/go-isatty
-========================================================================
 
 Copyright (c) Yasuhiro MATSUMOTO <mattn.jp@gmail.com>
 
@@ -1272,9 +1272,9 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/mdlayher/netlink
-========================================================================
 
 # MIT License
 
@@ -1286,9 +1286,9 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/mdlayher/socket
-========================================================================
 
 # MIT License
 
@@ -1300,9 +1300,9 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/mfridman/interpolate
-========================================================================
 
 MIT License
 
@@ -1329,9 +1329,9 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/mitchellh/go-ps
-========================================================================
 
 The MIT License (MIT)
 
@@ -1355,9 +1355,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/ncruces/go-sqlite3
-========================================================================
 
 MIT License
 
@@ -1381,9 +1381,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/ncruces/go-sqlite3-wasm/v6
-========================================================================
 
 MIT No Attribution License
 
@@ -1404,10 +1404,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/ncruces/go-strftime
 github.com/ncruces/julianday
-========================================================================
 
 MIT License
 
@@ -1431,9 +1431,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/pires/go-proxyproto
-========================================================================
 
 Apache License
                            Version 2.0, January 2004
@@ -1637,9 +1637,9 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-========================================================================
+------------------------
+
 github.com/pkg/sftp
-========================================================================
 
 Copyright (c) 2013, Dave Cheney
 All rights reserved.
@@ -1651,9 +1651,9 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/pressly/goose/v3
-========================================================================
 
 MIT License
 
@@ -1678,9 +1678,9 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/safchain/ethtool
-========================================================================
 
 Apache License
                            Version 2.0, January 2004
@@ -1884,9 +1884,9 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-========================================================================
+------------------------
+
 github.com/tailscale/certstore
-========================================================================
 
 MIT License
 
@@ -1910,9 +1910,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/tailscale/gliderssh
-========================================================================
 
 Copyright (c) 2016 Glider Labs. All rights reserved.
 
@@ -1942,9 +1942,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/tailscale/go-winio
-========================================================================
 
 The MIT License (MIT)
 
@@ -1968,9 +1968,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/tailscale/hujson
-========================================================================
 
 Copyright (c) 2019 Tailscale Inc. All rights reserved.
 
@@ -2000,9 +2000,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/tailscale/peercred
-========================================================================
 
 BSD 3-Clause License
 
@@ -2034,9 +2034,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/tailscale/tailcat
-========================================================================
 
 BSD 3-Clause License
 
@@ -2067,9 +2067,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/tailscale/web-client-prebuilt
-========================================================================
 
 BSD 3-Clause License
 
@@ -2100,10 +2100,10 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/tailscale/wireguard-go
 golang.zx2c4.com/wintun
-========================================================================
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
@@ -2123,9 +2123,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 github.com/u-root/u-root
-========================================================================
 
 BSD 3-Clause License
 
@@ -2157,9 +2157,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 github.com/x448/float16
-========================================================================
 
 MIT License
 
@@ -2183,9 +2183,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 go.uber.org/multierr
-========================================================================
 
 Copyright (c) 2017-2021 Uber Technologies, Inc.
 
@@ -2207,9 +2207,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-========================================================================
+------------------------
+
 go4.org/mem
-========================================================================
 
 Apache License
                            Version 2.0, January 2004
@@ -2413,9 +2413,9 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-========================================================================
+------------------------
+
 go4.org/netipx
-========================================================================
 
 Copyright (c) 2020 The Inet.af AUTHORS. All rights reserved.
 
@@ -2445,9 +2445,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 golang.zx2c4.com/wireguard/windows
-========================================================================
 
 Copyright (C) 2018-2026 WireGuard LLC. All Rights Reserved.
 
@@ -2469,9 +2469,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 gvisor.dev/gvisor
-========================================================================
 
 Apache License
                            Version 2.0, January 2004
@@ -2727,9 +2727,9 @@ Some files carry the "BSD" license, noted at the top of each file:
    ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
    POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 modernc.org/libc
-========================================================================
 
 Copyright (c) 2017 The Libc Authors. All rights reserved.
 
@@ -3065,9 +3065,9 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-========================================================================
+------------------------
+
 modernc.org/mathutil
-========================================================================
 
 Copyright (c) 2014 The mathutil Authors. All rights reserved.
 
@@ -3097,9 +3097,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 modernc.org/memory
-========================================================================
 
 Copyright (c) 2017 The Memory Authors. All rights reserved.
 
@@ -3184,9 +3184,9 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-========================================================================
+------------------------
+
 modernc.org/sqlite
-========================================================================
 
 Copyright (c) 2017 The Sqlite Authors. All rights reserved.
 
@@ -4878,9 +4878,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========================================================================
+------------------------
+
 tailscale.com
-========================================================================
 
 BSD 3-Clause License
 
