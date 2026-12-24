@@ -1537,8 +1537,10 @@ the server mounts read-only. `internal/platform/updateipc` has the messages,
   `IMAGE`. A trial container (`<project>-trial`, no ports, remote access off)
   must answer with the right version, list albums and, if the old version could,
   serve part of a track. Then `docker compose up -d` starts the real one.
-- **Undoing.** On any failure `enzign-audio restore` puts the backup back, the old
-  image gets its name back and the old version starts. `updater.json` in the
+- **Undoing.** On any failure the old image gets its name back, its `enzign-audio
+  restore` puts the backup back and the old version starts. The order matters: a
+  restore tries the backup out with the migrations of the version that runs it,
+  and `docker compose up` by anyone else must start the old one. `updater.json` in the
   `updater-state` volume records the phase before each change, and the server
   container's last start. An updater that was cut off undoes the update when it
   starts again, unless the server has started since. Then people may have used

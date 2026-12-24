@@ -187,6 +187,20 @@ func (c Compose) LastStart(ctx context.Context) (string, error) {
 	return string(out), err
 }
 
+// Keep points the server's image name at the image its container has, so that
+// docker compose up doesn't replace it.
+func (c Compose) Keep(ctx context.Context) error {
+	id, err := c.container(ctx, service)
+	if err != nil || id == "" {
+		return err
+	}
+	var found []string
+	if err := c.inspect(ctx, "container", id, `[{{json .Image}},{{json .Config.Image}}]`, &found); err != nil {
+		return err
+	}
+	return c.Tag(ctx, found[0], found[1])
+}
+
 // Stop stops the server and keeps its container. Docker must not start it again
 // by itself, as it otherwise does after a reboot, until Start.
 func (c Compose) Stop(ctx context.Context) error {
@@ -217,7 +231,13 @@ func (c Compose) Restore(ctx context.Context, file string) error {
 	_, err := c.compose(ctx, "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", service, "-c", `
 cd /data || exit
 seen=" $(echo enzign-audio.db*.before-restore-*) "
-enzign-audio restore "$1" || exit
+# A server that the job at boot started may hold the database for a moment,
+# again and again, until it finds one that it can read.
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  enzign-audio restore "$1" && break
+  [ "$try" != 10 ] || exit 1
+  sleep 1
+done
 rm -f backups/undone-update.db*
 for f in enzign-audio.db*.before-restore-*; do
   case "$seen" in *" $f "*) continue ;; esac
@@ -311,6 +331,16 @@ func (c Compose) allowRestarts(ctx context.Context, id string) error {
 	}
 	_, err = c.docker(ctx, "update", "--restart", cmp.Or(now.Restart, "no"), id)
 	return err
+}
+
+// Answers reports whether the server's container answers now.
+func (c Compose) Answers(ctx context.Context) bool {
+	id, err := c.container(ctx, service)
+	if err != nil || id == "" {
+		return false
+	}
+	_, err = c.version(ctx, id)
+	return err == nil
 }
 
 // Serving returns the version of the running server. It leaves one that answers

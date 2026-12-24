@@ -43,7 +43,8 @@ func update(ctx context.Context, t *testing.T, u *Updater, version string) {
 	if got := check(t, u); got.State != updateipc.Available || got.Version != version {
 		t.Fatalf("status = %+v, want %s on offer", got, version)
 	}
-	u.host.(*fakeHost).calls = nil
+	host := u.host.(*fakeHost)
+	host.calls, host.armed = nil, true
 	if err := u.Install(ctx, version); err != nil {
 		t.Fatal(err)
 	}

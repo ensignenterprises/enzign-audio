@@ -28,17 +28,18 @@ cleanup() {
     [ "$status" = 0 ] || compose logs --no-color --tail 200 2>/dev/null | grep -v msg=request >&2 || true
     docker rm -f "$project-trial" >/dev/null 2>&1 || true
     docker rm -fv "$registry" >/dev/null 2>&1 || true
-    compose down --volumes --timeout 20 >/dev/null 2>&1 || true
+    # With its profile, or the updater and its volume would stay.
+    compose --profile updates down --volumes --timeout 20 >/dev/null 2>&1 || true
   fi
   docker images --quiet "$repo" | sort -u | xargs -r docker image rm -f >/dev/null 2>&1 || true
   exit "$status"
 }
 trap cleanup EXIT
 
-build() { # version, target, title, tag
+build() { # version, target, title, tag, source
   docker buildx build -q --load -f deploy/Dockerfile ${2:+--target "$2"} --build-arg VERSION="$1" \
     --build-arg UPDATER_TAGS=smoke --label org.opencontainers.image.version="$1" \
-    --label org.opencontainers.image.title="$3" -t "$repo:$4" server >/dev/null
+    --label org.opencontainers.image.title="$3" -t "$repo:$4" "${5:-server}" >/dev/null
   docker push -q "$repo:$4" >/dev/null
 }
 offer() { # version: the beta channel moves to it
@@ -109,10 +110,16 @@ docker rm -fv "$registry" >/dev/null 2>&1 || true
 docker run -d --name "$registry" -p 127.0.0.1:15000:5000 "$registry_image" >/dev/null
 for v in 1 2 4 5; do build "0.2.0-dev.$v" "" "Enzign Archive" "0.2.0-dev.$v"; done
 for v in 1 2; do build "0.2.0-dev.$v" updater "Enzign Archive updater" "updater-0.2.0-dev.$v"; done
-# Version 3 destroys the database as soon as it starts.
+# Version 3 destroys the database as soon as it starts, and its migration can't
+# work, so that its restore command refuses every backup too.
+cp -R server "$work/server-3"
+migrations=$work/server-3/internal/platform/db/migrations
+last=$(find "$migrations" -name '[0-9]*.sql' -printf '%f\n' | sort | tail -n 1)
+printf -- '-- +goose Up\nINSERT INTO no_such_table VALUES (1);\n' >"$migrations/$(printf '%05d' $((10#${last%%_*} + 1)))_broken.sql"
+build 0.2.0-dev.3 "" "Enzign Archive" 0.2.0-dev.3-base "$work/server-3"
 # Docker's own builder, because a separate one doesn't see local images.
 docker buildx build --builder default -q --load --label org.opencontainers.image.version=0.2.0-dev.3 -t "$repo:0.2.0-dev.3" - >/dev/null <<DOCKERFILE
-FROM $repo:0.2.0-dev.2
+FROM $repo:0.2.0-dev.3-base
 ENTRYPOINT ["sh", "-c", "rm -f /data/enzign-audio.db-*; echo ruined >/data/enzign-audio.db; exit 1"]
 DOCKERFILE
 docker push -q "$repo:0.2.0-dev.3" >/dev/null
@@ -158,6 +165,7 @@ offer 0.2.0-dev.3
 start_update 0.2.0-dev.3
 wait_for '.last.outcome == "rolled-back" and .last.version == "0.2.0-dev.3"'
 expect 0.2.0-dev.2 '["After","Before","Owner"]'
+if grep -q 'trying again' <<<"$(compose logs --no-color updater)"; then fail "the rollback needed more than one try"; fi
 echo "ok: a version that ruined the database was rolled back, with nothing lost"
 
 offer 0.2.0-dev.4

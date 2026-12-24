@@ -22,6 +22,9 @@ type Host interface {
 	Playable(ctx context.Context) bool
 	// LastStart identifies the server's container and when it last started.
 	LastStart(ctx context.Context) (string, error)
+	// Keep points the server's image name at the image its container has, so
+	// that docker compose up doesn't replace it.
+	Keep(ctx context.Context) error
 	Stop(ctx context.Context) error
 	Backup(ctx context.Context, file string) error
 	Restore(ctx context.Context, file string) error
@@ -29,6 +32,8 @@ type Host interface {
 	Trial(ctx context.Context, version string, playable bool) error
 	EndTrial(ctx context.Context) error
 	Start(ctx context.Context, version string) error
+	// Answers reports whether the server's container answers now.
+	Answers(ctx context.Context) bool
 	// Serving returns the version of the running server. It starts the server
 	// if it isn't answering.
 	Serving(ctx context.Context) (string, error)
@@ -38,22 +43,23 @@ type Host interface {
 // error without an outcome means ctx ended, because the updater is stopping,
 // or that release isn't newer. The next updater deals with a cut-off install.
 func (u *Updater) install(ctx context.Context, release Release) (updateipc.Outcome, error) {
-	old, err := u.host.Image(ctx, service)
-	if err != nil {
-		return updateipc.Failed, err
-	}
-	// Someone may have updated the server by hand since the check.
-	if !newer(release.Version, old.Version) {
-		return "", errNotOffer
+	if _, err := u.replaceable(ctx, release); err != nil {
+		return outcomeOf(err), err
 	}
 	id, err := u.host.Pull(ctx, release.Ref())
 	if err != nil {
 		return updateipc.Failed, err
 	}
 	playable := u.host.Playable(ctx)
+	// The download may have taken long, so look again at what is running. A
+	// start after this one is someone else's.
 	started, err := u.host.LastStart(ctx)
 	if err != nil {
 		return updateipc.Failed, err
+	}
+	old, err := u.replaceable(ctx, release)
+	if err != nil {
+		return outcomeOf(err), err
 	}
 	u.log.Info("switching", "version", release.Version, "checks_audio", playable)
 	entry := journal{
@@ -75,16 +81,47 @@ func (u *Updater) install(ctx context.Context, release Release) (updateipc.Outco
 	return updateipc.Installed, nil
 }
 
+// replaceable returns the server's image, or errNotOffer if release isn't newer.
+// Someone may have updated the server by hand since the check.
+func (u *Updater) replaceable(ctx context.Context, release Release) (Image, error) {
+	old, err := u.host.Image(ctx, service)
+	if err == nil && !newer(release.Version, old.Version) {
+		err = errNotOffer
+	}
+	return old, err
+}
+
+// outcomeOf is Failed, unless there was nothing to do.
+func outcomeOf(err error) updateipc.Outcome {
+	if errors.Is(err, errNotOffer) {
+		return ""
+	}
+	return updateipc.Failed
+}
+
 // change does the steps of an install that can be undone.
 func (u *Updater) change(ctx context.Context, entry *journal, id string, playable bool) error {
 	u.setStep(updateipc.BackingUp)
 	if err := u.host.Stop(ctx); err != nil {
 		return err
 	}
+	// Whatever people did until now will be in the backup, even if the server
+	// restarted by itself since the last look. But it must be the same server.
+	started, err := u.host.LastStart(ctx)
+	if err != nil {
+		return err
+	}
+	if now, err := u.host.Image(ctx, service); err != nil || now.ID != entry.Old.ID {
+		return errors.Join(errors.New("the server was replaced meanwhile"), err)
+	}
+	// The name may point to something newer that was only downloaded.
+	if err := u.host.Tag(ctx, entry.Old.ID, entry.Old.Name); err != nil {
+		return err
+	}
 	if err := u.host.Backup(ctx, entry.Backup); err != nil {
 		return fmt.Errorf("back up the database: %w", err)
 	}
-	if err := u.advance(entry, switching, entry.LastStart); err != nil {
+	if err := u.advance(entry, switching, started); err != nil {
 		return err
 	}
 	u.setStep(updateipc.Testing)
@@ -96,7 +133,10 @@ func (u *Updater) change(ctx context.Context, entry *journal, id string, playabl
 	}
 	u.setStep(updateipc.Restarting)
 	if err := u.host.Start(ctx, entry.Version); err != nil {
-		return errors.Join(fmt.Errorf("start the new version: %w", err), u.disown(ctx, entry))
+		// Unless someone put another version there at this very moment.
+		now, lookErr := u.host.Image(ctx, service)
+		entry.failedStart = lookErr == nil && now.Version == entry.Version
+		return fmt.Errorf("start the new version: %w", err)
 	}
 	// People can use the new version now, so nothing may undo it any more. If
 	// this can't be written down, the next updater sees that the server started.
@@ -106,17 +146,32 @@ func (u *Updater) change(ctx context.Context, entry *journal, id string, playabl
 	return nil
 }
 
-// disown stops a new version that was started for everyone but never worked,
-// and notes that its start was the updater's own.
+// disown stops a new version that this process started for everyone but that
+// never worked, and notes that the start was the updater's own. It is repeated
+// until that is written down. Should the updater end before, the next one can't
+// know whose start it was, and keeps the server.
 func (u *Updater) disown(ctx context.Context, entry *journal) error {
-	if err := u.host.Stop(ctx); err != nil {
+	if entry.ownStart == "" {
+		// If stopping it failed before, it may have come to life since.
+		if entry.stopFailed && u.host.Answers(ctx) {
+			entry.failedStart = false
+			return nil
+		}
+		entry.stopFailed = true
+		if err := u.host.Stop(ctx); err != nil {
+			return err
+		}
+		started, err := u.host.LastStart(ctx)
+		if err != nil {
+			return err
+		}
+		entry.ownStart = started
+	}
+	if err := u.advance(entry, entry.Phase, entry.ownStart); err != nil {
 		return err
 	}
-	started, err := u.host.LastStart(ctx)
-	if err != nil {
-		return err
-	}
-	return u.advance(entry, entry.Phase, started)
+	entry.failedStart = false
+	return nil
 }
 
 // settle ends an install that failed or was cut off. It retries until the
@@ -145,14 +200,17 @@ func (u *Updater) trySettle(ctx context.Context, entry *journal) (updateipc.Outc
 	if err := u.host.EndTrial(ctx); err != nil {
 		return "", err
 	}
-	started, err := u.host.LastStart(ctx)
-	if err != nil {
-		return "", err
+	if entry.failedStart {
+		if err := u.disown(ctx, entry); err != nil {
+			return "", err
+		}
 	}
-	if started != entry.LastStart {
+	if started, err := u.host.LastStart(ctx); err != nil {
+		return "", err
+	} else if started != entry.LastStart {
 		return u.adopt(ctx, entry)
 	}
-	return updateipc.RolledBack, u.undo(ctx, entry)
+	return u.undo(ctx, entry)
 }
 
 // adopt keeps a server that something else started since the updater stopped it:
@@ -160,17 +218,14 @@ func (u *Updater) trySettle(ctx context.Context, entry *journal) (updateipc.Outc
 // off. People may have used it, so its database is never replaced, even if it
 // doesn't answer now.
 func (u *Updater) adopt(ctx context.Context, entry *journal) (updateipc.Outcome, error) {
+	if err := u.host.Keep(ctx); err != nil {
+		return "", err
+	}
 	version, err := u.host.Serving(ctx)
 	if err != nil {
 		return "", fmt.Errorf("the server was started since the update began, so its data stays as it is: %w", err)
 	}
 	if newer(entry.Version, version) {
-		// If it is the old image, the name must not still point to the new one.
-		if running, err := u.host.Image(ctx, service); err == nil && running.ID == entry.Old.ID {
-			if err := u.host.Tag(ctx, entry.Old.ID, entry.Old.Name); err != nil {
-				return "", err
-			}
-		}
 		return updateipc.RolledBack, u.record(nil)
 	}
 	u.tidy(ctx, entry.Old.ID)
@@ -178,31 +233,47 @@ func (u *Updater) adopt(ctx context.Context, entry *journal) (updateipc.Outcome,
 }
 
 // undo puts the old version and its database back. It is safe to repeat.
-func (u *Updater) undo(ctx context.Context, entry *journal) error {
+func (u *Updater) undo(ctx context.Context, entry *journal) (updateipc.Outcome, error) {
 	if entry.Phase == switching {
 		if err := u.host.Stop(ctx); err != nil {
-			return err
+			return "", err
 		}
+	}
+	// First of all the name, so that from here on docker compose up starts the
+	// old version, whoever runs it. The restore also needs the old version: it
+	// tries the backup out, which can fail with a new one that doesn't work.
+	if err := u.host.Tag(ctx, entry.Old.ID, entry.Old.Name); err != nil {
+		return "", err
+	}
+	// The job at boot may have been faster, and started another version. If it
+	// started the old one just now, that either serves people, and then its hold
+	// on the database makes the restore fail, or it can't read this database.
+	started, err := u.host.LastStart(ctx)
+	if err != nil {
+		return "", err
+	}
+	if started != entry.LastStart {
+		if now, err := u.host.Image(ctx, service); err != nil || now.ID != entry.Old.ID {
+			return u.adopt(ctx, entry)
+		}
+	}
+	if entry.Phase == switching {
 		if err := u.host.Restore(ctx, entry.Backup); err != nil {
-			return fmt.Errorf("restore the database: %w", err)
+			return "", fmt.Errorf("restore the database: %w", err)
 		}
 		// Written down before anyone can use the restored database, so that it
 		// is not replaced again.
 		if err := u.advance(entry, stopping, entry.LastStart); err != nil {
-			return err
+			return "", err
 		}
 	}
-	// The name may also point to something newer that was only downloaded.
-	if err := u.host.Tag(ctx, entry.Old.ID, entry.Old.Name); err != nil {
-		return err
-	}
 	if err := u.host.Start(ctx, ""); err != nil {
-		return fmt.Errorf("start the previous version: %w", err)
+		return "", fmt.Errorf("start the previous version: %w", err)
 	}
 	if err := u.host.PruneBackups(ctx); err != nil {
 		u.log.Warn("could not delete old backups", "error", err)
 	}
-	return u.record(nil)
+	return updateipc.RolledBack, u.record(nil)
 }
 
 // tidy keeps one previous image and a few backups. The update already worked,

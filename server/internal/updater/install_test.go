@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/updateipc"
 )
@@ -14,6 +16,12 @@ import (
 const (
 	was  = "0.2.0-dev.1"
 	next = "0.2.0-dev.2"
+)
+
+// Where these come in the calls of TestInstall.
+const (
+	callTrial = 9
+	callStart = 10
 )
 
 func wantLast(t *testing.T, u *Updater, want updateipc.Outcome) {
@@ -27,7 +35,7 @@ func TestInstall(t *testing.T) {
 	host, releases := newFakeHost(), published(next)
 	u := start(t, t.TempDir(), host, releases)
 	update(t.Context(), t, u, next)
-	wantCalls(t, host, "image", "pull", "stop", "backup", "tag id-"+next, "trial", "start", "prune")
+	wantCalls(t, host, "image", "pull", "image", "stop", "image", "tag id-1", "backup", "tag id-"+next, "trial", "start", "prune")
 	host.check(t, next)
 	wantLast(t, u, updateipc.Installed)
 	if got := u.Status(t.Context()); got.State != updateipc.Current {
@@ -37,12 +45,14 @@ func TestInstall(t *testing.T) {
 	// The next update deletes the image before the previous one, no other.
 	releases.publish(Beta, "0.2.0-dev.10")
 	update(t.Context(), t, u, "0.2.0-dev.10")
-	wantCalls(t, host, "image", "pull", "stop", "backup", "tag id-0.2.0-dev.10", "trial", "start", "forget id-1", "prune")
+	wantCalls(t, host, "image", "pull", "image", "stop", "image", "tag id-"+next, "backup", "tag id-0.2.0-dev.10", "trial", "start",
+		"forget id-1", "prune")
 	host.check(t, "0.2.0-dev.10")
 }
 
 func TestFailedInstallPutsTheOldVersionBack(t *testing.T) {
-	undone := []string{"end trial", "stop", "restore", "tag id-1", "start", "prune"}
+	began := []string{"image", "pull", "image", "stop", "image", "tag id-1", "backup"}
+	undone := []string{"stop", "tag id-1", "restore", "start", "prune"}
 	for _, tc := range []struct {
 		name    string
 		prepare func(*fakeHost)
@@ -50,15 +60,12 @@ func TestFailedInstallPutsTheOldVersionBack(t *testing.T) {
 		calls   []string
 	}{
 		{"download", func(h *fakeHost) { h.failing["pull"] = errors.New("no") }, updateipc.Failed, []string{"image", "pull"}},
-		{"backup", func(h *fakeHost) { h.failing["backup"] = errors.New("no") }, updateipc.RolledBack, []string{
-			"image", "pull", "stop", "backup", "end trial", "tag id-1", "start", "prune",
-		}},
-		{"trial", func(h *fakeHost) { h.failing["trial"] = errors.New("no") }, updateipc.RolledBack, append([]string{
-			"image", "pull", "stop", "backup", "tag id-" + next, "trial",
-		}, undone...)},
-		{"real start", func(h *fakeHost) { h.dead[next] = true }, updateipc.RolledBack, append([]string{
-			"image", "pull", "stop", "backup", "tag id-" + next, "trial", "start", "stop",
-		}, undone...)},
+		{"backup", func(h *fakeHost) { h.failing["backup"] = errors.New("no") }, updateipc.RolledBack,
+			slices.Concat(began, []string{"end trial", "tag id-1", "start", "prune"})},
+		{"trial", func(h *fakeHost) { h.broken[next] = true }, updateipc.RolledBack,
+			slices.Concat(began, []string{"tag id-" + next, "trial", "end trial"}, undone)},
+		{"real start", func(h *fakeHost) { h.dead[next] = true }, updateipc.RolledBack,
+			slices.Concat(began, []string{"tag id-" + next, "trial", "start", "image", "end trial", "stop"}, undone)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := newFakeHost()
@@ -76,7 +83,7 @@ func TestFailedInstallPutsTheOldVersionBack(t *testing.T) {
 // to the host, and lets the machine go on in different ways. The next updater
 // must leave a server running on its own database, with nothing lost.
 func TestUpdaterDiesAnywhere(t *testing.T) {
-	const steps = 8 // the calls in TestInstall
+	const steps = 11 // the calls in TestInstall
 	for name, meanwhile := range map[string]func(*fakeHost){
 		"at once":                   func(*fakeHost) {},
 		"after a reboot":            func(h *fakeHost) { h.reboot() },
@@ -118,7 +125,7 @@ func TestKeepsAUsedDatabaseEvenIfTheServerIsDown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	first := start(t, dir, host, published(next))
 	check(t, first)
-	host.crashAt, host.crash = 6, cancel // before the trial
+	host.crashAt, host.crash = callTrial, cancel
 	update(ctx, t, first, next)
 
 	// Someone starts the server by hand, uses it, and later it breaks.
@@ -146,13 +153,13 @@ func TestKeepsAUsedDatabaseEvenIfTheServerIsDown(t *testing.T) {
 
 func TestUndoWaitsForTheHost(t *testing.T) {
 	host := newFakeHost()
-	host.failing["trial"] = errors.New("no")
+	host.broken[next] = true
 	host.failing["start"] = errors.New("the LAN address is not up yet")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	u := start(t, t.TempDir(), host, published(next))
 	// Ends the updater after it tried to start the old version a few times.
-	host.crashAt, host.crash = 20, cancel
+	host.crashAt, host.crash = 30, cancel
 	update(ctx, t, u, next)
 	restores := 0
 	for _, call := range host.calls {
@@ -172,7 +179,7 @@ func TestUndoWaitsForTheHost(t *testing.T) {
 // database. It must not let anyone use the server before it has.
 func TestNobodyUsesARestoredDatabaseBeforeThatIsWrittenDown(t *testing.T) {
 	dir, host := t.TempDir(), newFakeHost()
-	host.failing["trial"] = errors.New("no")
+	host.broken[next] = true
 	u := start(t, dir, host, published(next))
 	check(t, u)
 	entry := journal{Phase: switching, Version: next, Old: Image{ID: "id-1", Name: imageName, Version: was}, LastStart: "1", Backup: "b"}
@@ -230,6 +237,114 @@ func TestUndoIgnoresAnImageThatNeverRan(t *testing.T) {
 	host.failing["backup"] = errors.New("no")
 	u := start(t, t.TempDir(), host, published("0.2.0-dev.9"))
 	update(t.Context(), t, u, "0.2.0-dev.9")
+	wantLast(t, u, updateipc.RolledBack)
+	host.check(t, was)
+}
+
+// TestSomeoneElseActsAnywhere lets a person or the boot job do something before
+// and after each step of an update. Whatever they do, the server must end up
+// running on its own database, with everything people did.
+func TestSomeoneElseActsAnywhere(t *testing.T) {
+	const most = 20 // more calls than any of these updates makes
+	for name, act := range map[string]func(*fakeHost){
+		"compose up": func(h *fakeHost) { _ = h.up() },
+		"a newer version by hand": func(h *fakeHost) {
+			h.versions["id-9"], h.names[imageName] = "0.2.0-dev.9", "id-9"
+			_ = h.up()
+		},
+		"the server crashes": func(h *fakeHost) {
+			if h.running && h.restarts {
+				h.running = false
+				_ = h.launch()
+			}
+		},
+	} {
+		for how, prepare := range map[string]func(*fakeHost){
+			"works":        func(*fakeHost) {},
+			"fails trial":  func(h *fakeHost) { h.broken[next] = true },
+			"fails backup": func(h *fakeHost) { h.failing["backup"] = errors.New("no") },
+		} {
+			for at := 1; at <= most; at++ {
+				for _, after := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s, %s, call %d, after=%t", name, how, at, after), func(t *testing.T) {
+						host := newFakeHost()
+						prepare(host)
+						u := start(t, t.TempDir(), host, published(next))
+						check(t, u)
+						host.calls = nil
+						acted := false
+						once := func() {
+							if !acted {
+								acted = true
+								act(host)
+							}
+						}
+						if after {
+							host.after[at] = once
+						} else {
+							host.before[at] = once
+						}
+						ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+						defer cancel()
+						if err := u.Install(ctx, next); err != nil {
+							t.Fatal(err)
+						}
+						u.Wait()
+						host.check(t, host.version())
+						if acted && name == "a newer version by hand" && host.version() != "0.2.0-dev.9" {
+							t.Fatalf("their version was replaced by %s: %q", host.version(), host.calls)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// After a reboot, the updater and the boot job start at the same time.
+func TestBootJobActsDuringRecovery(t *testing.T) {
+	for _, how := range []string{"works", "fails"} {
+		for at := 1; at <= 10; at++ {
+			t.Run(fmt.Sprintf("%s, call %d", how, at), func(t *testing.T) {
+				dir, host := t.TempDir(), newFakeHost()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				first := start(t, dir, host, published(next))
+				check(t, first)
+				host.crashAt, host.crashAfter, host.crash = callTrial, true, cancel
+				update(ctx, t, first, next)
+				host.crash, host.calls = nil, nil
+				host.reboot()
+				host.after[at] = func() { _ = host.up() }
+				limited, stop := context.WithTimeout(t.Context(), 20*time.Second)
+				defer stop()
+				second := start(t, dir, host, published(next))
+				second.Recover(limited)
+				second.Wait()
+				host.check(t, host.version())
+			})
+		}
+	}
+}
+
+func TestAFailedStartIsUndoneOnceThatCanBeWrittenDown(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	dir, host := t.TempDir(), newFakeHost()
+	host.dead[next] = true
+	u := start(t, dir, host, published(next))
+	check(t, u)
+	host.calls = nil
+	host.before[callStart] = func() { _ = os.Chmod(dir, 0o500) }
+	host.before[callStart+4] = func() { _ = os.Chmod(dir, 0o700) }
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if err := u.Install(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	u.Wait()
+	_ = os.Chmod(dir, 0o700)
 	wantLast(t, u, updateipc.RolledBack)
 	host.check(t, was)
 }

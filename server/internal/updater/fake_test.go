@@ -26,6 +26,7 @@ type fakeHost struct {
 	container string            // image ID of the server's container
 	restarts  bool              // whether Docker starts it after a reboot
 	running   bool
+	looping   bool // started, but it can't open the database yet
 	starts    int
 	db        database
 	backups   map[string]database
@@ -33,10 +34,15 @@ type fakeHost struct {
 	calls     []string
 
 	failing map[string]error
+	// before and after hold what someone else does around the nth call.
+	before, after map[int]func()
 	// dead versions pass the trial but never answer as the real server.
 	dead map[string]bool
+	// broken versions fail the trial.
+	broken map[string]bool
 	// crash ends the updater's context at the nth call, before or after it
 	// took effect.
+	armed      bool // once an install begins
 	crashAt    int
 	crashAfter bool
 	crash      context.CancelFunc
@@ -49,6 +55,7 @@ func newFakeHost() *fakeHost {
 		container: "id-1", restarts: true, running: true, starts: 1,
 		db: database{version: "0.2.0-dev.1", plays: 1}, plays: 1,
 		backups: map[string]database{}, failing: map[string]error{}, dead: map[string]bool{},
+		broken: map[string]bool{}, before: map[int]func(){}, after: map[int]func(){},
 	}
 }
 
@@ -57,7 +64,11 @@ func (h *fakeHost) do(ctx context.Context, call string, effect func()) error {
 		return ctx.Err()
 	}
 	h.calls = append(h.calls, call)
-	crashing := h.crash != nil && len(h.calls) == h.crashAt
+	n := len(h.calls)
+	if someone := h.before[n]; someone != nil {
+		someone()
+	}
+	crashing := h.armed && h.crash != nil && len(h.calls) == h.crashAt
 	if crashing && !h.crashAfter {
 		h.crash()
 		return ctx.Err()
@@ -67,6 +78,9 @@ func (h *fakeHost) do(ctx context.Context, call string, effect func()) error {
 	}
 	if effect != nil {
 		effect()
+	}
+	if someone := h.after[n]; someone != nil {
+		someone()
 	}
 	if crashing {
 		h.crash()
@@ -80,6 +94,7 @@ func (h *fakeHost) version() string { return h.versions[h.container] }
 // launch runs the server's container for everyone, and people use it at once.
 func (h *fakeHost) launch() error {
 	h.starts++
+	h.looping = true
 	if newer(h.db.version, h.version()) {
 		return errors.New("this version can't read a newer database")
 	}
@@ -87,7 +102,7 @@ func (h *fakeHost) launch() error {
 	if h.dead[h.version()] {
 		return errors.New("the server does not answer")
 	}
-	h.running = true
+	h.running, h.looping = true, false
 	h.plays++
 	h.db.plays++
 	return nil
@@ -96,6 +111,7 @@ func (h *fakeHost) launch() error {
 // up is what docker compose up -d does, whoever runs it.
 func (h *fakeHost) up() error {
 	if h.running && h.container == h.names[imageName] {
+		h.restarts = true
 		return nil
 	}
 	h.container, h.restarts = h.names[imageName], true
@@ -104,14 +120,16 @@ func (h *fakeHost) up() error {
 
 // reboot restarts the machine. Docker starts the containers it may restart.
 func (h *fakeHost) reboot() {
-	h.running = false
+	h.running, h.looping = false, false
 	if h.restarts {
 		_ = h.launch()
 	}
 }
 
 func (h *fakeHost) Image(ctx context.Context, _ string) (Image, error) {
-	return Image{ID: h.container, Name: imageName, Version: h.version()}, h.do(ctx, "image", nil)
+	var image Image
+	err := h.do(ctx, "image", func() { image = Image{ID: h.container, Name: imageName, Version: h.version()} })
+	return image, err
 }
 
 func (h *fakeHost) Pull(ctx context.Context, ref string) (string, error) {
@@ -135,7 +153,7 @@ func (h *fakeHost) LastStart(ctx context.Context) (string, error) {
 }
 
 func (h *fakeHost) Stop(ctx context.Context) error {
-	return h.do(ctx, "stop", func() { h.running, h.restarts = false, false })
+	return h.do(ctx, "stop", func() { h.running, h.looping, h.restarts = false, false, false })
 }
 
 func (h *fakeHost) Backup(ctx context.Context, file string) error {
@@ -146,21 +164,44 @@ func (h *fakeHost) Backup(ctx context.Context, file string) error {
 }
 
 func (h *fakeHost) Restore(ctx context.Context, file string) error {
-	backup, ok := h.backups[file]
-	if !ok || h.running {
-		return errors.New("no such backup, or the server is running")
-	}
-	return h.do(ctx, "restore", func() { h.db = backup })
+	var failed error
+	err := h.do(ctx, "restore", func() {
+		backup, ok := h.backups[file]
+		switch {
+		case !ok || h.running:
+			failed = errors.New("no such backup, or the server is running")
+		case h.versions[h.names[imageName]] != backup.version:
+			// The real command first tries the backup out with its own migrations.
+			failed = errors.New("this version can't use the backup")
+		default:
+			h.db = backup
+			if h.looping {
+				_ = h.launch()
+			}
+		}
+	})
+	return errors.Join(err, failed)
+}
+
+func (h *fakeHost) Keep(ctx context.Context) error {
+	return h.do(ctx, "keep", func() { h.names[imageName] = h.container })
 }
 
 func (h *fakeHost) PruneBackups(ctx context.Context) error { return h.do(ctx, "prune", nil) }
 
 func (h *fakeHost) Trial(ctx context.Context, version string, _ bool) error {
-	// A new version changes the database even if it then fails.
-	if ctx.Err() == nil {
-		h.db.version = version
-	}
-	return h.do(ctx, "trial", nil)
+	var failed error
+	err := h.do(ctx, "trial", func() {
+		if h.running {
+			failed = errors.New("the database is in use")
+			return
+		}
+		h.db.version = h.versions[h.names[imageName]]
+		if h.db.version != version || h.broken[version] {
+			failed = errors.New("the new version does not work") // but it changed the database
+		}
+	})
+	return errors.Join(err, failed)
 }
 
 func (h *fakeHost) EndTrial(ctx context.Context) error { return h.do(ctx, "end trial", nil) }
@@ -173,6 +214,8 @@ func (h *fakeHost) Start(ctx context.Context, version string) error {
 	}
 	return errors.Join(err, failed)
 }
+
+func (h *fakeHost) Answers(context.Context) bool { return h.running }
 
 func (h *fakeHost) Serving(ctx context.Context) (string, error) {
 	if h.running {

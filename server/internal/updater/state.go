@@ -33,6 +33,12 @@ type journal struct {
 	// LastStart is the last start of the server that the updater knows about. A
 	// later one means that people may have used the database since.
 	LastStart string `json:"lastStart"`
+
+	// The rest is for disown, and only this process knows it: the new version
+	// was started for everyone and didn't work, whether stopping it was tried,
+	// and what LastStart was once it had stopped.
+	failedStart, stopFailed bool
+	ownStart                string
 }
 
 // memory is what the updater keeps between runs.
