@@ -9,7 +9,11 @@ and the reasons in [decisions/](decisions/).
   `/api/v1/system/info`. Health checks that SQLite can read `server_meta`
   and returns HTTP 503 when it can't. The info endpoint reports the server name,
   version, supported API versions and capability flags, which apps use to check
-  compatibility ([ADR 0007](decisions/0007-updates-and-releases.md)).
+  compatibility ([ADR 0007](decisions/0007-updates-and-releases.md)). It also
+  reports `apiRevision`, which grows when v1 gains something the apps rely on.
+  Each app holds the revision it needs. Its home page asks for a server update
+  when the server is behind, and for an app update when the server has dropped
+  the app's API version. A server that reports no revision counts as 0.
   Device and pairing endpoints live under `/api/v1/devices` (see
   [Pairing and remote access](#pairing-and-remote-access)).
 - `server/` is one Go binary, `enzign-audio`:
@@ -838,8 +842,7 @@ the download so a large book need not fit in memory.
 Admins can upload a TXT, EPUB or PDF with `POST /api/v1/ebooks`. The folder
 must be writable and support hard links. Publishing a complete file never
 replaces an existing name. The default Compose install leaves sharing off.
-To enable it, make a dedicated directory available inside the container
-and set `ENZIGN_AUDIO_EBOOK_DIR` to its absolute container path.
+To enable it, set `EBOOK_DIR` in `.env` to a dedicated folder under `/library`.
 
 To share the current ready books from a Local Audio export, run
 `enzign-audio import-ebooks -from /path/local-audio.zip -ebook-dir /path/books`.
@@ -1364,7 +1367,7 @@ filesystem, a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`
 and `restart: always`, so the server starts with Docker even if the host
 stopped its containers while shutting down. It mounts `ENZIGN_DATA` at `/data` and
 `LIBRARY_SHARE` writable at `/library`, and refuses to start if either
-folder is missing. The container listens on `APP_PORT` (default 4533),
+folder is missing. `EBOOK_DIR` names the shared ebook folder under `/library`. The container listens on `APP_PORT` (default 4533),
 published only on `LAN_IP`, and advertises `LAN_IP`. Pairing codes
 therefore point apps at `https://LAN_IP:APP_PORT`. `LIBRARY_ROOTS` becomes
 `ENZIGN_AUDIO_LIBRARY`, with paths under `/library`.
@@ -1379,94 +1382,96 @@ also builds the arm64 image, when server, deploy or fixture files change.
 
 ### Install on a NAS
 
-1. **Build.** On a machine with Docker Buildx, run `mise run deploy:image`
-   for that machine's architecture. For another one, pass the platform
-   (`uname -m` on the NAS: `x86_64` is `linux/amd64`, `aarch64` is
-   `linux/arm64`):
+[deploy/README.md](../deploy/README.md) has the steps to install, update, back
+up and restore a server.
 
-   ```sh
-   docker buildx build --platform linux/arm64 -f deploy/Dockerfile \
-     -t enzign-archive:local --load server
-   docker save enzign-archive:local | gzip > enzign-archive.tar.gz
-   ```
+`server-release` publishes `ghcr.io/ensignenterprises/enzign-archive` for amd64
+and arm64 ([0007](decisions/0007-updates-and-releases.md)). A push to `main`
+that changes the server or `deploy/` publishes `0.2.0-dev.<run number>` and
+moves `beta`. A `v1.2.3` tag publishes `1.2.3` and moves `stable`. The workflow
+runs `deploy:smoke` first, attaches an SBOM and build provenance, signs the
+image with Cosign under its own identity and only then moves the channel.
 
-2. **Copy.** Put `enzign-archive.tar.gz`, `deploy/compose.yaml` and
-   `deploy/.env.example` (plus `deploy/compose.local-audio.yaml` if you
-   need it) in one folder on the NAS, then run
-   `docker load -i enzign-archive.tar.gz` there.
-3. **Configure.** Copy `.env.example` to `.env` and fill it in. Create the
-   data folder owned by `APP_UID:APP_GID` with mode 700, on a local disk
-   (the admin socket doesn't work on a network share). `APP_UID` needs
-   read access to the library.
-4. **Start.** Run `docker compose up -d` in that folder. `docker compose ps`
-   shows the service as healthy once the server answers, and
-   `docker compose logs server` shows its log. The server scans the library
-   at startup. If Local Audio holds the port, stop it first with
-   `docker compose stop` in its own folder, never `down`, so it can start
-   again unchanged.
-5. **Pair.** Run the admin subcommands inside the container. They run as
-   the service's user, which owns the admin socket:
+`enzign-audio backup [FILE]` copies the database of a running server with
+SQLite's `VACUUM INTO` over a separate read-only connection, checks the copy
+and makes it readable only by the server's user. Without a file name it goes to
+`<data-dir>/backups/`; pruning old snapshots never removes it. `enzign-audio
+restore FILE` needs the server stopped. It refuses files that aren't this
+server's database or come from a newer version, and keeps the replaced
+database as [Today](#today) describes. The next start upgrades an older backup.
 
-   ```sh
-   docker compose exec server enzign-audio pair -profile Owner -home-only
-   docker compose exec server enzign-audio devices
-   docker compose exec server enzign-audio revoke DEVICE-ID
-   ```
+To run an image built from source, use `mise run deploy:image` for this
+machine's architecture. For another one, pass the platform, move the file with
+`docker save` and `docker load`, and set `IMAGE=enzign-archive:local`:
 
-   Use the `OWNER_NAME` from `.env` as the profile. Scan the QR with the
-   app while on the home network. To rescan the library, run
-   `docker compose exec server curl -fsS -X POST --unix-socket /data/admin.sock http://admin/api/v1/library/scans`.
+```sh
+docker buildx build --platform linux/arm64 -f deploy/Dockerfile \
+  -t enzign-archive:local --load server
+docker save enzign-archive:local | gzip > enzign-archive.tar.gz
+```
 
-6. **Move from Local Audio.** Start the server once so it creates its
-   database and scans the library, and wait for the scan to finish
-   (`docker compose logs server`). Then stop Local Audio
-   (`docker compose stop` in its folder, never `down`) and this server, and
-   run the import as a one-off container with Local Audio's data mounted
-   read-only (the image's entry point is `enzign-audio`, so the subcommand
-   follows the service name). `/media` is where Local Audio saw the library; repeat `-map`
-   for each Local Audio folder:
+The admin subcommands run inside the container as the service's user, which
+owns the admin socket, such as `docker compose exec server enzign-audio
+revoke DEVICE-ID`. To rescan the library, run
+`docker compose exec server curl -fsS -X POST --unix-socket /data/admin.sock http://admin/api/v1/library/scans`.
+The data folder must be on a local disk, because the admin socket doesn't work
+on a network share.
 
-   ```sh
-   docker compose stop server
-   docker compose -f compose.yaml -f compose.local-audio.yaml run --rm server \
-     import-local-audio -from /import/local-audio/app.db \
-     -map /media=/library -people 'Name One,Name Two' -dry-run
-   ```
+### Move from Local Audio
 
-   Check `-people` before retiring any files. Accounts you leave out lose
-   their place in the export, including personal notes, practice history,
-   owned voices and their generated narrations. Keep the original data
-   privately until everyone has verified what they need.
-   Read the counts and `unmatched.csv` in
-   the newest `ENZIGN_DATA/imports/local-audio-<time>-<random>/`. When they look right, run the
-   same command without `-dry-run`. It writes everything or nothing, never
-   touches Local Audio's files, and refuses to run a second time. The real
-   run (not the dry run) also keeps `enzign-audio-before-import.db` in its
-   run folder. Keep that rollback snapshot and back up `local-audio.zip`
-   and `bookmarks.json` privately before retiring any Local Audio files.
-   The ZIP is unencrypted and may include personal voice recordings.
-   To redo the
-   import, run it again with `-replace` and the same `-people`. It deletes
-   the favorites, playlists, positions and recents the earlier import
-   added, including any changes people made to them since, so use it only
-   before anyone has used the server. What a profile had before the import
-   stays. To go back to Local Audio, stop this server and start Local Audio
-   again.
-7. **Pair everyone.** Run `docker compose up -d`, then the
-   `enzign-audio pair -profile NAME` line the import printed for each person,
-   prefixed with `docker compose exec server` (add `-home-only` for
-   home-network access only). Each person scans their QR once, and their
-   favorites, playlists, positions and recents are already there.
+Start the server once so it creates its
+database and scans the library, and wait for the scan to finish
+(`docker compose logs server`). Then stop Local Audio
+(`docker compose stop` in its folder, never `down`) and this server, and
+run the import as a one-off container with Local Audio's data mounted
+read-only (the image's entry point is `enzign-audio`, so the subcommand
+follows the service name). `/media` is where Local Audio saw the library; repeat `-map`
+for each Local Audio folder:
+
+```sh
+docker compose stop server
+docker compose -f compose.yaml -f compose.local-audio.yaml run --rm server \
+  import-local-audio -from /import/local-audio/app.db \
+  -map /media=/library -people 'Name One,Name Two' -dry-run
+```
+
+Check `-people` before retiring any files. Accounts you leave out lose
+their place in the export, including personal notes, practice history,
+owned voices and their generated narrations. Keep the original data
+privately until everyone has verified what they need.
+Read the counts and `unmatched.csv` in
+the newest `ENZIGN_DATA/imports/local-audio-<time>-<random>/`. When they look right, run the
+same command without `-dry-run`. It writes everything or nothing, never
+touches Local Audio's files, and refuses to run a second time. The real
+run (not the dry run) also keeps `enzign-audio-before-import.db` in its
+run folder. Keep that rollback snapshot and back up `local-audio.zip`
+and `bookmarks.json` privately before retiring any Local Audio files.
+The ZIP is unencrypted and may include personal voice recordings.
+To redo the
+import, run it again with `-replace` and the same `-people`. It deletes
+the favorites, playlists, positions and recents the earlier import
+added, including any changes people made to them since, so use it only
+before anyone has used the server. What a profile had before the import
+stays. To go back to Local Audio, stop this server and start Local Audio
+again.
+
+To pair everyone, run `docker compose up -d`, then the
+`enzign-audio pair -profile NAME` line the import printed for each person,
+prefixed with `docker compose exec server` (add `-home-only` for
+home-network access only). Each person scans their QR once, and their
+favorites, playlists, positions and recents are already there.
+
+### Starting after a reboot
 
 Docker starts containers once, when it starts. If the data folder, the
 library or the LAN address is not ready at that moment, as on a NAS whose
 storage mounts late, the start fails and Docker does not try again.
 `deploy/nas-update.sh` covers this and updates an existing install. Put it
-in a folder with the new `compose.yaml` (and optionally
-`enzign-archive.tar.gz` from `docker save`) on the host and run
+in a folder with the new `compose.yaml` on the host and run
 `sudo bash nas-update.sh`. It finds the install from the `enzign-archive`
-Compose project, keeps the replaced `compose.yaml` beside the new one, loads
-the image and restarts the server. It also writes
+Compose project, keeps the replaced `compose.yaml` beside the new one, downloads
+the image named in `.env` (or loads `enzign-archive.tar.gz` from `docker save`
+when it is next to the script) and restarts the server. It also writes
 `/etc/enzign-archive/start-after-boot.sh` and runs it at boot through the
 systemd unit `enzign-archive-start.service`, or a root `@reboot` crontab
 line without systemd. That job runs beside the rest of the boot and waits up
@@ -1487,8 +1492,7 @@ existing read-only install, update Enzign Archive’s Compose file and grant
 `MEMBER_UPLOADS=true` in Compose’s `.env` enables member audio uploads.
 Running the updater again is safe.
 
-To update by hand, load a new image under the same tag and run
-`docker compose up -d`. The server snapshots the database before
+The server snapshots the database before
 migrating (see [Today](#today)). `docker compose stop` stops the server and
 keeps everything in place until Docker next starts, as after a reboot, when
 `restart: always` starts it again. `docker compose down` removes the

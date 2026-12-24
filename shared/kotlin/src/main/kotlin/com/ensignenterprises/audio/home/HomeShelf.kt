@@ -38,15 +38,18 @@ import com.ensignenterprises.audio.library.storyCards
 import com.ensignenterprises.audio.progress.ServerListening
 
 @Composable
+@Suppress("LongParameterList")
 internal fun HomeShelf(
     albums: ShelfPage,
     books: ShelfPage,
     listening: ServerListening,
     open: (ShelfEntry) -> Unit,
     navigate: (Destination) -> Unit,
+    notice: @Composable () -> Unit = {},
 ) {
     val recents = listening.recent
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { notice() }
         continueRow(listening.continuing, open)
         recents.firstOrNull()?.let { recent ->
             item {

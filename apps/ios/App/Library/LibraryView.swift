@@ -164,6 +164,7 @@ struct HomeView: View {
 
     private var shelves: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
+            ServerFitNotice(fit: session.fit, owner: session.folders.access.isOwner)
             if !session.continuing.isEmpty {
                 Text("Continue listening").font(Theme.serif(24)).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
                 CoverStrip(entries: session.continuing)

@@ -141,6 +141,19 @@ got=$(compose exec -T server sh -c 'curl -fsS --unix-socket /data/admin.sock -o 
 [ "$got" = pcm_s16le,16000,1 ] || { echo "a cleaned story came back as: $got" >&2; exit 1; }
 echo "ok: a story was cleaned"
 
+# The backup and restore commands from deploy/README.md, with a server that
+# keeps running through the backup and a profile added after it.
+album=$(admin http://admin/api/v1/library/albums | jq -r '.items[0].id')
+backup=$(compose exec -T server enzign-audio backup </dev/null | sed -n 's/^Backed up to //p')
+admin -X POST -H 'Content-Type: application/json' -d '{"displayName":"After"}' http://admin/api/v1/profiles >/dev/null
+compose stop --timeout 20 server >/dev/null 2>&1
+compose run --rm -T server restore "$backup" </dev/null >/dev/null
+compose up -d --wait --wait-timeout 120 >/dev/null 2>&1
+names=$(admin http://admin/api/v1/profiles | jq -c '[.items[].displayName]')
+[ "$names" = '["Owner"]' ] || { echo "restored profiles are $names, want only Owner" >&2; exit 1; }
+admin "http://admin/api/v1/library/albums/$album" >/dev/null
+echo "ok: a backup of the running server was restored"
+
 # Docker 29.6 takes the container off its network when it cannot publish the
 # port, as at boot before a NAS has its LAN address, and a plain `up` then
 # starts the server without one. Other versions don't, so take it off by hand

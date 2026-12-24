@@ -102,7 +102,10 @@ Then:
 - [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
 
 ## M4: Updates and releases
-- [ ] Signed multi-arch images and binaries, SBOM, provenance; beta and stable channels
+- [x] Signed multi-arch server images with SBOM and provenance; beta and stable channels
+- [x] Install guide, and commands to back up and restore a server
+- [x] Apps say when the server or the app is too old for the other
+- [ ] Signed server binaries without Docker
 - [ ] Updater helper for Docker Compose installs, with snapshot and automatic rollback
 - [ ] In-app Update: app only, or app and server
 - [ ] Store pipelines: App Store submission from the TestFlight pipeline, Play internal, beta and production tracks, desktop feeds

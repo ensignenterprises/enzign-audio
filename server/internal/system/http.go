@@ -36,6 +36,7 @@ func (h *Handlers) GetSystemInfo(context.Context, apigen.GetSystemInfoRequestObj
 		Name:         i.Name,
 		Version:      i.Version,
 		ApiVersions:  i.APIVersions,
+		ApiRevision:  &i.APIRevision,
 		Capabilities: i.Capabilities,
 	}, nil
 }

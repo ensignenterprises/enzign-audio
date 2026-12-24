@@ -62,6 +62,8 @@ final class LibrarySession {
     private(set) var continuing: [ShelfEntry] = []
     /** Increases when something moves between music and stories. */
     private(set) var moves = 0
+    /** Whether the server is recent enough for this app, and this app for the server. */
+    private(set) var fit: ServerFit = .ok
     var setupOpen = false
     private let defaults: DefaultsStore
 
@@ -122,8 +124,15 @@ final class LibrarySession {
         async let listening: Void = refreshListening()
         async let liked: Void = favorites.refresh()
         async let roots: Void = folders.refresh()
-        _ = await (albumShelf, bookShelf, listening, liked, roots)
+        async let version: Void = checkServer()
+        _ = await (albumShelf, bookShelf, listening, liked, roots, version)
         if folders.access.setupNeeded, !setupDismissed { setupOpen = true }
+    }
+
+    /** A server that doesn't answer isn't judged. */
+    private func checkServer() async {
+        guard !connection.onDevice, let info = try? await client.getSystemInfo().ok.body.json else { return }
+        fit = ServerFit(info)
     }
 
     func refreshListening() async {

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.connection.ServerFit
 import com.ensignenterprises.audio.favorites.FavoritesShelf
 import com.ensignenterprises.audio.folders.LibraryFolders
 import com.ensignenterprises.audio.folders.LibraryFoldersScreen
@@ -31,6 +32,8 @@ import com.ensignenterprises.audio.folders.LibrarySetupScreen
 import com.ensignenterprises.audio.folders.rememberFolderSetup
 import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.home.HomePage
+import com.ensignenterprises.audio.home.ServerFitNotice
+import com.ensignenterprises.audio.home.rememberServerFit
 import com.ensignenterprises.audio.licenses.LicenseText
 import com.ensignenterprises.audio.licenses.LicensesScreen
 import com.ensignenterprises.audio.platform.BackHandler
@@ -73,6 +76,7 @@ internal fun LibraryScreen(
     val detail = nav.selected
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
     val folders = rememberLibraryFolders(connection)
+    val fit = rememberServerFit(connection)
     val uploads = rememberUploads(connection)
     LaunchedEffect(uploads, page) {
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
@@ -153,6 +157,7 @@ internal fun LibraryScreen(
                             profileMenu,
                             uploads.allowed,
                             moves.changes,
+                            fit,
                         )
                     }
                 }
@@ -201,9 +206,13 @@ private fun LibraryPage(
     profileMenu: ProfileMenu,
     canUpload: Boolean,
     moved: Int,
+    fit: ServerFit,
 ) {
     when (nav.page) {
-        Destination.HOME -> HomePage(albums, books, listening.server, nav, connection.onDevice)
+        Destination.HOME ->
+            HomePage(albums, books, listening.server, nav, connection.onDevice) {
+                ServerFitNotice(fit, folders.isOwner)
+            }
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES ->
             SpokenShelves(
