@@ -60,7 +60,8 @@ class SavedListsTest {
                 private fun list(request: RecordedRequest): MockResponse {
                     val url = checkNotNull(request.requestUrl)
                     val size = if (!old && url.queryParameter("bulk") == "true") 1000 else 100
-                    val body = if (url.encodedPath.endsWith("/music")) songs(url.queryParameter("after"), size) else albums()
+                    val after = url.queryParameter("after")
+                    val body = if (url.encodedPath.endsWith("/music")) songs(after, size) else albums()
                     val tag = "W/\"${body.hashCode()}\""
                     val same = request.getHeader("If-None-Match") == tag
                     answers += if (same) 304 else 200
