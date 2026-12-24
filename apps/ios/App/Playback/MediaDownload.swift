@@ -1,4 +1,5 @@
 import AVFoundation
+import EnzignCore
 import Foundation
 
 /**
@@ -15,6 +16,10 @@ final class MediaDownload {
     private(set) var length: Int64?
     private(set) var written: Int64 = 0
     private(set) var complete = false
+    /** What the server said it sends, or nil for a conversion or before it answered. */
+    var version: TrackVersion?
+    /** The server has answered, so [version] says what is coming. */
+    var answered = false
     private var waiting: [MediaRequest] = []
 
     init(directory: URL) throws {
@@ -22,6 +27,9 @@ final class MediaDownload {
         FileManager.default.createFile(atPath: url.path, contents: nil)
         handle = try FileHandle(forWritingTo: url)
     }
+
+    /** Those still waiting for bytes. */
+    var requests: [MediaRequest] { waiting.filter(\.isActive) }
 
     var isWanted: Bool { waiting.contains { $0.isActive } }
 

@@ -27,6 +27,7 @@ public final class PairingModel {
     private let authenticate: AdminAuthenticating
     private let engine: EngineQueue?
     private let downloads: DownloadPlace?
+    private let caches: ServerCaches?
     private let connect: (PairingRecord, UUID, @escaping @Sendable () -> Void) -> DeviceConnection
     private let beforeDisconnect: () -> Void
     private let approvalPoll: TimeInterval
@@ -44,6 +45,7 @@ public final class PairingModel {
         adminAuthentication: AdminAuthenticating,
         engine: LocalEngine? = nil,
         downloads: DownloadPlace? = nil,
+        caches: ServerCaches? = nil,
         approvalPoll: TimeInterval = 5,
         now: @escaping () -> Date = Date.init,
         beforeDisconnect: @escaping () -> Void = {},
@@ -54,6 +56,7 @@ public final class PairingModel {
         authenticate = adminAuthentication
         self.engine = engine.map(EngineQueue.init)
         self.downloads = downloads
+        self.caches = caches
         self.approvalPoll = approvalPoll
         self.now = now
         self.beforeDisconnect = beforeDisconnect
@@ -87,6 +90,7 @@ public final class PairingModel {
             storageLoaded = true
             engine?.sweep()
             downloads?.sweep(keeping: entries.map(\.id))
+            caches?.sweep(keeping: entries.map(\.id))
             if let entry = activeEntry, entry.onDevice {
                 Task { await restoreOnDevice(entry.id) }
                 return
@@ -369,6 +373,7 @@ public final class PairingModel {
             state = .unpaired(reason)
         }
         downloads?.remove(id)
+        caches?.remove(id)
     }
 
     private func disconnect() {

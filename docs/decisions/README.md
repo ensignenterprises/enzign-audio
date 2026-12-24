@@ -37,6 +37,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0021](0021-on-device-ebook-narration.md) | On-device ebook narration with Kokoro | Accepted |
 | [0022](0022-voice-cleanup.md) | Clean up old speech recordings on the server | Accepted, partly superseded by 0023 |
 | [0023](0023-gentler-voice-cleanup.md) | Clean voices without cutting into words | Accepted |
+| [0024](0024-saved-audio-on-the-device.md) | Keep played audio and library lists on the device | Accepted |
 | [0025](0025-offline-downloads.md) | Offline downloads are files each app keeps for itself | Proposed |
 
 ## Template

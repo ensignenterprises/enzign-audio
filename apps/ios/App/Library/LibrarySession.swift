@@ -12,29 +12,53 @@ final class Shelf {
     private(set) var loading = false
     private(set) var failed = false
     private(set) var next: Int? = 0
-    private let fetch: (Int) async throws -> Page<ShelfEntry>
+    private var generation = 0
+    private let connection: DeviceConnection
+    private let fetch: (Client, Int) async throws -> Page<ShelfEntry>
 
-    init(fetch: @escaping (Int) async throws -> Page<ShelfEntry>) {
+    init(connection: DeviceConnection, fetch: @escaping (Client, Int) async throws -> Page<ShelfEntry>) {
+        self.connection = connection
         self.fetch = fetch
     }
 
+    /**
+     * Loads the next page. It can show twice: as it was at the last visit, and
+     * as it is. [next] changes only after that, because views load by it.
+     */
     func loadMore() async {
         guard !loading, let offset = next else { return }
         loading = true
-        defer { loading = false }
-        do {
-            let page = try await fetch(offset)
-            entries += page.items
-            next = page.next
-            failed = false
-        } catch is CancellationError {
-            return
-        } catch {
-            failed = true
+        let generation = generation
+        let before = entries
+        var last: Page<ShelfEntry>?
+        let show = { (page: Page<ShelfEntry>) in
+            guard generation == self.generation else { return }
+            // A saved page can overlap one that is newer.
+            var seen = Set(before.map(\.id))
+            self.entries = before + page.items.filter { seen.insert($0.id).inserted }
+            last = page
         }
+        var problem: Error?
+        do {
+            try await connection.savedFirst({ try await self.fetch($0, offset) }, show: show)
+        } catch {
+            problem = error
+        }
+        guard generation == self.generation else { return }
+        loading = false
+        // The task of a view that went away says nothing about the server. The next one starts over.
+        if Task.isCancelled || problem is CancellationError {
+            entries = before
+            return
+        }
+        if let last { next = last.next }
+        failed = problem != nil && last == nil
     }
 
+    /** Starts over. A load that is still running no longer counts. */
     func reload() async {
+        generation += 1
+        loading = false
         entries = []
         next = 0
         await loadMore()
@@ -66,6 +90,10 @@ final class LibrarySession {
     private(set) var moves = 0
     /** Whether the server is recent enough for this app, and this app for the server. */
     private(set) var fit: ServerFit = .ok
+    /** Increases with every change that this app knows of. */
+    private(set) var changes = 0
+    let songs: SongList
+    let storyFiles: SongList
     var setupOpen = false
     private let defaults: DefaultsStore
 
@@ -75,11 +103,13 @@ final class LibrarySession {
         self.connection = connection
         self.defaults = defaults
         let client = connection.client
-        albums = Shelf { offset in
+        songs = SongList(connection: connection, spoken: false)
+        storyFiles = SongList(connection: connection, spoken: true)
+        albums = Shelf(connection: connection) { client, offset in
             let page = try await client.listLibraryAlbums(query: .init(limit: 50, offset: offset)).ok.body.json
             return Page(items: page.items.map(ShelfEntry.init), next: page.nextOffset)
         }
-        books = Shelf { offset in
+        books = Shelf(connection: connection) { client, offset in
             let page = try await client.listLibraryBooks(query: .init(limit: 50, offset: offset)).ok.body.json
             return Page(items: page.items.map(ShelfEntry.init), next: page.nextOffset)
         }
@@ -135,10 +165,16 @@ final class LibrarySession {
         await downloads?.start()
     }
 
-    /** Run again when the app comes back, as after an update. A server that doesn't answer isn't judged. */
+    /** The server doesn't answer. The shelves can show from this device then. */
+    var offline: Bool { fit == .noAnswer || albums.failed || books.failed }
+
+    /** Run again when the app comes back, as after an update. */
     func checkServer() async {
-        guard !connection.onDevice, let info = try? await client.getSystemInfo().ok.body.json else { return }
-        fit = ServerFit(info)
+        guard !connection.onDevice else { return }
+        let info = try? await client.getSystemInfo().ok.body.json
+        // A check that was called off says nothing about the server.
+        guard info != nil || !Task.isCancelled else { return }
+        fit = info.map { ServerFit($0) } ?? .noAnswer
     }
 
     func refreshListening() async {
@@ -162,12 +198,15 @@ final class LibrarySession {
             path: .init(kind: kind, itemId: id), body: .json(.init(kind: target))
         )
         guard let placed = try? await client.moveLibraryItem(request).ok.body.json else { return nil }
+        connection.libraryChanged()
         moves += 1
         return placed.itemId
     }
 
     /** Shelves reload after folders change, so they show what a scan found. */
     func libraryChanged() async {
+        connection.libraryChanged()
+        changes += 1
         await albums.reload()
         await books.reload()
     }

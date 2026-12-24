@@ -33,7 +33,7 @@
 			</array>
 		</dict>
 		<dict>
-			<!-- Downloads stop, and say so, when the device is nearly full. -->
+			<!-- Downloads stop, and say so, when the device is nearly full. Played audio is saved only while there is room. -->
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>

@@ -11,9 +11,9 @@ struct ArtistDetailView: View {
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        PagedList { offset in
+        PagedList(kept: term.isEmpty) { client, offset in
             if offset == 0, !term.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
-            let page = try await session.client.listLibraryArtistTracks(
+            let page = try await client.listLibraryArtistTracks(
                 path: .init(artistId: artistId),
                 query: .init(limit: 50, offset: offset, q: term.isEmpty ? nil : term)
             ).ok.body.json

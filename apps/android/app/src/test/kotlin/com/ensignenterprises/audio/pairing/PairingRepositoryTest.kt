@@ -19,12 +19,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import retrofit2.HttpException
 import java.time.OffsetDateTime
 import java.util.Base64
 
 class PairingRepositoryTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
     @Test
     fun pairsTwoProfilesOnOneServerAndRevocationKeepsTheOtherRecord() =
         runBlocking {
@@ -223,6 +228,34 @@ class PairingRepositoryTest {
                 }
                 assertEquals(1, prompts)
                 assertEquals(entry.id, repository.saved.value.activeId)
+            }
+        }
+
+    @Test
+    fun removingAProfileDeletesOnlyItsSavedCovers() =
+        runBlocking {
+            SyntheticHttpsServer().use { server ->
+                temporary.newFolder("left-behind", "covers")
+                val repository =
+                    PairingRepository(
+                        MemoryCredentials(),
+                        this,
+                        NoTunnels,
+                        readProfile = { null },
+                        cacheFolder = temporary.root,
+                    )
+                await(repository) { it is PairingState.Unpaired }
+                val ids =
+                    List(2) {
+                        server.enqueuePairingResponse()
+                        repository.pair(server.qr(), "Test phone")
+                        server.enqueue(MockResponse().setHeader("Content-Type", "image/jpeg").setBody("cover"))
+                        requireNotNull(repository.connection).library.getLibraryCover("album", "synthetic").close()
+                        requireNotNull(repository.saved.value.activeId)
+                    }
+                assertEquals(ids.toSet(), temporary.root.list()?.toSet())
+                repository.remove(ids.last())
+                assertEquals(listOf(ids.first()), temporary.root.list()?.toList())
             }
         }
 

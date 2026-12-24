@@ -51,7 +51,7 @@ func TestLibraryScanAndBrowseSyntheticFixtures(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, err := config.Load([]string{"-library", "music=" + music, "-library", "spoken=" + spoken, "-ffprobe", ffprobe}, func(string) string { return "" })
+	cfg, err := config.Load([]string{"-data-dir", t.TempDir(), "-library", "music=" + music, "-library", "spoken=" + spoken, "-ffprobe", ffprobe}, func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}

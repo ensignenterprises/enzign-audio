@@ -4,7 +4,7 @@ import Network
 
 /** A loopback media server that can cut a track off and then refuse requests for a while. */
 final class FlakyMediaServer: Tunnels, @unchecked Sendable {
-    struct Request { let path: String; let range: String? }
+    struct Request { let method: String; let path: String; let range: String? }
     private struct Bridge: Tunnel {
         let baseURL: URL
         func close() {}
@@ -15,18 +15,22 @@ final class FlakyMediaServer: Tunnels, @unchecked Sendable {
     private let body: Data
     private let converted: Data?
     private let cutAt: Int?
+    private let tag: String?
     private var refusals: Int
+    private var port: UInt16 = 0
     private var cut = false
     private var seen: [Request] = []
 
     /**
      * Sends [cutAt] bytes of the first full response, then answers [refusals] requests with 502.
      * A request for only the server's conversion gets [converted], when there is one.
+     * With a [tag] it names the file's version, as the real server does.
      */
-    init(body: Data, converted: Data? = nil, cutAt: Int? = nil, refusals: Int = 0) throws {
+    init(body: Data, converted: Data? = nil, cutAt: Int? = nil, refusals: Int = 0, tag: String? = nil) throws {
         self.body = body
         self.converted = converted
         self.cutAt = cutAt
+        self.tag = tag
         self.refusals = refusals
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
@@ -47,6 +51,7 @@ final class FlakyMediaServer: Tunnels, @unchecked Sendable {
             }
             listener.start(queue: queue)
         }
+        port = listener.port?.rawValue ?? 0
     }
 
     func stop() { listener.cancel() }
@@ -56,7 +61,7 @@ final class FlakyMediaServer: Tunnels, @unchecked Sendable {
     func newDeviceKey() -> String { "synthetic-key" }
     func checkAddress(_: String) throws {}
     func open(address _: String, deviceKey _: String) throws -> Tunnel {
-        Bridge(baseURL: URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/secret/")!)
+        Bridge(baseURL: URL(string: "http://127.0.0.1:\(port)/secret/")!)
     }
 
     private func accept(_ connection: NWConnection) {
@@ -75,9 +80,16 @@ final class FlakyMediaServer: Tunnels, @unchecked Sendable {
 
     private func respond(_ connection: NWConnection, _ head: String) {
         let lines = head.components(separatedBy: "\r\n")
-        let range = lines.first { $0.lowercased().hasPrefix("range:") }?.components(separatedBy: "bytes=").last
+        func field(_ name: String) -> String? {
+            lines.first { $0.lowercased().hasPrefix(name + ":") }.map { String($0.dropFirst(name.count + 1)).trimmingCharacters(in: .whitespaces) }
+        }
+        var range = field("range")?.components(separatedBy: "bytes=").last
         let path = lines[0].components(separatedBy: " ")[1]
-        seen.append(Request(path: path, range: range))
+        seen.append(Request(method: lines[0].components(separatedBy: " ")[0], path: path, range: range))
+        if let known = field("if-none-match"), known == tag {
+            return send(connection, Data("HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n".utf8))
+        }
+        if let expected = field("if-range"), expected != tag { range = nil }
         let body = path.hasSuffix("formats=mp4:aac") ? converted ?? body : body
         if cut, refusals > 0 {
             refusals -= 1
@@ -87,7 +99,8 @@ final class FlakyMediaServer: Tunnels, @unchecked Sendable {
         let first = min(body.count, bounds.first.flatMap(Int.init) ?? 0)
         let end = min(body.count, bounds.last.flatMap(Int.init).map { $0 + 1 } ?? body.count)
         var header = range == nil ? "HTTP/1.1 200 OK\r\n" : "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes \(first)-\(end - 1)/\(body.count)\r\n"
-        header += "Content-Type: audio/flac\r\nAccept-Ranges: bytes\r\nContent-Length: \(end - first)\r\nConnection: close\r\n\r\n"
+        header += "Content-Type: audio/flac\r\nAccept-Ranges: bytes\r\nContent-Length: \(end - first)\r\nConnection: close\r\n"
+        header += (tag.map { "ETag: \($0)\r\n" } ?? "") + "\r\n"
         var stop = end
         if let cutAt, !cut, end > cutAt {
             cut = true

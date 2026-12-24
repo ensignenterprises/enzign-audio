@@ -128,6 +128,10 @@ public protocol APIProtocol: Sendable {
     func browseServerFolders(_ input: Operations.BrowseServerFolders.Input) async throws -> Operations.BrowseServerFolders.Output
     /// Load local album, audiobook or track artwork
     ///
+    /// Clients may keep a cover for as long as Cache-Control allows, then ask
+    /// again with If-None-Match. Older servers send neither header.
+    ///
+    ///
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
     /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
     func getLibraryCover(_ input: Operations.GetLibraryCover.Input) async throws -> Operations.GetLibraryCover.Output
@@ -765,14 +769,20 @@ extension APIProtocol {
     }
     /// Load local album, audiobook or track artwork
     ///
+    /// Clients may keep a cover for as long as Cache-Control allows, then ask
+    /// again with If-None-Match. Older servers send neither header.
+    ///
+    ///
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
     /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
     public func getLibraryCover(
         path: Operations.GetLibraryCover.Input.Path,
+        query: Operations.GetLibraryCover.Input.Query = .init(),
         headers: Operations.GetLibraryCover.Input.Headers = .init()
     ) async throws -> Operations.GetLibraryCover.Output {
         try await getLibraryCover(Operations.GetLibraryCover.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }

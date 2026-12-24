@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 
@@ -36,6 +37,8 @@ internal class PairingRepository(
     private val readProfile: suspend (DeviceConnection) -> Profile? = { it.profiles.getMe().profile },
     private val engine: LocalEngine? = null,
     private val downloads: DownloadPlace? = null,
+    /** Holds a folder for each saved server with what can be downloaded again. */
+    private val cacheFolder: File? = null,
 ) {
     private val mutex = Mutex()
     private val redeemMutex = Mutex()
@@ -65,6 +68,7 @@ internal class PairingRepository(
                     val index = store.readIndex() ?: migrate()
                     mutableSaved.value = index
                     downloads?.sweep(index.records.mapTo(HashSet()) { it.id })
+                    sweepCache()
                     index.active?.let { open(it.id, if (it.onDevice) null else store.read(it.id)) }
                         ?: publish(PairingState.Unpaired())
                 }.onFailure { publish(PairingState.Unpaired(LostConnection.STORAGE)) }
@@ -343,8 +347,13 @@ internal class PairingRepository(
         id: String,
         record: PairingRecord,
     ): DeviceConnection =
-        // The library inside this app already plays without a connection.
-        DeviceConnection(record, tunnels, downloads?.of(id)?.takeIf { record.onDeviceId == null }) {
+        DeviceConnection(
+            record,
+            tunnels,
+            // The library inside this app plays without a connection, and is as quick to ask.
+            downloads?.of(id)?.takeIf { record.onDeviceId == null },
+            cacheFolder?.resolve(id)?.takeIf { record.onDeviceId == null },
+        ) {
             // Nobody can revoke the app's own library, and removing it deletes files.
             if (record.onDeviceId == null) scope.launch { serialized { removeLocked(id, LostConnection.REVOKED) } }
         }
@@ -363,6 +372,7 @@ internal class PairingRepository(
         val savedIndex = attempt { store.writeIndex(next) }
         if (active) closeCurrent()
         downloads?.remove(id)
+        cacheFolder?.resolve(id)?.deleteRecursively()
         mutableSaved.value = next
         if (active) {
             val error = if (cleared.isFailure || savedIndex.isFailure) LostConnection.STORAGE else reason
@@ -392,6 +402,16 @@ internal class PairingRepository(
     private fun release(connection: DeviceConnection) {
         attempt(connection::close)
         if (connection.onDevice) attempt { engine?.close() }
+    }
+
+    /** A file in use or an app closed midway can leave a removed server's folder. */
+    private fun sweepCache() {
+        val ids = saved.value.records.map(SavedPairing::id)
+        cacheFolder
+            ?.listFiles()
+            .orEmpty()
+            .filter { it.name !in ids }
+            .forEach(File::deleteRecursively)
     }
 
     private fun save(index: PairingIndex) {

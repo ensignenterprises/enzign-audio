@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +43,11 @@ func TestStalledMediaClientIsDisconnected(t *testing.T) {
 				}
 			}
 			service := New(nil, binary)
-			service.writeTimeout = 200 * time.Millisecond
+			// Only the limit for this kind of stream may end it.
+			service.writeTimeout, service.pauseTimeout = 200*time.Millisecond, time.Hour
+			if !transcode {
+				service.writeTimeout, service.pauseTimeout = time.Hour, 200*time.Millisecond
+			}
 			source := Source{File: verifyTestFile(t, file), Size: size}
 			aborted := make(chan any, 1)
 			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -112,5 +117,40 @@ func TestStalledMediaClientIsDisconnected(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPausedPlayerKeepsItsOriginal(t *testing.T) {
+	const size = 8 << 20
+	file, err := os.CreateTemp(t.TempDir(), "input-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if err := file.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	service := New(nil, "")
+	service.writeTimeout = 100 * time.Millisecond
+	source := Source{File: verifyTestFile(t, file), Size: size}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := service.serveOriginal(w, r, "track", "audio/flac", source); err != nil {
+			writeMediaError(w, r, err)
+		}
+	}))
+	defer server.Close()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := server.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	// The player has enough for now, well past the limit for a conversion.
+	time.Sleep(500 * time.Millisecond)
+	if n, err := io.Copy(io.Discard, response.Body); err != nil || n != size {
+		t.Fatalf("resumed player got %d of %d bytes: %v", n, size, err)
 	}
 }

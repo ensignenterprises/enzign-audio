@@ -29,9 +29,9 @@ internal fun ArtistDetail(
         if (player != null) ArtistShuffle(connection.library, player, artistId)
         DetailSearch(query, { query = it })
         key(connection, artistId, term) {
-            PagedResults(fetch = { offset ->
+            PagedResults(connection, kept = term == null, fetch = { library, offset ->
                 if (offset == 0 && term != null) delay(SEARCH_DELAY)
-                connection.library.listLibraryArtistTracks(artistId, offset = offset, q = term).let {
+                library.listLibraryArtistTracks(artistId, offset = offset, q = term).let {
                     it.items to it.nextOffset
                 }
             }) { track ->

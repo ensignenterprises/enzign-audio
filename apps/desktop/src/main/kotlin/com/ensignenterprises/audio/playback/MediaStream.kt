@@ -1,22 +1,22 @@
 package com.ensignenterprises.audio.playback
 
 import com.ensignenterprises.audio.connection.DeviceConnection
-import okhttp3.Call
+import com.ensignenterprises.audio.playback.saved.TrackReader
 import okhttp3.HttpUrl
-import okhttp3.Request
-import okhttp3.Response
 import java.io.Closeable
-import java.io.EOFException
 import java.io.IOException
 import javax.net.ssl.SSLException
 
 /** One read cursor for libmpv. Only cancel() can race the demuxer's reads. */
-internal class MediaStream(private val connection: DeviceConnection, private val url: HttpUrl) : Closeable {
+internal class MediaStream(connection: DeviceConnection, url: HttpUrl) : Closeable {
     constructor(connection: DeviceConnection, path: String) : this(connection, connection.server.mediaUrl(path))
-    private var response: Response? = null
+    private val remote = DesktopRemote(connection.client, url)
+    private val reader = TrackReader(remote, connection.savedPieces(url))
     private var length = -1L
     private var position = 0L
-    @Volatile private var call: Call? = null
+
+    /** The reader is where [position] says. */
+    private var placed = false
     @Volatile private var cancelled = false
     @Volatile private var failure: Exception? = null
 
@@ -25,35 +25,21 @@ internal class MediaStream(private val connection: DeviceConnection, private val
     }
 
     fun size(): Long {
-        if (length < 0) open()
+        if (length < 0) place()
         return length
     }
 
-    private fun open() {
-        val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
-        if (position > 0) request.header("Range", "bytes=$position-")
-        val next = connection.client.newCall(request.build())
-        call = next
-        check(!cancelled)
-        val result = next.execute()
-        response = result
-        if (transientMediaStatus(result.code)) throw StreamInterrupted()
-        val remaining = requireNotNull(result.body).contentLength()
-        if (position == 0L) {
-            check(result.code == 200 && remaining > 0)
-            length = remaining
-        } else {
-            check(result.code == 206 && remaining == length - position)
-            check(result.header("Content-Range") == "bytes $position-${length - 1}/$length")
-        }
+    private fun place() {
+        // libmpv needs a length, and the server converts nothing for desktop.
+        length = checkNotNull(reader.open(position))
+        placed = true
     }
 
     fun read(bytes: ByteArray, count: Int): Int {
         check(!cancelled && failure == null)
         if (position == size()) return 0
-        if (response == null) open()
-        val read = requireNotNull(response?.body).byteStream().read(bytes, 0, count)
-        if (read <= 0) throw EOFException()
+        if (!placed) place()
+        val read = reader.read(bytes, 0, count)
         position += read
         return read
     }
@@ -61,8 +47,7 @@ internal class MediaStream(private val connection: DeviceConnection, private val
     fun seek(offset: Long): Long {
         if (offset < 0 || (offset > 0 && offset > size())) return -1
         if (position != offset) {
-            response?.close()
-            response = null
+            placed = false
             position = offset
         }
         return position
@@ -70,7 +55,7 @@ internal class MediaStream(private val connection: DeviceConnection, private val
 
     fun cancel() {
         cancelled = true
-        call?.cancel()
+        remote.cancel()
     }
 
     // Never propagate a Java exception through a native callback.
@@ -86,7 +71,7 @@ internal class MediaStream(private val connection: DeviceConnection, private val
 
     override fun close() {
         cancel()
-        response?.close()
+        reader.close()
     }
 }
 

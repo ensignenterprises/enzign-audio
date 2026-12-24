@@ -16,8 +16,11 @@ import com.ensignenterprises.audio.connection.Tunnel
 import com.ensignenterprises.audio.connection.Tunnels
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.Buffer
@@ -30,19 +33,60 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(UnstableApi::class)
 class PlaybackEngineTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun playsPausesAndSeeksAuthenticatedSyntheticAudio() = withFixture(false, ::exercisePlayer)
+    fun playsPausesAndSeeksAuthenticatedSyntheticAudio() = withFixture(false, exercise = ::exercisePlayer)
 
     @Test
-    fun editingQueueDuringNetworkBackoffStillRetries() = withFixture(true, ::exerciseRetry)
+    fun editingQueueDuringNetworkBackoffStillRetries() = withFixture(true, exercise = ::exerciseRetry)
+
+    @Test
+    fun aDroppedStreamPlaysToItsEndWithoutAnError() =
+        withFixture(false, dropFirst = true) { connection ->
+            val ended = CountDownLatch(1)
+            val errors = AtomicInteger()
+            val interruptions = AtomicInteger()
+            lateinit var player: ExoPlayer
+            instrumentation.runOnMainSync {
+                player = playbackEngine(instrumentation.targetContext, connection)
+                player.setAudioAttributes(AudioAttributes.DEFAULT, false)
+                player.addListener(
+                    object : Player.Listener {
+                        private var started = false
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            errors.incrementAndGet()
+                        }
+
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (started && playbackState == Player.STATE_BUFFERING) interruptions.incrementAndGet()
+                            if (playbackState == Player.STATE_READY) started = true
+                            if (playbackState == Player.STATE_ENDED) ended.countDown()
+                        }
+                    },
+                )
+                val media = connection.server.mediaUrl("/api/v1/media/fixture-track?fixture=wav")
+                player.setMediaItem(MediaItem.fromUri(media.toString()))
+                player.prepare()
+                player.play()
+            }
+            try {
+                assertTrue("The track never ended", ended.await(30, TimeUnit.SECONDS))
+                assertEquals(0, errors.get())
+                assertEquals(0, interruptions.get())
+            } finally {
+                instrumentation.runOnMainSync { player.release() }
+            }
+        }
 
     private fun withFixture(
         failFirst: Boolean,
+        dropFirst: Boolean = false,
         exercise: (DeviceConnection) -> Unit,
     ) {
         val wav =
@@ -55,12 +99,38 @@ class PlaybackEngineTest {
             server.useHttps(keys.sslSocketFactory(), false)
             server.start(InetAddress.getByName("127.0.0.1"), 0)
             if (failFirst) server.enqueue(MockResponse().setResponseCode(503))
-            server.enqueue(
+            val whole =
                 MockResponse()
                     .setHeader("Content-Type", "audio/wav")
                     .setHeader("Accept-Ranges", "bytes")
-                    .setBody(Buffer().write(wav)),
-            )
+                    .setBody(Buffer().write(wav))
+            if (dropFirst) {
+                val tag = "\"synthetic\""
+                val dropped = whole.clone().setHeader("ETag", tag)
+                dropped.socketPolicy = SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY
+                server.dispatcher =
+                    object : Dispatcher() {
+                        override fun dispatch(request: RecordedRequest): MockResponse {
+                            val from =
+                                request
+                                    .getHeader("Range")
+                                    ?.removePrefix("bytes=")
+                                    ?.removeSuffix("-")
+                                    ?.toInt()
+                            assertEquals(tag.takeIf { from != null }, request.getHeader("If-Range"))
+                            if (from == null) return dropped
+                            return MockResponse()
+                                .setResponseCode(206)
+                                .setHeader("ETag", tag)
+                                .setHeader("Content-Type", "audio/wav")
+                                .setHeader("Accept-Ranges", "bytes")
+                                .setHeader("Content-Range", "bytes $from-${wav.lastIndex}/${wav.size}")
+                                .setBody(Buffer().write(wav, from, wav.size - from))
+                        }
+                    }
+            } else {
+                server.enqueue(whole)
+            }
             val pin = MessageDigest.getInstance("SHA-256").digest(leaf.certificate.publicKey.encoded).base64()
             val credential = ByteArray(32) { 7 }.base64()
             val record = LANConnection(address = "https://127.0.0.1:${server.port}", pin = pin, credential = credential)

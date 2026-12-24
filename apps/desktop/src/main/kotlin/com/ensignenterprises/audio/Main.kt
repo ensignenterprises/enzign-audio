@@ -91,6 +91,7 @@ fun main() = application {
             stopPlayback = { connection -> playback.value?.closeFor(connection) },
             engine = DesktopLibraryEngine(directory.resolve("on-device-library")).takeIf { it.available },
             downloads = DownloadPlace(directory.resolve("downloads").toFile()),
+            cacheFolder = directory.resolve("cache").toFile(),
         )
     }
     val actions = remember(repository) { PairingActions(repository, scope, "$APP_NAME Desktop") }

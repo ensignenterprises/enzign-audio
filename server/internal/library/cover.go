@@ -1,26 +1,21 @@
 package library
 
 import (
-	"bytes"
 	"context"
-	"image"
-	"image/jpeg"
-	_ "image/png" // Accept PNG covers as well as JPEG.
+	"crypto/sha256"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/audioproc"
-	"golang.org/x/image/draw"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/filecache"
 )
 
-const (
-	maxCoverBytes  = 12 << 20
-	maxCoverPixels = 12_000_000
-	coverEdge      = 768
-)
+const maxCoverBytes = 12 << 20
 
 type coverSource struct {
 	id       string
@@ -32,63 +27,121 @@ func (s store) coverSource(ctx context.Context, kind apigen.GetLibraryCoverParam
 	return coverSource{id: track, embedded: embedded}, err
 }
 
+// coverService finds a cover, and keeps its thumbnails so that the original is
+// read only once.
 type coverService struct {
 	catalog *Service
 	ffmpeg  string
 	slots   chan struct{}
+	cache   *filecache.Cache
 }
 
-func (s *coverService) thumbnail(ctx context.Context, kind apigen.GetLibraryCoverParamsKind, id string) ([]byte, error) {
-	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+// cover is one thumbnail. Its tag changes with the picture and the size.
+type cover struct {
+	tag  string
+	data []byte // nil when the client already has it
+}
+
+// thumbnail returns the cover at size, or only its tag if known matches it.
+func (s *coverService) thumbnail(ctx context.Context, kind apigen.GetLibraryCoverParamsKind, id string, size int, known func(tag string) bool) (cover, error) {
 	source, err := s.catalog.store.coverSource(ctx, kind, id)
 	if err != nil {
-		return nil, err
+		return cover{}, err
 	}
 	audio, err := s.catalog.OpenTrack(ctx, source.id)
 	if err != nil {
-		return nil, errNotFound
+		return cover{}, errNotFound
 	}
 	defer func() { _ = audio.File.Close() }()
 	if source.embedded {
-		if data := s.embedded(ctx, audio.File.OSFile()); len(data) > 0 && audio.File.Unchanged() {
-			return data, nil
+		found, err := s.prepare(ctx, "embedded:"+source.id+":"+audio.Stamp, size, known, func() []byte {
+			data := s.embedded(ctx, audio.File.OSFile())
+			if !audio.File.Unchanged() {
+				return nil
+			}
+			return data
+		})
+		if err != nil || found.tag != "" {
+			return found, err
 		}
 	}
 	track, err := s.catalog.store.playbackTrack(ctx, source.id)
 	if err != nil || !audio.File.Unchanged() || ctx.Err() != nil {
-		return nil, errNotFound
+		return cover{}, errNotFound
 	}
-	return sidecar(track)
+	return s.sidecar(ctx, track, size, known)
 }
 
-func sidecar(track playbackTrack) ([]byte, error) {
+// prepare returns the picture that version names, reading it with load the
+// first time. The result has no tag if there is no usable picture.
+func (s *coverService) prepare(ctx context.Context, version string, size int, known func(string) bool, load func() []byte) (cover, error) {
+	key := coverKey(version, size)
+	stored := func() (cover, bool) {
+		if known(key) {
+			return cover{tag: key}, true
+		}
+		data, ok := s.cache.Get(key)
+		return cover{key, data}, ok
+	}
+	if found, ok := stored(); ok {
+		return found, nil
+	}
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	case <-ctx.Done():
+		return cover{}, ctx.Err()
+	}
+	// Another request may have prepared it while this one waited.
+	if found, ok := stored(); ok {
+		return found, nil
+	}
+	var result cover
+	for edge, data := range thumbnails(load()) {
+		s.cache.Put(coverKey(version, edge), data)
+		if edge == size {
+			result = cover{key, data}
+		}
+	}
+	return result, nil
+}
+
+// coverKey names a thumbnail without telling what it shows. Change the number
+// when thumbnails are made differently.
+func coverKey(version string, size int) string {
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "1:%d:%s", size, version)))
+}
+
+func (s *coverService) sidecar(ctx context.Context, track playbackTrack, size int, known func(string) bool) (cover, error) {
 	var root rootScan
 	root.Path = track.root
 	if err := root.open(); err != nil {
-		return nil, errNotFound
+		return cover{}, errNotFound
 	}
 	defer func() { _ = root.dir.Close() }()
 	dir := filepath.Dir(filepath.FromSlash(track.path))
 	for _, stem := range []string{"cover", "Cover", "folder", "Folder", "front", "Front"} {
 		for _, ext := range []string{".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG"} {
-			if data := sidecarImage(root.dir, filepath.Join(dir, stem+ext)); len(data) > 0 && root.sameRoot() {
-				return data, nil
+			path := filepath.Join(dir, stem+ext)
+			info, err := root.dir.Lstat(path)
+			if err != nil || !info.Mode().IsRegular() || info.Size() > maxCoverBytes {
+				continue
+			}
+			version := fmt.Sprintf("sidecar:%s:%s:%v", track.root, path, stampFile(info))
+			found, err := s.prepare(ctx, version, size, known, func() []byte { return sidecarImage(root.dir, path, info) })
+			if err != nil {
+				return cover{}, err
+			}
+			if found.tag != "" && root.sameRoot() {
+				return found, nil
 			}
 		}
 	}
-	return nil, errNotFound
+	return cover{}, errNotFound
 }
 
-func sidecarImage(root *os.Root, path string) []byte {
-	before, err := root.Lstat(path)
-	if err != nil || !before.Mode().IsRegular() || before.Size() > maxCoverBytes {
-		return nil
-	}
+// sidecarImage reads the file that before describes, or nothing if it changes.
+func sidecarImage(root *os.Root, path string, before fs.FileInfo) []byte {
 	file, err := openAudio(root, path)
 	if err != nil {
 		return nil
@@ -106,7 +159,7 @@ func sidecarImage(root *os.Root, path string) []byte {
 	if err != nil || !sameFile(before, after) {
 		return nil
 	}
-	return jpegThumbnail(data)
+	return data
 }
 
 // coverReader is a prober that reads embedded pictures itself, as in the apps.
@@ -116,7 +169,7 @@ type coverReader interface {
 
 func (s *coverService) embedded(ctx context.Context, file *os.File) []byte {
 	if reader, ok := s.catalog.prober.(coverReader); ok {
-		return jpegThumbnail(reader.Cover(ctx, file))
+		return reader.Cover(ctx, file)
 	}
 	return s.extract(ctx, file)
 }
@@ -152,29 +205,5 @@ func (s *coverService) extract(ctx context.Context, file *os.File) []byte {
 	if err := cmd.Wait(); err != nil || readErr != nil {
 		return nil
 	}
-	return jpegThumbnail(data)
-}
-
-func jpegThumbnail(data []byte) []byte {
-	if len(data) > maxCoverBytes {
-		return nil
-	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || (format != "jpeg" && format != "png") || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxCoverPixels/cfg.Height {
-		return nil
-	}
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil
-	}
-	if longest := max(cfg.Width, cfg.Height); longest > coverEdge {
-		dst := image.NewRGBA(image.Rect(0, 0, max(1, cfg.Width*coverEdge/longest), max(1, cfg.Height*coverEdge/longest)))
-		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
-		src = dst
-	}
-	var out bytes.Buffer
-	if jpeg.Encode(&out, src, &jpeg.Options{Quality: 85}) != nil {
-		return nil
-	}
-	return out.Bytes()
+	return data
 }

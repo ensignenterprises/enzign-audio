@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
@@ -104,5 +105,45 @@ func TestSavedQueuePreservesExplicitPlaybackMode(t *testing.T) {
 	if queue.Snapshot.Mode == nil || *queue.Snapshot.Mode != apigen.QueueSnapshotModeStandard ||
 		queue.Snapshot.BookId != nil || len(queue.Tracks) != 2 || queue.Tracks[0].BookId == nil {
 		t.Fatalf("mixed playlist handoff: %+v", queue)
+	}
+}
+
+func TestAppsCanKeepLibraryListsButNothingPersonal(t *testing.T) {
+	h := newHousehold(t)
+	h.seedLibrary()
+	h.addMember("Listener")
+	token, _ := h.pair("Listener")
+	get := func(path, tag string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, APIBase+path, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		if tag != "" {
+			r.Header.Set("If-None-Match", tag)
+		}
+		h.app.LAN.ServeHTTP(w, r)
+		return w
+	}
+	for _, path := range []string{"/library/albums", "/library/books", "/library/artists", "/library/music", "/library/music?kind=spoken", "/library/books/book-1"} {
+		first := get(path, "")
+		tag := first.Header().Get("ETag")
+		if first.Code != http.StatusOK || tag == "" || first.Header().Get("Cache-Control") != "private, no-cache" {
+			t.Fatalf("%s: status %d, headers %v", path, first.Code, first.Header())
+		}
+		if again := get(path, tag); again.Code != http.StatusNotModified || again.Body.Len() != 0 {
+			t.Fatalf("%s: status %d for a known list", path, again.Code)
+		}
+	}
+	tag := get("/library/music", "").Header().Get("ETag")
+	if _, err := h.db.ExecContext(t.Context(), `UPDATE library_tracks SET title = 'Retagged' WHERE id = 'track-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if changed := get("/library/music", tag); changed.Code != http.StatusOK || changed.Header().Get("ETag") == tag {
+		t.Fatalf("status %d after a change", changed.Code)
+	}
+	for _, path := range []string{"/library/search?q=one", "/library/artists/none/tracks?q=one", "/me", "/me/recents", "/me/progress", "/me/favorites"} {
+		if private := get(path, ""); private.Header().Get("ETag") != "" || private.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("%s can be kept: %v", path, private.Header())
+		}
 	}
 }

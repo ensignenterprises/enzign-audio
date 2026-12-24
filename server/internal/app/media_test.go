@@ -158,6 +158,7 @@ func TestQuickTimeAACTranscodesForMP4Clients(t *testing.T) {
 		t.Fatalf("generate QuickTime audio: %v\n%s", err, data)
 	}
 	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
 	cfg.FFmpeg, cfg.FFprobe = ffmpeg, ffprobe
 	cfg.LibraryRoots = []config.LibraryRoot{{Path: root, Kind: config.Music}}
 	database, err := db.Open(filepath.Join(t.TempDir(), "library.db"))

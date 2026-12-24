@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ensignenterprises.audio.api.apis.LibraryApi
 import com.ensignenterprises.audio.connection.DeviceConnection
 import kotlin.math.abs
 
@@ -50,23 +50,12 @@ internal fun rememberShelf(
     LaunchedEffect(connection, books, reload, request) {
         val start = offset ?: return@LaunchedEffect
         loading = true
-        val result =
-            loadLibrary {
-                if (books) {
-                    connection.library.listLibraryBooks(offset = start).let { page ->
-                        page.items.map { it.entry() } to page.nextOffset
-                    }
-                } else {
-                    connection.library.listLibraryAlbums(offset = start).let { page ->
-                        page.items.map { it.entry() } to page.nextOffset
-                    }
-                }
-            }
-        failed = result == null
-        if (result != null) {
-            entries = (entries + result.first).distinctBy { it.id }
-            offset = result.second
+        val before = entries
+        val show: (Pair<List<ShelfEntry>, Int?>) -> Unit = { (page, next) ->
+            entries = (before + page).distinctBy { it.id }
+            offset = next
         }
+        failed = !connection.savedFirst({ it.shelfPage(books, start) }, show = show)
         loading = false
     }
     return ShelfPage(entries, loading, failed, offset != null) {
@@ -74,6 +63,16 @@ internal fun rememberShelf(
         request++
     }
 }
+
+private suspend fun LibraryApi.shelfPage(
+    books: Boolean,
+    offset: Int,
+): Pair<List<ShelfEntry>, Int?> =
+    if (books) {
+        listLibraryBooks(offset = offset).let { page -> page.items.map { it.entry() } to page.nextOffset }
+    } else {
+        listLibraryAlbums(offset = offset).let { page -> page.items.map { it.entry() } to page.nextOffset }
+    }
 
 internal class ShelfPage(
     val entries: List<ShelfEntry>,
@@ -103,8 +102,8 @@ internal fun CoverStrip(
 ) {
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(entries, key = { it.key }) { item ->
-            Column(Modifier.width(122.dp).clickable { open(item) }) {
-                Cover(item, Modifier.fillMaxWidth().aspectRatio(if (item.book) BOOK_RATIO else 1f))
+            Column(Modifier.width(STRIP_COVER).clickable { open(item) }) {
+                Cover(item, STRIP_COVER)
                 Caption(item)
             }
         }
@@ -126,6 +125,7 @@ private fun Caption(item: ShelfEntry) {
 }
 
 internal const val BOOK_RATIO = .72f
+private val STRIP_COVER = 122.dp
 
 @Composable
 internal fun RecordBin(
@@ -157,7 +157,7 @@ internal fun RecordBin(
                         }.clickable { open(item) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Cover(item, Modifier.fillMaxWidth().aspectRatio(1f))
+                    Cover(item, width)
                     Text(
                         item.title,
                         Modifier.padding(top = 12.dp),
@@ -201,7 +201,7 @@ internal fun LazyListScope.shelfRows(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Cover(item, Modifier.width(54.dp).aspectRatio(if (item.book) BOOK_RATIO else 1f))
+            Cover(item, 54.dp)
             Column(Modifier.weight(1f)) { Caption(item) }
             if (item.count > 0) Text(item.count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

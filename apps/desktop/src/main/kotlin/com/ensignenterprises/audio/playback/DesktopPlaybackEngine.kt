@@ -205,7 +205,6 @@ internal class DesktopPlaybackEngine(
             retryAt = null
             recovery.reset()
             native?.pause(true)
-            nextTrack.clear()
             current = current.copy(paused = true)
             bookProgress.save(current)
             local.save(current)

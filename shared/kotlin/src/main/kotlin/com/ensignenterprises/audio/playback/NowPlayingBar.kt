@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.library.Cover
@@ -119,7 +120,7 @@ private fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PlaybackCover(progress, Modifier.size(44.dp))
+                PlaybackCover(progress, Modifier.size(44.dp), 44.dp)
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (progress.isBook) progress.coverTitle else progress.title,
@@ -188,8 +189,9 @@ internal fun PlaybackStatus(
 internal fun PlaybackCover(
     progress: PlaybackProgress,
     modifier: Modifier,
+    edge: Dp,
 ) {
-    Cover(progress.coverTitle, modifier, book = progress.isBook, itemKey = progress.artworkKey)
+    Cover(progress.coverTitle, modifier, book = progress.isBook, itemKey = progress.artworkKey, edge = edge)
 }
 
 @Composable

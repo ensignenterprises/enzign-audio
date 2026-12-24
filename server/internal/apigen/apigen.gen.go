@@ -1215,6 +1215,17 @@ type ListLibraryBooksParams struct {
 	Offset *LibraryOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetLibraryCoverParams defines parameters for GetLibraryCover.
+type GetLibraryCoverParams struct {
+	// Size Pixels needed on the longest edge. The server sends the smallest
+	// thumbnail it prepares that is at least this large, or the largest
+	// one. Omit for the largest.
+	Size *int `form:"size,omitempty" json:"size,omitempty"`
+
+	// IfNoneMatch ETags of the thumbnails the client already has.
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
+}
+
 // GetLibraryCoverParamsKind defines parameters for GetLibraryCover.
 type GetLibraryCoverParamsKind string
 
@@ -1447,7 +1458,7 @@ type ServerInterface interface {
 	GetLibraryBook(w http.ResponseWriter, r *http.Request, bookId string)
 	// GetLibraryCover Load local album, audiobook or track artwork
 	// (GET /library/covers/{kind}/{itemId})
-	GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string)
+	GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string, params GetLibraryCoverParams)
 	// ListDuplicateCandidates Find possible duplicate library files
 	// (GET /library/duplicates)
 	ListDuplicateCandidates(w http.ResponseWriter, r *http.Request, params ListDuplicateCandidatesParams)
@@ -2102,8 +2113,45 @@ func (siw *ServerInterfaceWrapper) GetLibraryCover(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLibraryCoverParams
+
+	// ------------- Optional query parameter "size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "size", r.URL.Query(), &params.Size, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "size", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetLibraryCover(w, r, kind, itemId)
+		siw.Handler.GetLibraryCover(w, r, kind, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5208,14 +5256,21 @@ func (response GetLibraryBook500ApplicationProblemPlusJSONResponse) VisitGetLibr
 type GetLibraryCoverRequestObject struct {
 	Kind   GetLibraryCoverParamsKind `json:"kind"`
 	ItemId string                    `json:"itemId"`
+	Params GetLibraryCoverParams
 }
 
 type GetLibraryCoverResponseObject interface {
 	VisitGetLibraryCoverResponse(w http.ResponseWriter) error
 }
 
+type GetLibraryCover200ResponseHeaders struct {
+	CacheControl *string
+	ETag         *string
+}
+
 type GetLibraryCover200ImagejpegResponse struct {
 	Body          io.Reader
+	Headers       GetLibraryCover200ResponseHeaders
 	ContentLength int64
 }
 
@@ -5225,12 +5280,78 @@ func (response GetLibraryCover200ImagejpegResponse) VisitGetLibraryCoverResponse
 	if response.ContentLength != 0 {
 		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
 	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
 	w.WriteHeader(200)
 
 	if closer, ok := response.Body.(io.ReadCloser); ok {
 		defer closer.Close()
 	}
 	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetLibraryCover304ResponseHeaders struct {
+	CacheControl *string
+	ETag         *string
+}
+
+type GetLibraryCover304Response struct {
+	Headers GetLibraryCover304ResponseHeaders
+}
+
+func (response GetLibraryCover304Response) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetLibraryCover400ApplicationProblemPlusJSONResponse struct {
+	LibraryProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibraryCover400ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
 	return err
 }
 
@@ -5259,14 +5380,12 @@ func (response GetLibraryCover401ApplicationProblemPlusJSONResponse) VisitGetLib
 	return err
 }
 
-type GetLibraryCover404ApplicationProblemPlusJSONResponse struct {
-	LibraryProblemApplicationProblemPlusJSONResponse
-}
+type GetLibraryCover404ApplicationProblemPlusJSONResponse Problem
 
 func (response GetLibraryCover404ApplicationProblemPlusJSONResponse) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.LibraryProblemApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -10830,11 +10949,12 @@ func (sh *strictHandler) GetLibraryBook(w http.ResponseWriter, r *http.Request, 
 }
 
 // GetLibraryCover operation middleware
-func (sh *strictHandler) GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string) {
+func (sh *strictHandler) GetLibraryCover(w http.ResponseWriter, r *http.Request, kind GetLibraryCoverParamsKind, itemId string, params GetLibraryCoverParams) {
 	var request GetLibraryCoverRequestObject
 
 	request.Kind = kind
 	request.ItemId = itemId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetLibraryCover(ctx, request.(GetLibraryCoverRequestObject))

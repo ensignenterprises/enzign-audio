@@ -1,3 +1,4 @@
+import EnzignCore
 import Foundation
 import UniformTypeIdentifiers
 
@@ -10,6 +11,13 @@ extension MediaLoader {
         }
         if response.statusCode == 200, response.expectedContentLength > 0 { return response.expectedContentLength }
         return nil
+    }
+
+    /** The version a response came from, or nil for a conversion, which has none until it is done. */
+    static func version(_ response: HTTPURLResponse) -> TrackVersion? {
+        guard let total = totalLength(response), let tag = response.value(forHTTPHeaderField: "ETag"),
+              response.value(forHTTPHeaderField: "Accept-Ranges")?.lowercased() == "bytes" else { return nil }
+        return TrackVersion(tag: tag, length: total, type: response.mimeType ?? "")
     }
 
     static func uniformType(_ mime: String?) -> String {

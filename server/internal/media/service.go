@@ -31,7 +31,14 @@ const (
 const transcodeFormat = "mp4:aac"
 const transcodeType = "audio/mp4"
 const transcodeLimit = 2
+
+// A stalled conversion gives its encoder to someone else.
 const streamWriteTimeout = 30 * time.Second
+
+// Players stop reading once they are far enough ahead: when paused, or with
+// the next track prepared early. A file being read holds no encoder, so its
+// stream can wait. Dropping it would interrupt playback later.
+const streamPauseTimeout = 30 * time.Minute
 
 // Source is an already-open, verified file. Stamp describes its cataloged
 // version and contains no path, title or tags.
@@ -66,6 +73,7 @@ type Service struct {
 	slots         chan struct{}
 	waveformSlots chan struct{}
 	writeTimeout  time.Duration
+	pauseTimeout  time.Duration
 }
 
 // New constructs the media service with a limit of two live transcodes.
@@ -77,13 +85,14 @@ func New(tracks TrackOpener, ffmpeg string) *Service {
 		tracks: tracks, ffmpeg: ffmpeg, slots: make(chan struct{}, transcodeLimit),
 		waveformSlots: make(chan struct{}, 1),
 		writeTimeout:  streamWriteTimeout,
+		pauseTimeout:  streamPauseTimeout,
 	}
 }
 
 // NewDirect serves only originals, for the library inside an app. The import
 // has already checked that the device plays them (see Plays).
 func NewDirect(tracks TrackOpener) *Service {
-	return &Service{tracks: tracks, writeTimeout: streamWriteTimeout}
+	return &Service{tracks: tracks, writeTimeout: streamWriteTimeout, pauseTimeout: streamPauseTimeout}
 }
 
 func (s *Service) direct() bool { return s.ffmpeg == "" }

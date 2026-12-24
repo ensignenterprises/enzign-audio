@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 
 class AudioApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -96,6 +97,7 @@ class AudioApplication : Application() {
                         getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
                     },
                 ),
+            cacheFolder = File(cacheDir, "servers"),
         )
     }
     internal val pairingActions by lazy {

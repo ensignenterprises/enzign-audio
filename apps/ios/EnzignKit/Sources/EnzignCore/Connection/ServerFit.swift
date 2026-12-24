@@ -1,8 +1,8 @@
 import EnzignAPI
 
-/** Whether this app and the paired server are close enough in age to work together. */
+/** Whether this app and the paired server are close enough in age to work together, if the server answers. */
 public enum ServerFit: Sendable {
-    case ok, serverTooOld, appTooOld
+    case ok, serverTooOld, appTooOld, noAnswer
 
     /**
      * The server's `apiRevision` this app needs. Raise it, here and in
@@ -24,7 +24,7 @@ public enum ServerFit: Sendable {
     /** What to tell this person; only an owner can update the server. */
     public func message(owner: Bool) -> String? {
         switch self {
-        case .ok: nil
+        case .ok, .noAnswer: nil
         case .appTooOld: "This app is too old for your server. Update the app to keep using it."
         case .serverTooOld:
             "Your server is older than this app, so some features won’t work. "

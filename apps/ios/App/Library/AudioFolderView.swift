@@ -5,14 +5,13 @@ import SwiftUI
 struct AudioFolderView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PlaybackModel.self) private var playback
-    @State private var songs: [LibrarySong] = []
     @State private var path: [String] = []
     @State private var search = ""
-    @State private var loading = true
-    @State private var failed = false
     let spoken: Bool
     var songsOnly = false
 
+    private var list: SongList { spoken ? session.storyFiles : session.songs }
+    private var songs: [LibrarySong] { list.songs }
     private var title: String { spoken ? "Story folders" : songsOnly ? "Songs" : "Tracks and folders" }
     private var kind: String { spoken ? "Stories" : "Music" }
     private var roots: [String] { AudioFolder([]).children(in: songs) }
@@ -30,10 +29,10 @@ struct AudioFolderView: View {
                 }
                 .listRowBackground(Theme.background)
             }
-            if loading {
+            if !list.complete, !list.failed {
                 ProgressView().listRowBackground(Theme.background)
-            } else if failed {
-                RetryRow(message: "Couldn’t load the folders.") { Task { await load() } }.listRowBackground(Theme.background)
+            } else if list.failed {
+                RetryRow(message: "Couldn’t load the folders.") { Task { await load(now: true) } }.listRowBackground(Theme.background)
             } else {
                 let children = songsOnly ? [] : folder.children(in: songs)
                 ForEach(children, id: \.self) { child in
@@ -63,8 +62,8 @@ struct AudioFolderView: View {
         .navigationTitle(path.count > 1 ? path.last ?? title : path.first.map(rootLabel) ?? title)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: spoken ? "Title, author or story" : "Title, artist, album or codec")
-        .task(id: session.moves) { await load() }
-        .refreshable { await load() }
+        .task(id: session.changes) { await load() }
+        .refreshable { await load(now: true) }
     }
 
     @ViewBuilder
@@ -95,30 +94,8 @@ struct AudioFolderView: View {
         return "\(kind) \(index + 1)"
     }
 
-    private func load() async {
-        loading = true
-        defer { loading = false }
-        var audio: [LibrarySong] = []
-        var seen = Set<String>()
-        var after: String?
-        do {
-            repeat {
-                let page = try await session.client.listLibraryMusic(query: .init(
-                    limit: 100, after: after, kind: spoken ? .spoken : .music
-                )).ok.body.json
-                for song in page.items where spoken == (song.track.bookId != nil) {
-                    if seen.insert(song.track.id).inserted { audio.append(song) }
-                }
-                if let next = page.nextAfter, next.isEmpty || next == after { throw CocoaError(.coderReadCorrupt) }
-                after = page.nextAfter
-            } while after != nil
-            songs = audio
-            if !path.isEmpty, !songs.contains(where: AudioFolder(path).contains) { path = [] }
-            failed = false
-        } catch is CancellationError {
-            return
-        } catch {
-            failed = true
-        }
+    private func load(now: Bool = false) async {
+        await list.refresh(changes: session.changes, now: now)
+        if list.complete, !path.isEmpty, !songs.contains(where: AudioFolder(path).contains) { path = [] }
     }
 }

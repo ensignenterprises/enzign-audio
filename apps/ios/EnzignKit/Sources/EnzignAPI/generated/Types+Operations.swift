@@ -3049,6 +3049,10 @@ public enum Operations {
     }
     /// Load local album, audiobook or track artwork
     ///
+    /// Clients may keep a cover for as long as Cache-Control allows, then ask
+    /// again with If-None-Match. Older servers send neither header.
+    ///
+    ///
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
     /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)`.
     public enum GetLibraryCover {
@@ -3080,14 +3084,41 @@ public enum Operations {
                 }
             }
             public var path: Operations.GetLibraryCover.Input.Path
+            /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// Pixels needed on the longest edge. The server sends the smallest
+                /// thumbnail it prepares that is at least this large, or the largest
+                /// one. Omit for the largest.
+                ///
+                ///
+                /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/query/size`.
+                public var size: Swift.Int?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - size: Pixels needed on the longest edge. The server sends the smallest
+                public init(size: Swift.Int? = nil) {
+                    self.size = size
+                }
+            }
+            public var query: Operations.GetLibraryCover.Input.Query
             /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/header`.
             public struct Headers: Sendable, Hashable {
+                /// ETags of the thumbnails the client already has.
+                ///
+                /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/header/If-None-Match`.
+                public var ifNoneMatch: Swift.String?
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetLibraryCover.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
+                ///   - ifNoneMatch: ETags of the thumbnails the client already has.
                 ///   - accept:
-                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetLibraryCover.AcceptableContentType>] = .defaultValues()) {
+                public init(
+                    ifNoneMatch: Swift.String? = nil,
+                    accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetLibraryCover.AcceptableContentType>] = .defaultValues()
+                ) {
+                    self.ifNoneMatch = ifNoneMatch
                     self.accept = accept
                 }
             }
@@ -3096,17 +3127,43 @@ public enum Operations {
             ///
             /// - Parameters:
             ///   - path:
+            ///   - query:
             ///   - headers:
             public init(
                 path: Operations.GetLibraryCover.Input.Path,
+                query: Operations.GetLibraryCover.Input.Query = .init(),
                 headers: Operations.GetLibraryCover.Input.Headers = .init()
             ) {
                 self.path = path
+                self.query = query
                 self.headers = headers
             }
         }
         @frozen public enum Output: Sendable, Hashable {
             public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/200/headers`.
+                public struct Headers: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/200/headers/Cache-Control`.
+                    public var cacheControl: Swift.String?
+                    /// Validator for this thumbnail.
+                    ///
+                    /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/200/headers/ETag`.
+                    public var eTag: Swift.String?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - cacheControl:
+                    ///   - eTag: Validator for this thumbnail.
+                    public init(
+                        cacheControl: Swift.String? = nil,
+                        eTag: Swift.String? = nil
+                    ) {
+                        self.cacheControl = cacheControl
+                        self.eTag = eTag
+                    }
+                }
+                /// Received HTTP response headers
+                public var headers: Operations.GetLibraryCover.Output.Ok.Headers
                 /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/200/content`.
                 @frozen public enum Body: Sendable, Hashable {
                     /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/200/content/image\/jpeg`.
@@ -3129,8 +3186,13 @@ public enum Operations {
                 /// Creates a new `Ok`.
                 ///
                 /// - Parameters:
+                ///   - headers: Received HTTP response headers
                 ///   - body: Received HTTP response body
-                public init(body: Operations.GetLibraryCover.Output.Ok.Body) {
+                public init(
+                    headers: Operations.GetLibraryCover.Output.Ok.Headers = .init(),
+                    body: Operations.GetLibraryCover.Output.Ok.Body
+                ) {
+                    self.headers = headers
                     self.body = body
                 }
             }
@@ -3152,6 +3214,84 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotModified: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/304/headers`.
+                public struct Headers: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/304/headers/Cache-Control`.
+                    public var cacheControl: Swift.String?
+                    /// Validator for this thumbnail.
+                    ///
+                    /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/304/headers/ETag`.
+                    public var eTag: Swift.String?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - cacheControl:
+                    ///   - eTag: Validator for this thumbnail.
+                    public init(
+                        cacheControl: Swift.String? = nil,
+                        eTag: Swift.String? = nil
+                    ) {
+                        self.cacheControl = cacheControl
+                        self.eTag = eTag
+                    }
+                }
+                /// Received HTTP response headers
+                public var headers: Operations.GetLibraryCover.Output.NotModified.Headers
+                /// Creates a new `NotModified`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                public init(headers: Operations.GetLibraryCover.Output.NotModified.Headers = .init()) {
+                    self.headers = headers
+                }
+            }
+            /// The client's thumbnail is current.
+            ///
+            /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)/responses/304`.
+            ///
+            /// HTTP response code: `304 notModified`.
+            case notModified(Operations.GetLibraryCover.Output.NotModified)
+            /// The associated value of the enum case if `self` is `.notModified`.
+            ///
+            /// - Throws: An error if `self` is not `.notModified`.
+            /// - SeeAlso: `.notModified`.
+            public var notModified: Operations.GetLibraryCover.Output.NotModified {
+                get throws {
+                    switch self {
+                    case let .notModified(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notModified",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// RFC 9457 problem details.
+            ///
+            /// - Remark: Generated from `#/paths//library/covers/{kind}/{itemId}/get(getLibraryCover)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.LibraryProblem)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Components.Responses.LibraryProblem {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
                             response: self
                         )
                     }

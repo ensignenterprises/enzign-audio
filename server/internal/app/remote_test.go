@@ -28,6 +28,7 @@ func startDeviceServers(t *testing.T) (anonymous, admin *httptest.Server) {
 func startDeviceServersWith(t *testing.T, remote bool) (anonymous, admin *httptest.Server) {
 	t.Helper()
 	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
 	cfg.Remote = remote
 	database, err := db.Open(filepath.Join(t.TempDir(), "enzign-audio.db"))
 	if err != nil {
@@ -105,6 +106,7 @@ func TestDeviceEndpoints(t *testing.T) {
 // the catalog.
 func TestLibraryScanNeedsAdminDevice(t *testing.T) {
 	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
 	cfg.Remote = false
 	database, err := db.Open(filepath.Join(t.TempDir(), "enzign-audio.db"))
 	if err != nil {
@@ -145,6 +147,7 @@ func TestOversizedPairingBodyRejected(t *testing.T) {
 
 func TestLANMemberPermissions(t *testing.T) {
 	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
 	cfg.Remote = false
 	database, err := db.Open(filepath.Join(t.TempDir(), "enzign-audio.db"))
 	if err != nil {

@@ -5,7 +5,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -16,11 +18,12 @@ import java.io.IOException
 class DownloadedAnswersTest {
     @get:Rule val files = TemporaryFolder()
 
+    private lateinit var folder: DownloadFolder
     private lateinit var client: OkHttpClient
 
     @Before
     fun saveATrack() {
-        val folder = DownloadFolder(files.root)
+        folder = DownloadFolder(files.root)
         folder.audio("t").apply { parentFile?.mkdirs() }.writeText("0123456789")
         val track = SavedTrack("t", "Song", "/api/v1/media/tracks/t", SavedState.DONE, 10, "audio/flac", "\"v1\"")
         val waiting = SavedTrack("w", "Other", "/api/v1/media/tracks/w")
@@ -86,6 +89,19 @@ class DownloadedAnswersTest {
         )) {
             assertThrows(path, IOException::class.java) { ask(null, path).close() }
         }
+    }
+
+    @Test
+    fun knowsWhatPlaysFromADownload() {
+        val answers = DownloadedAnswers(folder)
+
+        fun plays(path: String) = answers.plays(PairedOrigin.mediaUrl(path))
+        assertTrue(plays("/api/v1/media/tracks/t?formats=mp4:aac"))
+        // These come from the server, so the audio cache has to keep them.
+        assertFalse(plays("/api/v1/media/tracks/t?voice=clean"))
+        assertFalse(plays("/api/v1/media/tracks/w"))
+        folder.audio("t").delete()
+        assertFalse(plays("/api/v1/media/tracks/t"))
     }
 
     private fun ask(

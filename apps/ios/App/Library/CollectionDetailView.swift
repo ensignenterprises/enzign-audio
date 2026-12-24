@@ -183,13 +183,31 @@ struct CollectionDetailView: View {
     private func load() async {
         loading = true
         defer { loading = false }
+        let id = entry.itemId
         if entry.isBook {
-            book = try? await session.client.getLibraryBook(path: .init(bookId: entry.itemId)).ok.body.json
-            if let book {
-                serverPosition = try? await session.client.getProgress(path: .init(kind: .book, itemId: book.book.id)).ok.body.json
+            // Another device may have listened further, so the book opens once that is known,
+            // or without an answer soon at this device's own place.
+            let client = session.client
+            serverPosition = await within(.seconds(3)) {
+                try await client.getProgress(path: .init(kind: .book, itemId: id)).ok.body.json
+            }
+            do {
+                try await session.connection.savedFirst({ try await $0.getLibraryBook(path: .init(bookId: id)).ok.body.json }) {
+                    book = $0
+                    loading = false
+                }
+            } catch {
+                if error.serverStatus == 404 { book = nil }
             }
         } else {
-            album = try? await session.client.getLibraryAlbum(path: .init(albumId: entry.itemId)).ok.body.json
+            do {
+                try await session.connection.savedFirst({ try await $0.getLibraryAlbum(path: .init(albumId: id)).ok.body.json }) {
+                    album = $0
+                    loading = false
+                }
+            } catch {
+                if error.serverStatus == 404 { album = nil }
+            }
         }
     }
 }

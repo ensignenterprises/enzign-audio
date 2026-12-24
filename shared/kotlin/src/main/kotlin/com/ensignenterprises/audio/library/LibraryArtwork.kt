@@ -8,6 +8,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import com.ensignenterprises.audio.api.apis.LibraryApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -31,34 +33,64 @@ internal fun WithLibraryArtwork(
     CompositionLocalProvider(LocalArtwork provides artwork, content = content)
 }
 
+/** The picture for [item], sharp when its longest side is [edge]. */
 @Composable
-internal fun libraryImage(item: String?): ImageBitmap? {
+internal fun libraryImage(
+    item: String?,
+    edge: Dp,
+): ImageBitmap? {
     val artwork = LocalArtwork.current
     if (artwork == null || item == null) return null
-    return key(artwork, item) {
-        val image by produceState(artwork.cached(item)) { value = artwork.load(item) }
+    val size = coverSize(with(LocalDensity.current) { edge.roundToPx() })
+    return key(artwork, item, size) {
+        // Another size shows until this one arrives.
+        val image by produceState(artwork.cached(item, size) ?: artwork.smaller(item)) {
+            value = artwork.load(item, size) ?: value
+        }
         image
     }
 }
 
 internal const val COVER_MAX_EDGE = 768
+private const val SHELF_EDGE = 384
+private const val ROW_EDGE = 192
+
+/** The sizes the server prepares. Asking only for these keeps one copy of each. */
+private val coverSizes = listOf(ROW_EDGE, SHELF_EDGE, COVER_MAX_EDGE)
+
+/** Nobody sees a cover enlarged by a sixth, and the next size is several times the download. */
+internal fun coverSize(pixels: Int): Int = coverSizes.firstOrNull { it >= pixels * SHARP_ENOUGH } ?: COVER_MAX_EDGE
+
+private const val SHARP_ENOUGH = 0.85f
 
 internal class LibraryArtwork(
     private val api: LibraryApi,
     private val decode: (ByteArray) -> ImageBitmap?,
 ) {
     private val misses = LinkedHashMap<String, Long>(MISS_LIMIT, LOAD_FACTOR, true)
-    private val slots = Semaphore(2)
-    private val images = LinkedHashMap<String, ImageBitmap>(INITIAL_IMAGES, LOAD_FACTOR, true)
+    private val slots = Semaphore(PARALLEL_LOADS)
+    private val images = LinkedHashMap<Pair<String, Int>, ImageBitmap>(INITIAL_IMAGES, LOAD_FACTOR, true)
     private var bytesUsed = 0
 
-    fun cached(item: String): ImageBitmap? = synchronized(images) { images[item] }
+    /** A picture with at least the detail of [size]. */
+    fun cached(
+        item: String,
+        size: Int = COVER_MAX_EDGE,
+    ): ImageBitmap? =
+        synchronized(images) {
+            coverSizes.filter { it >= size }.firstNotNullOfOrNull { images[item to it] }
+        }
+
+    fun smaller(item: String): ImageBitmap? = cached(item, coverSizes.first())
 
     private fun cache(
         item: String,
+        size: Int,
         image: ImageBitmap,
     ) = synchronized(images) {
-        bytesUsed -= images.put(item, image)?.bytes ?: 0
+        // A server from before sizes always sends the largest.
+        val actual = maxOf(size, coverSize(maxOf(image.width, image.height)))
+        bytesUsed -= images.put(item to actual, image)?.bytes ?: 0
         bytesUsed += image.bytes
         val oldest = images.entries.iterator()
         while (bytesUsed > CACHE_BYTES) {
@@ -78,21 +110,27 @@ internal class LibraryArtwork(
             if (misses.size > MISS_LIMIT) misses.remove(misses.keys.first())
         }
 
-    suspend fun load(item: String): ImageBitmap? {
-        val hit = cached(item)
+    suspend fun load(
+        item: String,
+        size: Int = COVER_MAX_EDGE,
+    ): ImageBitmap? {
+        val hit = cached(item, size)
         if (hit != null || missing(item)) return hit
         return withContext(Dispatchers.IO) {
             slots.withPermit {
-                cached(item) ?: if (missing(item)) null else fetch(item)?.also { cache(item, it) }
+                cached(item, size) ?: if (missing(item)) null else fetch(item, size)?.also { cache(item, size, it) }
             }
         }
     }
 
-    private suspend fun fetch(item: String): ImageBitmap? =
+    private suspend fun fetch(
+        item: String,
+        size: Int,
+    ): ImageBitmap? =
         try {
             val kind = item.substringBefore('/')
             val id = item.substringAfter('/')
-            api.getLibraryCover(kind, id).use { body -> decode(body.bytes()) }
+            api.getLibraryCover(kind, id, size).use { body -> decode(body.bytes()) }
         } catch (error: HttpException) {
             if (error.code() == HTTP_NOT_FOUND) markMissing(item)
             null
@@ -101,6 +139,7 @@ internal class LibraryArtwork(
         }
 
     private companion object {
+        const val PARALLEL_LOADS = 4
         const val LOAD_FACTOR = 0.75f
         const val INITIAL_IMAGES = 16
         const val MISS_LIMIT = 512
