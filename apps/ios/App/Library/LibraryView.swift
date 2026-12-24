@@ -166,6 +166,7 @@ struct HomeView: View {
             if session.emptyOnDevice { OnDeviceStart() } else { shelves }
         }
         .refreshable {
+            await session.checkServer()
             await session.refreshListening()
             await session.libraryChanged()
         }
@@ -175,7 +176,7 @@ struct HomeView: View {
     private var shelves: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ServerFitNotice(fit: session.fit, owner: session.folders.access.isOwner)
-            if session.albums.failed || session.books.failed, session.downloads?.library.collections.isEmpty == false {
+            if session.offline, session.downloads?.library.collections.isEmpty == false {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Your server can’t be reached. Your downloads still play.").foregroundStyle(Theme.ivory)
                     NavigationLink("Open downloads", value: LibraryRoute.downloads).foregroundStyle(Theme.gold)

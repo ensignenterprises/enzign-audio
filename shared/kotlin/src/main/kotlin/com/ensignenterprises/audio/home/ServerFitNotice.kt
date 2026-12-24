@@ -32,8 +32,8 @@ internal fun rememberServerFit(connection: DeviceConnection): ServerFit {
         value = ServerFit.OK
         while (!connection.onDevice) {
             val info = loadLibrary { connection.system.getSystemInfo() }
-            if (info != null) value = serverFit(info)
-            if (info != null && value == ServerFit.OK) break
+            value = info?.let { serverFit(it) } ?: ServerFit.NO_ANSWER
+            if (value == ServerFit.OK) break
             delay(if (info == null) RETRY else RECHECK)
         }
     }

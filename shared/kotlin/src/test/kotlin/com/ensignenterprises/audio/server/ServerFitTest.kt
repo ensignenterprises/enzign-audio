@@ -36,6 +36,7 @@ class ServerFitTest {
     @Test
     fun tellsOnlyTheOwnerToUpdateTheServer() {
         assertNull(ServerFit.OK.message(owner = true))
+        assertNull(ServerFit.NO_ANSWER.message(owner = true))
         assertTrue(ServerFit.SERVER_TOO_OLD.message(owner = true)!!.contains("Update the server"))
         assertTrue(ServerFit.SERVER_TOO_OLD.message(owner = false)!!.contains("Ask its owner"))
     }

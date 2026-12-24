@@ -165,10 +165,16 @@ final class LibrarySession {
         await downloads?.start()
     }
 
-    /** Run again when the app comes back, as after an update. A server that doesn't answer isn't judged. */
+    /** The server doesn't answer. The shelves can show from this device then. */
+    var offline: Bool { fit == .noAnswer || albums.failed || books.failed }
+
+    /** Run again when the app comes back, as after an update. */
     func checkServer() async {
-        guard !connection.onDevice, let info = try? await client.getSystemInfo().ok.body.json else { return }
-        fit = ServerFit(info)
+        guard !connection.onDevice else { return }
+        let info = try? await client.getSystemInfo().ok.body.json
+        // A check that was called off says nothing about the server.
+        guard info != nil || !Task.isCancelled else { return }
+        fit = info.map { ServerFit($0) } ?? .noAnswer
     }
 
     func refreshListening() async {

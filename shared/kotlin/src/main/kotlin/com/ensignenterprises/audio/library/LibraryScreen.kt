@@ -221,7 +221,7 @@ private fun LibraryPage(
         Destination.HOME ->
             HomePage(albums, books, listening.server, nav, connection.onDevice) {
                 ServerFitNotice(fit, folders.isOwner)
-                OfflineNotice(connection.downloads, listOf(albums, books)) { nav.navigate(Destination.DOWNLOADS) }
+                OfflineNotice(connection.downloads, fit, listOf(albums, books)) { nav.navigate(Destination.DOWNLOADS) }
             }
         Destination.ALBUMS -> AlbumShelf(albums, nav::open)
         Destination.STORIES ->
