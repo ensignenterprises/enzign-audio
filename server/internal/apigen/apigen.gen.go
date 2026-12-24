@@ -5264,8 +5264,8 @@ type GetLibraryCoverResponseObject interface {
 }
 
 type GetLibraryCover200ResponseHeaders struct {
-	CacheControl string
-	ETag         string
+	CacheControl *string
+	ETag         *string
 }
 
 type GetLibraryCover200ImagejpegResponse struct {
@@ -5280,19 +5280,23 @@ func (response GetLibraryCover200ImagejpegResponse) VisitGetLibraryCoverResponse
 	if response.ContentLength != 0 {
 		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
 	}
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
 		}
-		w.Header().Set("Cache-Control", v)
 	}
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header ETag: %w", err)
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
 		}
-		w.Header().Set("ETag", v)
 	}
 	w.WriteHeader(200)
 
@@ -5304,8 +5308,8 @@ func (response GetLibraryCover200ImagejpegResponse) VisitGetLibraryCoverResponse
 }
 
 type GetLibraryCover304ResponseHeaders struct {
-	CacheControl string
-	ETag         string
+	CacheControl *string
+	ETag         *string
 }
 
 type GetLibraryCover304Response struct {
@@ -5313,19 +5317,23 @@ type GetLibraryCover304Response struct {
 }
 
 func (response GetLibraryCover304Response) VisitGetLibraryCoverResponse(w http.ResponseWriter) error {
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
 		}
-		w.Header().Set("Cache-Control", v)
 	}
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header ETag: %w", err)
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
 		}
-		w.Header().Set("ETag", v)
 	}
 	w.WriteHeader(304)
 	return nil

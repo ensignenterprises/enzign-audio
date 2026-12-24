@@ -125,7 +125,7 @@ interface LibraryApi {
     /**
      * GET library/covers/{kind}/{itemId}
      * Load local album, audiobook or track artwork
-     * Clients may keep a cover for as long as Cache-Control allows, then ask again with If-None-Match.
+     * Clients may keep a cover for as long as Cache-Control allows, then ask again with If-None-Match. Older servers send neither header.
      * Responses:
      *  - 200: A JPEG thumbnail up to 768 pixels on the longest edge, with metadata removed.
      *  - 304: The client's thumbnail is current.

@@ -32,12 +32,12 @@ func (h *HTTPHandlers) GetLibraryCover(ctx context.Context, req apigen.GetLibrar
 	if err != nil {
 		return nil, err
 	}
-	tag := `"` + found.tag + `"`
+	tag, caching := `"`+found.tag+`"`, coverCaching
 	if found.data == nil {
-		return apigen.GetLibraryCover304Response{Headers: apigen.GetLibraryCover304ResponseHeaders{CacheControl: coverCaching, ETag: tag}}, nil
+		return apigen.GetLibraryCover304Response{Headers: apigen.GetLibraryCover304ResponseHeaders{CacheControl: &caching, ETag: &tag}}, nil
 	}
 	return apigen.GetLibraryCover200ImagejpegResponse{
 		Body: bytes.NewReader(found.data), ContentLength: int64(len(found.data)),
-		Headers: apigen.GetLibraryCover200ResponseHeaders{CacheControl: coverCaching, ETag: tag},
+		Headers: apigen.GetLibraryCover200ResponseHeaders{CacheControl: &caching, ETag: &tag},
 	}, nil
 }

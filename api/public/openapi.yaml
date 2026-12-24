@@ -347,7 +347,7 @@ paths:
       summary: Load local album, audiobook or track artwork
       description: |
         Clients may keep a cover for as long as Cache-Control allows, then ask
-        again with If-None-Match.
+        again with If-None-Match. Older servers send neither header.
       parameters:
         - name: kind
           in: path
@@ -373,10 +373,8 @@ paths:
           description: A JPEG thumbnail up to 768 pixels on the longest edge, with metadata removed.
           headers:
             Cache-Control:
-              required: true
               schema: {type: string}
             ETag:
-              required: true
               description: Validator for this thumbnail.
               schema: {type: string}
           content:
@@ -386,10 +384,8 @@ paths:
           description: The client's thumbnail is current.
           headers:
             Cache-Control:
-              required: true
               schema: {type: string}
             ETag:
-              required: true
               description: Validator for this thumbnail.
               schema: {type: string}
         "400": {$ref: "#/components/responses/LibraryProblem"}

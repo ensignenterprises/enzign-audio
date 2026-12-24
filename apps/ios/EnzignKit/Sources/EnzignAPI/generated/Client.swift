@@ -2187,7 +2187,7 @@ public struct Client: APIProtocol {
     /// Load local album, audiobook or track artwork
     ///
     /// Clients may keep a cover for as long as Cache-Control allows, then ask
-    /// again with If-None-Match.
+    /// again with If-None-Match. Older servers send neither header.
     ///
     ///
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
@@ -2231,12 +2231,12 @@ public struct Client: APIProtocol {
                 switch response.status.code {
                 case 200:
                     let headers: Operations.GetLibraryCover.Output.Ok.Headers = .init(
-                        cacheControl: try converter.getRequiredHeaderFieldAsURI(
+                        cacheControl: try converter.getOptionalHeaderFieldAsURI(
                             in: response.headerFields,
                             name: "Cache-Control",
                             as: Swift.String.self
                         ),
-                        eTag: try converter.getRequiredHeaderFieldAsURI(
+                        eTag: try converter.getOptionalHeaderFieldAsURI(
                             in: response.headerFields,
                             name: "ETag",
                             as: Swift.String.self
@@ -2268,12 +2268,12 @@ public struct Client: APIProtocol {
                     ))
                 case 304:
                     let headers: Operations.GetLibraryCover.Output.NotModified.Headers = .init(
-                        cacheControl: try converter.getRequiredHeaderFieldAsURI(
+                        cacheControl: try converter.getOptionalHeaderFieldAsURI(
                             in: response.headerFields,
                             name: "Cache-Control",
                             as: Swift.String.self
                         ),
-                        eTag: try converter.getRequiredHeaderFieldAsURI(
+                        eTag: try converter.getOptionalHeaderFieldAsURI(
                             in: response.headerFields,
                             name: "ETag",
                             as: Swift.String.self

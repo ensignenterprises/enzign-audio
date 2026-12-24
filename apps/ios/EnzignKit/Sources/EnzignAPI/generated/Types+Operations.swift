@@ -3050,7 +3050,7 @@ public enum Operations {
     /// Load local album, audiobook or track artwork
     ///
     /// Clients may keep a cover for as long as Cache-Control allows, then ask
-    /// again with If-None-Match.
+    /// again with If-None-Match. Older servers send neither header.
     ///
     ///
     /// - Remark: HTTP `GET /library/covers/{kind}/{itemId}`.
@@ -3144,19 +3144,19 @@ public enum Operations {
                 /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/200/headers`.
                 public struct Headers: Sendable, Hashable {
                     /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/200/headers/Cache-Control`.
-                    public var cacheControl: Swift.String
+                    public var cacheControl: Swift.String?
                     /// Validator for this thumbnail.
                     ///
                     /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/200/headers/ETag`.
-                    public var eTag: Swift.String
+                    public var eTag: Swift.String?
                     /// Creates a new `Headers`.
                     ///
                     /// - Parameters:
                     ///   - cacheControl:
                     ///   - eTag: Validator for this thumbnail.
                     public init(
-                        cacheControl: Swift.String,
-                        eTag: Swift.String
+                        cacheControl: Swift.String? = nil,
+                        eTag: Swift.String? = nil
                     ) {
                         self.cacheControl = cacheControl
                         self.eTag = eTag
@@ -3189,7 +3189,7 @@ public enum Operations {
                 ///   - headers: Received HTTP response headers
                 ///   - body: Received HTTP response body
                 public init(
-                    headers: Operations.GetLibraryCover.Output.Ok.Headers,
+                    headers: Operations.GetLibraryCover.Output.Ok.Headers = .init(),
                     body: Operations.GetLibraryCover.Output.Ok.Body
                 ) {
                     self.headers = headers
@@ -3223,19 +3223,19 @@ public enum Operations {
                 /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/304/headers`.
                 public struct Headers: Sendable, Hashable {
                     /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/304/headers/Cache-Control`.
-                    public var cacheControl: Swift.String
+                    public var cacheControl: Swift.String?
                     /// Validator for this thumbnail.
                     ///
                     /// - Remark: Generated from `#/paths/library/covers/{kind}/{itemId}/GET/responses/304/headers/ETag`.
-                    public var eTag: Swift.String
+                    public var eTag: Swift.String?
                     /// Creates a new `Headers`.
                     ///
                     /// - Parameters:
                     ///   - cacheControl:
                     ///   - eTag: Validator for this thumbnail.
                     public init(
-                        cacheControl: Swift.String,
-                        eTag: Swift.String
+                        cacheControl: Swift.String? = nil,
+                        eTag: Swift.String? = nil
                     ) {
                         self.cacheControl = cacheControl
                         self.eTag = eTag
@@ -3247,7 +3247,7 @@ public enum Operations {
                 ///
                 /// - Parameters:
                 ///   - headers: Received HTTP response headers
-                public init(headers: Operations.GetLibraryCover.Output.NotModified.Headers) {
+                public init(headers: Operations.GetLibraryCover.Output.NotModified.Headers = .init()) {
                     self.headers = headers
                 }
             }
