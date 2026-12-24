@@ -235,6 +235,7 @@ class PairingRepositoryTest {
     fun removingAProfileDeletesOnlyItsSavedCovers() =
         runBlocking {
             SyntheticHttpsServer().use { server ->
+                temporary.newFolder("left-behind", "covers")
                 val repository =
                     PairingRepository(
                         MemoryCredentials(),

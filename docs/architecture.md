@@ -844,7 +844,8 @@ successor. Actual buffering depends on the decoder, memory and connection.
 Android also keeps the last minute, so skipping back needs no download.
 A connection can end while a paused player or a prepared track waits. When
 the player reads on, the app opens the file again at the same byte, and what is
-already buffered covers the gap.
+already buffered covers the gap. `If-Range` keeps another version of the file
+from continuing the old one. The app then opens the track again.
 On stalls and transient network errors the players retry from the current
 position with a bounded delay and stop automatic retries after three
 attempts without sustained progress. Pausing or replacing the queue cancels

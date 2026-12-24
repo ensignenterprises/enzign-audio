@@ -90,7 +90,7 @@ internal class ResponseCache(
         val caching = cacheControl
         return when {
             caching.noStore || !(picture || type.startsWith("application/json")) -> null
-            // A server from before cover tags says nothing about its pictures.
+            // Through the tunnel, a server from before cover tags says nothing about them.
             picture && header("Cache-Control") == null -> TimeUnit.DAYS.toSeconds(1)
             header("ETag") == null -> null
             caching.noCache -> 0

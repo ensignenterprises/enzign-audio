@@ -78,6 +78,21 @@ class PlaybackEngineTest {
     }
 
     @Test
+    fun anotherVersionOfTheFileNeverContinuesTheOldOne() {
+        SyntheticHttpsServer().use { server ->
+            val connection = DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}
+            server.enqueue(wholeFile().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+            server.enqueue(MockResponse().setHeader("ETag", "\"retagged\"").setBody(Buffer().write(ByteArray(wav.size))))
+            MediaStream(connection, "/fixture.wav").use { stream ->
+                val received = stream.readAll()
+                assertArrayEquals(wav.copyOf(received.size), received)
+                // The engine opens an interrupted track again, where it was.
+                assertThrows(StreamInterrupted::class.java) { stream.checkFailure() }
+            }
+        }
+    }
+
+    @Test
     fun aStreamThatCannotGoOnIsReportedAsInterrupted() {
         SyntheticHttpsServer().use { server ->
             val connection = DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}

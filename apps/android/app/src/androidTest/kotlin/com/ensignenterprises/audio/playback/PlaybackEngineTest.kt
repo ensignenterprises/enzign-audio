@@ -105,6 +105,9 @@ class PlaybackEngineTest {
                     .setHeader("Accept-Ranges", "bytes")
                     .setBody(Buffer().write(wav))
             if (dropFirst) {
+                val tag = "\"synthetic\""
+                val dropped = whole.clone().setHeader("ETag", tag)
+                dropped.socketPolicy = SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY
                 server.dispatcher =
                     object : Dispatcher() {
                         override fun dispatch(request: RecordedRequest): MockResponse {
@@ -114,7 +117,8 @@ class PlaybackEngineTest {
                                     ?.removePrefix("bytes=")
                                     ?.removeSuffix("-")
                                     ?.toInt()
-                            if (from == null) return whole.setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                            assertEquals(tag.takeIf { from != null }, request.getHeader("If-Range"))
+                            if (from == null) return dropped
                             return MockResponse()
                                 .setResponseCode(206)
                                 .setHeader("Accept-Ranges", "bytes")

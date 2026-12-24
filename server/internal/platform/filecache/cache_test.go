@@ -28,8 +28,17 @@ func TestCacheSurvivesRestartsAndDropsTheOldest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "cut.tmp"), []byte("half"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "empty"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.Get("empty"); ok {
+		t.Fatal("returned an empty file")
+	}
 	if cache, err = Open(dir, 100); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "empty")); !os.IsNotExist(err) {
+		t.Fatal("kept an empty file")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "cut.tmp")); !os.IsNotExist(err) {
 		t.Fatal("kept an unfinished file")

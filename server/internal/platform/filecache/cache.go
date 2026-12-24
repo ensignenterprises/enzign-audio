@@ -38,7 +38,8 @@ func Open(dir string, limit int64) (*Cache, error) {
 	}
 	c := &Cache{dir: dir, limit: limit}
 	for _, file := range c.files() {
-		if filepath.Ext(file.path) == unfinished {
+		// A power cut can leave an empty file.
+		if filepath.Ext(file.path) == unfinished || file.size == 0 {
 			_ = os.Remove(file.path)
 			continue
 		}
@@ -58,7 +59,7 @@ func (c *Cache) Get(key string) ([]byte, bool) {
 	}
 	path := filepath.Join(c.dir, key)
 	data, err := os.ReadFile(path) // #nosec G304 -- callers pass hashes.
-	if err != nil {
+	if err != nil || len(data) == 0 {
 		return nil, false
 	}
 	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > touchAfter {
@@ -71,7 +72,7 @@ func (c *Cache) Get(key string) ([]byte, bool) {
 // Put stores a file whole. Failing, as on a full disk, only means that the
 // file has to be made again.
 func (c *Cache) Put(key string, data []byte) {
-	if c == nil || int64(len(data)) > c.limit {
+	if c == nil || len(data) == 0 || int64(len(data)) > c.limit {
 		return
 	}
 	file, err := os.CreateTemp(c.dir, "*"+unfinished)
@@ -79,6 +80,9 @@ func (c *Cache) Put(key string, data []byte) {
 		return
 	}
 	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
 	err = cmp.Or(err, file.Close())
 	c.mu.Lock()
 	defer c.mu.Unlock()

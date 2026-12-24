@@ -53,8 +53,10 @@ internal class MediaStream(private val connection: DeviceConnection, private val
             length = remaining
             tag = result.header("ETag")
         } else {
-            check(result.code == 206 && remaining == length - position)
-            check(result.header("Content-Range") == "bytes $position-${length - 1}/$length")
+            check(result.isSuccessful)
+            val expected = "bytes $position-${length - 1}/$length"
+            // Another version of the file has to be opened from its start.
+            if (result.header("Content-Range") != expected || remaining != length - position) throw StreamInterrupted()
         }
     }
 

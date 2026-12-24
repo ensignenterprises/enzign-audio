@@ -68,6 +68,7 @@ internal class PairingRepository(
                     val index = store.readIndex() ?: migrate()
                     mutableSaved.value = index
                     downloads?.sweep(index.records.mapTo(HashSet()) { it.id })
+                    sweepCache()
                     index.active?.let { open(it.id, if (it.onDevice) null else store.read(it.id)) }
                         ?: publish(PairingState.Unpaired())
                 }.onFailure { publish(PairingState.Unpaired(LostConnection.STORAGE)) }
@@ -401,6 +402,16 @@ internal class PairingRepository(
     private fun release(connection: DeviceConnection) {
         attempt(connection::close)
         if (connection.onDevice) attempt { engine?.close() }
+    }
+
+    /** A file in use or an app closed midway can leave a removed server's folder. */
+    private fun sweepCache() {
+        val ids = saved.value.records.map(SavedPairing::id)
+        cacheFolder
+            ?.listFiles()
+            .orEmpty()
+            .filter { it.name !in ids }
+            .forEach(File::deleteRecursively)
     }
 
     private fun save(index: PairingIndex) {

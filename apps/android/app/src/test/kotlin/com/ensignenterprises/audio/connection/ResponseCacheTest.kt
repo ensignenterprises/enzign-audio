@@ -26,7 +26,7 @@ class ResponseCacheTest {
         limit: Long = 1 shl 20,
     ): ServerRoutes {
         val cache = ResponseCache(ResponseFolder(folder, limit)) { clock }
-        return ServerRoutes(PairingRecord(lan = server.record), NoTunnels, cache) { error("Unexpected revocation") }
+        return ServerRoutes(PairingRecord(lan = server.record), NoTunnels, cache = cache) { error("Unexpected revocation") }
     }
 
     private fun ServerRoutes.get(
@@ -172,7 +172,7 @@ class ResponseCacheTest {
     fun aLateAnswerDoesNotBringBackADeletedFolder() {
         val cache = ResponseCache(ResponseFolder(folder)) { clock }
         SyntheticHttpsServer().use { server ->
-            ServerRoutes(PairingRecord(lan = server.record), NoTunnels, cache) {}.use { routes ->
+            ServerRoutes(PairingRecord(lan = server.record), NoTunnels, cache = cache) {}.use { routes ->
                 cache.close()
                 server.enqueue(cover("late"))
                 assertEquals("200 late", routes.get(COVER))

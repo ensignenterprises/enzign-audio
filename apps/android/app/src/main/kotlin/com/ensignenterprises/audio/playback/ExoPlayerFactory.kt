@@ -6,7 +6,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -30,7 +29,7 @@ internal fun playbackEngine(
         .Builder(
             context,
             ProgressiveMediaSource
-                .Factory(OkHttpDataSource.Factory(client))
+                .Factory(LibraryDataSource.Factory(client))
                 .setLoadErrorHandlingPolicy(LibraryLoadErrors()),
         ).setLoadControl(
             DefaultLoadControl
@@ -56,8 +55,7 @@ internal fun playbackEngine(
 internal class LibraryLoadErrors : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val load = loadErrorInfo.loadEventInfo
-        val ranges = load.responseHeaders.entries.find { it.key.equals("Accept-Ranges", ignoreCase = true) }
-        val file = ranges != null && "bytes" in ranges.value
+        val file = load.responseHeaders.value("Accept-Ranges") == "bytes"
         val dropped = load.bytesLoaded > 0 && loadErrorInfo.errorCount == 1
         val refused = loadErrorInfo.exception is HttpDataSource.InvalidResponseCodeException
         return if (file && dropped && !refused) 0 else C.TIME_UNSET
