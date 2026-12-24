@@ -65,10 +65,6 @@ private fun AppleMusicSignIn(
             fontFamily = FontFamily.Serif,
             style = MaterialTheme.typography.headlineMedium,
         )
-        if (account == StreamingAccount.Unavailable) {
-            Text(stringResource(R.string.apple_music_coming_soon), textAlign = TextAlign.Center)
-            return@Column
-        }
         Text(stringResource(R.string.apple_music_explainer), textAlign = TextAlign.Center)
         Text(
             stringResource(R.string.apple_music_needs),

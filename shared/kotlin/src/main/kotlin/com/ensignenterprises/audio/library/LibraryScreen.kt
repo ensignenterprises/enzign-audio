@@ -31,6 +31,8 @@ import com.ensignenterprises.audio.folders.LibrarySetupScreen
 import com.ensignenterprises.audio.folders.rememberFolderSetup
 import com.ensignenterprises.audio.folders.rememberLibraryFolders
 import com.ensignenterprises.audio.home.HomePage
+import com.ensignenterprises.audio.licenses.LicenseText
+import com.ensignenterprises.audio.licenses.LicensesScreen
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.playback.NowPlayingBar
 import com.ensignenterprises.audio.playback.PlaybackEngine
@@ -136,6 +138,8 @@ internal fun LibraryScreen(
                 holder.SaveableStateProvider(page.name) {
                     if (page == Destination.UPLOADS) {
                         UploadScreen(uploads, audioPicker)
+                    } else if (page == Destination.LICENSES) {
+                        LicensesScreen(nav::open)
                     } else {
                         LibraryPage(
                             nav,
@@ -172,6 +176,7 @@ private fun LibraryDetail(
     when (detail.substringBefore('/')) {
         "artist" -> ArtistDetail(connection, id, player)
         "author-for" -> StoryAuthorDetail(connection, id, books, nav::open)
+        "license" -> LicenseText(id)
         "story-folder" ->
             StoryFolderDetail(connection, id.substringBefore('/'), id.substringAfter('/'), player, listening)
         else ->
@@ -231,7 +236,12 @@ private fun LibraryPage(
             key(moved) { FolderAudioBrowser(connection, player, nav.page) }
         Destination.ARTISTS -> Artists(connection) { nav.open("artist/${it.id}", it.name) }
         Destination.SEARCH -> Search(connection, nav.query, { nav.query = it }, nav::open)
-        Destination.READER, Destination.SPOTIFY, Destination.APPLE_MUSIC, Destination.UPLOADS -> Unit
+        Destination.READER,
+        Destination.SPOTIFY,
+        Destination.APPLE_MUSIC,
+        Destination.UPLOADS,
+        Destination.LICENSES,
+        -> Unit
     }
 }
 

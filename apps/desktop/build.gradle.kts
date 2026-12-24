@@ -31,6 +31,11 @@ kotlin {
     }
 }
 
+// The texts behind More > Open-source licenses.
+tasks.processResources {
+    from(files("../../LICENSE", "../../NOTICE", "../../shared/licenses/go-modules.txt")) { into("licenses") }
+}
+
 val kokoroRoot = rootProject.file("../../out/kokoro")
 val kokoroTools = fileTree("../../tools") { include("*kokoro*") }
 val kokoroPython = if (windows) "python" else "python3"

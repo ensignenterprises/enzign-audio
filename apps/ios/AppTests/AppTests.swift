@@ -21,7 +21,15 @@ final class AppTests: XCTestCase {
 
     func testCoverHashIsStable() {
         // Java's "abc".hashCode(), so a title draws the same cover on every launch.
-        XCTAssertEqual(CoverArt.stableHash("abc"), 96354)
+        XCTAssertEqual(DrawnCover.stableHash("abc"), 96354)
+    }
+
+    func testAppCarriesItsLicensesAndPrivacyManifest() throws {
+        for document in LicenseDocument.allCases {
+            let text = try XCTUnwrap(document.text(), document.title)
+            XCTAssertGreaterThan(LicenseDocument.paragraphs(text).count, 1, document.title)
+        }
+        XCTAssertNotNil(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
     }
 
     func testKeychainRoundTrip() throws {

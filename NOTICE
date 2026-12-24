@@ -59,9 +59,70 @@ Includes the CMYK ICC-profile (CGATS001Compat-v2-micro.icc)
 https://github.com/saucecontrol/Compact-ICC-Profiles
 Released to the public domain under the Creative Commons CC0 license by Clinton Ingram, saucecontrol
 
-The MIT License
+Libraries under the Apache License 2.0
 
+The full text is in LICENSE, shown in the apps as "Apache License 2.0".
+
+Android and desktop: AndroidX and Jetpack Compose, Kotlin and kotlinx by
+JetBrains, Compose Multiplatform by JetBrains, Guava and Accompanist by Google,
+JSpecify, OkHttp, Okio, Retrofit and Moshi by Square, and ZXing. Android also
+uses Media3, ZXing Android Embedded by JourneyApps, Coil and PdfBox-Android by
+Tom Roush. Desktop also uses Apache PDFBox, Apache Commons Logging, Skiko and
+the JetBrains Runtime API by JetBrains, and Java Native Access (JNA), used
+under its Apache License option.
+iPhone and iPad: Swift OpenAPI Runtime, Swift OpenAPI URLSession, Swift HTTP
+Types and Swift Collections, by Apple and the projects' authors.
+
+Go libraries in all the apps have their own list, shared/licenses/go-modules.txt,
+shown in the apps as "Go libraries".
+
+Skia (desktop), under the BSD 3-Clause License
+
+Copyright (c) 2011 Google Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived
+    from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Libraries under the MIT License
+
+jsoup (Android and desktop)
 Copyright (c) 2009-2025 Jonathan Hedley <https://jsoup.org/>
+Bouncy Castle (Android)
+Copyright (c) 2000-2022 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org)
+dbus-java (desktop)
+Copyright (c) 2005-2006 Matthew Johnson
+Copyright (c) 2017-2021 David M.
+SLF4J (desktop)
+Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
+ZIPFoundation (iPhone and iPad)
+Copyright (c) 2017-2026 Thomas Zoechling (https://www.peakstep.com)
+MPMessagePack (iPhone and iPad)
+Copyright (c) 2014 Gabriel Handford
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

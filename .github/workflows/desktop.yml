@@ -30,7 +30,7 @@ jobs:
         with:
           job: desktop-${{ matrix.os }}
           paths: >-
-            apps/desktop apps/android shared/kotlin server api
+            apps/desktop apps/android shared server api
             tools/appimage.sh mise.toml NOTICE LICENSE .github/workflows/desktop.yml tests/fixtures/kokoro-pronunciation.tsv
             tools/build-kokoro-ort.py tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1

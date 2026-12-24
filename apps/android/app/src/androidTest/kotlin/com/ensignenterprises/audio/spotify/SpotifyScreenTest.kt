@@ -49,13 +49,6 @@ class SpotifyScreenTest {
     }
 
     @Test
-    fun aBuildWithoutKeysSaysComingSoonAndOffersNoButton() {
-        rule.setContent { MaterialTheme { SpotifySignIn(StreamingAccount.Unavailable, {}) } }
-        rule.onNodeWithText("Spotify sign-in is coming soon.").assertIsDisplayed()
-        rule.onNodeWithText("Sign in to Spotify").assertDoesNotExist()
-    }
-
-    @Test
     fun theLibraryShowsEachShelfWithSpotifysNames() {
         show(FakeWebApi())
         rule.onNodeWithText("Road Trip").assertIsDisplayed()

@@ -81,7 +81,8 @@ final class AppModel {
             session = connection.map { LibrarySession(connection: $0, defaults: defaults) }
             playback.attach(
                 connection, positions: connection.map { PositionLog(store: defaults, pairingKey: $0.storageKey) },
-                cleanVoices: connection.map { CleanVoices(store: defaults, pairingKey: $0.storageKey) }
+                cleanVoices: connection.map { CleanVoices(store: defaults, pairingKey: $0.storageKey) },
+                artwork: session?.artwork
             )
         }
     }

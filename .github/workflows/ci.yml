@@ -63,6 +63,8 @@ jobs:
               - 'api/**'
               - 'tests/fixtures/**'
               - 'tools/gen-check.sh'
+              - 'tools/go-licenses.py'
+              - 'shared/licenses/**'
               - 'mise.toml'
               - '.github/workflows/ci.yml'
               - '.github/actions/**'
@@ -74,7 +76,7 @@ jobs:
               - 'NOTICE'
               - 'LICENSE'
               - 'apps/android/**'
-              - 'shared/kotlin/**'
+              - 'shared/**'
               - 'tests/fixtures/kokoro-pronunciation.tsv'
               - 'api/**'
               - 'tools/appimage.sh'
@@ -84,9 +86,10 @@ jobs:
               - '.github/actions/**'
               - '.gitattributes'
             android:
-              - 'shared/kotlin/**'
+              - 'shared/**'
               - 'tools/*kokoro*'
               - 'LICENSE'
+              - 'NOTICE'
               - 'apps/android/**'
               - 'transport/**'
               - 'server/**' # the on-device library engine
@@ -102,6 +105,8 @@ jobs:
               - 'apps/ios/**'
               - 'tools/*kokoro*'
               - 'LICENSE'
+              - 'NOTICE'
+              - 'shared/licenses/**'
               - 'api/**'
               - 'transport/**'
               - 'server/**' # the on-device library engine
@@ -109,6 +114,7 @@ jobs:
               - 'tools/build-transport.sh'
               - 'tools/ios-gen.sh'
               - 'tools/ios-project.sh'
+              - 'tools/ios-privacy-check.sh'
               - 'tools/swift.sh'
               - 'mise.toml'
               - '.github/actions/**'
@@ -136,7 +142,7 @@ jobs:
         uses: ./.github/actions/passed-inputs
         with:
           job: server
-          paths: server transport api tests/fixtures tools/gen-check.sh mise.toml
+          paths: server transport api tests/fixtures tools/gen-check.sh tools/go-licenses.py shared/licenses mise.toml
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         if: steps.passed.outputs.passed != 'true'
         with:
@@ -179,7 +185,7 @@ jobs:
         with:
           job: android-${{ needs.changes.outputs.full }}
           paths: >-
-            apps/android shared/kotlin transport server tools/build-transport.sh api tests/fixtures .editorconfig mise.toml LICENSE
+            apps/android shared transport server tools/build-transport.sh api tests/fixtures .editorconfig mise.toml LICENSE NOTICE
             tools/build-kokoro-ort.py tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: steps.passed.outputs.passed != 'true'

@@ -2,6 +2,7 @@ import EnzignAPI
 import EnzignCore
 import Foundation
 import Observation
+import UIKit
 
 /** A paginated shelf of albums or books, loaded a page at a time. */
 @MainActor
@@ -56,6 +57,7 @@ final class LibrarySession {
     let playlists: PlaylistsModel
     let household: HouseholdModel
     let uploads: UploadsModel
+    let artwork: LibraryArtwork<UIImage>
     private(set) var recent: [ShelfEntry] = []
     private(set) var continuing: [ShelfEntry] = []
     /** Increases when something moves between music and stories. */
@@ -82,6 +84,7 @@ final class LibrarySession {
         playlists = PlaylistsModel(client: client)
         household = HouseholdModel(client: client)
         uploads = UploadsModel(client: client, onDevice: connection.onDevice)
+        artwork = LibraryArtwork(client: client)
     }
 
     /** Whether the library inside this app has loaded and holds nothing yet. */

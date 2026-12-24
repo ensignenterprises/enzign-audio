@@ -77,7 +77,12 @@ run = [
   "golangci-lint fmt -c ../server/.golangci.yml --diff ./...",
   "golangci-lint run --allow-serial-runners -c ../server/.golangci.yml ./...",
   "go test -race -count=1 ./...",
+  "../tools/go-licenses.py --check",
 ]
+
+[tasks.licenses]
+description = "Collect the licences of the Go libraries in the apps (shared/licenses/go-modules.txt)"
+run = "tools/go-licenses.py"
 
 # ---- Android ----------------------------------------------------------------
 # These need the Android SDK (set ANDROID_HOME); Gradle installs missing platforms.

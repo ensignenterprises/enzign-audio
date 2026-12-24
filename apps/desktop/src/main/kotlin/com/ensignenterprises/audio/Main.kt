@@ -149,8 +149,6 @@ private fun DesktopSession(actions: PairingActions, playback: MutableStateFlow<D
                     onConnect = { connecting = true },
                     onDevice = (actions::openOnDevice).takeIf { actions.playsOnDevice },
                     notice = progress.error ?: session.reason?.message,
-                    spotify = null,
-                    appleMusic = null,
                     desktop = true,
                 )
             } else {

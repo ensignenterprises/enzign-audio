@@ -27,7 +27,7 @@ val releaseSigning: Map<String, String>? =
 
 // Spotify sign-in (ADR 0017) needs the publisher's client ID and the redirect URI
 // registered with it. Both come from a Gradle property or the environment, never
-// the repo. With neither set, the app builds and shows Spotify as coming soon.
+// the repo. With neither set, the app builds without Spotify.
 fun setting(
     property: String,
     envName: String,
@@ -67,7 +67,7 @@ val spotifySources = if (spotifyRedirectUri != null) "src/spotify/kotlin" else "
 // Apple Music (ADR 0017) needs Apple's MusicKit for Android SDK, which settings.gradle.kts
 // includes as :applemusic when given its folder, and a MusicKit developer token: a JWT the
 // release workflow signs with the publisher's MusicKit key. The key itself never reaches
-// the build. With neither, the app builds and shows Apple Music as coming soon.
+// the build. With neither, the app builds without Apple Music.
 val musicKitSdk = rootProject.findProject(":applemusic") != null
 val appleMusicToken = setting("appleMusic.developerToken", "APPLE_MUSIC_DEVELOPER_TOKEN")
 if (musicKitSdk != (appleMusicToken != null)) {
@@ -110,6 +110,7 @@ val spotifyAppRemote =
     }
 
 val sharedKotlin = rootProject.file("../../shared/kotlin/src/main/kotlin")
+val licenseAssets = layout.buildDirectory.dir("generated/licenses")
 
 android {
     namespace = "com.ensignenterprises.audio"
@@ -170,6 +171,7 @@ android {
 
     sourceSets.named("main") {
         assets.directories.add(rootProject.file("../../out/kokoro/resources").absolutePath)
+        assets.directories.add(licenseAssets.get().asFile.absolutePath)
         jniLibs.directories.add(rootProject.file("../../out/kokoro/ort-native/android-jni").absolutePath)
         kotlin.directories.add("src/generated/kotlin")
         kotlin.directories.add(sharedKotlin.absolutePath)
@@ -269,11 +271,17 @@ val prepareKokoro by tasks.registering(Exec::class) {
     outputs.dir(repoRoot.resolve("out/kokoro/resources"))
 }
 
+// The texts behind More > Open-source licenses.
+val prepareLicenses by tasks.registering(Sync::class) {
+    from(repoRoot.resolve("LICENSE"), repoRoot.resolve("NOTICE"), repoRoot.resolve("shared/licenses/go-modules.txt"))
+    into(licenseAssets.map { it.dir("licenses") })
+}
+
 // Merging and lint (including release lint-vital model tasks) read the generated
 // asset and JNI folders, so each of them must run after the tasks that write them.
 val kokoroConsumers = Regex("merge\\w*(Assets|JniLibFolders)|\\w*[Ll]int\\w*")
 tasks.matching { it.name.matches(kokoroConsumers) }.configureEach {
-    dependsOn(prepareKokoro, prepareOrtNative)
+    dependsOn(prepareKokoro, prepareOrtNative, prepareLicenses)
 }
 
 tasks.withType<Test>().configureEach {

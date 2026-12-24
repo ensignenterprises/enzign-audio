@@ -1,4 +1,5 @@
 import AVFoundation
+import EnzignCore
 import MediaPlayer
 import SwiftUI
 
@@ -6,8 +7,12 @@ import SwiftUI
 @MainActor
 final class NowPlayingControls {
     weak var narrator: ReaderNarrator?
+    /** Where the connected library's covers come from. */
+    var library: LibraryArtwork<UIImage>?
     private var artworkTitle: String?
+    private var artworkItem: CoverItem?
     private var artwork: MPMediaItemArtwork?
+    private var artworkLoad: Task<Void, Never>?
 
     func attach(_ playback: PlaybackModel) {
         let center = MPRemoteCommandCenter.shared()
@@ -86,9 +91,11 @@ final class NowPlayingControls {
         center.nextTrackCommand.isEnabled = queue.hasNext || playback.repeatMode == .all
         center.previousTrackCommand.isEnabled = true
         let title = item.collection ?? item.title
-        if artworkTitle != title {
+        if artworkTitle != title || artworkItem != item.cover {
             artworkTitle = title
-            artwork = Self.artwork(title: title, book: playback.isBook)
+            artworkItem = item.cover
+            artwork = Self.drawnArtwork(title: title, book: playback.isBook)
+            loadArtwork(item.cover, playback)
         }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: item.title,
@@ -106,16 +113,35 @@ final class NowPlayingControls {
     }
 
     func clear() {
+        artworkLoad?.cancel()
+        artworkTitle = nil
+        artworkItem = nil
+        artwork = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
     }
 
+    /** Replaces the drawn cover with the library's own once it has loaded. */
+    private func loadArtwork(_ item: CoverItem, _ playback: PlaybackModel) {
+        artworkLoad?.cancel()
+        guard let library else { return }
+        artworkLoad = Task { [weak self, weak playback] in
+            guard let image = await library.load(item), let self, let playback, artworkItem == item else { return }
+            artwork = Self.mediaArtwork(image)
+            update(playback)
+        }
+    }
+
     /** The generated cover, drawn once per collection for the lock screen. */
-    private static func artwork(title: String, book: Bool) -> MPMediaItemArtwork? {
-        let renderer = ImageRenderer(content: CoverArt(title: title, book: book).frame(width: 600, height: 600))
+    private static func drawnArtwork(title: String, book: Bool) -> MPMediaItemArtwork? {
+        let renderer = ImageRenderer(content: DrawnCover(title: title, book: book).frame(width: 600, height: 600))
         renderer.scale = 1
-        guard let image = renderer.uiImage else { return nil }
-        return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        return renderer.uiImage.map(mediaArtwork)
+    }
+
+    /** Not on the main actor: the system asks for the picture from its own queue. */
+    private nonisolated static func mediaArtwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 }
 

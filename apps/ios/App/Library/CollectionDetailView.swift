@@ -90,7 +90,7 @@ struct CollectionDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
-                CoverArt(title: currentEntry.title, book: entry.isBook)
+                CoverArt(title: currentEntry.title, book: entry.isBook, item: currentEntry.cover)
                     .frame(width: 114, height: entry.isBook ? 114 / bookRatio : 114)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(currentEntry.title).font(Theme.serif(23)).foregroundStyle(Theme.ivory)

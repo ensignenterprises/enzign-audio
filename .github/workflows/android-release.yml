@@ -2,6 +2,8 @@
 # protected `android-beta` environment and keeps it as a workflow artifact.
 # When the environment also holds PLAY_SERVICE_ACCOUNT_JSON, the bundle is then
 # released to Google Play's internal testing track, never a wider track.
+# Tag builds are the ones offered to the public, so they leave out Spotify and
+# Apple Music: Spotify admits only accounts on the publisher's tester list.
 name: android-release
 
 on:
@@ -64,6 +66,7 @@ jobs:
 
       - name: Prepare Apple Music
         env:
+          REF_TYPE: ${{ github.ref_type }}
           MUSICKIT_SDK_TOKEN: ${{ secrets.MUSICKIT_SDK_TOKEN }}
           MUSICKIT_SDK_REPO: ${{ vars.MUSICKIT_SDK_REPO }}
           MUSICKIT_SDK_SHA256: ${{ vars.MUSICKIT_SDK_SHA256 }}
@@ -75,8 +78,12 @@ jobs:
           # republished, so it comes from the latest release of a private repo, pinned by the
           # SHA-256 of both AARs in MUSICKIT_SDK_SHA256. The app gets a developer token signed
           # here with the MusicKit key; the key never reaches the build.
+          if [ "$REF_TYPE" = tag ]; then
+            echo "::notice::Public releases leave out Apple Music."
+            exit 0
+          fi
           if [ -z "$MUSICKIT_SDK_TOKEN$MUSICKIT_PRIVATE_KEY$MUSICKIT_KEY_ID" ]; then
-            echo "::notice::MusicKit secrets are not set in the android-beta environment, so Apple Music ships as coming soon."
+            echo "::notice::MusicKit secrets are not set in the android-beta environment, so this build leaves out Apple Music."
             exit 0
           fi
           for name in MUSICKIT_SDK_TOKEN MUSICKIT_PRIVATE_KEY MUSICKIT_KEY_ID APPLE_TEAM_ID; do
@@ -112,10 +119,10 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           # Spotify sign-in (ADR 0017). Public values, kept as variables: the redirect
-          # defaults to com.ensignenterprises.audio://spotify/callback, and with no client
-          # ID the build ships Spotify as "coming soon".
-          SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
-          SPOTIFY_REDIRECT_URI: ${{ vars.SPOTIFY_REDIRECT_URI }}
+          # defaults to com.ensignenterprises.audio://spotify/callback. Without a client
+          # ID, as in public releases, the build leaves out Spotify.
+          SPOTIFY_CLIENT_ID: ${{ github.ref_type != 'tag' && vars.SPOTIFY_CLIENT_ID || '' }}
+          SPOTIFY_REDIRECT_URI: ${{ github.ref_type != 'tag' && vars.SPOTIFY_REDIRECT_URI || '' }}
         run: ./gradlew --no-daemon :app:bundleRelease
 
       - name: Verify signature

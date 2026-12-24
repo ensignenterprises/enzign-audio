@@ -11,7 +11,7 @@ struct CoverStrip: View {
                 ForEach(entries) { entry in
                     NavigationLink(value: entry) {
                         VStack(alignment: .leading, spacing: 6) {
-                            CoverArt(title: entry.title, book: entry.isBook)
+                            CoverArt(title: entry.title, book: entry.isBook, item: entry.cover)
                                 .frame(width: entry.isBook ? 104 : 140, height: entry.isBook ? 104 / bookRatio : 140)
                             Text(entry.title)
                                 .font(.subheadline)
@@ -38,7 +38,7 @@ struct ShelfRow: View {
     var body: some View {
         NavigationLink(value: entry) {
             HStack(spacing: 14) {
-                CoverArt(title: entry.title, book: entry.isBook)
+                CoverArt(title: entry.title, book: entry.isBook, item: entry.cover)
                     .frame(width: entry.isBook ? 44 : 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.title).foregroundStyle(Theme.ivory).lineLimit(2)

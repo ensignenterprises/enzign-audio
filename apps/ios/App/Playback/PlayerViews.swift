@@ -12,7 +12,7 @@ struct NowPlayingBar: View {
                     .tint(Theme.gold)
                     .scaleEffect(x: 1, y: 0.6)
                 HStack(spacing: 12) {
-                    CoverArt(title: item.collection ?? item.title, book: playback.isBook)
+                    CoverArt(title: item.collection ?? item.title, book: playback.isBook, item: item.cover)
                         .frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.subheadline).foregroundStyle(Theme.ivory).lineLimit(1)
@@ -99,7 +99,7 @@ struct FullPlayerView: View {
             GeometryReader { bounds in
                 ScrollView {
                     VStack(spacing: 16) {
-                        CoverArt(title: queue.item.collection ?? queue.item.title, book: playback.isBook)
+                        CoverArt(title: queue.item.collection ?? queue.item.title, book: playback.isBook, item: queue.item.cover)
                             .aspectRatio(playback.isBook ? bookRatio : 1, contentMode: .fit)
                             .frame(maxWidth: 360, maxHeight: min(360, max(100, bounds.size.height - 390)))
                         VStack(spacing: 6) {

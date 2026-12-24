@@ -1,11 +1,54 @@
+import EnzignAPI
+import EnzignCore
 import SwiftUI
+import UIKit
 
 /**
- * A cover drawn from the title alone, like the Android app's: the API
- * advertises embedded art but has no cover URL. The same title always gets
- * the same picture.
+ * The server's artwork for an album, book or track. A tile drawn from the
+ * title stands in while it loads and when there is none, like the Android
+ * app's.
  */
 struct CoverArt: View {
+    @Environment(LibrarySession.self) private var session: LibrarySession?
+    let title: String
+    var book = false
+    var item: CoverItem?
+    @State private var loaded: (item: CoverItem, image: UIImage)?
+
+    private var image: UIImage? {
+        guard let item else { return nil }
+        return session?.artwork.cached(item) ?? (loaded?.item == item ? loaded?.image : nil)
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }
+            } else {
+                DrawnCover(title: title, book: book)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: book ? 4 : 10))
+        .accessibilityHidden(true)
+        .task(id: item) {
+            guard let item, let image = await session?.artwork.load(item) else { return }
+            loaded = (item, image)
+        }
+    }
+}
+
+extension LibraryArtwork<UIImage> {
+    /** Decodes covers off the main thread, so scrolling stays smooth. */
+    convenience init(client: Client) {
+        self.init(client: client, limit: 64 << 20) { data in
+            guard let image = await UIImage(data: data)?.byPreparingForDisplay() else { return nil }
+            return .init(image: image, bytes: Int(image.size.width * image.scale * image.size.height * image.scale) * 4)
+        }
+    }
+}
+
+/** A picture drawn from the title alone. The same title always gets the same one. */
+struct DrawnCover: View {
     let title: String
     var book = false
 
@@ -72,8 +115,6 @@ struct CoverArt: View {
                 )
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: book ? 4 : 10))
-        .accessibilityHidden(true)
     }
 
     private func circle(_ center: CGPoint, _ radius: CGFloat) -> CGRect {

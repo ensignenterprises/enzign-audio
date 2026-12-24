@@ -312,8 +312,7 @@ and the reasons in [decisions/](decisions/).
   No server yet? opens the NAS install steps.
   Sign in to Spotify and Sign in to Apple Music open those services' pages
   (see [Streaming services](#streaming-services)), which More also lists once
-  a server is paired. A build without a service's keys shows it as a disabled
-  "coming soon" row. The app uses the
+  a server is paired. A build without a service's keys leaves it out. The app uses the
   generated Kotlin client to redeem the invite and browse
   albums, artists, tracks and spoken books. Search opens the matching album or book.
   Cover illustrations are drawn locally from titles. `mise run gen` regenerates the app client from the
@@ -462,6 +461,20 @@ through the App Store Connect API key in the `ios-beta` environment and
 uploads it to TestFlight, when run by hand from `main` or on a `v*` tag
 ([0018](decisions/0018-ios-beta-releases.md)). Its build number is the run
 number.
+
+`App/Resources/PrivacyInfo.xcprivacy` declares no tracking and no collected
+data, and the reasons for the system APIs that the app and its Go and ONNX
+libraries call. After archiving, CI runs `tools/ios-privacy-check.sh`, which
+fails if the built app uses such an API without declaring it.
+
+## Licenses in the apps
+
+More ends with the privacy policy and Open-source licenses on all three apps.
+The list shows `NOTICE`, `LICENSE`, `shared/licenses/go-modules.txt` and the
+narration files' own licenses, all bundled at build time. `mise run licenses`
+writes the Go list from the modules compiled into the apps and refuses GNU
+licenses. `mise run transport:check` fails when the list is out of date. A
+Kotlin or Swift library is added to `NOTICE` by hand.
 
 ## On-device library
 
@@ -727,7 +740,7 @@ headers without starting FFmpeg. GET and HEAD accept an omitted or zero
 `Content-Length`. A nonzero length or any `Transfer-Encoding` returns 400
 and closes the HTTP/1.x connection after the response.
 
-Android and desktop shelves, collection details and the player request local artwork
+Shelves, collection details and the player on all three apps request local artwork
 from `GET /api/v1/library/covers/{kind}/{itemId}` by album, book or track ID.
 For a collection the server chooses the first track with embedded art in
 playback order, or the first track if none has art. It tries the embedded
@@ -737,8 +750,9 @@ The server verifies the audio file before serving either type of cover.
 After retagging an audio file, rescan to refresh its identity. The server
 processes one cover at a time, rejects images over 12 MiB or 12 million
 pixels, removes metadata
-and sends JPEGs up to 768 pixels on the longest edge. Each app keeps a 16 MiB
-memory cache for the connected library and draws a tile when art is missing.
+and sends JPEGs up to 768 pixels on the longest edge. Android and desktop keep a
+16 MiB memory cache for the connected library, and iOS 64 MiB. All draw a tile
+when art is missing. On iOS the lock screen shows the same artwork.
 It remembers up to 512 missing covers for a minute. Connection failures can
 retry on the next load.
 
@@ -1031,8 +1045,10 @@ leaves out the capability and `voice=clean` plays the original.
 [ADR 0017](decisions/0017-streaming-sign-in-in-apps.md) lets the apps sign in
 to Spotify and Apple Music on the device, with or without a paired server. The
 device talks to the service directly; nothing about the account reaches the
-user's server or us. A build without a service's keys hides it (iOS) or shows
-it as "coming soon" (Android), and still builds.
+user's server or us. A build without a service's keys hides it and still
+builds. The release workflows leave both services out of `v*` tag builds, the
+ones offered to the public, because Spotify admits only accounts on the
+publisher's tester list.
 
 ### Spotify
 

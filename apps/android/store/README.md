@@ -20,13 +20,23 @@ same ground.
 ## Draft listing text
 
 - **App name:** Enzign Archive
-- **Short description (80 characters max):** Stream music and audiobooks from home. Read ebooks on your phone.
+- **Short description (80 characters max):** Your music, audiobooks and ebooks in one private app. No ads, no account.
 - **Full description:**
 
-  Enzign Archive plays your own collection from the Enzign Archive server you
-  run at home, on a NAS, home server or spare laptop. Pair your phone by
-  scanning a QR code or pasting an invite link, then browse albums, artists,
-  audiobooks and stories. Read ebooks on your phone with the local bookshelf.
+  Enzign Archive plays the music and audiobooks you own and reads your ebooks
+  aloud. Add files to your phone and start listening. No server is needed.
+
+  Music: albums, artists, playlists, favorites, shuffle, repeat and a sleep
+  timer.
+  Audiobooks: chapters, bookmarks with notes, playback speed, and your place
+  saved in every book.
+  Ebooks: open EPUB, PDF and TXT files, highlight and take notes, or listen in
+  natural voices that run on your phone, with each word highlighted.
+
+  Have a NAS, home server or spare laptop? Run the free Enzign Archive server
+  and play your whole library from it, at home and away. Pair your phone by
+  scanning a QR code or pasting an invite link. Each person in your household
+  gets their own profile.
 
   At home, the app connects to your server over a pinned, encrypted connection.
   Away from home, it can reach your server through an encrypted tailcat tunnel.
@@ -35,8 +45,7 @@ same ground.
   between your phone and server. No Enzign account is required. The app has
   no ads or analytics.
 
-  Streaming your library requires an Enzign Archive server. The server is free
-  and open source under the Apache 2.0 license.
+  The app and the server are free and open source under the Apache 2.0 license.
 
 ## Play Console answers these assets don't cover
 
@@ -49,14 +58,12 @@ same ground.
   Tailscale operates the default relays. Server owners can configure their own
   relay. Check Play's definitions for the user-run server and for the data
   visible to a relay operator when completing the form.
-  A build with Spotify or Apple Music keys also sends the user's sign-in and
-  library requests to that service once they sign in (ADR 0017), so the form
-  must list each service the build includes.
+  Public releases (`v*` tags) include neither Spotify nor Apple Music. A test
+  build with their keys also sends the user's sign-in and library requests to
+  that service once they sign in (ADR 0017).
 - **Foreground service:** `mediaPlayback`, for audio that keeps playing with
   the screen off.
 - **App access:** reviewers can use the app without a server: Play music on
   this phone adds and plays their own files, and Read books opens books.
   Pairing, household and away-from-home access need a test server or a demo
-  video. Spotify
-  sign-in works without a server, but only for accounts on the Spotify app's
-  tester list while it is in development mode.
+  video.

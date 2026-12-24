@@ -67,13 +67,17 @@ final class PlaybackModel: StoryPlayer {
     }
 
     /** Restores this pairing's last queue paused, with no media request until play. */
-    func attach(_ connection: DeviceConnection?, positions: PositionLog?, cleanVoices: CleanVoices?) {
+    func attach(
+        _ connection: DeviceConnection?, positions: PositionLog?, cleanVoices: CleanVoices?,
+        artwork: LibraryArtwork<UIImage>? = nil
+    ) {
         guard connection !== self.connection else { return }
         stop()
         showPlayer = false
         engine.loader?.close()
         engine.loader = connection.map { MediaLoader(routes: $0.routes) }
         engine.cleanVoices = cleanVoices
+        controls.library = artwork
         voice?.cancel()
         voice = connection.flatMap { connection in
             cleanVoices.map { VoiceCleanup(player: self, voices: $0, server: VoiceServer(client: connection.client)) }

@@ -36,6 +36,13 @@ targets:
       - path: ../../out/kokoro/resources/kokoro
         type: folder
         buildPhase: resources
+      # The texts behind More > Open-source licenses.
+      - path: ../../LICENSE
+        buildPhase: resources
+      - path: ../../NOTICE
+        buildPhase: resources
+      - path: ../../shared/licenses/go-modules.txt
+        buildPhase: resources
     dependencies:
       - package: KokoroRuntime
         product: KokoroRuntime
