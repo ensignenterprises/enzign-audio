@@ -29,6 +29,7 @@ internal class DesktopPlaybackEngine(
     private val shared = MutableStateFlow(PlaybackProgress())
     override val progress = shared.asStateFlow()
     val progressUploader get() = bookProgress.uploader
+    val plays = DesktopRecentPlays(preferences)
     val sleep = DesktopSleepTimer(this)
     private var current: NowPlaying
         get() = mutable.value
@@ -76,7 +77,10 @@ internal class DesktopPlaybackEngine(
                     interrupted()
                     return
                 }
-                if (positions.ready && positions.position > before) local.advanced(current)
+                if (positions.ready && positions.position > before) {
+                    local.advanced(current)
+                    plays.heard(timeline, current.index)
+                }
                 if (positions.ready) nextTrack.update(current)
             }
             sleep.tick(current)
@@ -205,6 +209,7 @@ internal class DesktopPlaybackEngine(
             retryAt = null
             recovery.reset()
             native?.pause(true)
+            plays.paused()
             current = current.copy(paused = true)
             bookProgress.save(current)
             local.save(current)

@@ -82,7 +82,11 @@ internal class LibraryNavigation(
         page = next
     }
 
-    fun open(entry: ShelfEntry) = open(entry.key, entry.title)
+    /** Opens a shelf's page. A song has none, so its album opens. */
+    fun open(entry: ShelfEntry) {
+        val shown = if (entry.song) entry.album ?: return else entry
+        open(shown.key, shown.title)
+    }
 
     fun open(
         key: String,

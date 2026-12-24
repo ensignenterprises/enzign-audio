@@ -4,6 +4,7 @@ import com.ensignenterprises.audio.api.models.LibraryAlbum
 import com.ensignenterprises.audio.api.models.LibraryBook
 import com.ensignenterprises.audio.api.models.LibraryStoryFolder
 
+/** An album or story on a shelf. In recents it can also be a [song], which opens its [album]. */
 internal data class ShelfEntry(
     val id: String,
     val title: String,
@@ -15,12 +16,15 @@ internal data class ShelfEntry(
     val seriesIndex: Double? = null,
     val folder: LibraryStoryFolder? = null,
     val folderCard: Boolean = false,
+    val song: Boolean = false,
+    val album: ShelfEntry? = null,
 ) {
     val key
         get() =
             when {
                 folderCard -> "story-folder/$id"
                 book -> "book/$id"
+                song -> "track/$id"
                 else -> "album/$id"
             }
 }

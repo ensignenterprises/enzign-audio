@@ -207,6 +207,7 @@ private fun ConnectedLibrary(
     LaunchedEffect(engine) {
         while (isActive) {
             engine.progressUploader.flush()
+            engine.plays.log.flush(connection.progress)
             delay(5000)
         }
     }

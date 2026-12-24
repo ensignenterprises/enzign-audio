@@ -13,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,7 +26,6 @@ import com.ensignenterprises.audio.playback.PlaybackEngine
 import com.ensignenterprises.audio.playback.storyFolderQueue
 import com.ensignenterprises.audio.progress.BookPosition
 import com.ensignenterprises.audio.progress.latestPosition
-import kotlinx.coroutines.launch
 
 @Suppress("LongParameterList")
 @Composable
@@ -65,13 +63,11 @@ internal fun StoryFolderDetail(
         .collectAsState(initial = remember(history, ids) { history.positions(ids) })
     val positions = remember(ids, positionsById, saved) { ids.map { latestPosition(saved[it], positionsById[it]) } }
     var query by rememberSaveable(connection.libraryKey, rootId, path) { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
     StoryFolderParts(stories, positions, query, { query = it }, player != null) { index ->
         if (player != null) {
             val local = history.positions(ids)
             val latest = ids.mapNotNull { id -> latestPosition(local[id], positionsById[id]) }.associateBy { it.bookId }
             player.loadQueue(storyFolderQueue(stories, index, latest))
-            scope.launch { listening.server.listened(stories[index].book.entry()) }
         }
     }
 }

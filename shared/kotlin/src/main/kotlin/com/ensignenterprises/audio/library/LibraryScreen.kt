@@ -76,6 +76,15 @@ internal fun LibraryScreen(
     val page = nav.page
     val detail = nav.selected
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
+    // Another device may have played something since this page was last open.
+    LaunchedEffect(listening, page, detail == null) {
+        if (detail != null) return@LaunchedEffect
+        when (page) {
+            Destination.HOME, Destination.RECENT -> listening.server.refresh()
+            Destination.FAVORITES -> listening.favorites.refresh()
+            else -> Unit
+        }
+    }
     val folders = rememberLibraryFolders(connection)
     val fit = rememberServerFit(connection)
     LaunchedEffect(connection) { connection.downloads?.start() }

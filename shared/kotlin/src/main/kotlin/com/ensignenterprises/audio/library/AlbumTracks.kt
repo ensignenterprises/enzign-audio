@@ -79,7 +79,6 @@ internal fun CollectionDetail(
     gone: () -> Unit,
 ) {
     key(id) {
-        val scope = rememberCoroutineScope()
         var remote by remember { mutableStateOf<Progress?>(null) }
         var album by remember { mutableStateOf<LibraryAlbumDetail?>(null) }
         var book by remember { mutableStateOf<LibraryBookDetail?>(null) }
@@ -116,7 +115,6 @@ internal fun CollectionDetail(
                         try {
                             book?.let { player.playBook(it, i, connection.server, ms) }
                             album?.let { player.playAlbum(it, i, connection.server, shuffle) }
-                            scope.launch { listening.server.listened(entry) }
                             invalid = false
                         } catch (_: IllegalArgumentException) {
                             invalid = true

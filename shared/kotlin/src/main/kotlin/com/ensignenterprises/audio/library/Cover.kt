@@ -30,7 +30,8 @@ internal fun Cover(
 ) {
     val ratio = if (entry.book) BOOK_RATIO else 1f
     val modifier = Modifier.width(width).aspectRatio(ratio)
-    Cover(entry.title, modifier, entry.book, entry.key.takeUnless { entry.folderCard }, edge = width / ratio)
+    val art = entry.album ?: entry
+    Cover(art.title, modifier, entry.book, art.key.takeUnless { entry.folderCard }, edge = width / ratio)
 }
 
 // Keep the title-based tile while loading and when artwork is unavailable.

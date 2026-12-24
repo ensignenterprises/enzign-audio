@@ -77,7 +77,6 @@ private suspend fun playSeries(
         false
     } else {
         player.loadQueue(storyFolderQueue(stories, 0, saved))
-        listening.server.listened(stories.first().book.entry())
         true
     }
 }
