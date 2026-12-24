@@ -45,6 +45,10 @@ class PlaybackEngineTest {
             .setHeader("Content-Range", "bytes $offset-${wav.lastIndex}/${wav.size}")
             .setBody(Buffer().write(wav, offset, wav.size - offset))
 
+    /** A connection that drops during its first exchange may not deliver any answer, so this has one before the test. */
+    private fun DeviceConnection.settle() =
+        client.newCall(Request.Builder().url(server.mediaUrl("/first")).build()).execute().close()
+
     /** Reads up to the end of the file, or to the first failure. */
     private fun MediaStream.readAll(): ByteArray {
         val received = Buffer()
@@ -71,8 +75,7 @@ class PlaybackEngineTest {
                     return rest(offset).apply { if (resumed++ == 0) socketPolicy = SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY }
                 }
             })
-            // A connection that drops during its first exchange may not deliver any answer.
-            connection.client.newCall(Request.Builder().url(connection.server.mediaUrl("/first")).build()).execute().close()
+            connection.settle()
             MediaStream(connection, "/fixture.wav").use { stream ->
                 val received = stream.readAll()
                 stream.checkFailure()
@@ -86,6 +89,8 @@ class PlaybackEngineTest {
     fun anotherVersionOfTheFileNeverContinuesTheOldOne() {
         SyntheticHttpsServer().use { server ->
             val connection = DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}
+            server.enqueue(MockResponse())
+            connection.settle()
             server.enqueue(wholeFile().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
             server.enqueue(MockResponse().setHeader("ETag", "\"retagged\"").setBody(Buffer().write(ByteArray(wav.size))))
             MediaStream(connection, "/fixture.wav").use { stream ->
@@ -101,13 +106,15 @@ class PlaybackEngineTest {
     fun aStreamThatCannotGoOnIsReportedAsInterrupted() {
         SyntheticHttpsServer().use { server ->
             val connection = DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}
+            server.enqueue(MockResponse())
+            connection.settle()
             server.enqueue(wholeFile().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
             server.enqueue(MockResponse().setResponseCode(503))
             MediaStream(connection, "/fixture.wav").use { stream ->
                 assertTrue(stream.readAll().size < wav.size)
                 assertThrows(StreamInterrupted::class.java) { stream.checkFailure() }
             }
-            assertEquals(2, server.requestCount)
+            assertEquals(3, server.requestCount)
         }
     }
 
