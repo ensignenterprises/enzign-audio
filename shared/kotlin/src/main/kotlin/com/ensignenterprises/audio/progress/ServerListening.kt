@@ -41,7 +41,7 @@ internal class ServerListening(
     val recent: List<ShelfEntry> by derivedStateOf {
         plays
             .filter { it.sentAtMs == null || it.sentAtMs >= listedAt }
-            .sortedBy(Play::atMs)
+            .asReversed()
             .fold(listed) { list, play -> list.promote(play.entry) }
             .take(ListeningHistory.HISTORY_LIMIT)
     }

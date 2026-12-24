@@ -39,7 +39,7 @@ public final class PlayLog: @unchecked Sendable {
 
     /** Sends the oldest first, and stops at the first that has to wait. */
     public func flush(_ client: Client) async {
-        for play in plays.filter({ $0.sentAt == nil }).sorted(by: { $0.at < $1.at }) {
+        for play in plays.filter({ $0.sentAt == nil }).reversed() {
             guard !Task.isCancelled, await send(play, client) else { return }
             var sent = play
             sent.sentAt = now()
@@ -74,11 +74,11 @@ public final class PlayLog: @unchecked Sendable {
 
 /**
  * The server's list, asked for at [listedAt], with this device's plays that it
- * can't have yet on top.
+ * can't have yet on top. [plays] are newest first, as the log keeps them.
  */
 public func recentEntries(listed: [ShelfEntry], listedAt: Date, plays: [Play], limit: Int = 40) -> [ShelfEntry] {
     var seen = Set<String>()
-    let newer = plays.filter { play in play.sentAt.map { $0 >= listedAt } ?? true }.sorted { $0.at > $1.at }
+    let newer = plays.filter { play in play.sentAt.map { $0 >= listedAt } ?? true }
     return Array((newer.map(\.entry) + listed).filter { seen.insert($0.id).inserted }.prefix(limit))
 }
 

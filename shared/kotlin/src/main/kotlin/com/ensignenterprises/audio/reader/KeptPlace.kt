@@ -68,7 +68,7 @@ private fun joinNotes(
     mine: String,
     other: String,
 ): String {
-    val joined = listOf(mine, other).filter(String::isNotBlank).joinToString("\n")
+    val joined = listOf(mine, other).filter(String::isNotEmpty).joinToString("\n")
     val length = joined.codePointCount(0, joined.length).coerceAtMost(MAX_NOTE)
     return joined.substring(0, joined.offsetByCodePoints(0, length))
 }

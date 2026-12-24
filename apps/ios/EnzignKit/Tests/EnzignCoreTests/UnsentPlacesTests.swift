@@ -83,6 +83,48 @@ final class UnsentPlacesTests: XCTestCase {
         try await saver.save(place(0, chapter: 7))
     }
 
+    func testANewPlaceIsKeptAndSentWhileAnEarlierSaveWaits() async throws {
+        let unsent = unsentPlaces()
+        let server = FakeTransport()
+        let saver = saver(server, unsent)
+        saver.keep(place(0, chapter: 2))
+        let first = json(place(3, chapter: 2)), second = json(place(4, chapter: 6)), puts = Counter()
+        // The reader goes on to chapter 6 while the first request is out.
+        server.respond = { _ in (200, puts.next() == 1 ? first : second) }
+        async let sending: Void = saver.send()
+        await Task.yield()
+        saver.keep(place(0, chapter: 6))
+        XCTAssertEqual(unsent[book]?.place.chapter, 6)
+        try await sending
+        XCTAssertNil(unsent[book])
+    }
+
+    func testUndoingAnUnsentHighlightStaysUndone() async throws {
+        let unsent = unsentPlaces()
+        let server = FakeTransport { _ in throw NetworkDown() }
+        let saver = saver(server, unsent)
+        try? await saver.save(place(0, chapter: 1, marks: [ReaderMark(chapter: 1, item: 1, note: "Added")]))
+        try? await saver.save(place(0, chapter: 1))
+        XCTAssertEqual(unsent[book]?.place.marks, [])
+        server.respond = answers(stored: place(2, chapter: 1), saves: [])
+        let settled = try await makeClient(server).settledPlace(in: book, unsent: unsent)
+        XCTAssertEqual(settled.marks, [])
+        XCTAssertNil(unsent[book])
+    }
+
+    func testALateAnswerDoesNotUndoGoingBack() async throws {
+        let unsent = unsentPlaces()
+        unsent.keep(KeptPlace(base: place(6, chapter: 7), place: place(6, chapter: 1)), in: book)
+        // The shelf asked before the open book saved revision 6.
+        let late = json(place(5, chapter: 5)), now = json(place(6, chapter: 7)), saved = json(place(7, chapter: 1)), gets = Counter()
+        let server = FakeTransport { request in
+            request.method == .get ? (200, gets.next() == 1 ? late : now) : (200, saved)
+        }
+        let settled = try await makeClient(server).settledPlace(in: book, unsent: unsent)
+        XCTAssertEqual(settled.chapter, 1)
+        XCTAssertNil(unsent[book])
+    }
+
     func testEditsAfterALostAnswerSurviveARestart() {
         let note = ReaderMark(chapter: 5, item: 1, note: "Before"), removed = ReaderMark(chapter: 4, item: 1, note: "")
         let base = place(5, chapter: 5, marks: [note, removed])
@@ -112,6 +154,13 @@ final class UnsentPlacesTests: XCTestCase {
         // Going back on purpose counts when the other device didn't move.
         XCTAssertEqual(resolved(1, 3), 1)
         XCTAssertEqual(resolved(3, 1), 1)
+    }
+}
+
+private extension SharedPlaceSaver {
+    func save(_ place: SharedReading) async throws {
+        keep(place)
+        try await send()
     }
 }
 

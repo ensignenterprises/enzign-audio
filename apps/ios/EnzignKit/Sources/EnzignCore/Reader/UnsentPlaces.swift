@@ -3,8 +3,8 @@ import Foundation
 
 /**
  * Places in shared books that the server hasn't taken yet, so that closing
- * the reader without a connection loses nothing. They are kept by title,
- * format and size, because a book's ID changes when its file is copied again.
+ * the reader without a connection loses nothing. They are kept by title and
+ * format, because a book's ID changes when its file is copied again.
  */
 public final class UnsentPlaces: @unchecked Sendable {
     private let store: KeyValueStore
@@ -38,7 +38,7 @@ public final class UnsentPlaces: @unchecked Sendable {
         }
     }
 
-    private func key(_ book: SharedBook) -> String { "\(prefix)\(book.title).\(book.format.rawValue)/\(book.sizeBytes)" }
+    private func key(_ book: SharedBook) -> String { "\(prefix)\(book.title).\(book.format.rawValue)" }
 
     private func read(_ book: SharedBook) -> KeptPlace? {
         store.data(forKey: key(book)).flatMap { try? JSONDecoder().decode(KeptPlace.self, from: $0) }
@@ -55,6 +55,8 @@ public extension Client {
         var stored = try await storedPlace(in: book)
         for _ in 0..<3 {
             guard let kept = unsent[book] else { return stored }
+            // The open book saved while this answer was on its way.
+            if stored.revision < kept.base.revision { stored = try await storedPlace(in: book) }
             let place = kept.resolve(stored)
             if place == stored {
                 unsent.forget(kept.place, in: book)
@@ -62,14 +64,14 @@ public extension Client {
             }
             // Nothing sent for an earlier revision can still be taken.
             let earlier = stored.revision == kept.base.revision ? kept.sent.filter { $0 != place.fingerprint } : []
-            let trying = KeptPlace(base: stored, place: place, sent: earlier + [place.fingerprint])
-            guard unsent.replace(kept, with: trying, in: book) else { continue }
-            do {
-                let saved = try await storePlace(place, in: book)
-                unsent.forget(place, in: book)
-                return saved
-            } catch {
-                guard error.serverStatus == 409 else { return place }
+            if unsent.replace(kept, with: KeptPlace(base: stored, place: place, sent: earlier + [place.fingerprint]), in: book) {
+                do {
+                    let saved = try await storePlace(place, in: book)
+                    unsent.forget(place, in: book)
+                    return saved
+                } catch {
+                    guard error.serverStatus == 409 else { return place }
+                }
             }
             // The open book or another device saved in between.
             stored = try await storedPlace(in: book)
@@ -86,7 +88,7 @@ public extension Client {
     }
 }
 
-/** Saves the places of one open shared book. Only one [save] may run at a time. */
+/** Keeps and saves the places of one open shared book. */
 @MainActor
 public final class SharedPlaceSaver {
     private static let maxSent = 200
@@ -96,7 +98,8 @@ public final class SharedPlaceSaver {
     private let unsent: UnsentPlaces
     /** What the server last confirmed. */
     private var current: SharedReading
-    /** What was sent since. The server may have taken any one, if its answer was lost. */
+    private var pending: SharedReading
+    /** What was kept to send since. The server may have taken any one, if its answer was lost. */
     private var sent: [String]
 
     /** [opened] is the settled place that the reader starts from. */
@@ -106,34 +109,67 @@ public final class SharedPlaceSaver {
         self.unsent = unsent
         let kept = unsent[book]
         current = kept?.base ?? opened
+        pending = (kept?.place ?? opened).with(revision: current.revision)
         sent = kept?.sent ?? []
     }
 
-    /** Before sending, so that closing the app in between loses nothing. */
+    /** Keeps the place on the device at once, even while [send] waits for an answer. */
     public func keep(_ place: SharedReading) {
-        let place = place.with(revision: current.revision)
-        if !sent.contains(place.fingerprint) { sent.append(place.fingerprint) }
-        // The first and the latest are the likeliest to have arrived.
-        if sent.count > Self.maxSent { sent.remove(at: Self.maxSent / 2) }
-        unsent.keep(KeptPlace(base: current, place: place, sent: sent), in: book)
+        let next = place.with(revision: current.revision)
+        guard next != pending else { return }
+        pending = next
+        write()
     }
 
-    public func save(_ place: SharedReading) async throws {
-        keep(place)
+    /** Sends what the server hasn't confirmed, and a new book's first place. Only one call may run at a time. */
+    public func send() async throws {
+        while pending != current || !sent.isEmpty || current.revision == 0 {
+            try await deliver()
+            guard isLatest else { return }
+        }
+    }
+
+    private func deliver() async throws {
+        let place = pending, prints = Set(sent)
+        var revision: Int
         do {
-            current = try await client.storePlace(place.with(revision: current.revision), in: book)
+            revision = try await client.storePlace(place, in: book).revision
         } catch {
             guard error.serverStatus == 409 else { throw error }
             let stored = try await client.storedPlace(in: book)
             guard KeptPlace(base: current, place: place, sent: sent).isOwn(stored) else { throw error }
             // The conflict was with this device's own save, whose answer was lost.
-            current = stored
+            confirm(stored)
+            revision = stored.revision
             if !place.isSamePlace(as: stored) {
-                keep(place)
-                current = try await client.storePlace(place.with(revision: stored.revision), in: book)
+                revision = try await client.storePlace(place.with(revision: revision), in: book).revision
             }
         }
-        sent = []
-        unsent.forget(place, in: book)
+        confirm(place.with(revision: revision))
+        // The reader may have moved on in the meantime. Those places still have to go.
+        sent.removeAll(where: prints.contains)
+        if pending == current {
+            sent = []
+            unsent.forget(pending, in: book)
+        } else if isLatest {
+            write()
+        }
+    }
+
+    private func confirm(_ stored: SharedReading) {
+        let latest = isLatest
+        current = stored
+        pending = pending.with(revision: stored.revision)
+        if latest, pending != current { write() }
+    }
+
+    /** False once the book was opened again and went on from there. */
+    private var isLatest: Bool { unsent[book]?.place.isSamePlace(as: pending) ?? true }
+
+    private func write() {
+        if !sent.contains(pending.fingerprint) { sent.append(pending.fingerprint) }
+        // The first and the latest are the likeliest to have arrived.
+        if sent.count > Self.maxSent { sent.remove(at: Self.maxSent / 2) }
+        unsent.keep(KeptPlace(base: current, place: pending, sent: sent), in: book)
     }
 }

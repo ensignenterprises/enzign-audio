@@ -12,8 +12,8 @@ import java.net.HttpURLConnection.HTTP_CONFLICT
 
 /**
  * Places in shared books that the server hasn't taken yet, so that closing
- * the reader without a connection loses nothing. They are kept by title,
- * format and size, because a book's ID changes when its file is copied again.
+ * the reader without a connection loses nothing. They are kept by title and
+ * format, because a book's ID changes when its file is copied again.
  */
 internal class UnsentPlaces(
     private val preferences: ShelfPreferences,
@@ -52,7 +52,7 @@ internal class UnsentPlaces(
         if (get(book)?.place?.samePlace(sent) == true) preferences.update(book.unsentKey to null)
     }
 
-    private val Ebook.unsentKey get() = "unsent-place/$title.${format.value}/$sizeBytes"
+    private val Ebook.unsentKey get() = "unsent-place/$title.${format.value}"
 
     private companion object {
         /** Shared, because the shelf and an open book each have their own instance. */
@@ -70,6 +70,8 @@ internal suspend fun EbooksApi.settledPlace(
     var stored = getEbookReading(book.id)
     repeat(SETTLE_TRIES) {
         val kept = unsent?.get(book) ?: return stored
+        // The open book saved while this answer was on its way.
+        if (stored.revision < kept.base.revision) stored = getEbookReading(book.id)
         val place = kept.resolve(stored)
         if (place == stored) {
             unsent.forget(book, kept.place)
@@ -87,9 +89,9 @@ internal suspend fun EbooksApi.settledPlace(
             } catch (_: IOException) {
                 return place
             }
-            // The open book or another device saved in between.
-            stored = getEbookReading(book.id)
         }
+        // The open book or another device saved in between.
+        stored = getEbookReading(book.id)
     }
     return unsent?.get(book)?.place ?: stored
 }

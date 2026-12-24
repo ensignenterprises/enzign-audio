@@ -8,7 +8,6 @@ import com.ensignenterprises.audio.api.models.Ebook
 import com.ensignenterprises.audio.api.models.EbookReading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.net.HttpURLConnection.HTTP_CONFLICT
@@ -21,45 +20,87 @@ internal class SharedReading(
     private val book: Ebook? = null,
     private val unsent: UnsentPlaces? = null,
 ) {
-    private val lock = Mutex()
+    private val sending = Mutex()
     private val kept = book?.let { unsent?.get(it) }
 
     /** What the server last confirmed. */
     private var current = kept?.base ?: opened
     private var pending = (kept?.place ?: opened).copy(revision = current.revision)
 
-    /** What was sent since. The server may have taken any one, if its answer was lost. */
+    /** What was kept to send since. The server may have taken any one, if its answer was lost. */
     private val sent = kept?.sent.orEmpty().toMutableList()
     val revision: Int get() = current.revision
+    val place: EbookReading get() = pending
     var marks by mutableStateOf(pending.marks)
 
-    suspend fun save(change: (EbookReading) -> EbookReading): EbookReading =
-        lock.withLock {
-            pending = change(pending)
-            if (pending != current) {
-                keep()
-                current = send()
-                sent.clear()
-                book?.let { unsent?.forget(it, pending) }
-                pending = current
-            }
-            current
-        }
+    /** Changes the place and keeps it on the device at once, even while [send] waits for an answer. */
+    fun edit(change: (EbookReading) -> EbookReading) {
+        val next = change(pending).copy(revision = current.revision)
+        if (next == pending) return
+        pending = next
+        keep()
+    }
 
-    private suspend fun send(): EbookReading =
+    /** Sends what the server hasn't confirmed. A call during another one leaves it to that one. */
+    suspend fun send(): EbookReading {
+        if (!sending.tryLock()) return current
         try {
-            api.saveEbookReading(id, pending)
-        } catch (error: HttpException) {
-            val stored = if (error.code() == HTTP_CONFLICT) api.getEbookReading(id) else null
-            if (stored == null || !KeptPlace(current, pending, sent).isOwn(stored)) throw error
-            // The conflict was with this device's own save, whose answer was lost.
-            current = stored
-            pending = pending.copy(revision = stored.revision)
-            keep()
-            if (pending == stored) stored else api.saveEbookReading(id, pending)
+            do {
+                val more = pending != current || sent.isNotEmpty()
+                if (more) deliver()
+            } while (more && isLatest())
+        } finally {
+            sending.unlock()
         }
+        return current
+    }
 
-    /** Before sending, so that closing the app in between loses nothing. */
+    suspend fun save(change: (EbookReading) -> EbookReading): EbookReading {
+        edit(change)
+        return send()
+    }
+
+    private suspend fun deliver() {
+        val place = pending
+        val prints = sent.toSet()
+        val revision =
+            try {
+                api.saveEbookReading(id, place).revision
+            } catch (error: HttpException) {
+                val stored = if (error.code() == HTTP_CONFLICT) api.getEbookReading(id) else null
+                if (stored == null || !KeptPlace(current, place, sent).isOwn(stored)) throw error
+                // The conflict was with this device's own save, whose answer was lost.
+                confirm(stored)
+                if (place.samePlace(stored)) {
+                    stored.revision
+                } else {
+                    api.saveEbookReading(id, place.copy(revision = stored.revision)).revision
+                }
+            }
+        confirm(place.copy(revision = revision))
+        // The reader may have moved on in the meantime. Those places still have to go.
+        sent.removeAll(prints)
+        if (pending == current) {
+            sent.clear()
+            book?.let { unsent?.forget(it, pending) }
+        } else if (isLatest()) {
+            keep()
+        }
+    }
+
+    private fun confirm(stored: EbookReading) {
+        val latest = isLatest()
+        current = stored
+        pending = pending.copy(revision = stored.revision)
+        if (latest && pending != current) keep()
+    }
+
+    /** False once the book was opened again and went on from there. */
+    private fun isLatest(): Boolean {
+        val onDevice = book?.let { unsent?.get(it) } ?: return true
+        return onDevice.place.samePlace(pending)
+    }
+
     private fun keep() {
         val print = pending.fingerprint
         if (print !in sent) sent += print

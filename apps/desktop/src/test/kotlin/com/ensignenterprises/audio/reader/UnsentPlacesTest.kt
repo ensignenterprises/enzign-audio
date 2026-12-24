@@ -8,7 +8,11 @@ import com.ensignenterprises.audio.connection.NoTunnels
 import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
 import com.ensignenterprises.audio.platform.DesktopPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -16,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.TimeUnit
 
 class UnsentPlacesTest {
     @get:Rule
@@ -121,6 +126,69 @@ class UnsentPlacesTest {
         server.enqueue(MockResponse().setBody(json(place(4, chapter = 3))))
         server.enqueue(MockResponse().setBody(json(place(5, chapter = 4))))
         assertEquals(5, reading.save { it.copy(chapter = 4, percent = 40) }.revision)
+    }
+
+    @Test
+    fun aNewPlaceIsKeptWhileAnEarlierSaveWaits() = withServer { server, connection ->
+        server.enqueue(MockResponse().setBody(json(place(2, chapter = 1))))
+        server.enqueue(MockResponse().setBody("Book"))
+        val reading = connection.ebooks.openShared(book, unsent)
+        server.enqueue(MockResponse().setBody(json(place(3, chapter = 2))).setHeadersDelay(500, TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setBody(json(place(4, chapter = 6))))
+        coroutineScope {
+            val slow = launch { reading.save { it.copy(chapter = 2, percent = 20) } }
+            repeat(3) { withContext(Dispatchers.IO) { server.request() } }
+            assertTrue(slow.isActive)
+            reading.edit { it.copy(chapter = 6, percent = 60) }
+            assertEquals(6, unsent[book]?.place?.chapter)
+        }
+        // The first save's turn also sends what came after it.
+        assertEquals(4, reading.revision)
+        assertTrue(server.request().body.readUtf8().contains("\"chapter\":6"))
+        assertNull(unsent[book])
+    }
+
+    @Test
+    fun undoingAnUnsentHighlightStaysUndone() = withServer { server, connection ->
+        server.enqueue(MockResponse().setBody(json(place(2, chapter = 1))))
+        server.enqueue(MockResponse().setBody("Book"))
+        val reading = connection.ebooks.openShared(book, unsent)
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(503)) }
+        runCatching { reading.save { it.copy(marks = listOf(EbookMark(1, 1, "Added"))) } }
+        runCatching { reading.save { it.copy(marks = emptyList()) } }
+        assertEquals(emptyList<EbookMark>(), unsent[book]?.place?.marks)
+
+        // The server had nothing of it, so there is nothing left to send.
+        server.enqueue(MockResponse().setBody(json(place(2, chapter = 1))))
+        assertEquals(emptyList<EbookMark>(), connection.ebooks.settledPlace(book, unsent).marks)
+        assertNull(unsent[book])
+    }
+
+    @Test
+    fun aLateAnswerDoesNotUndoGoingBack() = withServer { server, connection ->
+        unsent.keep(book, KeptPlace(place(6, chapter = 7), place(6, chapter = 1)))
+        // The shelf asked before the open book saved revision 6.
+        server.enqueue(MockResponse().setBody(json(place(5, chapter = 5))))
+        server.enqueue(MockResponse().setBody(json(place(6, chapter = 7))))
+        server.enqueue(MockResponse().setBody(json(place(7, chapter = 1))))
+        assertEquals(1, connection.ebooks.settledPlace(book, unsent).chapter)
+        assertNull(unsent[book])
+    }
+
+    @Test
+    fun aClosedReaderLeavesTheReopenedOneAlone() = withServer { server, connection ->
+        server.enqueue(MockResponse().setBody(json(place(2, chapter = 1))))
+        server.enqueue(MockResponse().setBody("Book"))
+        val closed = connection.ebooks.openShared(book, unsent)
+        server.enqueue(MockResponse().setBody(json(place(3, chapter = 2))).setHeadersDelay(500, TimeUnit.MILLISECONDS))
+        coroutineScope {
+            launch { closed.save { it.copy(chapter = 2, percent = 20) } }
+            repeat(3) { withContext(Dispatchers.IO) { server.request() } }
+            closed.edit { it.copy(chapter = 3, percent = 30) }
+            // Opened again in the meantime, and read on.
+            unsent.keep(book, KeptPlace(place(2, chapter = 1), place(2, chapter = 5)))
+        }
+        assertEquals(5, unsent[book]?.place?.chapter)
     }
 
     @Test

@@ -89,9 +89,6 @@ final class ReaderSession {
 
     func save() {
         guard let origin, let shelf, dirty else { return }
-        // Kept first, because another save may be on its way when the reader closes.
-        saver?.keep(place)
-        guard !saving, !conflict else { return }
         switch origin {
         case let .local(id):
             do {
@@ -104,24 +101,24 @@ final class ReaderSession {
             }
         case .shared:
             guard let saver else { return }
+            // Kept first, because another save may be on its way when the reader closes.
+            // That one goes on with this place.
+            saver.keep(place)
+            guard !saving, !conflict else { return }
+            dirty = false
             saving = true
             Task {
                 defer { saving = false }
-                // A scroll or annotation can arrive while the previous revision is in flight.
-                while dirty {
-                    dirty = false
-                    do {
-                        try await saver.save(place)
-                        failure = nil
-                        shelf.failure = nil
-                    } catch {
-                        dirty = true
-                        conflict = error.serverStatus == 409
-                        failure = conflict ? "Another device changed this book. Reopen it to go on from the furthest place." :
-                            "Your place is kept on this device until the server answers."
-                        shelf.failure = failure
-                        break
-                    }
+                do {
+                    try await saver.send()
+                    failure = nil
+                    shelf.failure = nil
+                } catch {
+                    dirty = true
+                    conflict = error.serverStatus == 409
+                    failure = conflict ? "Another device changed this book. Reopen it to go on from the furthest place." :
+                        "Your place is kept on this device until the server answers."
+                    shelf.failure = failure
                 }
             }
         }

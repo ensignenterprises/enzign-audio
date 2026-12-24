@@ -24,9 +24,7 @@ import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.ShelfPreferences
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -87,9 +85,7 @@ private fun SharedBookPage(
             }
         },
         onMarks = { marks ->
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                withContext(NonCancellable) { shelf.save(opened) { it.copy(marks = marks) } }
-            }
+            shelf.save(opened) { it.copy(marks = marks) }
         },
         onClose = shelf::dismiss,
         shared = opened,
@@ -201,19 +197,26 @@ private class SharedShelfState(
         listen = false
     }
 
-    suspend fun save(
+    fun save(
         opened: SharedReading,
         change: (EbookReading) -> EbookReading,
     ) {
-        library.attempt("Your place is kept on this device until the server answers.") {
-            try {
-                progress = progress + (opened.id to opened.save(change))
-            } catch (failure: HttpException) {
-                if (failure.code() == 409 && narration.sharedReading === opened) {
-                    narration.stop(rememberSpot = false)
-                }
-                throw failure
+        opened.edit(change)
+        progress = progress + (opened.id to opened.place)
+        narration.deliver {
+            library.attempt("Your place is kept on this device until the server answers.") { send(opened) }
+        }
+    }
+
+    private suspend fun send(opened: SharedReading) {
+        try {
+            opened.send()
+            progress = progress + (opened.id to opened.place)
+        } catch (failure: HttpException) {
+            if (failure.code() == 409 && narration.sharedReading === opened) {
+                narration.stop(rememberSpot = false)
             }
+            throw failure
         }
     }
 

@@ -43,7 +43,7 @@ final class LibrarySession {
     private var listed: (entries: [ShelfEntry], at: Date) = ([], .distantPast)
     private var plays: [Play]
     @ObservationIgnored private let log: PlayLog
-    @ObservationIgnored private var sendingPlays = false
+    @ObservationIgnored private var sendingPlays: Task<Void, Never>?
     @ObservationIgnored private var morePlays = false
     /** The server's list, with what this device played since on top. */
     var recent: [ShelfEntry] { recentEntries(listed: listed.entries, listedAt: listed.at, plays: plays) }
@@ -165,14 +165,18 @@ final class LibrarySession {
     /** Plays that can't be sent wait on this device for the next time. */
     func sendPlays() async {
         morePlays = true
-        guard !sendingPlays else { return }
-        sendingPlays = true
-        while morePlays {
-            morePlays = false
-            await log.flush(client)
+        if sendingPlays == nil {
+            // Its own task, because the page that asked can go away.
+            sendingPlays = Task {
+                while morePlays {
+                    morePlays = false
+                    await log.flush(client)
+                }
+                sendingPlays = nil
+                plays = log.plays
+            }
         }
-        sendingPlays = false
-        plays = log.plays
+        await sendingPlays?.value
     }
 
     /** Moves an item for the whole server and returns the story or album that holds it, or nil if it did not move. */

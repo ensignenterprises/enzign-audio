@@ -40,7 +40,7 @@ internal class PlayLog(
 
     /** Sends the oldest first, and stops at the first that has to wait. */
     suspend fun flush(api: ProgressApi) {
-        preferences.plays().filter { it.sentAtMs == null }.sortedBy(Play::atMs).forEach { play ->
+        preferences.plays().filter { it.sentAtMs == null }.asReversed().forEach { play ->
             if (!send(api, play)) return
             val sent = play.copy(sentAtMs = now())
             change { plays -> plays.map { if (it == play) sent else it } }

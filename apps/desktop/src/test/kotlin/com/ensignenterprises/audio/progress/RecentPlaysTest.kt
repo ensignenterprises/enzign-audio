@@ -89,6 +89,17 @@ class RecentPlaysTest {
     }
 
     @Test
+    fun playsAtTheSameMomentKeepTheirOrder() = runBlocking {
+        val log = PlayLog(preferences) { 1_000L }
+        log.record(ShelfEntry("1", "One", null, book = false, song = true))
+        log.record(ShelfEntry("2", "Two", null, book = false, song = true))
+        assertEquals(listOf("track/2", "track/1"), listening().recent.map(ShelfEntry::key))
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(204)) }
+        log.flush(api)
+        assertEquals("/api/v1/me/recents/track/1", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+    }
+
+    @Test
     fun playsWithoutAConnectionArriveLaterInOrder() = runBlocking {
         preferences.update("recents-moved" to true)
         var clock = 1_000_000L

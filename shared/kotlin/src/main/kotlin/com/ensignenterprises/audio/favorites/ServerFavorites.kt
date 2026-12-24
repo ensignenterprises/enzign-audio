@@ -11,6 +11,8 @@ import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.library.ShelfEntry
 import com.ensignenterprises.audio.library.entry
 import com.ensignenterprises.audio.library.loadLibrary
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
 import java.io.IOException
 
@@ -28,7 +30,10 @@ internal class ServerFavorites(
     var failed by mutableStateOf(false)
         private set
     private val pending = mutableStateMapOf<String, Boolean>()
-    private val saving = mutableSetOf<String>()
+
+    /** How many taps on each favorite are still being saved. */
+    private val saving = mutableMapOf<String, Int>()
+    private val turn = Mutex()
     private var saves = 0
 
     val shelf: List<ShelfEntry> get() = items.mapNotNull { it.album?.entry() ?: it.book?.entry() }
@@ -50,7 +55,7 @@ internal class ServerFavorites(
         val list = loadLibrary { api.listFavorites() } ?: return false
         if (before == saves) {
             items = list.items
-            pending.keys.retainAll(saving)
+            pending.keys.retainAll(saving.keys)
         }
         return true
     }
@@ -63,21 +68,25 @@ internal class ServerFavorites(
         val key = "$kind/$id"
         val wanted = !contains(kind, id)
         pending[key] = wanted
-        saving += key
+        saving[key] = (saving[key] ?: 0) + 1
         val saved =
             try {
-                loadLibrary {
-                    if (wanted) api.addFavorite(kind, id) else api.removeFavorite(kind, id)
-                } != null
+                // In turn, so that the last of two quick taps also reaches the server last.
+                turn.withLock {
+                    loadLibrary {
+                        if (wanted) api.addFavorite(kind, id) else api.removeFavorite(kind, id)
+                    } != null
+                }
             } finally {
-                saving -= key
+                val left = saving.getValue(key) - 1
+                if (left == 0) saving -= key else saving[key] = left
             }
         failed = !saved
         if (saved) {
             saves++
             // If the list doesn't load, what was tapped stays until it does.
             reload()
-        } else {
+        } else if (key !in saving) {
             pending.remove(key)
         }
     }
