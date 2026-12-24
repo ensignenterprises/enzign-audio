@@ -41,7 +41,10 @@ internal class ServerFavorites(
         if (moveDeviceFavorites(deviceFavorites(), api::addFavorite)) forgetDeviceFavorites()
         val list = loadLibrary { api.listFavorites() }
         failed = list == null
-        if (list != null) items = list.items
+        if (list != null) {
+            items = list.items
+            pending.clear()
+        }
     }
 
     /** Flips a favorite at once and settles it when the server answers. */
@@ -56,8 +59,10 @@ internal class ServerFavorites(
             loadLibrary {
                 if (wanted) api.addFavorite(kind, id) else api.removeFavorite(kind, id)
             } != null
-        if (saved) loadLibrary { api.listFavorites() }?.let { items = it.items }
-        pending.remove(key)
+        val list = if (saved) loadLibrary { api.listFavorites() } else null
+        if (list != null) items = list.items
+        // Saved, but the list didn't load: what was tapped stays until it does.
+        if (list != null || !saved) pending.remove(key)
         failed = !saved
     }
 }

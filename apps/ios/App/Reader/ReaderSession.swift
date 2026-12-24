@@ -13,6 +13,7 @@ final class ReaderSession {
     private(set) var percent = 0
     var failure: String?
     private var revision = 0
+    private var saver: SharedPlaceSaver?
     private var saving = false
     private var dirty = false
     private(set) var conflict = false
@@ -33,11 +34,12 @@ final class ReaderSession {
                 guard let local = try await Task.detached(priority: .userInitiated, operation: { try store.document(id) }).value
                 else { throw ReaderImportError.invalidText }
                 loaded = local
-            case let .shared(book, client):
+            case let .shared(book, client, unsent):
                 let data = try await client.readerSource(book)
                 let text = try await ReaderSource.extract(data, format: book.format.rawValue)
-                let reading = try await client.getEbookReading(path: .init(ebookId: book.id)).ok.body.json
+                let reading = try await client.settledPlace(in: book, unsent: unsent)
                 revision = reading.revision
+                saver = SharedPlaceSaver(client: client, book: book, unsent: unsent)
                 loaded = try await Task.detached(priority: .userInitiated) {
                     try ReaderDocument(sharedTitle: book.title, data: text, reading: reading)
                 }.value
@@ -82,8 +84,16 @@ final class ReaderSession {
         save()
     }
 
+    private var place: SharedReading {
+        SharedReading(revision: revision, chapter: position.chapter, item: position.block + 1,
+                      offset: position.offset, percent: position.percent, marks: marks)
+    }
+
     func save() {
-        guard let origin, let shelf, dirty, !saving, !conflict else { return }
+        guard let origin, let shelf, dirty else { return }
+        // Kept first, because another save may be on its way when the reader closes.
+        if case let .shared(book, _, unsent) = origin { unsent.keep(place, in: book) }
+        guard !saving, !conflict else { return }
         switch origin {
         case let .local(id):
             do {
@@ -94,25 +104,23 @@ final class ReaderSession {
                 failure = "Couldn’t save your changes on this device."
                 shelf.failure = failure
             }
-        case let .shared(book, client):
+        case .shared:
+            guard let saver else { return }
             saving = true
             Task {
                 defer { saving = false }
                 // A scroll or annotation can arrive while the previous revision is in flight.
                 while dirty {
                     dirty = false
-                    let reading = SharedReading(revision: revision, chapter: position.chapter, item: position.block + 1,
-                                                offset: position.offset, percent: position.percent, marks: marks)
                     do {
-                        let saved = try await client.saveEbookReading(path: .init(ebookId: book.id), body: .json(reading)).ok.body.json
-                        revision = saved.revision
+                        revision = try await saver.save(place).revision
                         failure = nil
                         shelf.failure = nil
                     } catch {
                         dirty = true
                         conflict = error.serverStatus == 409
-                        failure = conflict ? "Another device changed this book. Your changes weren’t saved. Reopen to refresh." :
-                            "Couldn’t save changes to the server. Check your connection and try again."
+                        failure = conflict ? "Another device changed this book. Reopen it to go on from the furthest place." :
+                            "Your place is kept on this device until the server answers."
                         shelf.failure = failure
                         break
                     }

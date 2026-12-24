@@ -242,7 +242,7 @@ private fun LibraryPage(
                 seriesButton = { SeriesPlayButton(it, connection, listening, player) },
             )
         Destination.RECENT -> SavedShelf(listening.server.recent, nav::open)
-        Destination.FAVORITES -> FavoritesShelf(listening.favorites, nav::open)
+        Destination.FAVORITES -> FavoritesShelf(listening.favorites, player, nav::open)
         Destination.PLAYLISTS -> PlaylistsScreen(connection, player)
         Destination.MORE ->
             MoreScreen(

@@ -40,7 +40,13 @@ final class LibrarySession {
     let artwork: LibraryArtwork<UIImage>
     /** Nil for the library inside this app, which is already on the device. */
     let downloads: Downloads?
-    private(set) var recent: [ShelfEntry] = []
+    private var listed: (entries: [ShelfEntry], at: Date) = ([], .distantPast)
+    private var plays: [Play]
+    @ObservationIgnored private let log: PlayLog
+    @ObservationIgnored private var sendingPlays = false
+    /** The server's list, with what this device played since on top. */
+    var recent: [ShelfEntry] { recentEntries(listed: listed.entries, listedAt: listed.at, plays: plays) }
+    let unsentPlaces: UnsentPlaces
     private(set) var continuing: [ShelfEntry] = []
     /** Increases when something moves between music and stories. */
     private(set) var moves = 0
@@ -58,6 +64,10 @@ final class LibrarySession {
     init(connection: DeviceConnection, defaults: DefaultsStore, metered: @escaping () -> Bool = { false }) {
         self.connection = connection
         self.defaults = defaults
+        let log = PlayLog(store: defaults, pairingKey: connection.storageKey)
+        self.log = log
+        plays = log.plays
+        unsentPlaces = UnsentPlaces(store: defaults, pairingKey: connection.storageKey)
         let client = connection.client
         songs = SongList(connection: connection, spoken: false)
         storyFiles = SongList(connection: connection, spoken: true)
@@ -134,18 +144,30 @@ final class LibrarySession {
     }
 
     func refreshListening() async {
+        await sendPlays()
+        let asked = Date()
         if let list = try? await client.listRecents(query: .init(limit: 40)).ok.body.json {
-            recent = list.items.compactMap(\.entry)
+            listed = (list.items.compactMap(\.entry), asked)
         }
         if let list = try? await client.listProgress(query: .init(state: ._continue, limit: 40)).ok.body.json {
             continuing = list.items.compactMap { $0.book.map(ShelfEntry.continueListening) }
         }
     }
 
-    /** Records that the profile played [entry], so it moves to the top of recents. */
-    func listened(_ entry: ShelfEntry) {
-        recent = [entry] + recent.filter { $0.id != entry.id }
-        Task { _ = try? await client.markPlayed(path: .init(kind: entry.kind, itemId: entry.itemId)) }
+    /** The player started [entry], from whichever page, so it moves to the top of recents. */
+    func played(_ entry: ShelfEntry) {
+        log.record(entry)
+        plays = log.plays
+        Task { await sendPlays() }
+    }
+
+    /** Plays that can't be sent wait on this device for the next time. */
+    func sendPlays() async {
+        guard !sendingPlays else { return }
+        sendingPlays = true
+        await log.flush(client)
+        sendingPlays = false
+        plays = log.plays
     }
 
     /** Moves an item for the whole server and returns the story or album that holds it, or nil if it did not move. */

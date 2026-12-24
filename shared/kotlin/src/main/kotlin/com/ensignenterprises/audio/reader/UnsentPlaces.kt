@@ -60,13 +60,16 @@ private val furthest =
 internal fun resolvePlace(
     kept: EbookReading?,
     server: EbookReading,
-): EbookReading {
-    if (kept == null || kept.samePlace(server)) return server
-    if (kept.revision == server.revision) return kept
-    val further = if (furthest.compare(kept, server) > 0) kept else server
-    val marks = (server.marks + kept.marks).distinctBy { it.chapter to it.item }.take(MAX_MARKS)
-    return further.copy(revision = server.revision, marks = marks)
-}
+): EbookReading =
+    when {
+        kept == null || kept.samePlace(server) -> server
+        kept.revision == server.revision -> kept
+        else -> {
+            val further = if (furthest.compare(kept, server) > 0) kept else server
+            val marks = (server.marks + kept.marks).distinctBy { it.chapter to it.item }.take(MAX_MARKS)
+            further.copy(revision = server.revision, marks = marks)
+        }
+    }
 
 /** The profile's place in [book], after sending what this device still kept. */
 internal suspend fun EbooksApi.settledPlace(

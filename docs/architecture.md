@@ -48,7 +48,8 @@ and the reasons in [decisions/](decisions/).
     tenth creates `playlists` and `playlist_items`. The eleventh creates
     `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
     and approves every existing device. The thirteenth adds saved playback
-    queues, and the fourteenth adds spoken bookmarks.
+    queues, and the fourteenth adds spoken bookmarks. The seventeenth adds
+    the filename to `ebook_reading`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -129,6 +130,10 @@ and the reasons in [decisions/](decisions/).
     and shuffle the listed tracks themselves.
   - `internal/progress` keeps each profile's listening positions under
     `/api/v1/me/progress` and recently played items under `/api/v1/me/recents`.
+    The player in each app records what becomes audible, wherever it was
+    started: the story, the album when the whole queue is that album, or else
+    the song. Plays are stored on the device first, show in recents at once,
+    and reach the server when it answers.
     The expanded spoken player opens Bookmarks for the current book on
     Android, desktop and iOS.
     Add here captures the part and offset before the listener types a label
@@ -939,7 +944,11 @@ Paired readers open shared books in memory. GET and PUT on
 percentage and up to 100 annotated highlights per profile and file version.
 The existing offset field holds the zero-based word index within the block.
 Percentage comes from the word count. Migration 15 provides the stored state.
-A stale revision returns 409. Reopen the book to reload. PDF text extraction
+When a file is copied again under the same name its ID changes, and the
+server moves the place and highlights to the new ID. A stale revision returns
+409. The apps keep each place on the device until the server takes it. When a
+book opens and another device has saved since, the furthest place wins with
+the highlights of both. PDF text extraction
 can split paragraphs differently on different devices.
 
 The reader renders blocks lazily and restores the saved word. Initial layout

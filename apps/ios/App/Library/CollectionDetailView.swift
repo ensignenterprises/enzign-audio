@@ -177,7 +177,6 @@ struct CollectionDetailView: View {
         } else if let album {
             playback.playAlbum(album, at: index)
         }
-        session.listened(currentEntry)
     }
 
     private func load() async {

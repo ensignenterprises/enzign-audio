@@ -48,13 +48,11 @@ internal class SharedReading(
             try {
                 api.saveEbookReading(id, place)
             } catch (error: HttpException) {
-                if (error.code() != HTTP_CONFLICT) {
-                    remember(place)
+                val stored = if (error.code() == HTTP_CONFLICT) ownSave() else null
+                if (stored == null) {
+                    if (error.code() != HTTP_CONFLICT) remember(place)
                     throw error
                 }
-                // The conflict may be with this reader's own save, whose answer was lost.
-                val stored = api.getEbookReading(id)
-                if (unanswered.none { it.samePlace(stored) }) throw error
                 api.saveEbookReading(id, place.copy(revision = stored.revision))
             } catch (error: IOException) {
                 remember(place)
@@ -62,6 +60,12 @@ internal class SharedReading(
             }
         unanswered.clear()
         return saved
+    }
+
+    /** A conflict may be with this reader's own save, whose answer was lost. */
+    private suspend fun ownSave(): EbookReading? {
+        val stored = api.getEbookReading(id)
+        return stored.takeIf { unanswered.any { it.samePlace(stored) } }
     }
 
     private fun remember(place: EbookReading) {

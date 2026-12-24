@@ -111,7 +111,7 @@ extension View {
             if entry.folderCard, let folder = entry.folder {
                 StoryFolderDetailView(folder: folder)
             } else {
-                CollectionDetailView(entry: entry)
+                CollectionDetailView(entry: entry.page)
             }
         }
             .navigationDestination(for: LibraryRoute.self) { route in
@@ -170,6 +170,8 @@ struct HomeView: View {
             await session.refreshListening()
             await session.libraryChanged()
         }
+        // Another device may have played something since this page last showed.
+        .task { await session.refreshListening() }
         .navigationTitle("Library")
     }
 
@@ -290,13 +292,14 @@ struct RecentsView: View {
     var body: some View {
         List {
             if session.recent.isEmpty {
-                Text("Albums and books you play show up here.").foregroundStyle(Theme.muted).listRowBackground(Theme.background)
+                Text("Music and books you play show up here.").foregroundStyle(Theme.muted).listRowBackground(Theme.background)
             }
             ForEach(session.recent) { ShelfRow(entry: $0) }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .refreshable { await session.refreshListening() }
+        .task { await session.refreshListening() }
         .navigationTitle("Recents")
     }
 }

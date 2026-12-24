@@ -175,7 +175,8 @@ private class SharedShelfState(
         listen: Boolean = false,
     ) = attempt("Couldn’t open this book") {
         val book = books[id.toInt()]
-        selected = narration.sharedReading?.takeIf { it.api === api && it.id == book.id } ?: api.openShared(book, unsent)
+        val attached = narration.sharedReading?.takeIf { it.api === api && it.id == book.id }
+        selected = attached ?: api.openShared(book, unsent)
         if (listen) read(true)
     }
 
@@ -257,7 +258,8 @@ private class SharedShelfState(
                         .filterNotNull()
                 }
             // A slow shelf request must not overwrite the progress just saved by the open book.
-            progress = progress + batch.filter { (id, place) -> place.revision >= (progress[id]?.revision ?: 0) }
+            val newer = batch.filter { (id, place) -> place.revision >= (progress[id]?.revision ?: 0) }
+            progress = progress + newer
         }
         // Without this a book that didn't load looks as if it was never opened.
         if (missed) library.error = "Couldn’t load your place in some books. Tap Refresh."
@@ -302,10 +304,12 @@ private suspend fun ReaderLibraryState.attempt(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (exception: HttpException) {
-        error = if (exception.code() == 409) "Another device changed this book. Reopen it to go on from the furthest place." else failure
+        error = if (exception.code() == 409) CONFLICT else failure
     } catch (_: ReaderImportException.TooLarge) {
         error = "Limit: 32 MiB source and 8 MiB of readable text."
     } catch (_: Exception) {
         error = failure
     }
 }
+
+private const val CONFLICT = "Another device changed this book. Reopen it to go on from the furthest place."
