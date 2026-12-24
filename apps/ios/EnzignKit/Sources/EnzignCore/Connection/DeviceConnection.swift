@@ -19,6 +19,8 @@ public final class DeviceConnection: Sendable {
     public let record: PairingRecord
     public let routes: ServerRoutes
     public let client: Client
+    /** What this device keeps for listening without a connection; nil for the library inside the app. */
+    public let downloads: DownloadFolder?
     /** Names this pairing's device-local data. */
     public let storageKey: String
 
@@ -26,12 +28,13 @@ public final class DeviceConnection: Sendable {
     public var onDevice: Bool { record.onDevice }
 
     public init(
-        record: PairingRecord, pairingID: UUID, networking: Networking, unauthorized: @escaping @Sendable () -> Void
+        record: PairingRecord, pairingID: UUID, networking: Networking, place: DownloadPlace? = nil,
+        unauthorized: @escaping @Sendable () -> Void
     ) {
         self.record = record
         storageKey = pairingID.uuidString
         let home = record.lan.flatMap { try? PinnedServer(address: $0.address, pin: $0.pin) }
-        routes = ServerRoutes(
+        let routes = ServerRoutes(
             record: record,
             tunnels: networking.tunnels,
             transports: RouteTransports(
@@ -42,7 +45,10 @@ public final class DeviceConnection: Sendable {
             ),
             unauthorized: unauthorized
         )
-        client = makeClient(routes)
+        self.routes = routes
+        let folder = record.onDevice ? nil : place.map { DownloadFolder($0.folder(pairingID)) }
+        downloads = folder
+        client = makeClient(folder.map { SavedAnswers(server: routes, folder: $0) } ?? routes)
     }
 
     /** The device changed networks, so the next request tries home first. */

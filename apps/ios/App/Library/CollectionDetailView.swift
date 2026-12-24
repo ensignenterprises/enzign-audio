@@ -109,6 +109,9 @@ struct CollectionDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Theme.background)
+                if let downloads = session.downloads {
+                    DownloadButton(downloads: downloads, kind: entry.isBook ? .book : .album, itemId: entry.itemId)
+                }
                 if session.folders.access.isOwner { moveButton }
                 if session.connection.onDevice {
                     Button("Delete all", systemImage: "trash", role: .destructive) { deleting = tracks }

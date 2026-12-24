@@ -30,12 +30,15 @@ final class AppModel {
             credentials: KeychainCredentialStore(), settings: defaults, redeemer: Redeemer(networking: networking),
             adminAuthentication: DeviceAuthentication(),
             engine: OnDeviceEngine(),
+            downloads: Self.downloadPlace,
             beforeDisconnect: { [weak playback, weak appleMusic] in
                 playback?.attach(nil, positions: nil, cleanVoices: nil)
                 appleMusic?.pauseForOtherPlayback()
             }
         ) { record, id, revoked in
-            DeviceConnection(record: record, pairingID: id, networking: networking, unauthorized: revoked)
+            DeviceConnection(
+                record: record, pairingID: id, networking: networking, place: Self.downloadPlace, unauthorized: revoked
+            )
         }
         pairing.restore()
         // Only one player is audible: each pauses the other as it starts.
@@ -67,6 +70,7 @@ final class AppModel {
         monitor.start { [weak self] in
             self?.pairing.networkChanged()
             self?.playback.flushPositions()
+            self?.session?.downloads?.networkChanged()
         }
         sync()
     }
@@ -78,7 +82,10 @@ final class AppModel {
             showReadingPlayer = false
             narrator.stopShared()
             session?.uploads.stop()
-            session = connection.map { LibrarySession(connection: $0, defaults: defaults) }
+            session?.downloads?.close()
+            session = connection.map { connection in
+                LibrarySession(connection: connection, defaults: defaults) { [monitor] in monitor.metered }
+            }
             playback.attach(
                 connection, positions: connection.map { PositionLog(store: defaults, pairingKey: $0.storageKey) },
                 cleanVoices: connection.map { CleanVoices(store: defaults, pairingKey: $0.storageKey) },
@@ -117,6 +124,16 @@ final class AppModel {
     func clearPairingError() {
         pairingError = nil
     }
+
+    /** Kept until removed here, but left out of backups: the server has it all. */
+    private static let downloadPlace: DownloadPlace = {
+        var folder = URL.applicationSupportDirectory.appending(path: "Downloads", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+        return DownloadPlace(root: folder)
+    }()
 
     private static var deviceName: String {
         let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)

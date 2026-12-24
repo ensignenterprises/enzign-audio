@@ -31,6 +31,11 @@ struct PlaylistDetailView: View {
                 }
                 .listRowBackground(Theme.background)
                 .listRowSeparator(.hidden)
+                if let downloads = session.downloads {
+                    DownloadButton(downloads: downloads, kind: .playlist, itemId: id)
+                        .listRowBackground(Theme.background)
+                        .listRowSeparator(.hidden)
+                }
             }
             if changeFailed {
                 Text("Couldn’t change the playlist. Try again.").foregroundStyle(Theme.error).listRowBackground(Theme.background)

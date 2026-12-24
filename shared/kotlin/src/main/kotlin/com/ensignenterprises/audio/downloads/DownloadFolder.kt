@@ -64,7 +64,10 @@ internal class DownloadFolder(
 
     /** Deletes audio left by an app that was closed midway. Call it before any download starts. */
     fun sweep() {
-        val wanted = library.tracks.keys.flatMapTo(HashSet()) { listOf(audio(it), unfinished(it), version(it)).map(File::getName) }
+        val wanted =
+            library.tracks.keys.flatMapTo(HashSet()) { id ->
+                listOf(audio(id), unfinished(id), version(id)).map(File::getName)
+            }
         File(root, "audio")
             .listFiles()
             .orEmpty()

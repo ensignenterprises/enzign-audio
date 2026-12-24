@@ -33,6 +33,15 @@
 			</array>
 		</dict>
 		<dict>
+			<!-- Downloads stop, and say so, when the device is nearly full. -->
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>E174.1</string>
+			</array>
+		</dict>
+		<dict>
 			<!-- Timers and measuring elapsed time in the Go and ONNX runtimes. -->
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>

@@ -23,6 +23,7 @@ enum LibraryRoute: Hashable {
     case reader
     case spotify
     case licenses
+    case downloads
     case appleMusic
 }
 
@@ -136,6 +137,7 @@ extension View {
                 case .spotify: SpotifyView()
                 case .appleMusic: AppleMusicView()
                 case .licenses: LicensesView()
+                case .downloads: DownloadsDestination()
                 }
             }
             .toolbar {
@@ -145,6 +147,14 @@ extension View {
                     }
                 }
             }
+    }
+}
+
+private struct DownloadsDestination: View {
+    @Environment(LibrarySession.self) private var session
+
+    var body: some View {
+        if let downloads = session.downloads { DownloadsView(downloads: downloads) }
     }
 }
 
