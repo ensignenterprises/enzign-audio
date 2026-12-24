@@ -1525,6 +1525,13 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SystemInfo/apiVersions`.
             public var apiVersions: [Swift.String]
+            /// Grows by one when v1 gains something the apps rely on. Servers
+            /// from before it existed leave it out, which counts as 0. An app
+            /// asks for a server update when this is below the revision it needs.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/SystemInfo/apiRevision`.
+            public var apiRevision: Swift.Int?
             /// Optional features this server has enabled. Apps hide features
             /// whose capability is missing. Unknown values must be ignored.
             /// voice-cleanup means the server can clean speech recordings.
@@ -1538,22 +1545,26 @@ extension Components {
             ///   - name: Product name.
             ///   - version: Server build version (SemVer, or "dev").
             ///   - apiVersions: Supported API major versions, such as "v1".
+            ///   - apiRevision: Grows by one when v1 gains something the apps rely on. Servers
             ///   - capabilities: Optional features this server has enabled. Apps hide features
             public init(
                 name: Swift.String,
                 version: Swift.String,
                 apiVersions: [Swift.String],
+                apiRevision: Swift.Int? = nil,
                 capabilities: [Swift.String]
             ) {
                 self.name = name
                 self.version = version
                 self.apiVersions = apiVersions
+                self.apiRevision = apiRevision
                 self.capabilities = capabilities
             }
             public enum CodingKeys: String, CodingKey {
                 case name
                 case version
                 case apiVersions
+                case apiRevision
                 case capabilities
             }
         }

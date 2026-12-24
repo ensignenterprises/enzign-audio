@@ -3,8 +3,9 @@
 # makes sure it starts again after the machine reboots, and prints a status
 # report to share when asking for help.
 #
-# Put this script in a folder with the new compose.yaml (and, to update the
-# server too, enzign-archive.tar.gz from `docker save`), then run:
+# Put this script in a folder with the new compose.yaml, then run it as below.
+# It downloads the image named in .env, or loads enzign-archive.tar.gz from
+# `docker save` when that file is next to it.
 #
 #   sudo bash nas-update.sh            update, then print the status report
 #   sudo bash nas-update.sh --status   only print the status report
@@ -169,6 +170,9 @@ if ! $status_only; then
   say "Updating"
   if [ -f "$src/enzign-archive.tar.gz" ]; then
     docker load -i "$src/enzign-archive.tar.gz" | sed 's/^/    /'
+  elif [[ "$(setting IMAGE)" == */* ]]; then
+    docker compose pull --quiet server
+    note "downloaded $(setting IMAGE)"
   else
     note "no enzign-archive.tar.gz next to this script; keeping the current image"
   fi

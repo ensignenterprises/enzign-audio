@@ -11,6 +11,9 @@ func TestInfoNormalizesCapabilities(t *testing.T) {
 	if want := []string{"books", "lyrics"}; !slices.Equal(got.Capabilities, want) {
 		t.Fatalf("capabilities = %v, want %v", got.Capabilities, want)
 	}
+	if got.APIRevision < 1 {
+		t.Fatalf("api revision = %d, want at least 1", got.APIRevision)
+	}
 	if !slices.Equal(got.APIVersions, []string{"v1"}) {
 		t.Fatalf("api versions = %v", got.APIVersions)
 	}

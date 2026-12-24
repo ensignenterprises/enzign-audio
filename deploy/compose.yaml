@@ -1,6 +1,6 @@
 # Enzign Archive on a home server or NAS. Copy .env.example to .env next to
-# this file, fill it in, then run `docker compose up -d`. See the runbook in
-# docs/architecture.md.
+# this file, fill it in, then run `docker compose up -d`. README.md beside this
+# file has the steps.
 name: enzign-archive
 
 services:
@@ -33,6 +33,8 @@ services:
       ENZIGN_AUDIO_LOG_LEVEL: ${LOG_LEVEL:-info}
       # Off: only admins upload. true lets member profiles upload too.
       ENZIGN_AUDIO_MEMBER_UPLOADS: ${MEMBER_UPLOADS:-false}
+      # Empty shares no ebooks.
+      ENZIGN_AUDIO_EBOOK_DIR: ${EBOOK_DIR:-}
       TZ: ${TZ:-UTC}
     ports:
       - "${LAN_IP}:${APP_PORT:-4533}:${APP_PORT:-4533}"

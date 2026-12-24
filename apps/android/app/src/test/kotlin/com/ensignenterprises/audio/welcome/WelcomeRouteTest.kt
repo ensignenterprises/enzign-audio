@@ -44,12 +44,13 @@ class WelcomeRouteTest {
     }
 
     @Test
-    fun theServerLinkIsTheNasInstallStepsOnMain() {
+    fun theServerLinkIsTheInstallGuideOnMain() {
         val link = URI(SERVER_INSTALL_URL)
         assertEquals("https", link.scheme)
         assertEquals("github.com", link.host)
-        assertEquals("/ensignenterprises/enzign-audio/blob/main/docs/architecture.md", link.path)
-        assertEquals("install-on-a-nas", link.fragment)
+        assertEquals("/ensignenterprises/enzign-audio/blob/main/deploy/README.md", link.path)
+        assertNull(link.fragment)
+        assertEquals("update", URI(SERVER_UPDATE_URL).fragment)
         assertNull(link.query)
     }
 

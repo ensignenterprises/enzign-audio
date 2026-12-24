@@ -8,9 +8,9 @@ start listening, or run the free server on a NAS, home server or spare laptop
 and reach your whole library from every device. Pairing takes one QR code, with
 no account and no router setup.
 
-> **Early preview.** [Install the server on a NAS](docs/architecture.md#install-on-a-nas)
-> or try the [desktop builds](#desktop-preview) on your home network. See the
-> [roadmap](docs/roadmap.md) for platform coverage.
+> **Early preview.** [Run your own server](deploy/README.md) with Docker, or try
+> the [desktop builds](#desktop-preview) on your home network. The phone apps
+> are in testing and not in the stores yet. See the [roadmap](docs/roadmap.md).
 
 ## Why
 
