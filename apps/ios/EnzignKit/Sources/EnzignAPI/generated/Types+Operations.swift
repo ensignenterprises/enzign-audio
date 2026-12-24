@@ -6091,10 +6091,12 @@ public enum Operations {
             }
         }
     }
-    /// Request a cached AAC copy for the next ALAC or WMA track
+    /// Request an AAC copy of the next track
     ///
     /// Best effort. The server may skip the request when disabled, already
     /// cached, busy or unsupported. Play normally even if preparation fails.
+    /// Without quality, this prepares only ALAC and WMA tracks, for clients
+    /// that can't play them.
     ///
     ///
     /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
@@ -6115,6 +6117,26 @@ public enum Operations {
                 }
             }
             public var path: Operations.PrewarmTrack.Input.Path
+            /// - Remark: Generated from `#/paths/library/prewarm/{trackId}/POST/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/library/prewarm/{trackId}/POST/query/quality`.
+                @frozen public enum QualityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case high = "high"
+                }
+                /// Prepare the copy that quality=high gets from the media operation.
+                ///
+                ///
+                /// - Remark: Generated from `#/paths/library/prewarm/{trackId}/POST/query/quality`.
+                public var quality: Operations.PrewarmTrack.Input.Query.QualityPayload?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - quality: Prepare the copy that quality=high gets from the media operation.
+                public init(quality: Operations.PrewarmTrack.Input.Query.QualityPayload? = nil) {
+                    self.quality = quality
+                }
+            }
+            public var query: Operations.PrewarmTrack.Input.Query
             /// - Remark: Generated from `#/paths/library/prewarm/{trackId}/POST/header`.
             public struct Headers: Sendable, Hashable {
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.PrewarmTrack.AcceptableContentType>]
@@ -6131,12 +6153,15 @@ public enum Operations {
             ///
             /// - Parameters:
             ///   - path:
+            ///   - query:
             ///   - headers:
             public init(
                 path: Operations.PrewarmTrack.Input.Path,
+                query: Operations.PrewarmTrack.Input.Query = .init(),
                 headers: Operations.PrewarmTrack.Input.Headers = .init()
             ) {
                 self.path = path
+                self.query = query
                 self.headers = headers
             }
         }
@@ -6272,6 +6297,22 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/query/formats`.
                 public var formats: Swift.String?
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/query/quality`.
+                @frozen public enum QualityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case high = "high"
+                }
+                /// Set to high to save data, for a client that also plays AAC-LC in MP4.
+                /// If the server has prepared a 256 kbit/s copy of a lossless original,
+                /// it sends that, with a fixed length, validators and byte ranges.
+                /// Otherwise it sends what it would send without this parameter, so
+                /// this never delays playback. A request whose If-Range or If-None-Match
+                /// names the original keeps getting the original, and one whose If-Range
+                /// names the copy keeps getting that, also without this parameter. Lossy originals are
+                /// never converted for this. Older servers ignore this parameter.
+                ///
+                ///
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/query/quality`.
+                public var quality: Operations.GetTrackMedia.Input.Query.QualityPayload?
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/GET/query/voice`.
                 @frozen public enum VoicePayload: String, Codable, Hashable, Sendable, CaseIterable {
                     case clean = "clean"
@@ -6292,12 +6333,15 @@ public enum Operations {
                 ///
                 /// - Parameters:
                 ///   - formats: Comma-separated container:codec pairs the client can play, using the
+                ///   - quality: Set to high to save data, for a client that also plays AAC-LC in MP4.
                 ///   - voice: Set to clean for a version of a speech recording that is easier to
                 public init(
                     formats: Swift.String? = nil,
+                    quality: Operations.GetTrackMedia.Input.Query.QualityPayload? = nil,
                     voice: Operations.GetTrackMedia.Input.Query.VoicePayload? = nil
                 ) {
                     self.formats = formats
+                    self.quality = quality
                     self.voice = voice
                 }
             }
@@ -7051,6 +7095,22 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/query/formats`.
                 public var formats: Swift.String?
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/query/quality`.
+                @frozen public enum QualityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case high = "high"
+                }
+                /// Set to high to save data, for a client that also plays AAC-LC in MP4.
+                /// If the server has prepared a 256 kbit/s copy of a lossless original,
+                /// it sends that, with a fixed length, validators and byte ranges.
+                /// Otherwise it sends what it would send without this parameter, so
+                /// this never delays playback. A request whose If-Range or If-None-Match
+                /// names the original keeps getting the original, and one whose If-Range
+                /// names the copy keeps getting that, also without this parameter. Lossy originals are
+                /// never converted for this. Older servers ignore this parameter.
+                ///
+                ///
+                /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/query/quality`.
+                public var quality: Operations.HeadTrackMedia.Input.Query.QualityPayload?
                 /// - Remark: Generated from `#/paths/media/tracks/{trackId}/HEAD/query/voice`.
                 @frozen public enum VoicePayload: String, Codable, Hashable, Sendable, CaseIterable {
                     case clean = "clean"
@@ -7071,12 +7131,15 @@ public enum Operations {
                 ///
                 /// - Parameters:
                 ///   - formats: Comma-separated container:codec pairs the client can play, using the
+                ///   - quality: Set to high to save data, for a client that also plays AAC-LC in MP4.
                 ///   - voice: Set to clean for a version of a speech recording that is easier to
                 public init(
                     formats: Swift.String? = nil,
+                    quality: Operations.HeadTrackMedia.Input.Query.QualityPayload? = nil,
                     voice: Operations.HeadTrackMedia.Input.Query.VoicePayload? = nil
                 ) {
                     self.formats = formats
+                    self.quality = quality
                     self.voice = voice
                 }
             }

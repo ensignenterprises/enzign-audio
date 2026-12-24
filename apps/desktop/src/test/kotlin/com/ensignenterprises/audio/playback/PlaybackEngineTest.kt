@@ -4,6 +4,7 @@ import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.NoTunnels
 import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.SyntheticHttpsServer
+import okhttp3.Request
 import okhttp3.mockwebserver.*
 import okio.Buffer
 import org.junit.Assert.*
@@ -62,6 +63,7 @@ class PlaybackEngineTest {
             var resumed = 0
             server.dispatch(object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path == "/first") return MockResponse()
                     val offset = request.getHeader("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt()
                         ?: return wholeFile().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
                     assertEquals("\"synthetic\"", request.getHeader("If-Range"))
@@ -69,9 +71,12 @@ class PlaybackEngineTest {
                     return rest(offset).apply { if (resumed++ == 0) socketPolicy = SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY }
                 }
             })
+            // A connection that drops during its first exchange may not deliver any answer.
+            connection.client.newCall(Request.Builder().url(connection.server.mediaUrl("/first")).build()).execute().close()
             MediaStream(connection, "/fixture.wav").use { stream ->
-                assertArrayEquals(wav, stream.readAll())
+                val received = stream.readAll()
                 stream.checkFailure()
+                assertArrayEquals(wav, received)
             }
             assertEquals(2, resumed)
         }

@@ -31,23 +31,33 @@ class PlaybackQueueTest {
     private val server = PairedOrigin
 
     @Test
-    fun requestsAacAndPreparesOnlyTheNextUnsupportedTrack() =
+    fun requestsAacAndPreparesOnlyWhatComesNext() =
         withPlayer { player ->
-            val tracks = listOf("mp3", "alac", "wmav2", "flac").map { track(it, it).copy(codec = it) }
+            val tracks = listOf("mp3", "alac", "wmav2", "flac", "opus").map { track(it, it).copy(codec = it) }
             Media3Engine(player).playTracks(tracks, 0, server)
             assertEquals(
-                listOf(null, "mp4:aac", "mp4:aac", null),
+                listOf(null, "mp4:aac", "mp4:aac", null, null),
                 player.items.map { it.requestMetadata.mediaUri?.getQueryParameter("formats") },
             )
             val requests = mutableListOf<String>()
-            val listener = NextTrackHint { requests.add(it) }
+            var saves = false
+            val listener = NextTrackHint({ saves }, { "/wmav2" in it }) { requests.addAll(it) }
             listener.update(player)
             listener.update(player)
             player.seekTo(1, 0)
             listener.update(player)
+            assertEquals(listOf("alac"), requests)
+            // Away from home the server needs time for the smaller copies, also of what plays as it is.
+            saves = true
+            listener.update(player)
+            listener.update(player)
+            assertEquals(listOf("alac", "flac"), requests)
+            // The one that is still to come is asked for again, in case the server never got to it.
             player.seekTo(2, 0)
             listener.update(player)
-            assertEquals(listOf("alac", "wmav2"), requests)
+            player.seekTo(4, 0)
+            listener.update(player)
+            assertEquals(listOf("alac", "flac", "flac", "opus"), requests)
         }
 
     @Test

@@ -10,6 +10,30 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/audioproc"
 )
 
+// prewarmInTurn prepares a track after the one that is being prepared, and
+// waits until that is done.
+func (s *Service) prewarmInTurn(ctx context.Context, id string) {
+	s.cache.idle(ctx)
+	s.prewarm(id)
+	s.cache.idle(ctx)
+}
+
+func (c *audioCache) idle(ctx context.Context) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	job := c.job
+	c.mu.Unlock()
+	if job == nil {
+		return
+	}
+	select {
+	case <-job:
+	case <-ctx.Done():
+	}
+}
+
 // Only one speculative encode may run, leaving capacity for live playback.
 func (s *Service) prewarm(id string) {
 	c := s.cache
@@ -54,7 +78,7 @@ func (s *Service) prewarm(id string) {
 		run, stop := context.WithCancelCause(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); watchTranscodeInput(run, source.File, stop) }()
-		cmd := transcodeCommand(run, s.ffmpeg, input, source.AudioStream, audioproc.DescriptorPath())
+		cmd := transcodeCommand(run, s.ffmpeg, input, source, audioproc.DescriptorPath())
 		var length transcodeLength
 		cmd.Stderr = &length
 		err = s.runPreparation(cmd, out)

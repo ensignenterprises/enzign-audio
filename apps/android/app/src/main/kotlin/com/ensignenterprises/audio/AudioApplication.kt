@@ -7,6 +7,7 @@ import android.net.Network
 import android.os.Build
 import com.ensignenterprises.audio.applemusic.AppleMusicServices
 import com.ensignenterprises.audio.connection.AndroidLibraryEngine
+import com.ensignenterprises.audio.connection.AwayQuality
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.TailcatTunnels
 import com.ensignenterprises.audio.downloads.DownloadPlace
@@ -14,6 +15,7 @@ import com.ensignenterprises.audio.downloads.DownloadRules
 import com.ensignenterprises.audio.pairing.KeystoreCredentialStore
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingRepository
+import com.ensignenterprises.audio.platform.AndroidPreferences
 import com.ensignenterprises.audio.playback.AudibleOwner
 import com.ensignenterprises.audio.playback.AudibleSource
 import com.ensignenterprises.audio.playback.SleepTimer
@@ -98,6 +100,7 @@ class AudioApplication : Application() {
                     },
                 ),
             cacheFolder = File(cacheDir, "servers"),
+            quality = AwayQuality(AndroidPreferences(getSharedPreferences(AwayQuality.STORE, 0))),
         )
     }
     internal val pairingActions by lazy {

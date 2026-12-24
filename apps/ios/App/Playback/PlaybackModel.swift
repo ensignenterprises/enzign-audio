@@ -36,6 +36,7 @@ final class PlaybackModel: StoryPlayer {
     @ObservationIgnored private var backgroundObserver: NSObjectProtocol?
     @ObservationIgnored private var lastPlayedAt: Date?
     private var finished = false
+    @ObservationIgnored private let copies = SmallerCopies()
     private var upcomingDurationMs: Double = 0
 
     init() {
@@ -362,10 +363,14 @@ final class PlaybackModel: StoryPlayer {
         upcomingDurationMs = queue?.upcomingDurationMs ?? 0
         guard var queue, queue.advance(repeating: repeatMode, automatic: true) else {
             engine.prepareNext(nil)
+            copies.next = []
             return
         }
         _ = queue.resumeStory(enteringFrom: self.queue?.item.bookId)
         engine.prepareNext(queue.item)
+        var next = [queue.item]
+        if queue.advance(repeating: repeatMode, automatic: true) { next.append(queue.item) }
+        copies.next = next.filter { engine.fetchesTrack($0) }
     }
 
     private func clampedPosition(_ position: Int64) -> Int64 {
@@ -379,6 +384,7 @@ final class PlaybackModel: StoryPlayer {
             let advanced = position > positionMs
             positionMs = clampedPosition(position)
             guard isPlaying else { return }
+            copies.ask(connection)
             if let boundary = sleep.chapterMs, positionMs >= boundary {
                 sleep.cancel()
                 pause()

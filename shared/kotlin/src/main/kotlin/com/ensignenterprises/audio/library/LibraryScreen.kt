@@ -249,6 +249,7 @@ private fun LibraryPage(
                     ),
                 handoff = { if (player != null) QueueHandoff(connection.progress, player) },
                 onDevice = connection.onDevice,
+                connectsAway = connection.record.remote != null,
             )
         Destination.FOLDERS -> LibraryFoldersScreen(connection.library, folders)
         Destination.SONGS, Destination.TRACKS, Destination.STORY_FOLDERS ->

@@ -12,7 +12,7 @@ struct NowPlayingBar: View {
                     .tint(Theme.gold)
                     .scaleEffect(x: 1, y: 0.6)
                 HStack(spacing: 12) {
-                    CoverArt(title: item.collection ?? item.title, book: playback.isBook, item: item.cover)
+                    CoverArt(title: item.collection ?? item.title, book: playback.isBook, item: item.cover, edge: 40)
                         .frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.subheadline).foregroundStyle(Theme.ivory).lineLimit(1)

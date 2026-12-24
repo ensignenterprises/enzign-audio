@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource.HttpDataSourceException
+import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.ensignenterprises.audio.playback.saved.AnotherVersion
 import com.ensignenterprises.audio.playback.saved.TrackRemote
@@ -15,6 +16,7 @@ import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import java.io.IOException
 import java.net.HttpURLConnection.HTTP_OK
 
 /** Media3's own source gives up a request when the player interrupts it, as for a seek. */
@@ -67,6 +69,12 @@ internal class Media3Remote private constructor(
     ): Int = source.read(buffer, offset, count)
 
     override fun current(tag: String): Boolean = client.stillHas(url, tag)
+
+    override fun drop(error: IOException): Boolean {
+        close()
+        client.connectionPool.evictAll()
+        return error !is InvalidResponseCodeException
+    }
 
     override fun close() = source.close()
 

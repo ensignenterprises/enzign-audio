@@ -12,6 +12,9 @@ public struct TrackVersion: Codable, Equatable, Sendable {
         self.type = type
     }
 
+    /** Whether this is a smaller copy of a lossless file, which only plays away from home. */
+    var smaller: Bool { tag.hasPrefix("\"high-") }
+
     /** How long piece [number] is when it is whole. */
     func pieceLength(_ number: Int64) -> Int64 {
         min(TrackPieces.pieceSize, length - number * TrackPieces.pieceSize)
@@ -44,7 +47,9 @@ public struct TrackPieces: Sendable {
     public var recentlyChecked: Bool {
         let age = audio.now().timeIntervalSince(Self.lastPlayed(folder))
         // File systems round times, so a check just now can look a moment ahead.
-        return age > -1 && age < Self.checkAgain
+        guard age > -1, age < Self.checkAgain else { return false }
+        // At home, the server has the original for a track that was saved smaller.
+        return audio.savesData() || version?.smaller != true
     }
 
     public func checked() {

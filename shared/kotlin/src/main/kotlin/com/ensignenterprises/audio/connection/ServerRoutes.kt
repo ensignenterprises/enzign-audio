@@ -33,6 +33,7 @@ internal class ServerRoutes(
     private val tunnels: Tunnels,
     private val downloads: Interceptor? = null,
     private val cache: ResponseCache? = null,
+    private val quality: AwayQuality? = null,
     private val unauthorized: () -> Unit,
 ) : Closeable {
     private val home = record.lan?.let { HomeRoute(PinnedServer(it.address, it.pin), it.credential) }
@@ -100,7 +101,8 @@ internal class ServerRoutes(
         val bridge = if (route == Route.AWAY) tunnel() else null
         val target = original.newBuilder().removeHeader("Authorization")
         if (bridge != null) {
-            target.url(bridge.baseUrl.rebase(original.url))
+            val saves = quality?.savesData == true && original.tag(OriginalOnly::class.java) == null
+            target.url(bridge.baseUrl.rebase(if (saves) original.url.savingData() else original.url))
         } else {
             val home = checkNotNull(home)
             target.url(home.server.origin.rebase(original.url)).header("Authorization", "Bearer ${home.credential}")

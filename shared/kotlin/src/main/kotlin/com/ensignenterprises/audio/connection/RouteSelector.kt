@@ -30,6 +30,15 @@ internal class RouteSelector(
     private var generation = 0 // bumped when a choice is forgotten
     private var rechecking = false
 
+    /** The route in use, or null before the first request of a pairing that has both. */
+    val chosen
+        get() =
+            when {
+                !hasAway -> Route.HOME
+                !hasHome -> Route.AWAY
+                else -> current
+            }
+
     fun select(): Route =
         when {
             !hasAway -> Route.HOME

@@ -21,7 +21,12 @@ internal class TrackPieces(
     val version: TrackVersion? get() = TrackVersion.read(description)
 
     /** The server confirmed this version so recently that asking again would only delay playback. */
-    val recentlyChecked get() = now() - description.lastModified() in 0 until CHECK_AGAIN_MS
+    val recentlyChecked: Boolean
+        get() {
+            val recent = now() - description.lastModified() in 0 until CHECK_AGAIN_MS
+            // At home, the server has the original for a track that was saved smaller.
+            return recent && (audio.savesData() || version?.smaller != true)
+        }
 
     fun checked() {
         description.setLastModified(now())

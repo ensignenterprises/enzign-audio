@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -51,7 +52,7 @@ func (s *Service) ConfigureCache(parent context.Context, dir string, limit int64
 
 // Close stops preparation. Active HTTP streams retain their files until release.
 func (s *Service) Close(ctx context.Context) error {
-	return errors.Join(s.voice.close(ctx), s.cache.close(ctx))
+	return errors.Join(s.voice.close(ctx), s.high.close(ctx), s.cache.close(ctx))
 }
 
 func (c *audioCache) close(ctx context.Context) error {
@@ -214,6 +215,21 @@ func (f *cachedReader) Read(p []byte) (int, error) {
 		return 0, ErrChanged
 	}
 	return n, err
+}
+
+// playingCopy returns the temporary copy that a request goes on in. A better
+// one that was finished meanwhile must not take its place.
+func (s *Service) playingCopy(r *http.Request, id string, source Source) (Source, bool) {
+	named := r.Header.Get("If-Range") + strings.Join(r.Header.Values("If-None-Match"), ",")
+	if named == "" {
+		return Source{}, false
+	}
+	found, ok := s.cache.lookup(keyFor(id, source), source)
+	if ok && !strings.Contains(named, entityTag(id, found)) {
+		_ = found.File.Close()
+		return Source{}, false
+	}
+	return found, ok
 }
 
 func (c *audioCache) lookup(key cacheKey, src Source) (Source, bool) {

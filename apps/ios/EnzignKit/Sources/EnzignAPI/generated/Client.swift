@@ -4248,10 +4248,12 @@ public struct Client: APIProtocol {
             }
         )
     }
-    /// Request a cached AAC copy for the next ALAC or WMA track
+    /// Request an AAC copy of the next track
     ///
     /// Best effort. The server may skip the request when disabled, already
     /// cached, busy or unsupported. Play normally even if preparation fails.
+    /// Without quality, this prepares only ALAC and WMA tracks, for clients
+    /// that can't play them.
     ///
     ///
     /// - Remark: HTTP `POST /library/prewarm/{trackId}`.
@@ -4272,6 +4274,13 @@ public struct Client: APIProtocol {
                     method: .post
                 )
                 suppressMutabilityWarning(&request)
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "quality",
+                    value: input.query.quality
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
@@ -4361,6 +4370,13 @@ public struct Client: APIProtocol {
                     explode: true,
                     name: "formats",
                     value: input.query.formats
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "quality",
+                    value: input.query.quality
                 )
                 try converter.setQueryItemAsURI(
                     in: &request,
@@ -4802,6 +4818,13 @@ public struct Client: APIProtocol {
                     explode: true,
                     name: "formats",
                     value: input.query.formats
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "quality",
+                    value: input.query.quality
                 )
                 try converter.setQueryItemAsURI(
                     in: &request,

@@ -254,6 +254,21 @@ func (e MoveLibraryItemParamsKind) Valid() bool {
 	}
 }
 
+// Defines values for PrewarmTrackParamsQuality.
+const (
+	High PrewarmTrackParamsQuality = "high"
+)
+
+// Valid indicates whether the value is a known member of the PrewarmTrackParamsQuality enum.
+func (e PrewarmTrackParamsQuality) Valid() bool {
+	switch e {
+	case High:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListProgressParamsState.
 const (
 	ListProgressParamsStateAll      ListProgressParamsState = "all"
@@ -1258,6 +1273,15 @@ type ListLibraryMusicParamsKind string
 // MoveLibraryItemParamsKind defines parameters for MoveLibraryItem.
 type MoveLibraryItemParamsKind string
 
+// PrewarmTrackParams defines parameters for PrewarmTrack.
+type PrewarmTrackParams struct {
+	// Quality Prepare the copy that quality=high gets from the media operation.
+	Quality *PrewarmTrackParamsQuality `form:"quality,omitempty" json:"quality,omitempty"`
+}
+
+// PrewarmTrackParamsQuality defines parameters for PrewarmTrack.
+type PrewarmTrackParamsQuality string
+
 // StartLibraryScanParams defines parameters for StartLibraryScan.
 type StartLibraryScanParams struct {
 	// Full Re-probe all audio files when starting a new scan.
@@ -1312,6 +1336,16 @@ type GetTrackMediaParams struct {
 	// fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
 	Formats *string `form:"formats,omitempty" json:"formats,omitempty"`
 
+	// Quality Set to high to save data, for a client that also plays AAC-LC in MP4.
+	// If the server has prepared a 256 kbit/s copy of a lossless original,
+	// it sends that, with a fixed length, validators and byte ranges.
+	// Otherwise it sends what it would send without this parameter, so
+	// this never delays playback. A request whose If-Range or If-None-Match
+	// names the original keeps getting the original, and one whose If-Range
+	// names the copy keeps getting that, also without this parameter. Lossy originals are
+	// never converted for this. Older servers ignore this parameter.
+	Quality *string `form:"quality,omitempty" json:"quality,omitempty"`
+
 	// Voice Set to clean for a version of a speech recording that is easier to
 	// understand, with less crackle, tape warble and background noise and
 	// an even volume. It has the same timing as the original, which is
@@ -1338,6 +1372,16 @@ type HeadTrackMediaParams struct {
 	// If listed, the original takes priority. Otherwise, mp4:aac enables
 	// fragmented MP4 with AAC-LC. If neither format is listed, returns 406.
 	Formats *string `form:"formats,omitempty" json:"formats,omitempty"`
+
+	// Quality Set to high to save data, for a client that also plays AAC-LC in MP4.
+	// If the server has prepared a 256 kbit/s copy of a lossless original,
+	// it sends that, with a fixed length, validators and byte ranges.
+	// Otherwise it sends what it would send without this parameter, so
+	// this never delays playback. A request whose If-Range or If-None-Match
+	// names the original keeps getting the original, and one whose If-Range
+	// names the copy keeps getting that, also without this parameter. Lossy originals are
+	// never converted for this. Older servers ignore this parameter.
+	Quality *string `form:"quality,omitempty" json:"quality,omitempty"`
 
 	// Voice Set to clean for a version of a speech recording that is easier to
 	// understand, with less crackle, tape warble and background noise and
@@ -1471,9 +1515,9 @@ type ServerInterface interface {
 	// MoveLibraryItem Move a track, album or story between music and stories (admin only)
 	// (PUT /library/placements/{kind}/{itemId})
 	MoveLibraryItem(w http.ResponseWriter, r *http.Request, kind MoveLibraryItemParamsKind, itemId string)
-	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
+	// PrewarmTrack Request an AAC copy of the next track
 	// (POST /library/prewarm/{trackId})
-	PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string)
+	PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string, params PrewarmTrackParams)
 	// ListLibraryRoots List library folders
 	// (GET /library/roots)
 	ListLibraryRoots(w http.ResponseWriter, r *http.Request)
@@ -2349,8 +2393,24 @@ func (siw *ServerInterfaceWrapper) PrewarmTrack(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PrewarmTrackParams
+
+	// ------------- Optional query parameter "quality" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "quality", r.URL.Query(), &params.Quality, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "quality"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "quality", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PrewarmTrack(w, r, trackId)
+		siw.Handler.PrewarmTrack(w, r, trackId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3385,6 +3445,19 @@ func (siw *ServerInterfaceWrapper) GetTrackMedia(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ------------- Optional query parameter "quality" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "quality", r.URL.Query(), &params.Quality, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "quality"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "quality", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "voice" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "voice", r.URL.Query(), &params.Voice, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -3495,6 +3568,19 @@ func (siw *ServerInterfaceWrapper) HeadTrackMedia(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "formats"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "formats", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "quality" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "quality", r.URL.Query(), &params.Quality, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "quality"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "quality", Err: err})
 		}
 		return
 	}
@@ -5776,6 +5862,7 @@ func (response MoveLibraryItem500ApplicationProblemPlusJSONResponse) VisitMoveLi
 
 type PrewarmTrackRequestObject struct {
 	TrackId string `json:"trackId"`
+	Params  PrewarmTrackParams
 }
 
 type PrewarmTrackResponseObject interface {
@@ -10379,7 +10466,7 @@ type StrictServerInterface interface {
 	// MoveLibraryItem Move a track, album or story between music and stories (admin only)
 	// (PUT /library/placements/{kind}/{itemId})
 	MoveLibraryItem(ctx context.Context, request MoveLibraryItemRequestObject) (MoveLibraryItemResponseObject, error)
-	// PrewarmTrack Request a cached AAC copy for the next ALAC or WMA track
+	// PrewarmTrack Request an AAC copy of the next track
 	// (POST /library/prewarm/{trackId})
 	PrewarmTrack(ctx context.Context, request PrewarmTrackRequestObject) (PrewarmTrackResponseObject, error)
 	// ListLibraryRoots List library folders
@@ -11089,10 +11176,11 @@ func (sh *strictHandler) MoveLibraryItem(w http.ResponseWriter, r *http.Request,
 }
 
 // PrewarmTrack operation middleware
-func (sh *strictHandler) PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string) {
+func (sh *strictHandler) PrewarmTrack(w http.ResponseWriter, r *http.Request, trackId string, params PrewarmTrackParams) {
 	var request PrewarmTrackRequestObject
 
 	request.TrackId = trackId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.PrewarmTrack(ctx, request.(PrewarmTrackRequestObject))

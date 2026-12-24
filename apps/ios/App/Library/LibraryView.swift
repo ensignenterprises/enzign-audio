@@ -194,7 +194,7 @@ struct HomeView: View {
             if let recent = session.recent.first {
                 NavigationLink(value: recent) {
                     HStack(spacing: 18) {
-                        CoverArt(title: recent.title, book: recent.isBook, item: recent.cover)
+                        CoverArt(title: recent.title, book: recent.isBook, item: recent.cover, edge: recent.isBook ? 106 / bookRatio : 106)
                             .frame(width: 106, height: recent.isBook ? 106 / bookRatio : 106)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(recent.title).font(Theme.serif(24)).foregroundStyle(Theme.ivory).lineLimit(2)
@@ -242,7 +242,7 @@ private struct CompactRow: View {
     var body: some View {
         NavigationLink(value: entry) {
             HStack(spacing: 14) {
-                CoverArt(title: entry.title, book: entry.isBook, item: entry.cover)
+                CoverArt(title: entry.title, book: entry.isBook, item: entry.cover, edge: 48)
                     .frame(width: entry.isBook ? 38 : 48, height: 48)
                 VStack(alignment: .leading) {
                     Text(entry.title).foregroundStyle(Theme.ivory).lineLimit(1)

@@ -20,6 +20,7 @@ class TrackReaderTest {
     val temporary = TemporaryFolder()
     private val folder get() = File(temporary.root, "audio")
     private var clock = System.currentTimeMillis()
+    private var savesData = false
     private val url = "https://paired-server.invalid/api/v1/media/tracks/synthetic".toHttpUrl()
     private val track = Random(1).nextBytes(PIECE * 3 + 1000)
     private val server = FakeServer(track)
@@ -27,7 +28,7 @@ class TrackReaderTest {
     private fun audio(
         limit: Long = Long.MAX_VALUE,
         spare: Long = 0,
-    ) = SavedAudio(folder, limit, spare) { clock }
+    ) = SavedAudio(folder, limit, spare, { clock }) { savesData }
 
     private fun reader(audio: SavedAudio = audio()) = TrackReader(server, audio.track(url))
 
@@ -109,6 +110,12 @@ class TrackReaderTest {
         // The piece that was cut in two is whole.
         reader().use { reader -> assertArrayEquals(track, reader.readTo(track.size)) }
         assertEquals(2, server.requests.size)
+        // The next request can meet the same trouble before it gets an answer.
+        server.dropAfter = 300_000
+        server.refused = 1
+        TrackReader(server, null).use { reader -> assertArrayEquals(track, reader.readTo(track.size)) }
+        assertEquals(listOf("0-", "300000-", "300000-"), server.requests.drop(2))
+        assertEquals(3, server.drops)
         // A dropped answer that can't be continued is for the player to handle.
         server.offline = true
         val other = TrackReader(server, null)
@@ -202,6 +209,32 @@ class TrackReaderTest {
         assertEquals(listOf(false, true, true), saved)
     }
 
+    @Test
+    fun aLiveConversionDoesNotGoOnInACopyThatWasFinishedMeanwhile() {
+        server.live = true
+        reader().use { reader ->
+            reader.readTo(PIECE)
+            // The player goes back to the start with what it learned from the conversion.
+            assertNull(reader.open(0))
+            server.live = false
+            assertThrows(AnotherVersion::class.java) { reader.open(0) }
+        }
+        assertArrayEquals(track, reader().use { it.readTo(track.size) })
+    }
+
+    @Test
+    fun aSmallerCopyIsCheckedAgainAtHome() {
+        server.replace(track, "\"high-synthetic\"")
+        savesData = true
+        repeat(2) { reader().use { it.readTo(track.size) } }
+        assertEquals(listOf("0-"), server.requests)
+        savesData = false
+        val original = Random(2).nextBytes(PIECE * 5)
+        server.replace(original, "\"original\"")
+        assertArrayEquals(original, reader().use { it.readTo(original.size) })
+        assertEquals(listOf("0-", "check", "0-"), server.requests)
+    }
+
     private class FakeServer(
         private var body: ByteArray,
     ) : TrackRemote {
@@ -210,6 +243,10 @@ class TrackReaderTest {
         var live = false
         var interrupted = false
         var dropAfter: Int? = null
+
+        /** How many requests fail after an answer broke off. */
+        var refused = 0
+        var drops = 0
         private var tag = "\"first\""
         private var next = 0
         private var end = 0
@@ -229,7 +266,7 @@ class TrackReaderTest {
             tag: String?,
         ): TrackVersion? {
             requests += "$position-${end ?: ""}"
-            if (offline) throw IOException("offline")
+            if (offline || (tag != null && refused-- > 0)) throw IOException("offline")
             if (tag != null && tag != this.tag) throw AnotherVersion()
             next = position.toInt()
             this.end = end?.toInt() ?: body.size
@@ -261,6 +298,11 @@ class TrackReaderTest {
             if (interrupted) throw InterruptedIOException()
             if (offline) throw IOException("offline")
             return tag == this.tag
+        }
+
+        override fun drop(error: IOException): Boolean {
+            drops++
+            return true
         }
 
         override fun close() = Unit
