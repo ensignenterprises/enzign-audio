@@ -96,7 +96,7 @@ func TestBulkPagesLoadAListInFewAnswersThatTheAppsCanSave(t *testing.T) {
 			}
 			after = *page.NextAfter
 		}
-		if !slices.IsSorted(ids) || len(slices.Compact(ids)) != tc.items || pages != tc.pages {
+		if len(ids) != tc.items || !slices.IsSorted(ids) || len(slices.Compact(ids)) != tc.items || pages != tc.pages {
 			t.Errorf("%s: %d items in %d pages, want %d in %d", tc.query, len(ids), pages, tc.items, tc.pages)
 		}
 	}

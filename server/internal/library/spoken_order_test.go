@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ensignenterprises/enzign-audio/server/internal/library/browse"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/probe"
 )
@@ -112,7 +113,7 @@ func TestFolderAudioIncludesStoryOrderAcrossPages(t *testing.T) {
 	want := map[string]int{"Prologue": 0, "Part 2": 1, "Part 10": 2, "Disc Two": 3, "Part 1": 0, "Root 2": 0, "Root 10": 1}
 	var after string
 	for range len(want) {
-		page, err := s.browse().FolderAudio(ctx, 1, after, true)
+		page, _, err := s.browse().FolderAudio(ctx, browse.AudioPage{Items: 1}, after, true)
 		if err != nil || len(page) == 0 {
 			t.Fatalf("folder page after %q: %+v, %v", after, page, err)
 		}
