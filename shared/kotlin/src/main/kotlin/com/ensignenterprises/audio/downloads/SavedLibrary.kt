@@ -51,7 +51,8 @@ internal data class SavedLibrary(
         wanted: List<SavedTrack>,
     ): SavedLibrary {
         val known = collections.any { it.key == collection.key }
-        val listed = if (known) collections.map { if (it.key == collection.key) collection else it } else collections + collection
+        val replaced = collections.map { if (it.key == collection.key) collection else it }
+        val listed = if (known) replaced else collections + collection
         val added = wanted.associate { it.id to (tracks[it.id]?.takeIf { old -> old.path == it.path } ?: it) }
         return copy(collections = listed, tracks = tracks + added).pruned()
     }
@@ -59,7 +60,10 @@ internal data class SavedLibrary(
     fun without(key: String): SavedLibrary = copy(collections = collections.filter { it.key != key }).pruned()
 
     /** Records what happened to a track, unless it was removed meanwhile. */
-    fun with(track: SavedTrack): SavedLibrary = if (track.id in tracks) copy(tracks = tracks + (track.id to track)) else this
+    fun with(track: SavedTrack): SavedLibrary {
+        val wanted = track.id in tracks
+        return if (wanted) copy(tracks = tracks + (track.id to track)) else this
+    }
 
     private fun pruned(): SavedLibrary {
         val wanted = collections.flatMapTo(HashSet()) { it.tracks }

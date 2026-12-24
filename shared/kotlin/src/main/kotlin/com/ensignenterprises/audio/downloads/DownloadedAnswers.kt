@@ -38,29 +38,28 @@ internal class DownloadedAnswers(
     }
 
     private fun audio(request: Request): Response? {
-        val id = trackId(request.url) ?: return null
-        val track = folder.library.tracks[id]?.takeIf { it.state == SavedState.DONE } ?: return null
-        val file = folder.audio(id)
+        val track = trackId(request.url)?.let { folder.library.tracks[it] }?.takeIf { it.state == SavedState.DONE }
+        val file = track?.let { folder.audio(it.id) }
         // Someone may have cleared the files; the server still has them.
-        return if (file.length() == track.bytes && track.bytes > 0) fileAnswer(request, file, track) else null
+        return if (file == null || file.length() != track.bytes) null else fileAnswer(request, file, track)
     }
 
     private fun online(
         chain: Interceptor.Chain,
         request: Request,
     ): Response {
-        val saved = folder.answer(request.url.encodedPath)
-        if (!saved.exists()) return chain.proceed(request)
+        val path = request.url.encodedPath
+        val saved = folder.answer(path)
         val response =
             try {
                 chain.proceed(request)
             } catch (error: IOException) {
-                if (chain.call().isCanceled()) throw error
+                if (chain.call().isCanceled() || !saved.exists()) throw error
                 null
             }
-        if (response != null && response.code !in UNREACHABLE) return response
+        if (response != null && (response.code !in UNREACHABLE || !saved.exists())) return response
         response?.close()
-        val type = if (request.url.encodedPath.startsWith(coverPath(""))) "image/jpeg" else "application/json"
+        val type = if (path.startsWith(coverPath(""))) "image/jpeg" else "application/json"
         return answer(request, HTTP_OK, saved, 0, saved.length(), Headers.headersOf("Content-Type", type))
     }
 
@@ -95,13 +94,19 @@ private fun fileAnswer(
     if (track.tag.isNotEmpty()) headers.add("ETag", track.tag)
     val current = request.header("If-Range")?.let { it == track.tag } ?: true
     val asked = request.header("Range")?.takeIf { current && request.method == "GET" }?.let(::oneRange)
-    if (asked == null) return answer(request, HTTP_OK, file, 0, size, headers.build())
-    val (first, last) = asked.within(size) ?: run {
-        headers.add("Content-Range", "bytes */$size")
-        return answer(request, UNSATISFIABLE, file, 0, 0, headers.build())
+    val part = asked?.within(size)
+    return when {
+        asked == null -> answer(request, HTTP_OK, file, 0, size, headers.build())
+        part == null -> {
+            headers.add("Content-Range", "bytes */$size")
+            answer(request, UNSATISFIABLE, file, 0, 0, headers.build())
+        }
+        else -> {
+            val (first, last) = part
+            headers.add("Content-Range", "bytes $first-$last/$size")
+            answer(request, HTTP_PARTIAL, file, first, last - first + 1, headers.build())
+        }
     }
-    headers.add("Content-Range", "bytes $first-$last/$size")
-    return answer(request, HTTP_PARTIAL, file, first, last - first + 1, headers.build())
 }
 
 private class ByteRange(
@@ -132,16 +137,18 @@ private fun answer(
     from: Long,
     length: Long,
     headers: Headers,
-): Response =
-    Response
+): Response {
+    val type = headers["Content-Type"]?.toMediaTypeOrNull()
+    return Response
         .Builder()
         .request(request)
         .protocol(Protocol.HTTP_1_1)
         .code(code)
         .message("Downloaded")
         .headers(headers.newBuilder().set("Content-Length", length.toString()).build())
-        .body(FileBody(file, from, if (request.method == "HEAD") 0 else length, headers["Content-Type"]?.toMediaTypeOrNull()))
+        .body(FileBody(file, from, if (request.method == "HEAD") 0 else length, type))
         .build()
+}
 
 /** Part of a file, opened only when someone reads it. */
 private class FileBody(

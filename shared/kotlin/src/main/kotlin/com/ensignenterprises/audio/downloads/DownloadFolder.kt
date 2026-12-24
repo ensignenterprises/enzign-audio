@@ -29,6 +29,9 @@ internal class DownloadFolder(
 
     fun unfinished(track: String): File = File(root, "audio/" + name(track) + UNFINISHED)
 
+    /** Which version of the audio an unfinished file is the start of. */
+    fun version(track: String): File = File(unfinished(track).path + ".tag")
+
     /** Where the server's answer for [path], without its query, is kept. */
     fun answer(path: String): File = File(root, "answers/" + name(path))
 
@@ -54,14 +57,19 @@ internal class DownloadFolder(
         dropped.forEach { id ->
             audio(id).delete()
             unfinished(id).delete()
+            version(id).delete()
         }
         forgotten.forEach { key -> detailPath(key)?.let { answer(it).delete() } }
     }
 
     /** Deletes audio left by an app that was closed midway. Call it before any download starts. */
     fun sweep() {
-        val wanted = library.tracks.keys.flatMapTo(HashSet()) { listOf(audio(it).name, unfinished(it).name) }
-        File(root, "audio").listFiles().orEmpty().filter { it.name !in wanted }.forEach(File::delete)
+        val wanted = library.tracks.keys.flatMapTo(HashSet()) { listOf(audio(it), unfinished(it), version(it)).map(File::getName) }
+        File(root, "audio")
+            .listFiles()
+            .orEmpty()
+            .filter { it.name !in wanted }
+            .forEach(File::delete)
     }
 
     private fun read(): SavedLibrary =
@@ -83,20 +91,20 @@ internal class DownloadFolder(
         move(temporary, target)
     }
 
-    private fun move(
-        from: File,
-        to: File,
-    ) {
-        Files.move(from.toPath(), to.toPath(), REPLACE_EXISTING, ATOMIC_MOVE)
-    }
-
-    private fun name(key: String): String =
-        MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
-
     private companion object {
         const val UNFINISHED = ".part"
     }
 }
+
+private fun move(
+    from: File,
+    to: File,
+) {
+    Files.move(from.toPath(), to.toPath(), REPLACE_EXISTING, ATOMIC_MOVE)
+}
+
+private fun name(key: String): String =
+    MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
 
 private const val API = "/api/v1"
 

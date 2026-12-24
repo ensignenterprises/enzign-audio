@@ -48,6 +48,8 @@ import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.api.models.Progress
 import com.ensignenterprises.audio.api.models.ProgressKind
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.downloads.DownloadButton
+import com.ensignenterprises.audio.downloads.SavedKind
 import com.ensignenterprises.audio.favorites.ServerFavorites
 import com.ensignenterprises.audio.platform.LocalNotice
 import com.ensignenterprises.audio.playback.PlaybackEngine
@@ -115,6 +117,7 @@ internal fun CollectionDetail(
                 val favorites = listening.favorites
                 TrackList(entry, tracks, resume, favorites, connection.playlists, player, invalid, deletes, play) {
                     moves?.let { MoveCollection(entry, connection.library, it) { to -> moved(id, to) } }
+                    DownloadCollection(entry, connection)
                 }
             }
         }
@@ -251,6 +254,15 @@ private fun DetailHeader(
             }
         }
     }
+}
+
+@Composable
+private fun DownloadCollection(
+    entry: ShelfEntry,
+    connection: DeviceConnection,
+) {
+    val downloads = connection.downloads ?: return
+    DownloadButton(downloads, if (entry.book) SavedKind.BOOK else SavedKind.ALBUM, entry.id)
 }
 
 @Composable

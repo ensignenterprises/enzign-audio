@@ -28,6 +28,7 @@ internal enum class Destination(
     SPOTIFY("Spotify"),
     APPLE_MUSIC("Apple Music"),
     LICENSES("Open-source licenses"),
+    DOWNLOADS("Downloads"),
 }
 
 /** On the device there is nowhere to upload to; files are added to the app. */
@@ -48,6 +49,7 @@ private val morePages =
         Destination.SPOTIFY,
         Destination.APPLE_MUSIC,
         Destination.LICENSES,
+        Destination.DOWNLOADS,
     )
 
 internal class LibraryNavigation(

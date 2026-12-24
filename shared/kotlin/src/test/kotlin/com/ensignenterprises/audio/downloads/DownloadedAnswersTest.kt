@@ -1,0 +1,101 @@
+package com.ensignenterprises.audio.downloads
+
+import com.ensignenterprises.audio.connection.PairedOrigin
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.IOException
+
+/** With the server gone, every answer here comes from the device. */
+class DownloadedAnswersTest {
+    @get:Rule val files = TemporaryFolder()
+
+    private lateinit var client: OkHttpClient
+
+    @Before
+    fun saveATrack() {
+        val folder = DownloadFolder(files.root)
+        folder.audio("t").apply { parentFile?.mkdirs() }.writeText("0123456789")
+        val track = SavedTrack("t", "Song", "/api/v1/media/tracks/t", SavedState.DONE, 10, "audio/flac", "\"v1\"")
+        val waiting = SavedTrack("w", "Other", "/api/v1/media/tracks/w")
+        val album = SavedCollection(SavedKind.ALBUM, "a", "Album", null, listOf("t", "w"))
+        folder.save(SavedLibrary(listOf(album), mapOf("t" to track, "w" to waiting)))
+        client =
+            OkHttpClient
+                .Builder()
+                .addInterceptor(DownloadedAnswers(folder))
+                .addInterceptor { throw IOException("offline") }
+                .build()
+    }
+
+    @Test
+    fun answersRangesLikeTheServer() {
+        ask("bytes=2-4").use {
+            assertEquals(206, it.code)
+            assertEquals("bytes 2-4/10", it.header("Content-Range"))
+            assertEquals("234", it.body?.string())
+        }
+        ask("bytes=7-").use { assertEquals("789", it.body?.string()) }
+        ask("bytes=-2").use { assertEquals("89", it.body?.string()) }
+        ask("bytes=8-99").use { assertEquals("bytes 8-9/10", it.header("Content-Range")) }
+        for (beyond in listOf("bytes=10-", "bytes=-0")) {
+            ask(beyond).use {
+                assertEquals(416, it.code)
+                assertEquals("bytes */10", it.header("Content-Range"))
+            }
+        }
+        // Several ranges, or nonsense, get the whole file.
+        for (other in listOf(null, "bytes=0-1,3-4", "bytes=5-2", "bytes=-", "lines=1-2")) {
+            ask(other).use {
+                assertEquals(200, it.code)
+                assertEquals("0123456789", it.body?.string())
+            }
+        }
+    }
+
+    @Test
+    fun givesTheWholeFileWhenThePlayerStartedAnotherVersion() {
+        ask("bytes=2-4", ifRange = "\"v1\"").use { assertEquals(206, it.code) }
+        ask("bytes=2-4", ifRange = "\"v0\"").use { assertEquals(200, it.code) }
+    }
+
+    @Test
+    fun answersAFormatQueryAndHead() {
+        ask(null, "/api/v1/media/tracks/t?formats=mp4:aac").use { assertEquals("\"v1\"", it.header("ETag")) }
+        val head = Request.Builder().url(PairedOrigin.mediaUrl("/api/v1/media/tracks/t")).head().build()
+        client.newCall(head).execute().use {
+            assertEquals("10", it.header("Content-Length"))
+            assertEquals("", it.body?.string())
+        }
+    }
+
+    @Test
+    fun leavesEverythingElseToTheServer() {
+        for (path in listOf(
+            "/api/v1/media/tracks/w",
+            "/api/v1/media/tracks/other",
+            "/api/v1/media/tracks/t?voice=clean",
+            "/api/v1/media/tracks/t/voice",
+            "/api/v1/library/albums",
+        )) {
+            assertThrows(path, IOException::class.java) { ask(null, path).close() }
+        }
+    }
+
+    private fun ask(
+        range: String?,
+        path: String = "/api/v1/media/tracks/t",
+        ifRange: String? = null,
+    ): Response {
+        val request = Request.Builder().url(PairedOrigin.mediaUrl(path))
+        range?.let { request.header("Range", it) }
+        ifRange?.let { request.header("If-Range", it) }
+        return client.newCall(request.build()).execute()
+    }
+}

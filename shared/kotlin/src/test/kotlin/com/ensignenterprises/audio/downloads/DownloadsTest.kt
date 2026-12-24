@@ -1,0 +1,260 @@
+package com.ensignenterprises.audio.downloads
+
+import com.ensignenterprises.audio.api.apis.LibraryApi
+import com.ensignenterprises.audio.api.apis.PlaylistsApi
+import com.ensignenterprises.audio.connection.PairedOrigin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration.Companion.milliseconds
+
+class DownloadsTest {
+    @get:Rule val files = TemporaryFolder()
+
+    private val server = MockWebServer()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+    private val album = CopyOnWriteArrayList(listOf("one", "two"))
+    private val audio = ConcurrentHashMap<String, ByteArray>()
+    private val ranges = CopyOnWriteArrayList<String?>()
+
+    @Volatile private var breakOnce = false
+
+    @Volatile private var online = true
+
+    @Volatile private var metered = false
+
+    @Before
+    fun start() {
+        listOf("one", "two", "three").forEach { id -> audio[id] = ByteArray(SIZE) { (it * id.length).toByte() } }
+        server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = respond(request)
+            }
+        server.start()
+    }
+
+    @After
+    fun stop() {
+        scope.cancel()
+        server.shutdown()
+    }
+
+    @Test
+    fun aDownloadedAlbumOpensAndPlaysWithoutTheServer() =
+        runBlocking {
+            val folder = folder()
+            val downloads = downloads(folder)
+            assertTrue(downloads.add(SavedKind.ALBUM, "a"))
+            val done = downloads.until { it.library.progress("album/a")?.finished == true }
+            assertEquals("Downloaded", done.library.progress("album/a")?.label())
+            assertEquals(2L * SIZE, done.library.bytes)
+            online = false
+
+            // A new start of the app, still offline.
+            val client = client(folder())
+            client.get("/api/v1/media/tracks/one").use {
+                assertEquals(200, it.code)
+                assertArrayEquals(audio["one"], it.body?.bytes())
+            }
+            val detail = library(client).getLibraryAlbum("a")
+            assertEquals(listOf("one", "two"), detail.tracks.map { it.id })
+            library(client).getLibraryCover("album", "a").use { assertEquals("picture", it.string()) }
+        }
+
+    @Test
+    fun aBrokenDownloadGoesOnWhereItStopped() =
+        runBlocking {
+            breakOnce = true
+            val downloads = downloads(folder())
+            assertTrue(downloads.add(SavedKind.ALBUM, "a"))
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            assertNull(ranges.first())
+            assertTrue(ranges.toString(), ranges[1]?.startsWith("bytes=") == true && ranges[1] != "bytes=0-")
+            client(folder()).get("/api/v1/media/tracks/one").use { assertArrayEquals(audio["one"], it.body?.bytes()) }
+        }
+
+    @Test
+    fun anUnfinishedDownloadGoesOnAfterARestart() =
+        runBlocking {
+            val before = folder()
+            val waiting = SavedTrack("one", "Song", "/api/v1/media/tracks/one")
+            before.save(SavedLibrary(listOf(SavedCollection(SavedKind.ALBUM, "a", "Album", null, listOf("one"))), mapOf("one" to waiting)))
+            before.unfinished("one").apply { parentFile?.mkdirs() }.writeBytes(checkNotNull(audio["one"]).copyOf(SIZE / 2))
+            before.version("one").writeText("\"one\"")
+            val downloads = downloads(folder())
+            downloads.start()
+            downloads.until { it.library.tracks["one"]?.state == SavedState.DONE }
+            assertEquals("bytes=${SIZE / 2}-", ranges.first())
+            assertArrayEquals(audio["one"], folder().audio("one").readBytes())
+        }
+
+    @Test
+    fun removingKeepsOnlyWhatAnotherDownloadNeeds() =
+        runBlocking {
+            val folder = folder()
+            val downloads = downloads(folder)
+            downloads.add(SavedKind.ALBUM, "a")
+            downloads.add(SavedKind.PLAYLIST, "p")
+            downloads.until { state -> state.library.tracks.size == 3 && state.library.nextWaiting(emptySet()) == null }
+            downloads.remove("album/a")
+            val left = downloads.until { it.library.collection("album/a") == null }.library
+            assertEquals(setOf("two", "three"), left.tracks.keys)
+            assertFalse(folder.audio("one").exists())
+            assertTrue(folder.audio("two").exists())
+        }
+
+    @Test
+    fun aChangedAlbumIsBroughtUpToDateOnTheNextStart() =
+        runBlocking {
+            val first = downloads(folder())
+            first.add(SavedKind.ALBUM, "a")
+            first.until { it.library.progress("album/a")?.finished == true }
+            album.add("three")
+            album.remove("one")
+            val next = folder()
+            val downloads = downloads(next)
+            downloads.start()
+            downloads.until { it.library.tracks.keys == setOf("two", "three") && it.library.progress("album/a")?.finished == true }
+            assertFalse(next.audio("one").exists())
+            assertTrue(next.audio("three").exists())
+        }
+
+    @Test
+    fun waitsForWifiUnlessMobileDataIsAllowed() =
+        runBlocking {
+            metered = true
+            val downloads = downloads(folder(), DownloadRules(metered = { metered }))
+            downloads.add(SavedKind.ALBUM, "a")
+            downloads.until { it.hold == Hold.MOBILE_DATA }
+            assertEquals(0, ranges.size)
+            downloads.useMobileData(true)
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            Unit
+        }
+
+    @Test
+    fun aTrackTheServerLostDoesNotBlockTheRest() =
+        runBlocking {
+            audio.remove("one")
+            val downloads = downloads(folder())
+            downloads.add(SavedKind.ALBUM, "a")
+            val state = downloads.until { it.library.progress("album/a")?.finished == true }
+            assertEquals("1 of 2 downloaded; the server no longer has the rest", state.library.progress("album/a")?.label())
+        }
+
+    @Test
+    fun downloadsGoOnOnceTheServerIsBack() =
+        runBlocking {
+            val downloads = downloads(folder())
+            downloads.add(SavedKind.ALBUM, "a")
+            online = false
+            downloads.until { it.hold == Hold.NO_CONNECTION || it.library.progress("album/a")?.finished == true }
+            online = true
+            downloads.until { it.library.progress("album/a")?.finished == true }
+            assertFalse(downloads.add(SavedKind.ALBUM, "unknown"))
+        }
+
+    private fun folder() = DownloadFolder(File(files.root, "pairing"))
+
+    private fun client(folder: DownloadFolder): OkHttpClient =
+        OkHttpClient
+            .Builder()
+            .retryOnConnectionFailure(false)
+            .addInterceptor(DownloadedAnswers(folder))
+            .addInterceptor { chain ->
+                val url = chain.request().url.newBuilder().scheme("http").host(server.hostName).port(server.port).build()
+                chain.proceed(chain.request().newBuilder().url(url).build())
+            }.build()
+
+    private fun library(client: OkHttpClient) = PairedOrigin.api(client).createService(LibraryApi::class.java)
+
+    private fun downloads(
+        folder: DownloadFolder,
+        rules: DownloadRules = DownloadRules(),
+    ): Downloads {
+        val client = client(folder)
+        val playlists = PairedOrigin.api(client).createService(PlaylistsApi::class.java)
+        val source = DownloadSource(library(client), playlists, client)
+        return Downloads(folder, source, scope, rules, patience = 10.milliseconds)
+    }
+
+    private suspend fun Downloads.until(ready: (DownloadsState) -> Boolean) = withTimeout(10_000) { state.first(ready) }
+
+    private fun OkHttpClient.get(path: String) = newCall(Request.Builder().url(PairedOrigin.mediaUrl(path)).build()).execute()
+
+    private fun respond(request: RecordedRequest): MockResponse {
+        if (!online) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        val path = request.path.orEmpty()
+        return when {
+            path == "/api/v1/library/albums/a" -> {
+                val entry = """{"id":"a","title":"Album","artist":"Someone","trackCount":${album.size},"hasCover":true}"""
+                json("""{"album":$entry,"tracks":[${album.joinToString { track(it) }}]}""")
+            }
+            path == "/api/v1/me/playlists/p" -> {
+                val items = listOf("two", "three").mapIndexed { i, id -> """{"id":"i$i","trackId":"$id","addedAt":"$TIME","track":${track(id)}}""" }
+                val list = """{"id":"p","name":"List","itemCount":2,"createdAt":"$TIME","updatedAt":"$TIME"}"""
+                json("""{"playlist":$list,"items":[${items.joinToString()}]}""")
+            }
+            "/covers/" in path -> MockResponse().setHeader("Content-Type", "image/jpeg").setBody("picture")
+            "/media/tracks/" in path -> media(request, path.substringAfterLast('/'))
+            else -> MockResponse().setResponseCode(404)
+        }
+    }
+
+    private fun media(
+        request: RecordedRequest,
+        id: String,
+    ): MockResponse {
+        val bytes = audio[id] ?: return MockResponse().setResponseCode(404)
+        val range = request.getHeader("Range")
+        ranges += range
+        val from = range?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+        val response =
+            MockResponse()
+                .setHeader("Content-Type", "audio/flac")
+                .setHeader("ETag", "\"$id\"")
+                .setBody(Buffer().write(bytes, from, bytes.size - from))
+        if (range != null) response.setResponseCode(206).setHeader("Content-Range", "bytes $from-${bytes.size - 1}/${bytes.size}")
+        if (breakOnce) {
+            breakOnce = false
+            response.setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        }
+        return response
+    }
+
+    private fun json(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
+    private fun track(id: String) =
+        """{"id":"$id","title":"Song $id","durationMs":1000,"codec":"flac","hasCover":false,"chapters":[],""" +
+            """"mediaUrl":"/api/v1/media/tracks/$id"}"""
+
+    private companion object {
+        const val SIZE = 200_000
+        const val TIME = "2026-12-24T00:00:00Z"
+    }
+}

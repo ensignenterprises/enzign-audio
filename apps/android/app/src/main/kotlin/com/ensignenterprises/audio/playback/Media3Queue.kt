@@ -10,13 +10,25 @@ import com.ensignenterprises.audio.connection.PairedOrigin
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+/** The audio as Media3 can play it: the server converts formats that Android can't decode. */
+private fun media3Url(
+    codec: String,
+    url: HttpUrl,
+): HttpUrl =
+    if (codec == "alac" || codec.startsWith("wma")) {
+        url.newBuilder().setQueryParameter("formats", AAC_FORMAT).build()
+    } else {
+        url
+    }
+
+/** The same as a path, which is what a download saves. */
+internal fun media3Path(track: LibraryTrack): String {
+    val url = media3Url(track.codec, PairedOrigin.mediaUrl(track.mediaUrl))
+    return url.encodedPath + (url.encodedQuery?.let { "?$it" } ?: "")
+}
+
 internal fun QueueEntry.media3Item(): MediaItem {
-    val url =
-        if (track.codec == "alac" || track.codec.startsWith("wma")) {
-            url.newBuilder().setQueryParameter("formats", AAC_FORMAT).build()
-        } else {
-            url
-        }
+    val url = media3Url(track.codec, url)
     val metadata =
         MediaMetadata
             .Builder()

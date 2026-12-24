@@ -77,6 +77,7 @@ internal fun LibraryScreen(
     BackHandler(detail != null || page != Destination.HOME, onBack = nav::back)
     val folders = rememberLibraryFolders(connection)
     val fit = rememberServerFit(connection)
+    LaunchedEffect(connection) { connection.downloads?.start() }
     val uploads = rememberUploads(connection)
     LaunchedEffect(uploads, page) {
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
@@ -144,6 +145,8 @@ internal fun LibraryScreen(
                         UploadScreen(uploads, audioPicker)
                     } else if (page == Destination.LICENSES) {
                         LicensesScreen(nav::open)
+                    } else if (page == Destination.DOWNLOADS) {
+                        DownloadsPage(connection, player, nav)
                     } else {
                         LibraryPage(
                             nav,
@@ -250,6 +253,7 @@ private fun LibraryPage(
         Destination.APPLE_MUSIC,
         Destination.UPLOADS,
         Destination.LICENSES,
+        Destination.DOWNLOADS,
         -> Unit
     }
 }

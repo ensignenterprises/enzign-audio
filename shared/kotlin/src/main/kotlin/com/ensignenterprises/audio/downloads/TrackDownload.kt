@@ -50,7 +50,7 @@ internal class TrackDownload(
     ): Fetched =
         withContext(Dispatchers.IO) {
             val part = folder.unfinished(track.id)
-            val versionFile = File(part.path + ".tag")
+            val versionFile = folder.version(track.id)
             val version = if (part.exists() && versionFile.exists()) versionFile.readText() else ""
             val request = Request.Builder().url(PairedOrigin.mediaUrl(track.path))
             if (version.isNotEmpty()) {
@@ -82,7 +82,7 @@ internal class TrackDownload(
         versionFile: File,
         received: (Long) -> Unit,
     ): Fetched {
-        val body = response.body ?: return Fetched.TryAgain
+        val body = checkNotNull(response.body)
         val start = if (response.code == HTTP_PARTIAL) part.length() else 0
         val length = body.contentLength()
         if (folder.usableSpace < length.coerceAtLeast(0) + SPARE_BYTES) return Fetched.NoSpace
@@ -95,13 +95,17 @@ internal class TrackDownload(
         }
         write(body.source(), part, start, received)
         val total = part.length()
-        // A converted song has no length; the server breaks the connection if it can't finish one.
-        if (length >= 0 && total != start + length) return Fetched.TryAgain
-        if (total == 0L) return Fetched.Refused
-        folder.finish(track.id)
-        versionFile.delete()
-        val type = response.header("Content-Type").orEmpty()
-        return Fetched.Done(track.copy(state = SavedState.DONE, bytes = total, type = type, tag = tag))
+        return when {
+            // A converted song has no length; the server breaks the connection if it can't finish one.
+            length >= 0 && total != start + length -> Fetched.TryAgain
+            total == 0L -> Fetched.Refused
+            else -> {
+                folder.finish(track.id)
+                versionFile.delete()
+                val type = response.header("Content-Type").orEmpty()
+                Fetched.Done(track.copy(state = SavedState.DONE, bytes = total, type = type, tag = tag))
+            }
+        }
     }
 
     private suspend fun write(

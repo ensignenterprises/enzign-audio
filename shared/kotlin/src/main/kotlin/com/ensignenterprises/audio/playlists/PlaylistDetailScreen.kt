@@ -34,6 +34,8 @@ import com.ensignenterprises.audio.api.models.PlaylistDetail
 import com.ensignenterprises.audio.api.models.PlaylistOrder
 import com.ensignenterprises.audio.api.models.PlaylistRename
 import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.downloads.DownloadButton
+import com.ensignenterprises.audio.downloads.SavedKind
 import com.ensignenterprises.audio.library.LibraryLoading
 import com.ensignenterprises.audio.library.LibraryMessage
 import com.ensignenterprises.audio.library.LibraryRow
@@ -90,7 +92,12 @@ internal fun PlaylistDetailScreen(
                         scope.launch { if (loadLibrary { api.deletePlaylist(id) } != null) close() else failed = true }
                     },
                 )
-            PlaylistItems(current, failed, actions, player != null, play) { request -> change { request(api) } }
+            val download: @Composable () -> Unit = {
+                connection.downloads?.let { DownloadButton(it, SavedKind.PLAYLIST, id) }
+            }
+            PlaylistItems(current, failed, actions, download, player != null, play) { request ->
+                change { request(api) }
+            }
             if (renaming) {
                 PlaylistNameDialog(LibraryText.RENAME, current.playlist.name, { name ->
                     renaming = false
@@ -119,6 +126,7 @@ private fun PlaylistItems(
     detail: PlaylistDetail,
     failed: Boolean,
     actions: PlaylistActions,
+    download: @Composable () -> Unit,
     canPlay: Boolean,
     play: (Int, Boolean) -> Unit,
     change: (suspend (PlaylistsApi) -> PlaylistDetail) -> Unit,
@@ -127,6 +135,7 @@ private fun PlaylistItems(
     val ids = detail.items.map { it.id }
     LazyColumn {
         item { PlaylistHeader(detail.playlist.name, failed, actions) }
+        item { download() }
         itemsIndexed(detail.items, key = { _, item -> item.id }) { index, item ->
             val track = item.track
             LibraryRow(

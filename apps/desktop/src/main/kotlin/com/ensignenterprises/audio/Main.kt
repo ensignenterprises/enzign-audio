@@ -1,6 +1,5 @@
 package com.ensignenterprises.audio
 
-import com.ensignenterprises.audio.uploads.DesktopAudioPicker
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +38,7 @@ import com.ensignenterprises.audio.connection.DesktopLibraryEngine
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.controls.DesktopMediaControls
 import com.ensignenterprises.audio.controls.platformControls
+import com.ensignenterprises.audio.downloads.DownloadPlace
 import com.ensignenterprises.audio.library.LibraryScreen
 import com.ensignenterprises.audio.library.WithLibraryArtwork
 import com.ensignenterprises.audio.library.decodeDesktopCover
@@ -46,25 +46,26 @@ import com.ensignenterprises.audio.pairing.ApprovalScreen
 import com.ensignenterprises.audio.pairing.DesktopCredentials
 import com.ensignenterprises.audio.pairing.HomeOnlyTunnels
 import com.ensignenterprises.audio.pairing.LostConnection
-import com.ensignenterprises.audio.pairing.message
 import com.ensignenterprises.audio.pairing.PairScreen
 import com.ensignenterprises.audio.pairing.PairingActions
 import com.ensignenterprises.audio.pairing.PairingPanel
 import com.ensignenterprises.audio.pairing.PairingRepository
 import com.ensignenterprises.audio.pairing.PairingState
+import com.ensignenterprises.audio.pairing.message
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.DesktopBack
 import com.ensignenterprises.audio.platform.DesktopScreenEffects
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.desktopDataDirectory
 import com.ensignenterprises.audio.playback.DesktopPlaybackEngine
-import com.ensignenterprises.audio.playback.playbackPreferencesKey
 import com.ensignenterprises.audio.playback.PlaybackSession
-import com.ensignenterprises.audio.reader.LocalReader
+import com.ensignenterprises.audio.playback.playbackPreferencesKey
 import com.ensignenterprises.audio.profile.InviteSharing
 import com.ensignenterprises.audio.profile.ProfilePicker
 import com.ensignenterprises.audio.profile.rememberProfileMenu
+import com.ensignenterprises.audio.reader.LocalReader
 import com.ensignenterprises.audio.theme.ArchiveTheme
+import com.ensignenterprises.audio.uploads.DesktopAudioPicker
 import com.ensignenterprises.audio.welcome.WelcomeScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +90,7 @@ fun main() = application {
             DesktopCredentials(), scope, HomeOnlyTunnels,
             stopPlayback = { connection -> playback.value?.closeFor(connection) },
             engine = DesktopLibraryEngine(directory.resolve("on-device-library")).takeIf { it.available },
+            downloads = DownloadPlace(directory.resolve("downloads").toFile()),
         )
     }
     val actions = remember(repository) { PairingActions(repository, scope, "$APP_NAME Desktop") }
