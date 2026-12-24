@@ -10,17 +10,23 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ensignenterprises.audio.playback.saved.SavedAudio
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @OptIn(UnstableApi::class)
 class LibraryDataSourceTest {
@@ -69,6 +75,39 @@ class LibraryDataSourceTest {
                 assertEquals("0123456789", String(DataSourceUtil.readToEnd(source)))
                 source.close()
             }
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun anAnswerThatDropsBeforeItsFirstByteStartsAgain() =
+        withServer { server, client, uri ->
+            server.protocols = listOf(Protocol.HTTP_1_1)
+            val headersOnly = file("", "\"first\"").setHeader("Content-Length", 10)
+            server.enqueue(headersOnly.setSocketPolicy(SocketPolicy.DISCONNECT_AT_END))
+            server.enqueue(file("0123456789", "\"first\""))
+            val source = LibraryDataSource.Factory(client).createDataSource()
+            assertEquals(10L, source.open(DataSpec(uri)))
+            assertEquals("0123456789", String(DataSourceUtil.readToEnd(source)))
+            source.close()
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
+    fun aSeekInterruptsAReadWithoutAnotherRequest() =
+        withServer { server, client, uri ->
+            server.enqueue(file("0123456789", "\"first\"").throttleBody(5, 3, TimeUnit.SECONDS))
+            val source = LibraryDataSource.Factory(client).createDataSource()
+            source.open(DataSpec(uri))
+            assertEquals(5, DataSourceUtil.readExactly(source, 5).size)
+            var error: Throwable? = null
+            val reading = thread { error = runCatching { source.read(ByteArray(5), 0, 5) }.exceptionOrNull() }
+            // Long enough for the read to be waiting.
+            Thread.sleep(500)
+            reading.interrupt()
+            reading.join(5_000)
+            assertFalse(reading.isAlive)
+            assertTrue("$error", error is HttpDataSource.HttpDataSourceException)
+            source.close()
             assertEquals(1, server.requestCount)
         }
 
