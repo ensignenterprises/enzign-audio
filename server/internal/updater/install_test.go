@@ -8,7 +8,6 @@ import (
 	"os"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/updateipc"
 )
@@ -20,8 +19,9 @@ const (
 
 // Where these come in the calls of TestInstall.
 const (
-	callTrial = 9
-	callStart = 10
+	callStop  = 5
+	callTrial = 11
+	callStart = 12
 )
 
 func wantLast(t *testing.T, u *Updater, want updateipc.Outcome) {
@@ -35,7 +35,8 @@ func TestInstall(t *testing.T) {
 	host, releases := newFakeHost(), published(next)
 	u := start(t, t.TempDir(), host, releases)
 	update(t.Context(), t, u, next)
-	wantCalls(t, host, "image", "pull", "image", "stop", "image", "tag id-1", "backup", "tag id-"+next, "trial", "start", "prune")
+	wantCalls(t, host, "image", "pull", "last start", "image", "stop", "last start", "image", "tag id-1", "backup",
+		"tag id-"+next, "trial", "start", "prune")
 	host.check(t, next)
 	wantLast(t, u, updateipc.Installed)
 	if got := u.Status(t.Context()); got.State != updateipc.Current {
@@ -45,14 +46,14 @@ func TestInstall(t *testing.T) {
 	// The next update deletes the image before the previous one, no other.
 	releases.publish(Beta, "0.2.0-dev.10")
 	update(t.Context(), t, u, "0.2.0-dev.10")
-	wantCalls(t, host, "image", "pull", "image", "stop", "image", "tag id-"+next, "backup", "tag id-0.2.0-dev.10", "trial", "start",
-		"forget id-1", "prune")
+	wantCalls(t, host, "image", "pull", "last start", "image", "stop", "last start", "image", "tag id-"+next, "backup",
+		"tag id-0.2.0-dev.10", "trial", "start", "forget id-1", "prune")
 	host.check(t, "0.2.0-dev.10")
 }
 
 func TestFailedInstallPutsTheOldVersionBack(t *testing.T) {
-	began := []string{"image", "pull", "image", "stop", "image", "tag id-1", "backup"}
-	undone := []string{"stop", "tag id-1", "restore", "start", "prune"}
+	began := []string{"image", "pull", "last start", "image", "stop", "last start", "image", "tag id-1", "backup"}
+	undone := []string{"last start", "stop", "last start", "tag id-1", "last start", "restore", "start", "prune"}
 	for _, tc := range []struct {
 		name    string
 		prepare func(*fakeHost)
@@ -61,11 +62,11 @@ func TestFailedInstallPutsTheOldVersionBack(t *testing.T) {
 	}{
 		{"download", func(h *fakeHost) { h.failing["pull"] = errors.New("no") }, updateipc.Failed, []string{"image", "pull"}},
 		{"backup", func(h *fakeHost) { h.failing["backup"] = errors.New("no") }, updateipc.RolledBack,
-			slices.Concat(began, []string{"end trial", "tag id-1", "start", "prune"})},
+			slices.Concat(began, []string{"end trial", "last start", "tag id-1", "last start", "start", "prune"})},
 		{"trial", func(h *fakeHost) { h.broken[next] = true }, updateipc.RolledBack,
 			slices.Concat(began, []string{"tag id-" + next, "trial", "end trial"}, undone)},
 		{"real start", func(h *fakeHost) { h.dead[next] = true }, updateipc.RolledBack,
-			slices.Concat(began, []string{"tag id-" + next, "trial", "start", "image", "end trial", "stop"}, undone)},
+			slices.Concat(began, []string{"tag id-" + next, "trial", "start", "end trial", "answers", "stop", "last start", "image"}, undone)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := newFakeHost()
@@ -83,7 +84,7 @@ func TestFailedInstallPutsTheOldVersionBack(t *testing.T) {
 // to the host, and lets the machine go on in different ways. The next updater
 // must leave a server running on its own database, with nothing lost.
 func TestUpdaterDiesAnywhere(t *testing.T) {
-	const steps = 11 // the calls in TestInstall
+	const steps = 13 // the calls in TestInstall
 	for name, meanwhile := range map[string]func(*fakeHost){
 		"at once":                   func(*fakeHost) {},
 		"after a reboot":            func(h *fakeHost) { h.reboot() },
@@ -245,7 +246,7 @@ func TestUndoIgnoresAnImageThatNeverRan(t *testing.T) {
 // and after each step of an update. Whatever they do, the server must end up
 // running on its own database, with everything people did.
 func TestSomeoneElseActsAnywhere(t *testing.T) {
-	const most = 20 // more calls than any of these updates makes
+	const most = 28 // more calls than any of these updates makes
 	for name, act := range map[string]func(*fakeHost){
 		"compose up": func(h *fakeHost) { _ = h.up() },
 		"a newer version by hand": func(h *fakeHost) {
@@ -258,40 +259,49 @@ func TestSomeoneElseActsAnywhere(t *testing.T) {
 				_ = h.launch()
 			}
 		},
+		"Docker is away": func(h *fakeHost) { h.away = 2 },
 	} {
 		for how, prepare := range map[string]func(*fakeHost){
-			"works":        func(*fakeHost) {},
-			"fails trial":  func(h *fakeHost) { h.broken[next] = true },
-			"fails backup": func(h *fakeHost) { h.failing["backup"] = errors.New("no") },
+			"works":             func(*fakeHost) {},
+			"fails trial":       func(h *fakeHost) { h.broken[next] = true },
+			"fails backup":      func(h *fakeHost) { h.failing["backup"] = errors.New("no") },
+			"fails real start":  func(h *fakeHost) { h.dead[next] = true },
+			"fails once it ran": func(h *fakeHost) { h.confused = "start" },
 		} {
 			for at := 1; at <= most; at++ {
 				for _, after := range []bool{false, true} {
 					t.Run(fmt.Sprintf("%s, %s, call %d, after=%t", name, how, at, after), func(t *testing.T) {
+						t.Parallel()
 						host := newFakeHost()
 						prepare(host)
 						u := start(t, t.TempDir(), host, published(next))
 						check(t, u)
-						host.calls = nil
-						acted := false
+						host.calls, host.armed = nil, true
 						once := func() {
-							if !acted {
-								acted = true
-								act(host)
-							}
+							host.before[at], host.after[at] = nil, nil
+							act(host)
 						}
 						if after {
 							host.after[at] = once
 						} else {
 							host.before[at] = once
 						}
-						ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+						ctx, cancel := context.WithCancel(t.Context())
 						defer cancel()
+						// Only an update that is stuck makes this many calls.
+						host.before[400] = cancel
 						if err := u.Install(ctx, next); err != nil {
 							t.Fatal(err)
 						}
 						u.Wait()
+						if host.db.plays != host.plays {
+							t.Errorf("the database has %d of the %d things people did", host.db.plays, host.plays)
+						}
+						if ctx.Err() != nil && host.dead[host.version()] && host.starts > 2 {
+							return // Someone else started a version that doesn't work. The updater can't know that nobody used it.
+						}
 						host.check(t, host.version())
-						if acted && name == "a newer version by hand" && host.version() != "0.2.0-dev.9" {
+						if name == "a newer version by hand" && host.versions["id-9"] != "" && host.version() != "0.2.0-dev.9" {
 							t.Fatalf("their version was replaced by %s: %q", host.version(), host.calls)
 						}
 					})
@@ -303,26 +313,34 @@ func TestSomeoneElseActsAnywhere(t *testing.T) {
 
 // After a reboot, the updater and the boot job start at the same time.
 func TestBootJobActsDuringRecovery(t *testing.T) {
-	for _, how := range []string{"works", "fails"} {
-		for at := 1; at <= 10; at++ {
-			t.Run(fmt.Sprintf("%s, call %d", how, at), func(t *testing.T) {
-				dir, host := t.TempDir(), newFakeHost()
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				first := start(t, dir, host, published(next))
-				check(t, first)
-				host.crashAt, host.crashAfter, host.crash = callTrial, true, cancel
-				update(ctx, t, first, next)
-				host.crash, host.calls = nil, nil
-				host.reboot()
-				host.after[at] = func() { _ = host.up() }
-				limited, stop := context.WithTimeout(t.Context(), 20*time.Second)
-				defer stop()
-				second := start(t, dir, host, published(next))
-				second.Recover(limited)
-				second.Wait()
-				host.check(t, host.version())
-			})
+	for cut := callStop; cut <= callStart; cut++ {
+		for at := 1; at <= 12; at++ {
+			for _, after := range []bool{false, true} {
+				t.Run(fmt.Sprintf("cut off after call %d, boot job at %d, after=%t", cut, at, after), func(t *testing.T) {
+					t.Parallel()
+					dir, host := t.TempDir(), newFakeHost()
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					first := start(t, dir, host, published(next))
+					host.crashAt, host.crashAfter, host.crash = cut, true, cancel
+					update(ctx, t, first, next)
+					host.crash, host.calls = nil, nil
+					host.reboot()
+					boot := func() { _ = host.up() }
+					if after {
+						host.after[at] = boot
+					} else {
+						host.before[at] = boot
+					}
+					limited, stop := context.WithCancel(t.Context())
+					defer stop()
+					host.before[400] = stop
+					second := start(t, dir, host, published(next))
+					second.Recover(limited)
+					second.Wait()
+					host.check(t, host.version())
+				})
+			}
 		}
 	}
 }
@@ -334,17 +352,21 @@ func TestAFailedStartIsUndoneOnceThatCanBeWrittenDown(t *testing.T) {
 	dir, host := t.TempDir(), newFakeHost()
 	host.dead[next] = true
 	u := start(t, dir, host, published(next))
-	check(t, u)
-	host.calls = nil
+	// From the failed start until after the first try to write it down.
 	host.before[callStart] = func() { _ = os.Chmod(dir, 0o500) }
-	host.before[callStart+4] = func() { _ = os.Chmod(dir, 0o700) }
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	if err := u.Install(ctx, next); err != nil {
-		t.Fatal(err)
-	}
-	u.Wait()
+	host.before[callStart+6] = func() { _ = os.Chmod(dir, 0o700) }
+	host.before[400] = func() { t.Error("stuck") }
+	update(t.Context(), t, u, next)
 	_ = os.Chmod(dir, 0o700)
 	wantLast(t, u, updateipc.RolledBack)
 	host.check(t, was)
+}
+
+func TestAVersionThatPeopleUseIsKeptWhenItsStartLooksFailed(t *testing.T) {
+	host := newFakeHost()
+	host.confused = "start"
+	u := start(t, t.TempDir(), host, published(next))
+	update(t.Context(), t, u, next)
+	wantLast(t, u, updateipc.Installed)
+	host.check(t, next)
 }

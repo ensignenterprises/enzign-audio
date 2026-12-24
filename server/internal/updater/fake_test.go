@@ -34,6 +34,10 @@ type fakeHost struct {
 	calls     []string
 
 	failing map[string]error
+	// confused is a call that fails once, after it took effect.
+	confused string
+	// away is how many calls from now on fail because Docker doesn't answer.
+	away int
 	// before and after hold what someone else does around the nth call.
 	before, after map[int]func()
 	// dead versions pass the trial but never answer as the real server.
@@ -65,7 +69,7 @@ func (h *fakeHost) do(ctx context.Context, call string, effect func()) error {
 	}
 	h.calls = append(h.calls, call)
 	n := len(h.calls)
-	if someone := h.before[n]; someone != nil {
+	if someone := h.before[n]; h.armed && someone != nil {
 		someone()
 	}
 	crashing := h.armed && h.crash != nil && len(h.calls) == h.crashAt
@@ -73,18 +77,26 @@ func (h *fakeHost) do(ctx context.Context, call string, effect func()) error {
 		h.crash()
 		return ctx.Err()
 	}
+	if h.away > 0 {
+		h.away--
+		return errors.New("Docker is away")
+	}
 	if err := h.failing[call]; err != nil {
 		return err
 	}
 	if effect != nil {
 		effect()
 	}
-	if someone := h.after[n]; someone != nil {
+	if someone := h.after[n]; h.armed && someone != nil {
 		someone()
 	}
 	if crashing {
 		h.crash()
 		return ctx.Err()
+	}
+	if h.armed && h.confused == call {
+		h.confused = ""
+		return errors.New("lost contact with Docker")
 	}
 	return nil
 }
@@ -149,7 +161,9 @@ func (h *fakeHost) Forget(ctx context.Context, id string) error {
 func (h *fakeHost) Playable(context.Context) bool { return true }
 
 func (h *fakeHost) LastStart(ctx context.Context) (string, error) {
-	return strconv.Itoa(h.starts), ctx.Err()
+	var started string
+	err := h.do(ctx, "last start", func() { started = strconv.Itoa(h.starts) })
+	return started, err
 }
 
 func (h *fakeHost) Stop(ctx context.Context) error {
@@ -157,10 +171,15 @@ func (h *fakeHost) Stop(ctx context.Context) error {
 }
 
 func (h *fakeHost) Backup(ctx context.Context, file string) error {
-	if h.running {
-		return errors.New("backed up while people could still change things")
-	}
-	return h.do(ctx, "backup", func() { h.backups[file] = h.db })
+	var failed error
+	err := h.do(ctx, "backup", func() {
+		if h.running {
+			failed = errors.New("someone started the server again")
+			return
+		}
+		h.backups[file] = h.db
+	})
+	return errors.Join(err, failed)
 }
 
 func (h *fakeHost) Restore(ctx context.Context, file string) error {
@@ -215,7 +234,11 @@ func (h *fakeHost) Start(ctx context.Context, version string) error {
 	return errors.Join(err, failed)
 }
 
-func (h *fakeHost) Answers(context.Context) bool { return h.running }
+func (h *fakeHost) Answers(ctx context.Context) bool {
+	var answers bool
+	err := h.do(ctx, "answers", func() { answers = h.running })
+	return err == nil && answers
+}
 
 func (h *fakeHost) Serving(ctx context.Context) (string, error) {
 	if h.running {

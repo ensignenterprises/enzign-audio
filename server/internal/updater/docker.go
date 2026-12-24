@@ -96,6 +96,8 @@ func (c Compose) container(ctx context.Context, service string) (string, error) 
 	return id, err
 }
 
+var errNoContainer = errors.New("updater: this service has no container")
+
 // Image is an image on this host.
 type Image struct {
 	ID string
@@ -132,7 +134,7 @@ func (c Compose) Image(ctx context.Context, service string) (Image, error) {
 		return Image{}, err
 	}
 	if id == "" {
-		return Image{}, fmt.Errorf("service %s has no container", service)
+		return Image{}, fmt.Errorf("%w: %s", errNoContainer, service)
 	}
 	var found []string
 	if err := c.inspect(ctx, "container", id, `[{{json .Image}},{{json .Config.Image}}]`, &found); err != nil {
@@ -218,9 +220,23 @@ func (c Compose) Stop(ctx context.Context) error {
 }
 
 // Backup copies the stopped server's database to file, a path in its container.
-// A server that never made a backup has no folder for it yet.
+// A server that never made a backup has no folder for it yet. It fails if
+// someone started the server again, because the copy would miss what they do.
 func (c Compose) Backup(ctx context.Context, file string) error {
-	_, err := c.compose(ctx, "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", service, "-c",
+	id, err := c.container(ctx, service)
+	if err != nil {
+		return err
+	}
+	if id != "" {
+		var running bool
+		if err := c.inspect(ctx, "container", id, "{{.State.Running}}", &running); err != nil {
+			return err
+		}
+		if running {
+			return errors.New("someone started the server again")
+		}
+	}
+	_, err = c.compose(ctx, "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", service, "-c",
 		`mkdir -p -m 700 "${1%/*}" && exec enzign-audio backup "$1"`, "sh", file)
 	return err
 }

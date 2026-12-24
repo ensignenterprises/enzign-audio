@@ -133,9 +133,7 @@ func (u *Updater) change(ctx context.Context, entry *journal, id string, playabl
 	}
 	u.setStep(updateipc.Restarting)
 	if err := u.host.Start(ctx, entry.Version); err != nil {
-		// Unless someone put another version there at this very moment.
-		now, lookErr := u.host.Image(ctx, service)
-		entry.failedStart = lookErr == nil && now.Version == entry.Version
+		entry.failedStart = true
 		return fmt.Errorf("start the new version: %w", err)
 	}
 	// People can use the new version now, so nothing may undo it any more. If
@@ -147,17 +145,16 @@ func (u *Updater) change(ctx context.Context, entry *journal, id string, playabl
 }
 
 // disown stops a new version that this process started for everyone but that
-// never worked, and notes that the start was the updater's own. It is repeated
+// doesn't work, and notes that the start was the updater's own. It is repeated
 // until that is written down. Should the updater end before, the next one can't
 // know whose start it was, and keeps the server.
 func (u *Updater) disown(ctx context.Context, entry *journal) error {
-	if entry.ownStart == "" {
-		// If stopping it failed before, it may have come to life since.
-		if entry.stopFailed && u.host.Answers(ctx) {
+	if !entry.disowned {
+		// Starting it can also fail after people could use it. Then it stays.
+		if u.host.Answers(ctx) {
 			entry.failedStart = false
 			return nil
 		}
-		entry.stopFailed = true
 		if err := u.host.Stop(ctx); err != nil {
 			return err
 		}
@@ -165,7 +162,16 @@ func (u *Updater) disown(ctx context.Context, entry *journal) error {
 		if err != nil {
 			return err
 		}
-		entry.ownStart = started
+		// Someone may have put another version there until just now.
+		now, err := u.host.Image(ctx, service)
+		if err != nil && !errors.Is(err, errNoContainer) {
+			return err
+		}
+		if err == nil && now.Version != entry.Version {
+			entry.failedStart = false
+			return nil
+		}
+		entry.disowned, entry.ownStart = true, started
 	}
 	if err := u.advance(entry, entry.Phase, entry.ownStart); err != nil {
 		return err
@@ -238,10 +244,16 @@ func (u *Updater) undo(ctx context.Context, entry *journal) (updateipc.Outcome, 
 		if err := u.host.Stop(ctx); err != nil {
 			return "", err
 		}
+		// That may have stopped a server that someone started a moment ago.
+		if started, err := u.host.LastStart(ctx); err != nil {
+			return "", err
+		} else if started != entry.LastStart {
+			return u.adopt(ctx, entry)
+		}
 	}
-	// First of all the name, so that from here on docker compose up starts the
-	// old version, whoever runs it. The restore also needs the old version: it
-	// tries the backup out, which can fail with a new one that doesn't work.
+	// Now the name, so that from here on docker compose up starts the old
+	// version, whoever runs it. The restore also needs the old version: it tries
+	// the backup out, which can fail with a new one that doesn't work.
 	if err := u.host.Tag(ctx, entry.Old.ID, entry.Old.Name); err != nil {
 		return "", err
 	}
