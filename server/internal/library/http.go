@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/apigen"
+	"github.com/ensignenterprises/enzign-audio/server/internal/library/browse"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/filecache"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/httpx"
@@ -233,14 +234,17 @@ func (h *HTTPHandlers) ListLibraryMusic(ctx context.Context, req apigen.ListLibr
 	if req.Params.After != nil {
 		after = *req.Params.After
 	}
-	songs, err := h.svc.store.browse().FolderAudio(ctx, p.limit, after, spoken)
+	size := browse.AudioPage{Items: p.limit}
+	if req.Params.Bulk != nil && *req.Params.Bulk {
+		size = browse.AudioPage{Items: bulkItems, Bytes: bulkBytes}
+	}
+	songs, more, err := h.svc.store.browse().FolderAudio(ctx, size, after, spoken)
 	if err != nil {
 		return nil, err
 	}
 	var next *string
-	if len(songs) > p.limit {
-		songs = songs[:p.limit]
-		next = &songs[p.limit-1].Track.Id
+	if more {
+		next = &songs[len(songs)-1].Track.Id
 	}
 	for i, song := range songs {
 		songs[i].Track.MediaUrl = h.mediaURL(song.Track.Id)

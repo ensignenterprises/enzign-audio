@@ -1265,6 +1265,12 @@ type ListLibraryMusicParams struct {
 
 	// Kind Select music or spoken audio.
 	Kind *ListLibraryMusicParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Bulk For loading the whole list in few requests. The server ignores limit
+	// and sends up to 1,000 items, or fewer if they have many chapters.
+	// Follow nextAfter until it is absent. Older servers ignore this and
+	// use limit.
+	Bulk *bool `form:"bulk,omitempty" json:"bulk,omitempty"`
 }
 
 // ListLibraryMusicParamsKind defines parameters for ListLibraryMusic.
@@ -2328,6 +2334,19 @@ func (siw *ServerInterfaceWrapper) ListLibraryMusic(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "bulk" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "bulk", r.URL.Query(), &params.Bulk, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "bulk"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bulk", Err: err})
 		}
 		return
 	}

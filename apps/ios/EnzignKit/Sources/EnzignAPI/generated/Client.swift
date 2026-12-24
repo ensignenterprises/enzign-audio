@@ -2624,6 +2624,13 @@ public struct Client: APIProtocol {
                     name: "kind",
                     value: input.query.kind
                 )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "bulk",
+                    value: input.query.bulk
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept

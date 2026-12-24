@@ -8,6 +8,12 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+// A bulk page stays well under the 4 MiB that the apps save of one answer.
+const (
+	bulkItems = 1000
+	bulkBytes = 2 << 20
+)
+
 type page struct{ limit, offset int }
 
 func newPage(limit, offset *int) (page, error) {

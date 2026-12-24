@@ -146,21 +146,22 @@ func (s Store) Items(ctx context.Context, albumIDs, bookIDs, trackIDs []string) 
 	return items, err
 }
 
-// FolderAudio lists indexed audio and its relative folder components.
-func (s Store) FolderAudio(ctx context.Context, limit int, after string, spoken bool) ([]apigen.LibrarySong, error) {
+// FolderAudio lists indexed audio after an ID, with its relative folder
+// components, and reports whether more follows.
+func (s Store) FolderAudio(ctx context.Context, page AudioPage, after string, spoken bool) (songs []apigen.LibrarySong, more bool, err error) {
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	songs, err := db.QueryRows(ctx, tx, readSong, listedColumns+`, root_id, relative_path
+	songs, more, err = page.read(ctx, tx, listedColumns+`, root_id, relative_path
         FROM library_tracks t WHERE (book_id IS NOT NULL) = ? AND invalid_media = 0
-        AND id > ? ORDER BY id LIMIT ?`, spoken, after, limit+1)
+        AND id > ? ORDER BY id LIMIT ?`, spoken, after, page.Items+1)
 	if err != nil || !spoken || len(songs) == 0 {
-		return songs, err
+		return songs, more, err
 	}
-
-	return annotateSpokenSongs(ctx, tx, songs)
+	songs, err = annotateSpokenSongs(ctx, tx, songs)
+	return songs, more, err
 }
 
 // TrackOrder returns the playback order for each collection.

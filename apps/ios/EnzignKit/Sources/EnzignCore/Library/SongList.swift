@@ -49,13 +49,17 @@ public final class SongList {
         }
     }
 
+    /**
+     * Asks for large pages, because each one waits for the one before it. An
+     * older server ignores that and sends as many songs as [limit].
+     */
     private func load(_ client: Client) async throws -> [Components.Schemas.LibrarySong] {
         var all: [Components.Schemas.LibrarySong] = []
         var seen = Set<String>()
         var after: String?
         repeat {
             let page = try await client.listLibraryMusic(query: .init(
-                limit: 100, after: after, kind: spoken ? .spoken : .music
+                limit: 100, after: after, kind: spoken ? .spoken : .music, bulk: true
             )).ok.body.json
             for song in page.items where spoken == (song.track.bookId != nil) {
                 if seen.insert(song.track.id).inserted { all.append(song) }

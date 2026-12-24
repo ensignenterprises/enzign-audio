@@ -40,6 +40,9 @@ class SavedListsTest {
     @Volatile private var gone = false
 
     @Volatile private var slow = false
+
+    /** Whether the server is from before large pages. */
+    @Volatile private var old = true
     private val answers = CopyOnWriteArrayList<Int>()
 
     @Before
@@ -56,7 +59,9 @@ class SavedListsTest {
 
                 private fun list(request: RecordedRequest): MockResponse {
                     val url = checkNotNull(request.requestUrl)
-                    val body = if (url.encodedPath.endsWith("/music")) songs(url.queryParameter("after")) else albums()
+                    val size = if (!old && url.queryParameter("bulk") == "true") 1000 else 100
+                    val after = url.queryParameter("after")
+                    val body = if (url.encodedPath.endsWith("/music")) songs(after, size) else albums()
                     val tag = "W/\"${body.hashCode()}\""
                     val same = request.getHeader("If-None-Match") == tag
                     answers += if (same) 304 else 200
@@ -81,9 +86,12 @@ class SavedListsTest {
         return """{"items":[$items]}"""
     }
 
-    private fun songs(after: String?): String {
+    private fun songs(
+        after: String?,
+        size: Int,
+    ): String {
         val from = after?.let { titles.indexOf(it) + 1 } ?: 0
-        val page = titles.drop(from).take(100)
+        val page = titles.drop(from).take(size)
         val items =
             page.joinToString {
                 """{"rootId":"root","folders":[],"track":{"id":"$it","mediaUrl":"/$it","title":"$it",
@@ -135,6 +143,21 @@ class SavedListsTest {
                 list.refresh(1)
                 assertEquals(titles, list.songs.map { it.track.title })
             }
+        }
+
+    @Test
+    fun aLongListLoadsInFewRequests() =
+        runBlocking {
+            old = false
+            titles = List(1050) { "Title %04d".format(it) }
+            repeat(2) {
+                connection().use { connection ->
+                    val list = SongLists(connection).of(spoken = false)
+                    list.refresh(0)
+                    assertEquals(titles, list.songs.map { it.track.title })
+                }
+            }
+            assertEquals(listOf(200, 200, 304, 304), answers)
         }
 
     @Test
