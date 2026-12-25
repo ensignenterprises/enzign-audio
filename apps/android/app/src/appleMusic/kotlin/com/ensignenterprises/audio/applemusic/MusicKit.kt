@@ -18,7 +18,7 @@ internal fun musicKit(
     context: Context,
     developerToken: String,
     userToken: () -> String?,
-): AppleMusicSdk? = MusicKit(context.applicationContext, MusicKitTokens(developerToken) { userToken() })
+): AppleMusicSdk? = MusicKit(context.applicationContext, MusicKitTokens(developerToken) { userToken() }, userToken)
 
 // MusicKit documents none of the exceptions it throws, so its calls catch RuntimeException.
 
@@ -31,6 +31,7 @@ internal fun musicKit(
 private class MusicKit(
     private val context: Context,
     private val tokens: MusicKitTokens,
+    private val userToken: () -> String?,
 ) : AppleMusicSdk {
     private val main = Handler(Looper.getMainLooper())
     private val authentication by lazy { AuthenticationFactory.createAuthenticationManager(context) }
@@ -143,7 +144,9 @@ private class MusicKit(
                     controller = made
                     val ready = waiting.toList()
                     waiting.clear()
-                    if (made != null) ready.forEach { it(made) }
+                    // The user may have signed out while the player was being made.
+                    tokensChanged()
+                    if (made != null && userToken() != null) ready.forEach { it(made) }
                 }
             }, "MusicKit").start()
         }

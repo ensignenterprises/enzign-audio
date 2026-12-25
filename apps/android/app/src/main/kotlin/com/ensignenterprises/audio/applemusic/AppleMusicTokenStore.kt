@@ -3,9 +3,13 @@ package com.ensignenterprises.audio.applemusic
 import com.ensignenterprises.audio.streaming.SealedFile
 import java.io.IOException
 
-/** The Music User Token, sealed in one file whose key is in the Android Keystore. */
+/**
+ * The Music User Token, sealed in one file whose key is in the Android Keystore. MusicKit
+ * saves its own copy once it has made a player; [deleteMusicKitCopy] deletes that one.
+ */
 internal class AppleMusicTokenStore(
     private val file: SealedFile,
+    private val deleteMusicKitCopy: () -> Unit,
 ) {
     fun read(): String? {
         val token = file.read()?.decodeToString() ?: return null
@@ -15,5 +19,12 @@ internal class AppleMusicTokenStore(
 
     fun write(token: String) = file.write(token.encodeToByteArray())
 
-    fun clear() = file.delete()
+    /** Deletes both copies, and still tries the second when the first can't be deleted. */
+    fun clear() {
+        try {
+            deleteMusicKitCopy()
+        } finally {
+            file.delete()
+        }
+    }
 }

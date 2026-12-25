@@ -197,7 +197,7 @@ After the switch:
 - [x] Sign in to Spotify on Android without a server, browse playlists, liked songs and saved albums, and play them through the Spotify app (ADR 0017)
 - [x] Apple Music on Android, built around the publisher's MusicKit for Android SDK and a developer token signed in CI (ADR 0017)
 - [x] Spotify App Remote playback and Apple Music playback without a server on iOS (ADR 0017)
-- [ ] Public releases leave out Spotify and Apple Music until Spotify allows more than its tester list. Publisher keys for test builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers; the MusicKit App Service; the MusicKit key and SDK for Android
+- [ ] Public releases leave out Spotify and Apple Music until Spotify allows more than its tester list. Publisher keys for test builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers. The MusicKit App Service, key and Android SDK are set up
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files
 - [x] Apple Music playback on iOS (MusicKit)
 - [ ] Send-to-Kindle; Project Gutenberg, LibriVox and podcasts

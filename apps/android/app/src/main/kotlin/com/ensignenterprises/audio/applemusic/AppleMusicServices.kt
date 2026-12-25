@@ -8,6 +8,7 @@ import com.ensignenterprises.audio.streaming.SealedFile
 import kotlinx.coroutines.CoroutineScope
 import okhttp3.OkHttpClient
 import java.io.File
+import java.io.IOException
 
 /**
  * Everything the app needs for Apple Music, built once per process. [playback] and
@@ -28,7 +29,7 @@ internal class AppleMusicServices(
             var session: AppleMusicSession? = null
             val sdk = developerToken?.let { token -> musicKit(context, token) { session?.userToken() } }
             val file = File(context.noBackupFilesDir, "apple-music-sign-in")
-            val store = AppleMusicTokenStore(SealedFile(file, KeystoreKey(KEY_ALIAS)))
+            val store = AppleMusicTokenStore(SealedFile(file, KeystoreKey(KEY_ALIAS))) { deleteMusicKitTokens(context) }
             val created = AppleMusicSession(sdk, developerToken, store, scope)
             session = created
             if (sdk == null || developerToken == null) return AppleMusicServices(created, null, null)
@@ -38,6 +39,16 @@ internal class AppleMusicServices(
             return AppleMusicServices(created, library, AppleMusicPlayback(sdk, audible, scope))
         }
 
+        /**
+         * MusicKit 1.1.4 saves the tokens unsealed in the app's private preferences and only
+         * drops them through a player, which a sign-out right after a restart doesn't have.
+         */
+        private fun deleteMusicKitTokens(context: Context) {
+            val saved = context.getSharedPreferences(MUSICKIT_TOKENS, Context.MODE_PRIVATE)
+            if (!saved.edit().clear().commit()) throw IOException("MusicKit's copy of the sign-in was not deleted")
+        }
+
         private const val KEY_ALIAS = "enzign-apple-music-sign-in-v1"
+        private const val MUSICKIT_TOKENS = "com.apple.android.music.auth_preferences"
     }
 }

@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.IOException
 
 class AppleMusicSessionTest {
     @get:Rule
@@ -24,7 +25,14 @@ class AppleMusicSessionTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val musicKit = FakeMusicKit()
     private val file by lazy { folder.root.resolve("apple-music") }
-    private val store by lazy { AppleMusicTokenStore(SealedFile(file, key)) }
+    private var musicKitCopy: String? = null
+    private var musicKitCopyDeletes = true
+    private val store by lazy {
+        AppleMusicTokenStore(SealedFile(file, key)) {
+            if (!musicKitCopyDeletes) throw IOException("disk full")
+            musicKitCopy = null
+        }
+    }
 
     private fun session(
         sdk: AppleMusicSdk? = musicKit,
@@ -58,6 +66,35 @@ class AppleMusicSessionTest {
             assertNull(session.userToken())
             assertFalse(file.exists())
             assertEquals(1, key.destroyed)
+        }
+
+    @Test
+    fun signingOutAfterARestartDeletesTheCopyMusicKitSaved() =
+        runBlocking {
+            val before = session()
+            before.beginSignIn()
+            before.complete(AppleMusicGrant.Token("music-user-token"))
+            musicKitCopy = "music-user-token"
+
+            val restarted = session()
+            assertEquals(StreamingAccount.SignedIn, restarted.account.value)
+            restarted.signOut()
+            assertEquals(StreamingAccount.SignedOut, restarted.account.value)
+            assertNull(musicKitCopy)
+            assertFalse(file.exists())
+        }
+
+    @Test
+    fun aMusicKitCopyThatStaysIsReportedAndTheSealedOneIsStillDeleted() =
+        runBlocking {
+            val session = session()
+            session.beginSignIn()
+            session.complete(AppleMusicGrant.Token("music-user-token"))
+            musicKitCopyDeletes = false
+            session.signOut()
+            assertEquals(StreamingAccount.Failed(SignInProblem.STORAGE), session.account.value)
+            assertNull(session.userToken())
+            assertFalse(file.exists())
         }
 
     @Test
