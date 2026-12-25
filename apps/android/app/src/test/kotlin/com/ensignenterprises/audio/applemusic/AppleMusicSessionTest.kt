@@ -85,6 +85,27 @@ class AppleMusicSessionTest {
         }
 
     @Test
+    fun aMusicKitCopyLeftBehindIsDeletedAtTheNextStart() {
+        musicKitCopy = "music-user-token"
+        assertEquals(StreamingAccount.SignedOut, session().account.value)
+        assertNull(musicKitCopy)
+    }
+
+    @Test
+    fun musicKitReadsTheCurrentTokenWheneverItIsToldOfAChange() =
+        runBlocking {
+            val session = session()
+            val read = mutableListOf<String?>()
+            musicKit.onTokensChanged = { read += session.userToken() }
+            for (token in listOf("first", "second")) {
+                session.beginSignIn()
+                session.complete(AppleMusicGrant.Token(token))
+                session.signOut()
+            }
+            assertEquals(listOf("first", null, "second", null), read)
+        }
+
+    @Test
     fun aMusicKitCopyThatStaysIsReportedAndTheSealedOneIsStillDeleted() =
         runBlocking {
             val session = session()

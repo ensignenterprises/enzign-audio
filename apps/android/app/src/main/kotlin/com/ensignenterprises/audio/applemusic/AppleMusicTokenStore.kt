@@ -11,8 +11,13 @@ internal class AppleMusicTokenStore(
     private val file: SealedFile,
     private val deleteMusicKitCopy: () -> Unit,
 ) {
+    /** The token, or null when signed out, which also deletes a MusicKit copy left behind. */
     fun read(): String? {
-        val token = file.read()?.decodeToString() ?: return null
+        val token = file.read()?.decodeToString()
+        if (token == null) {
+            deleteMusicKitCopy()
+            return null
+        }
         if (token.isBlank()) throw IOException("Unreadable Apple Music sign-in")
         return token
     }

@@ -136,12 +136,13 @@ internal class AppleMusicSession(
                 try {
                     withContext(io) { store.write(token) }
                     userToken = token
-                    sdk?.tokensChanged()
                     StreamingAccount.SignedIn
                 } catch (_: IOException) {
                     clearQuietly()
                     StreamingAccount.Failed(SignInProblem.STORAGE)
                 }
+            // MusicKit reads the token during this call, and userToken() has it only once signed in.
+            sdk?.tokensChanged()
         }
     }
 
