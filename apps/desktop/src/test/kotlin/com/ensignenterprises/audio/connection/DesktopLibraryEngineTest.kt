@@ -85,7 +85,8 @@ class DesktopLibraryEngineTest {
                 assertEquals(UploadCounts(total = 2, added = 2), add())
                 assertEquals(UploadCounts(total = 2, existing = 2), add())
             }
-            val stored = File(temporary.root, "library/library/Music").walk().filter { it.isFile }.map { it.path.substringAfter("Music/") }
+            val music = File(temporary.root, "library/library/Music")
+            val stored = music.walk().filter { it.isFile }.map { it.relativeTo(music).invariantSeparatorsPath }
             assertEquals(setOf("My music/Chosen/Album/One.wav", "My music/Chosen/Album/Two.wav"), stored.toSet())
         } finally {
             scope.cancel()
