@@ -41,7 +41,7 @@ internal fun safeName(
 private fun safeFolder(
     name: String,
     limit: Int = MAX_FOLDER_NAME,
-) = truncateUtf8(cleanName(name), limit).trimEnd(' ', '.').ifEmpty { "_" }
+) = truncateUtf8(cleanName(name), limit).trimEnd { it == '.' || it.isWhitespace() }.ifEmpty { "_" }
 
 private fun cleanName(name: String): String {
     val cleaned =

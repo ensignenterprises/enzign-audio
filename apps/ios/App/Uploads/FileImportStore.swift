@@ -41,17 +41,20 @@ final class FileImportStore: ImportStore, @unchecked Sendable {
             var stale = false
             return try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
         }
-        return saved.files.map { entry in
-            PendingImport(source: source(entry, grants), request: .init(
-                rootId: entry.rootId, fileName: entry.fileName, folder: entry.folder, size: entry.size
-            ))
+        return saved.files.compactMap { entry in
+            source(entry, grants).map {
+                PendingImport(source: $0, request: .init(
+                    rootId: entry.rootId, fileName: entry.fileName, folder: entry.folder, size: entry.size
+                ))
+            }
         }
     }
 
-    private func source(_ entry: Entry, _ grants: [URL?]) -> any UploadSource {
+    private func source(_ entry: Entry, _ grants: [URL?]) -> (any UploadSource)? {
         let lost = LostFile(name: entry.fileName, size: entry.size)
         guard let index = entry.grant else {
-            return ComputerFile(path: entry.path, size: entry.size, root: computerFolder) ?? lost
+            // A file that is gone was added just before the app closed. One that changed is offered again.
+            return ComputerFile(path: entry.path, size: entry.size, root: computerFolder)
         }
         guard grants.indices.contains(index), let grant = grants[index] else { return lost }
         // The folders only decide where a file goes, which the request already says.

@@ -41,6 +41,7 @@ private const val MAX_LISTED_DONE = 50
 internal fun UploadScreen(
     uploads: Uploads,
     picker: AudioPicker,
+    retry: () -> Unit,
 ) {
     var target by rememberSaveable { mutableStateOf<String?>(null) }
     val policy = (uploads.access as? UploadAccess.Ready)?.policy
@@ -49,7 +50,7 @@ internal fun UploadScreen(
     val wholeFolder = picker.rememberPickFolder(add)
     when {
         uploads.access == UploadAccess.Loading -> LibraryLoading(Modifier.fillMaxWidth())
-        policy == null || !policy.allowed -> LibraryMessage("Audio uploads are unavailable.", uploads::retry)
+        policy == null || !policy.allowed -> LibraryMessage("Audio uploads are unavailable.", retry)
         else -> {
             val listed = listed(uploads)
             LazyColumn {

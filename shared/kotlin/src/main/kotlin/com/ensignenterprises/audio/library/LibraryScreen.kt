@@ -163,7 +163,10 @@ internal fun LibraryScreen(
             } else {
                 holder.SaveableStateProvider(page.name) {
                     if (page == Destination.UPLOADS) {
-                        UploadScreen(uploads, audioPicker)
+                        UploadScreen(uploads, audioPicker) {
+                            if (connection.onDevice) uploads.resume(savedImports)
+                            uploads.retry()
+                        }
                     } else if (page == Destination.LICENSES) {
                         LicensesScreen(nav::open)
                     } else if (page == Destination.UPDATES) {

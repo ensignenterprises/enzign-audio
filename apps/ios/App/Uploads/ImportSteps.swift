@@ -10,7 +10,7 @@ struct ImportSteps: View {
             "Connect this \(device) to the computer with a cable, and unlock it.",
             "On a Mac, open Finder, choose your \(device), then Files. On Windows, open Apple Devices, choose your \(device), "
                 + "then Files. In iTunes it’s called File Sharing.",
-            "Drag your songs or folders onto Enzign Archive.",
+            "Drag your songs or folders onto Enzign Archive. Keep the parts of an audiobook in a folder.",
             "Back here, open Add music. Your files are waiting there.",
         ]
     }

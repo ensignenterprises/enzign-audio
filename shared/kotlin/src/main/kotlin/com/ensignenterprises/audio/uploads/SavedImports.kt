@@ -61,7 +61,7 @@ internal class SavedImports(
     private val adapter = Serializer.moshi.adapter(SavedImportList::class.java)
 
     suspend fun hasRoom(bytes: Long): Boolean {
-        val free = withContext(io) { freeSpace(file.absoluteFile.parentFile) }
+        val free = withContext(io) { freeSpace(checkNotNull(file.absoluteFile.parentFile)) }
         return free >= bytes + SPARE_BYTES
     }
 

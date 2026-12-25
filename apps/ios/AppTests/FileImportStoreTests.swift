@@ -73,6 +73,17 @@ final class FileImportStoreTests: XCTestCase {
         }
     }
 
+    /** The list can still name files that were added, and so removed, just before the app closed. */
+    func testForgetsComputerFilesTheLibraryAlreadyHas() throws {
+        let files = try ["1.mp3", "2.mp3"].map { name in
+            _ = try put("Documents/" + name)
+            return try XCTUnwrap(ComputerFile(path: name, size: Int64("Documents/".count + name.count), root: computer))
+        }
+        store().write(files.map(pending))
+        files[0].added()
+        XCTAssertEqual(store().read().map(\.request.fileName), ["2.mp3"])
+    }
+
     func testADamagedListIsIgnored() throws {
         try Data("not json".utf8).write(to: library.appending(path: "adding.json"))
         XCTAssertTrue(store().read().isEmpty)

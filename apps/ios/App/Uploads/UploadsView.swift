@@ -47,18 +47,14 @@ struct UploadsView: View {
             } else if uploads.policy != nil {
                 Text("Audio uploads are unavailable.").foregroundStyle(Theme.muted)
             } else if uploads.failed {
-                RetryRow(message: "Couldn’t reach the library.") { Task { await uploads.refresh() } }
+                RetryRow(message: "Couldn’t reach the library.") { Task { await load() } }
             } else {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
         .scrollContentBackground(.hidden)
         .navigationTitle(uploads.onDevice ? "Add music" : "Upload audio")
-        .task {
-            // Does nothing when the library already opened well.
-            await uploads.resume()
-            await uploads.refresh()
-        }
+        .task { await load() }
         .task(id: scenePhase) { await watchComputer() }
         .fileImporter(isPresented: $picking, allowedContentTypes: types, allowsMultipleSelection: true) { result in
             guard let target, case let .success(urls) = result, !urls.isEmpty else { return }
@@ -67,6 +63,12 @@ struct UploadsView: View {
         // Adding stops soon after the screen locks.
         .onChange(of: adding, initial: true) { UIApplication.shared.isIdleTimerDisabled = adding }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    private func load() async {
+        // Does nothing when the library already opened well.
+        await uploads.resume()
+        await uploads.refresh()
     }
 
     private var adding: Bool { uploads.counts.busy && !uploads.noSpace }

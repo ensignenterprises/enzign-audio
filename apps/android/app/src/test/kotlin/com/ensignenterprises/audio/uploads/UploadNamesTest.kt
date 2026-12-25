@@ -88,13 +88,15 @@ class UploadNamesTest {
         val deep = (1..12).map { "Level $it" }
         val long = (1..6).map { "$it" + "曲".repeat(60) }
         val dotted = listOf("J.S. Bach - The Well-Tempered Clavier, " + "Book and Fugue ".repeat(6))
+        // A full-width space, which the server trims too, ends up last.
+        val wide = listOf("a" + "曲".repeat(32) + "\u3000" + "曲".repeat(10))
         for (kind in LibraryKind.entries) {
-            for (folders in listOf(deep, long, dotted)) {
+            for (folders in listOf(deep, long, dotted, wide)) {
                 val target = targets(kind, AudioPick(listOf(Named("a.mp3", folders = folders)), "tree")).single()
                 val parts = target.split("/")
                 assertTrue(target, parts.size <= 8 && target.toByteArray().size <= 400)
                 assertTrue(target, parts.last().startsWith(folders.last().take(8)))
-                assertTrue(target, parts.all { it.toByteArray().size <= 100 && it == it.trim(' ', '.') })
+                assertTrue(target, parts.all { it.toByteArray().size <= 100 && it == it.trim().trim('.') })
             }
         }
     }
