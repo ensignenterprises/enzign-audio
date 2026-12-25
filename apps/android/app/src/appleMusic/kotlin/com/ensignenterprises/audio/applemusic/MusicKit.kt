@@ -10,6 +10,7 @@ import com.apple.android.music.playback.controller.MediaPlayerController
 import com.apple.android.music.playback.controller.MediaPlayerControllerFactory
 import com.apple.android.music.playback.model.MediaContainerType
 import com.apple.android.music.playback.queue.CatalogPlaybackQueueItemProvider
+import com.apple.android.music.playback.queue.PlaybackQueueItemProvider
 import com.apple.android.sdk.authentication.AuthenticationFactory
 import com.apple.android.sdk.authentication.TokenError
 
@@ -18,7 +19,7 @@ internal fun musicKit(
     context: Context,
     developerToken: String,
     userToken: () -> String?,
-): AppleMusicSdk? = MusicKit(context.applicationContext, MusicKitTokens(developerToken) { userToken() })
+): AppleMusicSdk? = MusicKit(context.applicationContext, MusicKitTokens(developerToken) { userToken() }, userToken)
 
 // MusicKit documents none of the exceptions it throws, so its calls catch RuntimeException.
 
@@ -31,12 +32,13 @@ internal fun musicKit(
 private class MusicKit(
     private val context: Context,
     private val tokens: MusicKitTokens,
+    private val userToken: () -> String?,
 ) : AppleMusicSdk {
     private val main = Handler(Looper.getMainLooper())
     private val authentication by lazy { AuthenticationFactory.createAuthenticationManager(context) }
     private var controller: MediaPlayerController? = null
     private var making = false
-    private val waiting = mutableListOf<(MediaPlayerController) -> Unit>()
+    private val pending = PendingStart<PlaybackQueueItemProvider>()
 
     /** MusicKit never loads its own native libraries. A device without its ABIs can't play. */
     private val natives by lazy {
@@ -96,15 +98,18 @@ private class MusicKit(
                 AppleMusicKind.PLAYLIST -> MediaContainerType.PLAYLIST
             }
         val queue = CatalogPlaybackQueueItemProvider.Builder().containers(container, catalogId).build()
-        withController { it.prepare(queue, true) }
+        pending.play(queue)
+        controller?.let(::start) ?: makeController()
         return true
     }
 
     override fun pause() {
+        pending.pause()
         controller?.pause()
     }
 
     override fun resume() {
+        pending.resume()
         controller?.play()
     }
 
@@ -125,28 +130,29 @@ private class MusicKit(
         }
     }
 
-    private fun withController(work: (MediaPlayerController) -> Unit) {
-        controller?.let(work) ?: run {
-            waiting += work
-            if (making) return
-            making = true
-            Thread({
-                val made =
-                    try {
-                        MediaPlayerControllerFactory.createLocalController(context, main, tokens)
-                    } catch (e: RuntimeException) {
-                        Log.w(TAG, "MusicKit's player could not be made: ${e.javaClass.simpleName}")
-                        null
-                    }
-                main.post {
-                    making = false
-                    controller = made
-                    val ready = waiting.toList()
-                    waiting.clear()
-                    if (made != null) ready.forEach { it(made) }
+    private fun start(player: MediaPlayerController) {
+        pending.take()?.let { (queue, playing) -> player.prepare(queue, playing) }
+    }
+
+    private fun makeController() {
+        if (making) return
+        making = true
+        Thread({
+            val made =
+                try {
+                    MediaPlayerControllerFactory.createLocalController(context, main, tokens)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "MusicKit's player could not be made: ${e.javaClass.simpleName}")
+                    null
                 }
-            }, "MusicKit").start()
-        }
+            main.post {
+                making = false
+                controller = made
+                // The user may have signed out while the player was being made.
+                tokensChanged()
+                if (made != null && userToken() != null) start(made) else pending.take()
+            }
+        }, "MusicKit").start()
     }
 
     private companion object {

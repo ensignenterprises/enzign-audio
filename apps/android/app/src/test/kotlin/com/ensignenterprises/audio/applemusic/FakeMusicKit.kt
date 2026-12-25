@@ -9,7 +9,7 @@ internal class FakeMusicKit(
     val played = mutableListOf<Pair<AppleMusicKind, String>>()
     var pauses = 0
     var resumes = 0
-    var tokenChanges = 0
+    var onTokensChanged: () -> Unit = {}
     var starts = true
 
     override fun appInstalled() = installed
@@ -35,6 +35,6 @@ internal class FakeMusicKit(
     }
 
     override fun tokensChanged() {
-        tokenChanges++
+        onTokensChanged()
     }
 }

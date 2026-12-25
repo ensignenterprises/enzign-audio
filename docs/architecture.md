@@ -1245,10 +1245,12 @@ publisher's tester list.
   environment, so the key never reaches the build or the app. A release must
   be rebuilt before its token expires.
 - **Android sign-in** goes through the Apple Music app, which returns a Music
-  User Token. It is sealed like Spotify's tokens and deleted on sign-out or
-  when Apple answers 403. The page lists library playlists and albums from the
-  Apple Music API, 100 at a time, following only Apple's own `next` paths, and
-  plays an item's catalogue album or playlist with MusicKit's in-app player.
+  User Token. It is sealed like Spotify's tokens. MusicKit saves its own
+  unsealed copy in the app's private preferences when it makes a player, which
+  backups and phone-to-phone transfers leave out. Both are deleted on sign-out
+  or when Apple answers 403. The page lists library playlists and albums from
+  the Apple Music API, 100 at a time, following only Apple's own `next` paths,
+  and plays an item's catalogue album or playlist with MusicKit's in-app player.
   Items with no catalogue ID play only in the Apple Music app.
 
 ### One player at a time
