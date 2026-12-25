@@ -76,7 +76,8 @@ iOS (macOS only where unavoidable):
 - [x] `transport/` iOS xcframework built on the macOS job
 - [x] Signing with an App Store Connect API key in the protected `ios-beta` environment; cloud-managed certificates, no `.p12` or profiles stored ([ADR 0018](decisions/0018-ios-beta-releases.md))
 - [x] `ios-release` TestFlight upload from a manual run on `main` or a `v*` tag
-- [ ] First TestFlight build installed on the owner's iPhone and iPad as internal testers
+- [x] First TestFlight build installed on the owner's iPhone as an internal tester
+- [ ] TestFlight build installed on the owner's iPad
 - [x] Pair, browse, play, background playback, lock screen (AVFoundation); universal iPhone and iPad layout
 - [x] First-run library folder setup and Library folders settings for admins
 - [x] Away-from-home tailcat pairing, favorites, playlists, recents, continue listening and the local reader, as on Android
@@ -98,9 +99,10 @@ Desktop:
 Then:
 - [x] Android remote pairing over tailcat: pasted or scanned invite, owner approval, home first with automatic tunnel fallback
 - [x] Save data away from home: prepared AAC copies of lossless songs on Android and iOS, with a switch for the original ([ADR 0026](decisions/0026-smaller-copies-away-from-home.md))
-- [ ] Physical-device proof away from home: lossless playback on carrier data, locked screen, battery
+- [ ] Android phone proof away from home: playback on carrier data, locked screen, battery
+- [ ] Lossless playback on carrier data, on either phone
 - [x] Open-source licence notices in the apps (tailcat, Tailscale, WireGuard-Go, gomobile and the library engine's Go modules)
-- [ ] Physical-device proof through TestFlight: locked-screen playback, carrier NAT, battery
+- [x] iPhone proof through TestFlight: locked-screen playback, playback on carrier data away from home, battery
 
 ## M4: Updates and releases
 - [x] Signed multi-arch server images with SBOM and provenance; beta and stable channels
