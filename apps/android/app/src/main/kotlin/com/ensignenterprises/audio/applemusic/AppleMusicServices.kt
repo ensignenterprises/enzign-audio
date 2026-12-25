@@ -45,7 +45,8 @@ internal class AppleMusicServices(
          */
         private fun deleteMusicKitTokens(context: Context) {
             val saved = context.getSharedPreferences(MUSICKIT_TOKENS, Context.MODE_PRIVATE)
-            if (saved.all.isNotEmpty() && !saved.edit().clear().commit()) throw IOException("MusicKit's copy of the sign-in was not deleted")
+            val deleted = saved.all.isEmpty() || saved.edit().clear().commit()
+            if (!deleted) throw IOException("MusicKit's copy of the sign-in was not deleted")
         }
 
         private const val KEY_ALIAS = "enzign-apple-music-sign-in-v1"
