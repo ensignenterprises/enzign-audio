@@ -188,7 +188,7 @@ func toAPI(u Upload) apigen.Upload {
 		Completed: u.Completed, ExpiresAt: u.ExpiresAt.UTC(),
 	}
 	if u.Completed {
-		out.Indexed = &u.Indexed
+		out.Indexed, out.Existing = &u.Indexed, &u.Existing
 		if u.ScanID != "" {
 			out.ScanId = &u.ScanID
 		}

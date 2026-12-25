@@ -33,7 +33,7 @@ final class PlaybackModel: StoryPlayer {
     private let persistence = PlaybackPersistence()
     private let controls = NowPlayingControls()
     private let audio = AudioSessionEvents()
-    private let background = BackgroundTime()
+    private let background = BackgroundTime("Clean up voice")
     @ObservationIgnored private var connection: DeviceConnection?
     @ObservationIgnored private var history = LocalPlaybackHistory()
     @ObservationIgnored private var backgroundObserver: NSObjectProtocol?

@@ -23,7 +23,8 @@
 			</array>
 		</dict>
 		<dict>
-			<!-- The library on this device checks its own files; Add music reads the size of files the user picks. -->
+			<!-- The library on this device checks its own files; Add music reads the size of files the user
+			     picks, and when files from a computer last changed. -->
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
@@ -33,7 +34,7 @@
 			</array>
 		</dict>
 		<dict>
-			<!-- Downloads stop, and say so, when the device is nearly full. Played audio is saved only while there is room. -->
+			<!-- Downloads and Add music stop, and say so, when the device is nearly full. Played audio is saved only while there is room. -->
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>

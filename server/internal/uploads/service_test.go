@@ -18,6 +18,7 @@ import (
 type fakeLibrary struct {
 	roots   []Root
 	indexed [][]string
+	listed  map[string][]string // every indexed file, whatever its size
 }
 
 func (f *fakeLibrary) UploadRoots() []Root       { return f.roots }
@@ -25,6 +26,9 @@ func (f *fakeLibrary) AudioExtensions() []string { return []string{".mp3", ".m4b
 func (f *fakeLibrary) IndexFiles(_ string, paths []string) (string, error) {
 	f.indexed = append(f.indexed, paths)
 	return "scan-1", nil
+}
+func (f *fakeLibrary) FilesOfSize(_ context.Context, rootID string, _ int64) ([]string, error) {
+	return f.listed[rootID], nil
 }
 
 // fakeProber accepts files that start with "AUDIO".

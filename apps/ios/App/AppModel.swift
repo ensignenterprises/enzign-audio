@@ -87,10 +87,12 @@ final class AppModel {
         if session?.connection !== connection {
             showReadingPlayer = false
             narrator.stopShared()
-            session?.uploads.stop()
+            session?.uploads.close()
             session?.downloads?.close()
             session = connection.map { connection in
-                LibrarySession(connection: connection, defaults: defaults) { [monitor] in monitor.metered }
+                LibrarySession(
+                    connection: connection, defaults: defaults, imports: connection.onDevice ? FileImportStore() : nil
+                ) { [monitor] in monitor.metered }
             }
             playback.attach(
                 connection, positions: connection.map { PositionLog(store: defaults, pairingKey: $0.storageKey) },

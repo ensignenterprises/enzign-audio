@@ -12,8 +12,14 @@ internal class PickedFile(
     private val uri: Uri,
     override val name: String,
     override val size: Long,
+    override val folders: List<String> = emptyList(),
 ) : UploadSource {
+    override val reference get() = uri.toString()
+
     override fun open(offset: Long): InputStream {
+        // It may have been chosen long ago, before the app was closed.
+        val now = of(resolver, uri)?.size
+        if (now != null && now != size) throw IOException("The file changed since it was chosen")
         val input = resolver.openInputStream(uri) ?: throw IOException("The file can no longer be read")
         var skipped = 0L
         while (skipped < offset) {

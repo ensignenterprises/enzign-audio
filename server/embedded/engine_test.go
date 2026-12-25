@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"testing"
 
@@ -86,6 +87,31 @@ func TestOnDeviceLibrary(t *testing.T) {
 	again.get("api/v1/library/albums/"+albums.Items[0].Id, http.StatusNotFound, nil)
 	if left, err := filepath.Glob(filepath.Join(moved, "library", "Music", "[^.]*")); err != nil || len(left) != 0 {
 		t.Fatalf("deleting left %v, %v", left, err)
+	}
+}
+
+// Adding a folder again, or after the app was closed midway, sends the same files.
+func TestAddingASongAgainKeepsOneCopy(t *testing.T) {
+	fixtures := syntheticAudio(t)
+	home := t.TempDir()
+	c := connect(t, open(t, home))
+	music, _ := c.folders()
+	data := c.add(music, filepath.Join(fixtures, "tagged.mp3"))
+	var songs apigen.LibraryMusicPage
+	c.until("api/v1/library/music", &songs, func() bool { return len(songs.Items) == 1 })
+	var again apigen.Upload
+	if err := json.Unmarshal(c.upload(music, "renamed.mp3", data, http.StatusOK), &again); err != nil {
+		t.Fatal(err)
+	}
+	if again.Existing == nil || !*again.Existing || path.Base(again.Path) != "tagged.mp3" {
+		t.Fatalf("second copy got %+v", again)
+	}
+	other := append(bytes.Clone(data[:len(data)-1]), data[len(data)-1]^1)
+	if err := json.Unmarshal(c.upload(music, "renamed.mp3", other, http.StatusOK), &again); err != nil {
+		t.Fatal(err)
+	}
+	if *again.Existing || path.Base(again.Path) != "renamed.mp3" {
+		t.Fatalf("a file that differs in one byte got %+v", again)
 	}
 }
 

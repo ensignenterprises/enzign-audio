@@ -28,22 +28,72 @@ class UploadNamesTest {
         assertEquals("a_b.mp3", safeName("a\u0085b.mp3"))
     }
 
+    private class Named(
+        override val name: String,
+        override val size: Long = 1,
+        override val folders: List<String> = emptyList(),
+    ) : UploadSource {
+        override fun open(offset: Long) = error("unused")
+    }
+
+    private fun targets(
+        kind: LibraryKind,
+        pick: AudioPick,
+        base: String = ON_DEVICE_FOLDER,
+    ) = uploadFolders(kind, pick, base).let { target -> pick.files.map(target) }
+
     @Test
-    fun spokenBatchesGetTheirOwnFolder() {
-        assertEquals("Uploads", uploadFolder(LibraryKind.music, listOf("one.mp3", "two.mp3")))
-        val parts = listOf("Part 1.m4b", "Part 2.m4b")
-        assertEquals("Uploads/batch/Part 1", uploadFolder(LibraryKind.spoken, parts, batch = "batch"))
+    fun partsChosenTogetherBecomeOneBook() {
+        assertEquals(
+            listOf("Uploads", "Uploads"),
+            targets(LibraryKind.music, AudioPick(listOf(Named("a.mp3"), Named("b.mp3"))), UPLOAD_FOLDER),
+        )
+        val parts = targets(LibraryKind.spoken, AudioPick(listOf(Named("Part 2.mp3"), Named("Part 1.mp3"))))
+        assertEquals(1, parts.toSet().size)
+        assertTrue(parts[0], Regex("My music/Part 1 [0-9a-f]{8}/Part 1").matches(parts[0]))
     }
 
     @Test
-    fun booksThatStartWithTheSameNameStayApart() {
-        val book = listOf("01.mp3", "02.mp3")
-        val first = uploadFolder(LibraryKind.spoken, book, ON_DEVICE_FOLDER)
-        assertTrue(first, Regex("""My music/\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d/01""").matches(first))
-        assertNotEquals(
-            uploadFolder(LibraryKind.spoken, book, batch = "one"),
-            uploadFolder(LibraryKind.spoken, book, batch = "two"),
+    fun theSameChoiceGoesToTheSameFolderAndAnotherBookDoesNot() {
+        val book = AudioPick(listOf(Named("01.mp3", 10), Named("02.mp3", 20)))
+        val again = AudioPick(book.files.reversed())
+        val other = AudioPick(listOf(Named("01.mp3", 11), Named("02.mp3", 20)))
+        assertEquals(targets(LibraryKind.spoken, book).toSet(), targets(LibraryKind.spoken, again).toSet())
+        assertNotEquals(targets(LibraryKind.spoken, book), targets(LibraryKind.spoken, other))
+    }
+
+    @Test
+    fun aFolderKeepsItsFolders() {
+        val files =
+            listOf(
+                Named("Loose.m4b", folders = listOf("Books")),
+                Named("01.mp3", folders = listOf("Books", "Emma: a novel", "CD 1")),
+            )
+        assertEquals(
+            listOf("My music/Books", "My music/Books/Emma_ a novel/CD 1"),
+            targets(LibraryKind.music, AudioPick(files, "content://tree")),
         )
+        val spoken = targets(LibraryKind.spoken, AudioPick(files, "content://tree"))
+        val expected = Regex("My music/Books [0-9a-f]{8}/Books/Emma_ a novel/CD 1")
+        assertTrue(spoken[1], expected.matches(spoken[1]))
+        // A folder of the same name somewhere else holds other books.
+        assertNotEquals(spoken, targets(LibraryKind.spoken, AudioPick(files, "content://other")))
+        // A book added to the folder later doesn't move the ones before it.
+        val more = AudioPick(files + Named("New.mp3", folders = listOf("Books")), "content://tree")
+        assertEquals(spoken[1], targets(LibraryKind.spoken, more)[1])
+    }
+
+    @Test
+    fun deepAndLongFoldersFitTheServersLimits() {
+        val deep = Named("a.mp3", folders = (1..12).map { "Level $it" })
+        val long = Named("a.mp3", folders = (1..6).map { "$it" + "曲".repeat(60) })
+        for (kind in LibraryKind.entries) {
+            for (file in listOf(deep, long)) {
+                val target = targets(kind, AudioPick(listOf(file), "tree")).single()
+                assertTrue(target, target.split("/").size <= 8 && target.toByteArray().size <= 400)
+                assertTrue(target, target.split("/").last().startsWith(file.folders.last().take(8)))
+            }
+        }
     }
 
     @Test

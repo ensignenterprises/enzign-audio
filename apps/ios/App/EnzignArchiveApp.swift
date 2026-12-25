@@ -20,6 +20,8 @@ struct EnzignArchiveApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    /** Lets a short import finish after the app is left. */
+    @State private var addingTime = BackgroundTime("Add music")
     @State private var invite: URL?
     @State private var confirmInvite = false
     @State private var inviteFailed = false
@@ -67,7 +69,9 @@ struct RootView: View {
             if scenePhase == .background {
                 app.spotify?.remote.background()
                 app.narrator.session?.save()
+                addingTime.keep(app.session?.uploads.counts.busy == true)
             }
+            if scenePhase == .active { addingTime.keep(false) }
             if scenePhase == .active { app.pairing.resumeOnDevice() }
             if scenePhase == .active, let session = app.session { 
                 Task {

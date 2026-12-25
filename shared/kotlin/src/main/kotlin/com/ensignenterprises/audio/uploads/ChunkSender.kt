@@ -20,7 +20,13 @@ internal interface UploadSource {
     val name: String
     val size: Long
 
-    /** Opens the file positioned at [offset]. */
+    /** The folders the file was in, from the chosen one down. Empty for a file chosen on its own. */
+    val folders: List<String> get() = emptyList()
+
+    /** Finds the file again after a restart, or null when it can't be. */
+    val reference: String? get() = null
+
+    /** Opens the file positioned at [offset]. Fails if the file is no longer [size] bytes. */
     fun open(offset: Long): InputStream
 }
 

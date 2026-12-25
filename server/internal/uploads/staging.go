@@ -84,14 +84,8 @@ func place(root *os.Root, id string, folder []string, name string) (string, erro
 			return "", writeFailure(err)
 		}
 	}
-	ext := path.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
 	for n := 1; n <= maxNameTries; n++ {
-		candidate := name
-		if n > 1 {
-			candidate = stem + " (" + strconv.Itoa(n) + ")" + ext
-		}
-		target := path.Join(dir, candidate)
+		target := path.Join(dir, numbered(name, n))
 		// Reserve the name first; the rename then replaces only our own empty file.
 		f, err := root.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
 		if errors.Is(err, fs.ErrExist) {
@@ -108,4 +102,13 @@ func place(root *os.Root, id string, folder []string, name string) (string, erro
 		return target, nil
 	}
 	return "", errNameTaken
+}
+
+// numbered is the name the nth file called name gets in one folder.
+func numbered(name string, n int) string {
+	if n == 1 {
+		return name
+	}
+	ext := path.Ext(name)
+	return strings.TrimSuffix(name, ext) + " (" + strconv.Itoa(n) + ")" + ext
 }

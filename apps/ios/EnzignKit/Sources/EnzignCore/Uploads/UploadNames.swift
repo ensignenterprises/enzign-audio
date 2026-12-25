@@ -38,22 +38,35 @@ public enum UploadNames {
     }
 
     /**
-     * The folder for a batch. Music goes to [base], where tags group albums.
-     * Spoken audio picked together is one book, so it gets its own folder
-     * named after the first file. The folder sits in one for this [batch],
-     * because books often start with the same name, such as 01.mp3, and must
-     * not merge.
+     * Says where each file of [pick] goes inside the library folder. Files keep
+     * the folders they came in, because those hold books and untagged albums
+     * together. Spoken audio chosen together is one book, so it gets a folder
+     * named after the first file. All of a spoken pick sits in one more folder,
+     * because books often start with the same name, such as 01.mp3, and must not
+     * merge. That name is the same each time the same files or folder are chosen,
+     * so the library finds what it already has.
      */
-    public static func folder(kind: LibraryKind, names: [String], base: String, batch: String = batchName()) -> String {
-        guard kind == .spoken, let first = names.first else { return base }
-        let title = String(first.dropLast(fileExtension(first).count))
-        return safe(title, limit: 100).map { "\(base)/\(batch)/\($0)" } ?? base
+    static func folders(kind: LibraryKind, pick: AudioPick, base: String) -> (any UploadSource) -> String {
+        let names = pick.files.map(\.name).sorted()
+        let title = names.first.map { String($0.dropLast(fileExtension($0).count)) }
+        let first = pick.folder == nil ? title : pick.files.lazy.compactMap(\.folders.first).first
+        guard kind == .spoken, let first else { return { path([base], $0.folders) } }
+        let identity = pick.folder ?? pick.files.map { "\($0.name)\n\($0.size)" }.sorted().joined(separator: "\n")
+        let batch = "\(safe(first, limit: 60) ?? "_") \(shortHash(identity))"
+        return { path([base, batch], $0.folders.isEmpty ? [first] : $0.folders) }
     }
 
-    public static func batchName(_ date: Date = Date()) -> String {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return format.string(from: date)
+    /** Joins safe names within the server's limits. The outermost of [folders] go first when there are too many. */
+    private static func path(_ fixed: [String], _ folders: [String]) -> String {
+        var kept = folders.map { safe($0, limit: 100) ?? "_" }
+        while fixed.count + kept.count > 8 || (fixed + kept).joined(separator: "/").utf8.count > 400 { kept.removeFirst() }
+        return (fixed + kept).joined(separator: "/")
+    }
+
+    /** FNV-1a: the same in every run, unlike Swift's own hash. */
+    private static func shortHash(_ text: String) -> String {
+        let hash = text.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+        let digits = String(hash, radix: 16)
+        return String(repeating: "0", count: 8 - digits.count) + digits
     }
 }

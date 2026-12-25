@@ -11,8 +11,17 @@ public typealias UploadFolder = Components.Schemas.UploadFolder
 public protocol UploadSource: Sendable {
     var name: String { get }
     var size: Int64 { get }
+    /** The folders the file was in, from the chosen one down. Empty for a file chosen on its own. */
+    var folders: [String] { get }
     /** Up to [count] bytes at [offset]. Fewer mean the file ended. */
     func read(at offset: Int64, count: Int) async throws -> Data
+    /** The library has the whole file. */
+    func added()
+}
+
+extension UploadSource {
+    public var folders: [String] { [] }
+    public func added() {}
 }
 
 public struct ShortFile: Error {}

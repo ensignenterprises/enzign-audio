@@ -54,7 +54,7 @@ interface UploadsApi {
     /**
      * POST uploads/{uploadId}/complete
      * Check the file and add it to the library folder
-     * Requires every byte. The server validates the audio with FFprobe, moves the file into place without overwriting anything (a taken name gets a number), and scans only that file. A file that fails the check is discarded with 400.
+     * Requires every byte. The server validates the audio with FFprobe, moves the file into place without overwriting anything (a taken name gets a number), and scans only that file. A file that fails the check is discarded with 400. When the library folder already holds the same bytes, the copy is discarded and existing is true. A spoken part in several files counts as the same only in the same folder, because the folder is its book.
      * Responses:
      *  - 401: The LAN HTTPS request did not provide a valid device credential.
      *  - 200: The file is in the library folder.

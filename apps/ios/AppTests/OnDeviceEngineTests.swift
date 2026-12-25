@@ -33,9 +33,9 @@ final class OnDeviceEngineTests: XCTestCase {
 
         await session.uploads.refresh()
         let music = try XCTUnwrap(session.uploads.policy?.folders.first { $0.kind == .music })
-        session.uploads.add([try XCTUnwrap(PickedFile(song))], to: music)
+        session.uploads.add(AudioPick(files: [try XCTUnwrap(PickedFile(song))]), to: music)
         try await until { session.uploads.changes > 0 }
-        XCTAssertEqual(session.uploads.items.map(\.state), [.done])
+        XCTAssertEqual(session.uploads.items.map(\.state), [.done(existing: false)])
         await session.libraryChanged()
         let album = try XCTUnwrap(session.albums.entries.first)
         let detail = try await session.client.getLibraryAlbum(path: .init(albumId: album.itemId)).ok.body.json

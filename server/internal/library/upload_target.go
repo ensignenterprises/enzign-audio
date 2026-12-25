@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"slices"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
@@ -26,3 +27,9 @@ func (s *Service) UploadRoots() []UploadRoot {
 
 // AudioExtensions lists the lowercase file extensions the scanner indexes.
 func (s *Service) AudioExtensions() []string { return slices.Clone(audioExtensions) }
+
+// FilesOfSize lists a library folder's playable files of exactly size bytes,
+// by root-relative path, so an upload can tell whether it is already here.
+func (s *Service) FilesOfSize(ctx context.Context, rootID string, size int64) ([]string, error) {
+	return s.store.filesOfSize(ctx, rootID, size)
+}

@@ -174,7 +174,8 @@ After the switch:
 - [x] Resumable music and audiobook uploads on Android and desktop
 - [x] Music and audiobook upload screen on iOS
 - [x] On-device library on Android, iOS and desktop: add, play and delete music and audiobooks without a server ([ADR 0020](decisions/0020-one-engine-and-shared-apps.md))
-- [ ] On-device library proof on a physical iPhone, Android phone and Windows PC: import speed, background playback, returning after a suspension, app update and storage use
+- [x] Add whole folders on Android, iOS and desktop, skip songs the library has, go on with interrupted imports, and take files from a computer over a cable on iOS
+- [ ] On-device library proof on a physical iPhone, Android phone and Windows PC: import speed, a large folder, files from a computer, background playback, returning after a suspension, app update and storage use
 - [x] Offline downloads on Android, iOS and desktop: keep a server's albums, stories and playlists on the device, with sync on reconnecting ([ADR 0025](decisions/0025-offline-downloads.md))
 - [ ] Offline downloads that go on in the background with nothing playing
 - [ ] Copy the on-device library to a server when one is added later

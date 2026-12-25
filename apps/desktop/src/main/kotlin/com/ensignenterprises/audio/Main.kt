@@ -35,6 +35,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.ensignenterprises.audio.connection.DesktopLibraryEngine
+import com.ensignenterprises.audio.connection.onDeviceLibraryFolder
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.controls.DesktopMediaControls
 import com.ensignenterprises.audio.controls.platformControls
@@ -89,7 +90,7 @@ fun main() = application {
         PairingRepository(
             DesktopCredentials(), scope, HomeOnlyTunnels,
             stopPlayback = { connection -> playback.value?.closeFor(connection) },
-            engine = DesktopLibraryEngine(directory.resolve("on-device-library")).takeIf { it.available },
+            engine = DesktopLibraryEngine(onDeviceLibraryFolder()).takeIf { it.available },
             downloads = DownloadPlace(directory.resolve("downloads").toFile()),
             cacheFolder = directory.resolve("cache").toFile(),
         )

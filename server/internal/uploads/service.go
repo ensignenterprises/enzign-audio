@@ -75,6 +75,8 @@ type Library interface {
 	AudioExtensions() []string
 	// IndexFiles scans only these root-relative files and returns the scan ID.
 	IndexFiles(rootID string, paths []string) (string, error)
+	// FilesOfSize lists the indexed files in a library folder of exactly size bytes.
+	FilesOfSize(ctx context.Context, rootID string, size int64) ([]string, error)
 }
 
 // Prober checks that a file holds audio.
@@ -98,6 +100,7 @@ type Upload struct {
 	Completed        bool
 	ExpiresAt        time.Time
 	Indexed          bool
+	Existing         bool // the library already had the file, at Path
 	ScanID           string
 }
 
@@ -109,6 +112,7 @@ type upload struct {
 	name    string
 	touched time.Time
 	busy    bool
+	twins   []twin // library files equal to every byte received so far
 }
 
 // Service tracks uploads in progress.
@@ -214,6 +218,10 @@ func (s *Service) Create(ctx context.Context, req Request) (Upload, error) {
 		return Upload{}, err
 	}
 	defer func() { _ = dir.Close() }()
+	twins, err := s.findTwins(ctx, dir, r, path.Join(folder...), req)
+	if err != nil {
+		return Upload{}, err
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -244,7 +252,7 @@ func (s *Service) Create(ctx context.Context, req Request) (Upload, error) {
 	now := s.opts.Now()
 	u := &upload{
 		Upload: Upload{ID: id, RootID: r.ID, Path: path.Join(append(slices.Clone(folder), req.FileName)...), Size: req.Size},
-		owner:  owner, rootDir: r.Path, folder: folder, name: req.FileName, touched: now,
+		owner:  owner, rootDir: r.Path, folder: folder, name: req.FileName, touched: now, twins: twins,
 	}
 	u.ExpiresAt = now.Add(Expiry)
 	s.active[id] = u
@@ -316,7 +324,8 @@ func (s *Service) Append(ctx context.Context, id string, offset int64, body io.R
 		return s.release(u, nil), errOffset
 	}
 	written, err := appendPart(u, contextReader{ctx, body})
-	got := s.release(u, func() { u.Offset += written })
+	twins := sameSoFar(u, written)
+	got := s.release(u, func() { u.Offset, u.twins = u.Offset+written, twins })
 	return got, err
 }
 

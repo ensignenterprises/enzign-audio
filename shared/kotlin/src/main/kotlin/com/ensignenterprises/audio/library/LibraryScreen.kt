@@ -94,6 +94,8 @@ internal fun LibraryScreen(
     val updates = rememberUpdates(connection, folders.isOwner)
     LaunchedEffect(connection) { connection.downloads?.start() }
     val uploads = rememberUploads(connection)
+    val savedImports = audioPicker.rememberSaved()
+    LaunchedEffect(uploads) { if (connection.onDevice) uploads.resume(savedImports) }
     LaunchedEffect(uploads, page) {
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
     }
@@ -183,6 +185,7 @@ internal fun LibraryScreen(
                             reload,
                             fit,
                             updates,
+                            audioPicker.steps,
                         )
                     }
                 }
@@ -234,10 +237,11 @@ private fun LibraryPage(
     changes: Int,
     fit: ServerFit,
     updates: Updates,
+    importSteps: List<String>,
 ) {
     when (nav.page) {
         Destination.HOME ->
-            HomePage(albums, books, listening.server, nav, connection.onDevice) {
+            HomePage(albums, books, listening.server, nav, connection.onDevice, importSteps) {
                 UpdateNotice(updates) { nav.navigate(Destination.UPDATES) }
                 ServerFitNotice(fit, folders.isOwner) { nav.navigate(Destination.UPDATES) }
                 OfflineNotice(connection.downloads, fit, listOf(albums, books)) { nav.navigate(Destination.DOWNLOADS) }

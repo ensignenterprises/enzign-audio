@@ -3,14 +3,24 @@ package com.ensignenterprises.audio.connection
 import com.ensignenterprises.audio.api.models.LibraryKind
 import com.ensignenterprises.audio.api.models.UploadRequest
 import com.ensignenterprises.audio.uploads.ChunkSender
+import com.ensignenterprises.audio.uploads.UploadAccess
+import com.ensignenterprises.audio.uploads.UploadCounts
 import com.ensignenterprises.audio.uploads.UploadSource
+import com.ensignenterprises.audio.uploads.Uploads
+import com.ensignenterprises.audio.uploads.audioFolder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -49,6 +59,37 @@ class DesktopLibraryEngineTest {
                 assertEquals(0, connection.library.listLibraryAlbums().items.size)
             }
         } finally {
+            engine.close()
+        }
+    }
+
+    @Test
+    fun aFolderAddedTwiceIsStoredOnce() = runBlocking {
+        val engine = DesktopLibraryEngine(temporary.root.toPath().resolve("library"))
+        val song = File(System.getProperty("enzign.fixture.wav"))
+        val album = temporary.newFolder("Chosen", "Album")
+        song.copyTo(File(album, "One.wav"))
+        // The same length, and one different sample.
+        File(album, "Two.wav").writeBytes(song.readBytes().also { it[it.size - 1] = (it.last() + 1).toByte() })
+        File(album, "cover.jpg").writeText("synthetic")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+        try {
+            connect(engine).use { connection ->
+                suspend fun add() = withContext(scope.coroutineContext) {
+                    val uploads = Uploads(connection.uploads, connection.library, scope, onDevice = true)
+                    uploads.refresh()
+                    val music = (uploads.access as UploadAccess.Ready).policy.folders.single { it.kind == LibraryKind.music }
+                    assertTrue(uploads.add(audioFolder(File(temporary.root, "Chosen")), music))
+                    withTimeout(20_000) { while (uploads.counts.busy) delay(20) }
+                    uploads.counts
+                }
+                assertEquals(UploadCounts(total = 2, added = 2), add())
+                assertEquals(UploadCounts(total = 2, existing = 2), add())
+            }
+            val stored = File(temporary.root, "library/library/Music").walk().filter { it.isFile }.map { it.path.substringAfter("Music/") }
+            assertEquals(setOf("My music/Chosen/Album/One.wav", "My music/Chosen/Album/Two.wav"), stored.toSet())
+        } finally {
+            scope.cancel()
             engine.close()
         }
     }

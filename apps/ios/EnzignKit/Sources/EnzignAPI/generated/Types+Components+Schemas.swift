@@ -139,7 +139,7 @@ extension Components {
             public var id: Swift.String
             /// - Remark: Generated from `#/components/schemas/Upload/rootId`.
             public var rootId: Swift.String
-            /// Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under.
+            /// Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under, or the file the library already had.
             ///
             /// - Remark: Generated from `#/components/schemas/Upload/path`.
             public var path: Swift.String
@@ -157,10 +157,14 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Upload/expiresAt`.
             public var expiresAt: Foundation.Date
-            /// Set on completion. True when a scan of the new file started; false if a scan could not be scheduled.
+            /// Set on completion. True when a scan of the new file started or the library already lists the file; false if a scan could not be scheduled.
             ///
             /// - Remark: Generated from `#/components/schemas/Upload/indexed`.
             public var indexed: Swift.Bool?
+            /// Set on completion. True when the library folder already held this file, so nothing was added.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Upload/existing`.
+            public var existing: Swift.Bool?
             /// Set on completion when a scan started. Admins can follow it with getLibraryScan.
             ///
             /// - Remark: Generated from `#/components/schemas/Upload/scanId`.
@@ -170,12 +174,13 @@ extension Components {
             /// - Parameters:
             ///   - id:
             ///   - rootId:
-            ///   - path: Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under.
+            ///   - path: Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under, or the file the library already had.
             ///   - size:
             ///   - offset: Bytes the server holds. Send the next chunk from here.
             ///   - completed: True once completeUpload has put the file in the library folder.
             ///   - expiresAt: When an untouched upload is discarded.
-            ///   - indexed: Set on completion. True when a scan of the new file started; false if a scan could not be scheduled.
+            ///   - indexed: Set on completion. True when a scan of the new file started or the library already lists the file; false if a scan could not be scheduled.
+            ///   - existing: Set on completion. True when the library folder already held this file, so nothing was added.
             ///   - scanId: Set on completion when a scan started. Admins can follow it with getLibraryScan.
             public init(
                 id: Swift.String,
@@ -186,6 +191,7 @@ extension Components {
                 completed: Swift.Bool,
                 expiresAt: Foundation.Date,
                 indexed: Swift.Bool? = nil,
+                existing: Swift.Bool? = nil,
                 scanId: Swift.String? = nil
             ) {
                 self.id = id
@@ -196,6 +202,7 @@ extension Components {
                 self.completed = completed
                 self.expiresAt = expiresAt
                 self.indexed = indexed
+                self.existing = existing
                 self.scanId = scanId
             }
             public enum CodingKeys: String, CodingKey {
@@ -207,6 +214,7 @@ extension Components {
                 case completed
                 case expiresAt
                 case indexed
+                case existing
                 case scanId
             }
         }

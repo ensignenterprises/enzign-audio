@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -28,6 +29,10 @@ func (a uploadLibrary) AudioExtensions() []string { return a.library.AudioExtens
 func (a uploadLibrary) IndexFiles(rootID string, paths []string) (string, error) {
 	scan, err := a.library.IndexFiles(rootID, paths)
 	return scan.Id, err
+}
+
+func (a uploadLibrary) FilesOfSize(ctx context.Context, rootID string, size int64) ([]string, error) {
+	return a.library.FilesOfSize(ctx, rootID, size)
 }
 
 // chunkIdleTimeout ends a chunk whose connection sends nothing for this long,
