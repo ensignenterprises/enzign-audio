@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
@@ -22,6 +24,7 @@ import com.ensignenterprises.audio.library.LibraryNavigation
 import com.ensignenterprises.audio.library.LibraryText
 import com.ensignenterprises.audio.library.ShelfPage
 import com.ensignenterprises.audio.progress.ServerListening
+import com.ensignenterprises.audio.uploads.ImportSteps
 
 /** The home shelves, or where to begin when the library inside this app is empty. */
 @Composable
@@ -32,19 +35,23 @@ internal fun HomePage(
     listening: ServerListening,
     nav: LibraryNavigation,
     onDevice: Boolean,
+    importSteps: List<String> = emptyList(),
     notice: @Composable () -> Unit = {},
 ) {
     if (onDevice && albums.empty && books.empty) {
-        OnDeviceStart { nav.navigate(Destination.UPLOADS) }
+        OnDeviceStart(importSteps) { nav.navigate(Destination.UPLOADS) }
     } else {
         HomeShelf(albums, books, listening, nav::open, nav::navigate, notice)
     }
 }
 
 @Composable
-private fun OnDeviceStart(add: () -> Unit) {
+private fun OnDeviceStart(
+    importSteps: List<String>,
+    add: () -> Unit,
+) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+        Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -63,5 +70,6 @@ private fun OnDeviceStart(add: () -> Unit) {
             Icon(Icons.Default.Add, null)
             Text(LibraryText.ADD_MUSIC, Modifier.padding(start = 8.dp))
         }
+        ImportSteps(importSteps, Modifier.padding(top = 16.dp))
     }
 }

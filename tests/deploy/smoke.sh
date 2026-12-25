@@ -94,17 +94,25 @@ echo "ok: scan completed with $albums album(s) and $books book(s)"
 member=$(compose exec -T server printenv ENZIGN_AUDIO_MEMBER_UPLOADS </dev/null)
 [ "$member" = false ] || { echo "member uploads default to $member, want false" >&2; exit 1; }
 stories=$(admin http://admin/api/v1/uploads/policy | jq -r '.folders[] | select(.kind == "spoken") | .rootId')
-book="$fixtures/chapters.m4b"
+# The library has the fixture already, so an empty box at the end makes this another book.
+book="$work/Smoke.m4b"
+{ cat "$fixtures/chapters.m4b"; printf '\0\0\0\010free'; } >"$book"
 size=$(wc -c <"$book")
-upload=$(admin -X POST -H 'Content-Type: application/json' \
-  -d "{\"rootId\":\"$stories\",\"fileName\":\"Smoke.m4b\",\"folder\":\"Uploads\",\"size\":$size}" \
-  http://admin/api/v1/uploads | jq -r .id)
-compose exec -T server curl -fsS --unix-socket /data/admin.sock \
-  -X PATCH -H 'Content-Type: application/octet-stream' -H 'Upload-Offset: 0' --data-binary @- \
-  "http://admin/api/v1/uploads/$upload" <"$book" >/dev/null
-admin -X POST "http://admin/api/v1/uploads/$upload/complete" | jq -e '.completed and .path == "Uploads/Smoke.m4b"' >/dev/null
+send_book() { # prints the finished upload
+  local id
+  id=$(admin -X POST -H 'Content-Type: application/json' \
+    -d "{\"rootId\":\"$stories\",\"fileName\":\"$1\",\"folder\":\"Uploads\",\"size\":$size}" \
+    http://admin/api/v1/uploads | jq -r .id)
+  compose exec -T server curl -fsS --unix-socket /data/admin.sock \
+    -X PATCH -H 'Content-Type: application/octet-stream' -H 'Upload-Offset: 0' --data-binary @- \
+    "http://admin/api/v1/uploads/$id" <"$book" >/dev/null
+  admin -X POST "http://admin/api/v1/uploads/$id/complete"
+}
+send_book Smoke.m4b | jq -e '.completed and .path == "Uploads/Smoke.m4b" and .existing == false' >/dev/null
 cmp -s "$work/library/Stories/Uploads/Smoke.m4b" "$book" || { echo "uploaded book not in the library folder" >&2; exit 1; }
-echo "ok: an upload landed in the writable library folder; member uploads are off by default"
+send_book Smoke.m4b | jq -e '.completed and .path == "Uploads/Smoke.m4b" and .existing' >/dev/null
+[ "$(ls "$work/library/Stories/Uploads")" = Smoke.m4b ] || { echo "a second copy of the book was stored" >&2; exit 1; }
+echo "ok: an upload landed once in the writable library folder; member uploads are off by default"
 
 # FFmpeg must work on the read-only root filesystem: ask for AAC in MP4,
 # which transcodes every music fixture that isn't already AAC, and probe what

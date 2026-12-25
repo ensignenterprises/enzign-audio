@@ -1594,7 +1594,10 @@ paths:
       description: |
         Requires every byte. The server validates the audio with FFprobe, moves the file into place without
         overwriting anything (a taken name gets a number), and scans only
-        that file. A file that fails the check is discarded with 400.
+        that file. A file that fails the check is discarded with 400. When the
+        library folder already holds the same bytes, the copy is discarded and
+        existing is true. A spoken part in several files counts as the same
+        only in the same folder, because the folder is its book.
       responses:
         "401": {$ref: "#/components/responses/LANUnauthorized"}
         "200":
@@ -1747,7 +1750,7 @@ components:
         rootId: {type: string}
         path:
           type: string
-          description: Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under.
+          description: Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under, or the file the library already had.
         size: {type: integer, format: int64}
         offset:
           type: integer
@@ -1762,7 +1765,10 @@ components:
           description: When an untouched upload is discarded.
         indexed:
           type: boolean
-          description: Set on completion. True when a scan of the new file started; false if a scan could not be scheduled.
+          description: Set on completion. True when a scan of the new file started or the library already lists the file; false if a scan could not be scheduled.
+        existing:
+          type: boolean
+          description: Set on completion. True when the library folder already held this file, so nothing was added.
         scanId:
           type: string
           description: Set on completion when a scan started. Admins can follow it with getLibraryScan.

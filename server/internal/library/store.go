@@ -274,6 +274,14 @@ func (s store) trackFiles(ctx context.Context) ([]TrackFile, error) {
 		WHERE t.invalid_media = 0 ORDER BY r.path, t.relative_path`)
 }
 
+func (s store) filesOfSize(ctx context.Context, rootID string, size int64) ([]string, error) {
+	return db.QueryRows(ctx, s.db, func(row db.Scanner) (p string, err error) {
+		err = row.Scan(&p)
+		return p, err
+	}, `SELECT relative_path FROM library_tracks
+		WHERE root_id = ? AND size_bytes = ? AND invalid_media = 0 ORDER BY relative_path`, rootID, size)
+}
+
 func (s store) duplicateFiles(ctx context.Context, p page) ([]apigen.DuplicateCandidate, error) {
 	return db.QueryRows(ctx, s.db, func(row db.Scanner) (item apigen.DuplicateCandidate, err error) {
 		var root, relative string

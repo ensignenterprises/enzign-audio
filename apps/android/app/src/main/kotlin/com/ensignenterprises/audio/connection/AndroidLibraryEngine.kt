@@ -7,6 +7,9 @@ import com.ensignenterprises.audio.embedded.Engine
 import java.io.File
 import java.io.IOException
 
+/** Everything the library inside this app keeps, in no-backup storage. */
+internal fun onDeviceLibraryFolder(context: Context) = File(context.noBackupFilesDir, "on-device-library")
+
 /**
  * The Go library engine in server/embedded, bound through gomobile into the
  * same native library as the tunnel. Its files stay in no-backup storage.
@@ -14,7 +17,7 @@ import java.io.IOException
 internal class AndroidLibraryEngine(
     context: Context,
 ) : LocalEngine {
-    private val library = LibraryFolder(File(context.noBackupFilesDir, "on-device-library"))
+    private val library = LibraryFolder(onDeviceLibraryFolder(context))
     private var engine: Engine? = null
 
     @Synchronized

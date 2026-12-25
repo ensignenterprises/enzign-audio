@@ -11,11 +11,28 @@ public typealias UploadFolder = Components.Schemas.UploadFolder
 public protocol UploadSource: Sendable {
     var name: String { get }
     var size: Int64 { get }
+    /** The folders the file was in, from the chosen one down. Empty for a file chosen on its own. */
+    var folders: [String] { get }
+    /** Names the folder the file came in, for one whose other files may be added later. Nil when the pick decides. */
+    var origin: String? { get }
     /** Up to [count] bytes at [offset]. Fewer mean the file ended. */
     func read(at offset: Int64, count: Int) async throws -> Data
+    /** The library has the whole file. */
+    func added()
+}
+
+extension UploadSource {
+    public var folders: [String] { [] }
+    public var origin: String? { nil }
+    public func added() {}
 }
 
 public struct ShortFile: Error {}
+
+/** Trying again doesn't help, unlike with a lost connection. */
+struct UnreadableFile: Error {
+    let underlying: Error
+}
 
 /**
  * Sends one file in chunks and completes it. A dropped connection is retried
@@ -43,22 +60,26 @@ public struct ChunkSender: Sendable {
         let chunk = min(max(chunkBytes, 1), Self.largestChunk)
         do {
             var failures = 0
-            while upload.offset < upload.size {
+            while !upload.completed {
                 try Task.checkCancellation()
                 await progress(upload.offset)
-                let length = Int(min(Int64(chunk), upload.size - upload.offset))
-                let data = try await source.read(at: upload.offset, count: length)
-                guard data.count == length else { throw ShortFile() }
                 do {
-                    upload = try await append(data, to: upload)
+                    if upload.offset < upload.size {
+                        let length = Int(min(Int64(chunk), upload.size - upload.offset))
+                        let data = try await read(source, at: upload.offset, count: length)
+                        upload = try await append(data, to: upload)
+                    } else {
+                        // Completing again after a lost response returns the same result.
+                        upload = try await client.completeUpload(path: .init(uploadId: upload.id)).ok.body.json
+                    }
                     failures = 0
                 } catch where Self.canRetry(error) {
                     failures += 1
+                    // After a 409 the server may even have let go of bytes, so it says where to go on from.
                     upload = try await recover(upload, failures: failures, after: error)
                 }
             }
-            await progress(upload.offset)
-            return try await complete(upload.id)
+            return upload
         } catch {
             // Refused, failed or abandoned: free the server's slot rather than
             // wait for expiry, even when this task was cancelled.
@@ -75,16 +96,13 @@ public struct ChunkSender: Sendable {
         ).ok.body.json
     }
 
-    /** Completing again after a lost response returns the same result. */
-    private func complete(_ id: String) async throws -> Upload {
-        var failures = 0
-        while true {
-            do {
-                return try await client.completeUpload(path: .init(uploadId: id)).ok.body.json
-            } catch where Self.canRetry(error) {
-                failures += 1
-                try await wait(failures, after: error)
-            }
+    private func read(_ source: any UploadSource, at offset: Int64, count: Int) async throws -> Data {
+        do {
+            let data = try await source.read(at: offset, count: count)
+            guard data.count == count else { throw ShortFile() }
+            return data
+        } catch {
+            throw UnreadableFile(underlying: error)
         }
     }
 
@@ -105,6 +123,6 @@ public struct ChunkSender: Sendable {
 
     /** A 409 means the server holds a different offset, such as after a lost response. */
     private static func canRetry(_ error: Error) -> Bool {
-        !Task.isCancelled && (error.serverStatus == 409 || error.isConnectionFailure)
+        !Task.isCancelled && !(error is UnreadableFile) && (error.serverStatus == 409 || error.isConnectionFailure)
     }
 }

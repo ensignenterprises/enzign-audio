@@ -30,12 +30,13 @@ import com.squareup.moshi.JsonClass
 /**
  * @param id
  * @param rootId
- * @param path Where the file goes, relative to the library folder, with \"/\" between names. After completion, the name it was saved under.
+ * @param path Where the file goes, relative to the library folder, with \"/\" between names. After completion, the name it was saved under, or the file the library already had.
  * @param propertySize
  * @param offset Bytes the server holds. Send the next chunk from here.
  * @param completed True once completeUpload has put the file in the library folder.
  * @param expiresAt When an untouched upload is discarded.
- * @param indexed Set on completion. True when a scan of the new file started; false if a scan could not be scheduled.
+ * @param indexed Set on completion. True when a scan of the new file started or the library already lists the file; false if a scan could not be scheduled.
+ * @param existing Set on completion. True when the library folder already held this file, so nothing was added.
  * @param scanId Set on completion when a scan started. Admins can follow it with getLibraryScan.
  */
 
@@ -48,7 +49,7 @@ data class Upload (
     @Json(name = "rootId")
     val rootId: kotlin.String,
 
-    /* Where the file goes, relative to the library folder, with \"/\" between names. After completion, the name it was saved under. */
+    /* Where the file goes, relative to the library folder, with \"/\" between names. After completion, the name it was saved under, or the file the library already had. */
     @Json(name = "path")
     val path: kotlin.String,
 
@@ -67,9 +68,13 @@ data class Upload (
     @Json(name = "expiresAt")
     val expiresAt: java.time.OffsetDateTime,
 
-    /* Set on completion. True when a scan of the new file started; false if a scan could not be scheduled. */
+    /* Set on completion. True when a scan of the new file started or the library already lists the file; false if a scan could not be scheduled. */
     @Json(name = "indexed")
     val indexed: kotlin.Boolean? = null,
+
+    /* Set on completion. True when the library folder already held this file, so nothing was added. */
+    @Json(name = "existing")
+    val existing: kotlin.Boolean? = null,
 
     /* Set on completion when a scan started. Admins can follow it with getLibraryScan. */
     @Json(name = "scanId")

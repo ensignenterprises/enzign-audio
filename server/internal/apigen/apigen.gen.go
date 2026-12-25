@@ -1184,17 +1184,20 @@ type Upload struct {
 	// Completed True once completeUpload has put the file in the library folder.
 	Completed bool `json:"completed"`
 
+	// Existing Set on completion. True when the library folder already held this file, so nothing was added.
+	Existing *bool `json:"existing,omitempty"`
+
 	// ExpiresAt When an untouched upload is discarded.
 	ExpiresAt time.Time `json:"expiresAt"`
 	Id        string    `json:"id"`
 
-	// Indexed Set on completion. True when a scan of the new file started; false if a scan could not be scheduled.
+	// Indexed Set on completion. True when a scan of the new file started or the library already lists the file; false if a scan could not be scheduled.
 	Indexed *bool `json:"indexed,omitempty"`
 
 	// Offset Bytes the server holds. Send the next chunk from here.
 	Offset int64 `json:"offset"`
 
-	// Path Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under.
+	// Path Where the file goes, relative to the library folder, with "/" between names. After completion, the name it was saved under, or the file the library already had.
 	Path   string `json:"path"`
 	RootId string `json:"rootId"`
 

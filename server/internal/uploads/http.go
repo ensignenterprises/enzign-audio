@@ -37,6 +37,7 @@ var problems = map[Error]struct {
 	errServerFull:      {http.StatusConflict, "upload-server-full"},
 	errInvalidContent:  {http.StatusBadRequest, "upload-invalid-content"},
 	errUnplayable:      {http.StatusBadRequest, "upload-unplayable"},
+	errTwinChanged:     {http.StatusConflict, "upload-offset-mismatch"},
 	errNameTaken:       {http.StatusConflict, "upload-name-taken"},
 	errChunk:           {http.StatusConflict, "upload-chunk-incomplete"},
 }
@@ -188,7 +189,7 @@ func toAPI(u Upload) apigen.Upload {
 		Completed: u.Completed, ExpiresAt: u.ExpiresAt.UTC(),
 	}
 	if u.Completed {
-		out.Indexed = &u.Indexed
+		out.Indexed, out.Existing = &u.Indexed, &u.Existing
 		if u.ScanID != "" {
 			out.ScanId = &u.ScanID
 		}

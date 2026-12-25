@@ -63,7 +63,10 @@ final class LibrarySession {
 
     var client: Client { connection.client }
 
-    init(connection: DeviceConnection, defaults: DefaultsStore, metered: @escaping () -> Bool = { false }) {
+    init(
+        connection: DeviceConnection, defaults: DefaultsStore, imports: (any ImportStore)? = nil,
+        metered: @escaping () -> Bool = { false }
+    ) {
         self.connection = connection
         self.defaults = defaults
         let log = PlayLog(store: defaults, pairingKey: connection.storageKey)
@@ -86,7 +89,7 @@ final class LibrarySession {
         playlists = PlaylistsModel(client: client)
         household = HouseholdModel(client: client)
         updates = ServerUpdates(client: client)
-        uploads = UploadsModel(client: client, onDevice: connection.onDevice)
+        uploads = UploadsModel(client: client, onDevice: connection.onDevice, store: imports)
         artwork = LibraryArtwork(client: client)
         downloads = connection.downloads.map {
             Downloads(folder: $0, client: client, fetcher: AudioFetcher(routes: connection.routes), metered: metered)
@@ -132,6 +135,7 @@ final class LibrarySession {
         _ = await (albumShelf, bookShelf, listening, liked, roots, version)
         if folders.access.setupNeeded, !setupDismissed { setupOpen = true }
         await downloads?.start()
+        await uploads.resume()
     }
 
     /** The server doesn't answer. The shelves can show from this device then. */

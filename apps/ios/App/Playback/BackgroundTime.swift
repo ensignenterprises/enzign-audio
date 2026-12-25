@@ -4,11 +4,16 @@ import UIKit
 @MainActor
 final class BackgroundTime {
     private var task = UIBackgroundTaskIdentifier.invalid
+    private let name: String
+
+    init(_ name: String) {
+        self.name = name
+    }
 
     func keep(_ on: Bool) {
         guard on else { return end() }
         guard task == .invalid else { return }
-        task = UIApplication.shared.beginBackgroundTask(withName: "Clean up voice") { [weak self] in
+        task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             MainActor.assumeIsolated { self?.end() }
         }
     }

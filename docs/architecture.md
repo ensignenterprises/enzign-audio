@@ -98,7 +98,12 @@ and the reasons in [decisions/](decisions/).
     Sessions live in server memory and expire after 24 hours of inactivity.
     The server stages audio in a hidden directory inside the selected root,
     validates it with FFprobe, assigns an unused filename and schedules a
-    library scan. Ebook uploads use the shared reader shelf.
+    library scan. It compares each chunk with the library files of the same
+    size. While one matches, its bytes stand in for the staged file, and an
+    upload that matches to the end stores nothing and answers with that file
+    and `existing`. A part of a multi-file audiobook matches only in
+    its own folder, because the folder is the book and books can share a part.
+    Ebook uploads use the shared reader shelf.
   - `internal/media` serves original, transcoded and cleaned audio under
     `/api/v1/media`. `internal/platform/voiceclean` holds the signal
     processing for cleaned speech and runs `cmd/voice-denoise`.
@@ -515,12 +520,31 @@ the app reopens the port when it returns to the foreground, since the system
 can close a suspended app's socket.
 
 Add music uses the upload API to copy chosen files into the app's private
-storage, under `library/Music` or `library/Audiobooks`. Files chosen together
-as an audiobook become one book, in a folder of their own. The originals stay
-untouched. The files and database are left out of backups, and deleting the
-app deletes them. An import is refused when the device can't play its format,
+storage, under `library/Music` or `library/Audiobooks`. A chosen folder brings
+the audio inside it and keeps its subfolders, which hold books and untagged
+albums together. Files chosen together as an audiobook become one book. A
+spoken pick goes into a folder named after what was picked, so choosing the
+same folder again adds only what is new. The originals stay untouched. The
+files and database are left out of backups, and deleting the app deletes them.
+Uploads to a server choose files and folders the same way. An import is refused when the device can't play its format,
 because the engine has no FFmpeg to convert it: Android refuses ALAC and WMA,
 and iOS refuses Ogg and WMA. Desktop plays every format the reader below knows.
+
+What is still to be added is saved as `adding.json` in the library's folder,
+and adding goes on when the library next opens. Android keeps access to picked
+files with persisted URI permissions, for up to 500 at a time (a folder takes
+one), and iOS with bookmarks. Files past that limit, or gone by then, have to be
+chosen again. Adding stops when less than 200 MB would stay free, until the user
+tries again. It has no background service: iOS allows it about half a minute
+after the app is left, and keeps the screen on while Add music shows.
+
+On iOS a connected computer and the Files app show the app's Documents folder
+(`UIFileSharingEnabled`). Add music lists the audio there and moves it into the
+library as music or audiobooks, deleting each file once the library has it. The
+rest of a book's folder joins it when it is added later. A folder copied anew
+counts as another book, even under the same name.
+The app keeps nothing else in that folder. The empty library and Add music
+explain how to copy music from a computer.
 
 `probe.Native` reads durations, tags, chapters and covers in-process from
 MP3, AAC, MP4, FLAC, Ogg Vorbis and Opus, WAV and AIFF files. Tests hold it to

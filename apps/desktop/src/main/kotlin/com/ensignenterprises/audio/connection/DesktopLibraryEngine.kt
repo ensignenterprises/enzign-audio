@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.connection
 
 import com.ensignenterprises.audio.api.infrastructure.Serializer
+import com.ensignenterprises.audio.platform.desktopDataDirectory
 import com.ensignenterprises.audio.api.models.LANConnection
 import com.sun.jna.Platform
 import java.io.File
@@ -9,6 +10,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+
+/** Everything the library inside this app keeps. */
+internal fun onDeviceLibraryFolder(): Path = desktopDataDirectory().resolve("on-device-library")
 
 /**
  * Runs server/cmd/enzign-engine, the on-device library for desktop. The engine

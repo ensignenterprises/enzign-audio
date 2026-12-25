@@ -46,6 +46,12 @@
 	     tailcat bridge's WireGuard and Noise) only protects its own connection to the user's server. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- A computer and the Files app show the Documents folder, where songs wait for Add music. The app keeps
+	     nothing else there; the library itself is in Application Support. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

@@ -11,7 +11,10 @@ final class OnDeviceEngine: LocalEngine, @unchecked Sendable {
     private let folder: URL
     private var engine: EmbeddedEngine?
 
-    init(folder: URL = .applicationSupportDirectory.appending(path: "on-device-library", directoryHint: .isDirectory)) {
+    /** Everything the library inside this app keeps. */
+    static var libraryFolder: URL { .applicationSupportDirectory.appending(path: "on-device-library", directoryHint: .isDirectory) }
+
+    init(folder: URL = OnDeviceEngine.libraryFolder) {
         self.folder = folder
     }
 

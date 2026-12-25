@@ -15969,7 +15969,10 @@ public enum Operations {
     ///
     /// Requires every byte. The server validates the audio with FFprobe, moves the file into place without
     /// overwriting anything (a taken name gets a number), and scans only
-    /// that file. A file that fails the check is discarded with 400.
+    /// that file. A file that fails the check is discarded with 400. When the
+    /// library folder already holds the same bytes, the copy is discarded and
+    /// existing is true. A spoken part in several files counts as the same
+    /// only in the same folder, because the folder is its book.
     ///
     ///
     /// - Remark: HTTP `POST /uploads/{uploadId}/complete`.
