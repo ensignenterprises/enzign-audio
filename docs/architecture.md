@@ -99,8 +99,9 @@ and the reasons in [decisions/](decisions/).
     The server stages audio in a hidden directory inside the selected root,
     validates it with FFprobe, assigns an unused filename and schedules a
     library scan. It compares each chunk with the library files of the same
-    size, and discards an upload that matches one completely, answering with
-    that file and `existing`. A part of a multi-file audiobook matches only in
+    size. While one matches, its bytes stand in for the staged file, and an
+    upload that matches to the end stores nothing and answers with that file
+    and `existing`. A part of a multi-file audiobook matches only in
     its own folder, because the folder is the book and books can share a part.
     Ebook uploads use the shared reader shelf.
   - `internal/media` serves original, transcoded and cleaned audio under

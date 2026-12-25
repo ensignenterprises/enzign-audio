@@ -2,6 +2,8 @@ package uploads
 
 import (
 	"context"
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -79,6 +81,10 @@ func TestASongTheLibraryHasIsNotStoredTwice(t *testing.T) {
 	if other.Existing || other.Path != "Uploads/Copy.mp3" {
 		t.Fatalf("a different song of the same size = %+v", other)
 	}
+	// Its first bytes were the same, and are not lost.
+	if got := readFile(t, filepath.Join(f.music, "Uploads", "Copy.mp3")); got != "AUDIO another songs" {
+		t.Fatalf("stored %q", got)
+	}
 }
 
 // An import can stop after a file is stored and before it is indexed.
@@ -114,44 +120,79 @@ func TestBooksKeepTheirOwnCopyOfASharedPart(t *testing.T) {
 	}
 }
 
-func TestAFileChangedDuringTheUploadIsNotTakenForACopy(t *testing.T) {
-	for name, change := range map[string]func(t *testing.T, file string){
-		"changed": func(t *testing.T, file string) {
-			t.Helper()
-			if err := os.WriteFile(file, []byte("AUDIO NEW"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chtimes(file, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
-				t.Fatal(err)
-			}
+// The library's copy stands in for the upload's bytes until it changes. Then
+// the app has to send them again.
+func TestStartsOverWhenTheLibrarysCopyChanges(t *testing.T) {
+	changes := map[string]func(file string) error{
+		"changed": func(file string) error {
+			return errors.Join(os.WriteFile(file, []byte("AUDIO NEW"), 0o600), os.Chtimes(file, time.Unix(1, 0), time.Unix(1, 0)))
 		},
-		"deleted": func(t *testing.T, file string) {
-			t.Helper()
-			if err := os.Remove(file); err != nil {
-				t.Fatal(err)
-			}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t, false)
-			ctx := as(t, admin)
-			put(t, f.music, "Song.mp3", "AUDIO old")
-			f.lib.listed = map[string][]string{"m": {"Song.mp3"}}
-			u, err := f.svc.Create(ctx, Request{RootID: "m", FileName: "Song.mp3", Folder: "Uploads", Size: 9})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := f.svc.Append(ctx, u.ID, 0, strings.NewReader("AUDIO old")); err != nil {
-				t.Fatal(err)
-			}
-			change(t, filepath.Join(f.music, "Song.mp3"))
-			done, err := f.svc.Complete(ctx, u.ID)
-			if err != nil || done.Existing || done.Path != "Uploads/Song.mp3" {
-				t.Fatalf("complete = %+v, %v", done, err)
-			}
-			if got := readFile(t, filepath.Join(f.music, "Uploads", "Song.mp3")); got != "AUDIO old" {
-				t.Fatalf("stored %q", got)
-			}
-		})
+		"deleted": os.Remove,
+	}
+	for name, change := range changes {
+		for _, sent := range []string{"AUDIO", "AUDIO old"} {
+			t.Run(name+" after "+sent, func(t *testing.T) {
+				f := newFixture(t, false)
+				ctx := as(t, admin)
+				put(t, f.music, "Song.mp3", "AUDIO old")
+				f.lib.listed = map[string][]string{"m": {"Song.mp3"}}
+				u, err := f.svc.Create(ctx, Request{RootID: "m", FileName: "Song.mp3", Folder: "Uploads", Size: 9})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.svc.Append(ctx, u.ID, 0, strings.NewReader(sent)); err != nil {
+					t.Fatal(err)
+				}
+				if err := change(filepath.Join(f.music, "Song.mp3")); err != nil {
+					t.Fatal(err)
+				}
+				if len(sent) == 9 {
+					_, err = f.svc.Complete(ctx, u.ID)
+				} else {
+					_, err = f.svc.Append(ctx, u.ID, int64(len(sent)), strings.NewReader(" old"))
+				}
+				if !errors.Is(err, errTwinChanged) {
+					t.Fatalf("after the change = %v", err)
+				}
+				if got, err := f.svc.Get(ctx, u.ID); err != nil || got.Offset != 0 {
+					t.Fatalf("get = %+v, %v", got, err)
+				}
+				if _, err := f.svc.Append(ctx, u.ID, 0, strings.NewReader("AUDIO old")); err != nil {
+					t.Fatal(err)
+				}
+				done, err := f.svc.Complete(ctx, u.ID)
+				if err != nil || done.Existing || done.Path != "Uploads/Song.mp3" {
+					t.Fatalf("complete = %+v, %v", done, err)
+				}
+				if got := readFile(t, filepath.Join(f.music, "Uploads", "Song.mp3")); got != "AUDIO old" {
+					t.Fatalf("stored %q", got)
+				}
+			})
+		}
+	}
+}
+
+// A broken connection and an overlong chunk are handled as for any upload.
+func TestResumesWhileTheLibrarysCopyMatches(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := as(t, admin)
+	put(t, f.music, "Song.mp3", "AUDIO same")
+	f.lib.listed = map[string][]string{"m": {"Song.mp3"}}
+	u, err := f.svc.Create(ctx, Request{RootID: "m", FileName: "Song.mp3", Size: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := io.MultiReader(strings.NewReader("AUDIO"), iotestErr{})
+	if got, err := f.svc.Append(ctx, u.ID, 0, broken); !errors.Is(err, errChunk) || got.Offset != 5 {
+		t.Fatalf("broken append = %+v, %v", got, err)
+	}
+	if got, err := f.svc.Append(ctx, u.ID, 5, strings.NewReader(" same and more")); !errors.Is(err, errTooMuch) || got.Offset != 5 {
+		t.Fatalf("overlong append = %+v, %v", got, err)
+	}
+	if _, err := f.svc.Append(ctx, u.ID, 5, strings.NewReader(" same")); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := f.svc.Complete(ctx, u.ID); err != nil || !done.Existing || done.Path != "Song.mp3" {
+		t.Fatalf("complete = %+v, %v", done, err)
 	}
 }

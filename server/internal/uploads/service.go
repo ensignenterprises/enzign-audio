@@ -43,6 +43,7 @@ const (
 	errServerFull      Error = "The server is holding too many unfinished uploads. Try again later"
 	errInvalidContent  Error = "The file's contents do not match its type, or the audio is not recognized. It was discarded"
 	errUnplayable      Error = "This device can't play this kind of file, so it was not added"
+	errTwinChanged     Error = "A library file this upload was compared with changed. Read the upload and resend from its offset"
 	errNameTaken       Error = "Too many files with this name in the folder"
 	errChunk           Error = "The chunk was cut short or too large. Read the upload and resend from its offset"
 )
@@ -114,6 +115,10 @@ type upload struct {
 	busy    bool
 	twins   []twin // library files equal to every byte received so far
 }
+
+// startOver forgets every byte, because the library file that stood in for
+// them is no longer the same.
+func (u *upload) startOver() { u.Offset, u.twins = 0, nil }
 
 // Service tracks uploads in progress.
 type Service struct {
@@ -323,8 +328,15 @@ func (s *Service) Append(ctx context.Context, id string, offset int64, body io.R
 	case offset != u.Offset:
 		return s.release(u, nil), errOffset
 	}
-	written, err := appendPart(u, contextReader{ctx, body})
-	twins := sameSoFar(u, written)
+	chunk := contextReader{ctx, body}
+	if len(u.twins) == 0 {
+		written, err := appendPart(u, chunk)
+		return s.release(u, func() { u.Offset += written }), err
+	}
+	written, twins, err := appendTwin(u, chunk)
+	if errors.Is(err, errTwinChanged) {
+		return s.release(u, u.startOver), err
+	}
 	got := s.release(u, func() { u.Offset, u.twins = u.Offset+written, twins })
 	return got, err
 }

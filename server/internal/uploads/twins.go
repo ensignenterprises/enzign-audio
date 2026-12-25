@@ -3,6 +3,7 @@ package uploads
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -14,7 +15,8 @@ import (
 )
 
 // twin is a library file that an upload may be a second copy of. Each chunk
-// is compared as it arrives, so finishing a large upload stays quick.
+// is compared as it arrives, so finishing a large upload stays quick. While
+// an upload has twins, the part file is empty and their bytes stand in for it.
 type twin struct {
 	path    string
 	info    fs.FileInfo
@@ -51,69 +53,101 @@ func (s *Service) findTwins(ctx context.Context, dir *os.Root, r Root, folder st
 	return twins, nil
 }
 
-// sameSoFar returns the twins that also match the n bytes just written at
-// the upload's offset.
-func sameSoFar(u *upload, n int64) []twin {
-	if len(u.twins) == 0 || n == 0 {
-		return u.twins
+// appendTwin takes the next chunk while library files equal everything before
+// it. As long as one does, its bytes stand in for the part file, so sending a
+// song again writes nothing. It returns the files that still match.
+func appendTwin(u *upload, body io.Reader) (int64, []twin, error) {
+	remaining := u.Size - u.Offset
+	var chunk bytes.Buffer
+	chunk.Grow(int(min(remaining, ChunkBytes)) + bytes.MinRead)
+	n, readErr := chunk.ReadFrom(io.LimitReader(body, remaining+1))
+	if n > remaining {
+		return 0, u.twins, errTooMuch
+	}
+	if readErr != nil {
+		readErr = errors.Join(errChunk, readErr)
 	}
 	dir, err := openRoot(u.rootDir)
 	if err != nil {
-		return nil
+		return 0, u.twins, err
 	}
 	defer func() { _ = dir.Close() }()
-	part, err := dir.Open(partPath(u.ID))
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = part.Close() }()
 	var same []twin
 	for _, t := range u.twins {
-		f, err := dir.Open(filepath.FromSlash(t.path))
-		if err != nil {
-			continue
-		}
-		if sameBytes(io.NewSectionReader(part, u.Offset, n), io.NewSectionReader(f, u.Offset, n)) {
+		if t.holds(dir, chunk.Bytes(), u.Offset) {
 			same = append(same, t)
 		}
-		_ = f.Close()
 	}
-	return same
+	if len(same) > 0 {
+		return n, same, readErr
+	}
+	// It is another file after all, so the part file needs what came before.
+	if err := copyStart(dir, u); err != nil {
+		return 0, nil, err
+	}
+	written, err := appendPart(u, &chunk)
+	return written, nil, errors.Join(err, readErr)
 }
 
-// sameBytes reports whether two readers of equal length hold the same bytes.
-func sameBytes(a, b *io.SectionReader) bool {
-	x, y := make([]byte, 64<<10), make([]byte, 64<<10)
-	for left := a.Size(); left > 0; {
-		n := min(left, int64(len(x)))
-		if _, err := io.ReadFull(a, x[:n]); err != nil {
+// holds reports whether the file has these bytes at offset.
+func (t twin) holds(dir *os.Root, want []byte, offset int64) bool {
+	f, err := dir.Open(filepath.FromSlash(t.path))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	got := make([]byte, min(len(want), 256<<10))
+	for len(want) > 0 {
+		part := got[:min(len(want), len(got))]
+		if _, err := f.ReadAt(part, offset); err != nil || !bytes.Equal(part, want[:len(part)]) {
 			return false
 		}
-		if _, err := io.ReadFull(b, y[:n]); err != nil {
-			return false
-		}
-		if !bytes.Equal(x[:n], y[:n]) {
-			return false
-		}
-		left -= n
+		want, offset = want[len(part):], offset+int64(len(part))
 	}
 	return true
 }
 
-// unchangedTwin returns a file equal to the whole upload that nobody touched
-// since the comparison began.
-func unchangedTwin(u *upload) (twin, bool) {
-	if len(u.twins) == 0 {
-		return twin{}, false
+// unchanged reports whether nobody touched the file since the upload began.
+func (t twin) unchanged(dir *os.Root) bool {
+	now, err := dir.Lstat(filepath.FromSlash(t.path))
+	return err == nil && os.SameFile(t.info, now) && now.Size() == t.info.Size() && now.ModTime().Equal(t.info.ModTime())
+}
+
+// copyStart writes the bytes before the upload's offset, which equal the
+// first twin's, to the part file.
+func copyStart(dir *os.Root, u *upload) error {
+	if u.Offset == 0 {
+		return nil
 	}
+	from, err := dir.Open(filepath.FromSlash(u.twins[0].path))
+	if err != nil {
+		return errTwinChanged
+	}
+	defer func() { _ = from.Close() }()
+	part, err := dir.OpenFile(partPath(u.ID), os.O_WRONLY|os.O_TRUNC, fileMode)
+	if err != nil {
+		return errNotFound
+	}
+	defer func() { _ = part.Close() }()
+	if n, err := io.Copy(part, io.LimitReader(from, u.Offset)); err != nil || n != u.Offset {
+		return errors.Join(errTwinChanged, writeFailure(err))
+	}
+	if !u.twins[0].unchanged(dir) {
+		return errTwinChanged
+	}
+	return nil
+}
+
+// unchangedTwin returns a file equal to the whole upload that nobody touched
+// since the upload began.
+func unchangedTwin(u *upload) (twin, bool) {
 	dir, err := openRoot(u.rootDir)
 	if err != nil {
 		return twin{}, false
 	}
 	defer func() { _ = dir.Close() }()
 	for _, t := range u.twins {
-		now, err := dir.Lstat(filepath.FromSlash(t.path))
-		if err == nil && os.SameFile(t.info, now) && now.Size() == t.info.Size() && now.ModTime().Equal(t.info.ModTime()) {
+		if t.unchanged(dir) {
 			return t, true
 		}
 	}

@@ -19,8 +19,11 @@ func (s *Service) Complete(ctx context.Context, id string) (Upload, error) {
 	case u.Offset != u.Size:
 		return s.release(u, nil), errIncomplete
 	}
-	if t, ok := unchangedTwin(u); ok {
-		return s.keepTwin(u, t), nil
+	if len(u.twins) > 0 {
+		if t, ok := unchangedTwin(u); ok {
+			return s.keepTwin(u, t), nil
+		}
+		return s.release(u, u.startOver), errTwinChanged
 	}
 	placed, err := s.finish(ctx, u)
 	if errors.Is(err, errInvalidContent) || errors.Is(err, errUnplayable) {
