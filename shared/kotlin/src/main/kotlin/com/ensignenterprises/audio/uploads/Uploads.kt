@@ -42,6 +42,7 @@ internal sealed interface UploadAccess {
 }
 
 /** Holds the upload policy and sends picked files one at a time. */
+@Suppress("TooManyFunctions")
 internal class Uploads(
     private val api: UploadsApi,
     private val library: LibraryApi,
@@ -53,6 +54,12 @@ internal class Uploads(
         private set
     val items = mutableStateListOf<UploadItem>()
     var counts by mutableStateOf(UploadCounts())
+        private set
+
+    /** What was chosen is being looked through. */
+    var reading by mutableStateOf(false)
+        private set
+    var foundNothing by mutableStateOf(false)
         private set
 
     /** Adding waits because this device is nearly full. */
@@ -77,7 +84,10 @@ internal class Uploads(
         scope.launch { refresh() }
     }
 
-    /** Goes on with what was left to add when the app closed, and saves what is left from now on. */
+    /**
+     * Goes on with what was left to add when the app closed, and saves what is
+     * left from now on. Call it again when the library didn't answer.
+     */
     fun resume(imports: SavedImports) {
         if (saved != null) return
         saved = imports
@@ -90,7 +100,25 @@ internal class Uploads(
             }
             imports.restore { left -> items.addAll(0, left.filter { it.request.rootId in roots }) }
             counts = countUploads(items)
+            if (counts.total > 0) imports.save(items)
             start()
+        }
+    }
+
+    /** Adds what [read] finds to the library folder [rootId], also when the page that asked is gone. */
+    fun add(
+        rootId: String?,
+        read: ReadPick,
+    ) {
+        val folder = policy?.folders?.firstOrNull { it.rootId == rootId } ?: return
+        scope.launch {
+            reading = true
+            foundNothing = false
+            try {
+                foundNothing = !queue(read(), folder)
+            } finally {
+                reading = false
+            }
         }
     }
 
@@ -99,7 +127,7 @@ internal class Uploads(
      * audio; files picked on their own that the library folder doesn't take fail
      * at once. Returns false when there is nothing to add.
      */
-    fun add(
+    private fun queue(
         pick: AudioPick,
         folder: UploadFolder,
     ): Boolean {

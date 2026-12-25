@@ -122,12 +122,14 @@ final class ImportNamesTests: XCTestCase {
     func testDeepAndLongFoldersFitTheServersLimits() {
         let deep = Song(name: "a.mp3", folders: (1 ... 12).map { "Level \($0)" })
         let long = Song(name: "a.mp3", folders: (1 ... 6).map { "\($0)" + String(repeating: "曲", count: 60) })
+        let dotted = Song(name: "a.mp3", folders: ["J.S. Bach - The Well-Tempered Clavier, " + String(repeating: "Book and Fugue ", count: 6)])
         for kind in [LibraryKind.music, .spoken] {
-            for song in [deep, long] {
+            for song in [deep, long, dotted] {
                 let target = targets(kind, AudioPick(files: [song], folder: "/a"))[0]
                 XCTAssertLessThanOrEqual(target.split(separator: "/").count, 8)
                 XCTAssertLessThanOrEqual(target.utf8.count, 400)
                 XCTAssertTrue(target.split(separator: "/").last!.hasPrefix(song.folders.last!.prefix(8)))
+                XCTAssertTrue(target.split(separator: "/").allSatisfy { $0.utf8.count <= 100 && !$0.hasPrefix(".") && !$0.hasSuffix(" ") })
             }
         }
     }
@@ -173,6 +175,36 @@ final class ComputerFilesTests: XCTestCase {
         }
         XCTAssertFalse(exists("song.mp3") || exists("Artist/Album"))
         XCTAssertTrue(exists("Artist/cover.jpg") && exists(".Trash/old.mp3"))
+    }
+
+    func testTheRestOfABookJoinsItAfterStopping() async throws {
+        for part in ["1.mp3", "2.mp3", "3.mp3"] { _ = try put("Tale/" + part) }
+        _ = try put("Other/1.mp3")
+        func targets() async -> [String: String] {
+            let waiting = ComputerFiles(root: root, settle: 0)
+            await waiting.refresh([".mp3"])
+            let pick = waiting.take()
+            let target = UploadNames.folders(kind: .spoken, pick: pick, base: "My music")
+            return Dictionary(uniqueKeysWithValues: pick.files.map { (($0.folders + [$0.name]).joined(separator: "/"), target($0)) })
+        }
+        let before = await targets()
+        try XCTUnwrap(ComputerFile(path: "Tale/1.mp3", size: 10, root: root)).added()
+        try XCTUnwrap(ComputerFile(path: "Other/1.mp3", size: 11, root: root)).added()
+        let after = await targets()
+        XCTAssertEqual(before.count, 4)
+        XCTAssertEqual(after.count, 2)
+        XCTAssertEqual(Set(after.values), [try XCTUnwrap(before["Tale/1.mp3"])])
+        XCTAssertNotEqual(before["Tale/1.mp3"], before["Other/1.mp3"])
+    }
+
+    func testAFileReplacedWhileItWaitsIsNotCutShort() async throws {
+        let song = try put("song.mp3")
+        let waiting = try XCTUnwrap(ComputerFile(path: "song.mp3", size: 8, root: root))
+        try Data("a longer version".utf8).write(to: song)
+        do {
+            _ = try await waiting.read(at: 0, count: 8)
+            XCTFail("read a file that changed")
+        } catch {}
     }
 
     func testWaitsForACopyToFinish() async throws {

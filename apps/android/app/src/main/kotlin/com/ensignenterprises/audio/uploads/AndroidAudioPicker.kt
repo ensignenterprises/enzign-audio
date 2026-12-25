@@ -6,11 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.ensignenterprises.audio.connection.onDeviceLibraryFolder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal object AndroidAudioPicker : AudioPicker {
@@ -24,32 +22,22 @@ internal object AndroidAudioPicker : AudioPicker {
         )
 
     @Composable
-    override fun rememberPick(onPick: (AudioPick) -> Unit): () -> Unit {
+    override fun rememberPick(onPick: (ReadPick) -> Unit): () -> Unit {
         // The files are read long after this screen may be gone.
         val resolver = LocalContext.current.applicationContext.contentResolver
-        val scope = rememberCoroutineScope()
         val picker =
             rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-                if (uris.isNotEmpty()) {
-                    scope.launch { onPick(withContext(Dispatchers.IO) { AudioPick(filesAt(resolver, uris)) }) }
-                }
+                if (uris.isNotEmpty()) onPick { withContext(Dispatchers.IO) { AudioPick(filesAt(resolver, uris)) } }
             }
         return { picker.launch(arrayOf("audio/*", "application/octet-stream")) }
     }
 
     @Composable
-    override fun rememberPickFolder(
-        onReading: () -> Unit,
-        onPick: (AudioPick) -> Unit,
-    ): () -> Unit {
+    override fun rememberPickFolder(onPick: (ReadPick) -> Unit): () -> Unit {
         val resolver = LocalContext.current.applicationContext.contentResolver
-        val scope = rememberCoroutineScope()
         val picker =
             rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-                if (tree != null) {
-                    onReading()
-                    scope.launch { onPick(withContext(Dispatchers.IO) { PickedTree(resolver, tree).read() }) }
-                }
+                if (tree != null) onPick { withContext(Dispatchers.IO) { PickedTree(resolver, tree).read() } }
             }
         return { picker.launch(null) }
     }

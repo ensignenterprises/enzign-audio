@@ -18,17 +18,31 @@ public enum UploadNames {
      * UTF-8 bytes. Nil when nothing usable is left.
      */
     public static func safe(_ name: String, limit: Int = 200) -> String? {
-        let replaced = String(String.UnicodeScalarView(name.unicodeScalars.map { unsafe.contains($0) ? "_" : $0 }))
-        var cleaned = replaced.trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines))
-        guard !cleaned.isEmpty else { return nil }
-        let base = cleaned.split(separator: ".", maxSplits: 1).first.map { $0.lowercased() } ?? ""
-        if reserved.contains(base) { cleaned = "_" + cleaned }
+        guard let cleaned = clean(name) else { return nil }
         guard cleaned.utf8.count > limit else { return cleaned }
         let ending = fileExtension(cleaned)
-        var stem = String(cleaned.dropLast(ending.count))
-        while !stem.isEmpty, stem.utf8.count + ending.utf8.count > limit { stem.removeLast() }
+        return shorten(String(cleaned.dropLast(ending.count)), to: limit - ending.utf8.count) + ending
+    }
+
+    /** A folder's name by the same rules. All of it is the name, so a dot in it starts no extension. */
+    private static func safeFolder(_ name: String, limit: Int = 100) -> String {
+        guard let cleaned = clean(name) else { return "_" }
+        return cleaned.utf8.count > limit ? shorten(cleaned, to: limit) : cleaned
+    }
+
+    private static func clean(_ name: String) -> String? {
+        let replaced = String(String.UnicodeScalarView(name.unicodeScalars.map { unsafe.contains($0) ? "_" : $0 }))
+        let cleaned = replaced.trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines))
+        guard !cleaned.isEmpty else { return nil }
+        let base = cleaned.split(separator: ".", maxSplits: 1).first.map { $0.lowercased() } ?? ""
+        return reserved.contains(base) ? "_" + cleaned : cleaned
+    }
+
+    private static func shorten(_ name: String, to limit: Int) -> String {
+        var stem = name
+        while !stem.isEmpty, stem.utf8.count > limit { stem.removeLast() }
         while let last = stem.last, last == "." || last.isWhitespace { stem.removeLast() }
-        return stem + ending
+        return stem
     }
 
     /** A file name's lowercase extension, such as ".mp3", or "". */
@@ -47,18 +61,22 @@ public enum UploadNames {
      * so the library finds what it already has.
      */
     static func folders(kind: LibraryKind, pick: AudioPick, base: String) -> (any UploadSource) -> String {
-        let names = pick.files.map(\.name).sorted()
-        let title = names.first.map { String($0.dropLast(fileExtension($0).count)) }
-        let first = pick.folder == nil ? title : pick.files.lazy.compactMap(\.folders.first).first
-        guard kind == .spoken, let first else { return { path([base], $0.folders) } }
-        let identity = pick.folder ?? pick.files.map { "\($0.name)\n\($0.size)" }.sorted().joined(separator: "\n")
-        let batch = "\(safe(first, limit: 60) ?? "_") \(shortHash(identity))"
-        return { path([base, batch], $0.folders.isEmpty ? [first] : $0.folders) }
+        // Files that came in a folder of their own keep to it, whatever else was chosen with them.
+        let together = pick.files.filter { $0.origin == nil }
+        let title = together.map(\.name).min().map { String($0.dropLast(fileExtension($0).count)) }
+        let first = (pick.folder == nil ? title : pick.files.lazy.compactMap(\.folders.first).first) ?? "_"
+        let identity = pick.folder ?? together.map { "\($0.name)\n\($0.size)" }.sorted().joined(separator: "\n")
+        return { file in
+            guard kind == .spoken else { return path([base], file.folders) }
+            let name = file.origin == nil ? first : file.folders.first ?? first
+            let batch = "\(safeFolder(name, limit: 60)) \(shortHash(file.origin ?? identity))"
+            return path([base, batch], file.folders.isEmpty ? [first] : file.folders)
+        }
     }
 
     /** Joins safe names within the server's limits. The outermost of [folders] go first when there are too many. */
     private static func path(_ fixed: [String], _ folders: [String]) -> String {
-        var kept = folders.map { safe($0, limit: 100) ?? "_" }
+        var kept = folders.map { safeFolder($0) }
         while fixed.count + kept.count > 8 || (fixed + kept).joined(separator: "/").utf8.count > 400 { kept.removeFirst() }
         return (fixed + kept).joined(separator: "/")
     }

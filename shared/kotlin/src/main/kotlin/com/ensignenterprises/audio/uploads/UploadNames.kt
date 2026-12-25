@@ -28,19 +28,29 @@ internal fun safeName(
     name: String,
     limit: Int = MAX_FILE_NAME,
 ): String? {
-    var cleaned =
-        name
-            .replace(UNSAFE, "_")
-            .trim()
-            .trim('.')
-            .trim()
-    if (cleaned.substringBefore('.').lowercase() in WINDOWS_RESERVED) cleaned = "_$cleaned"
+    val cleaned = cleanName(name)
     val ext = extensionOf(cleaned)
     return when {
         cleaned.isEmpty() -> null
         utf8Length(cleaned) <= limit -> cleaned
         else -> truncateUtf8(cleaned.dropLast(ext.length), limit - utf8Length(ext)).trimEnd().trimEnd('.') + ext
     }
+}
+
+/** A folder's name by the same rules. All of it is the name, so a dot in it starts no extension. */
+private fun safeFolder(
+    name: String,
+    limit: Int = MAX_FOLDER_NAME,
+) = truncateUtf8(cleanName(name), limit).trimEnd(' ', '.').ifEmpty { "_" }
+
+private fun cleanName(name: String): String {
+    val cleaned =
+        name
+            .replace(UNSAFE, "_")
+            .trim()
+            .trim('.')
+            .trim()
+    return if (cleaned.substringBefore('.').lowercase() in WINDOWS_RESERVED) "_$cleaned" else cleaned
 }
 
 private fun utf8Length(s: String) = s.toByteArray(Charsets.UTF_8).size
@@ -84,7 +94,7 @@ internal fun uploadFolders(
             .map { "${it.name}\n${it.size}" }
             .sorted()
             .joinToString("\n")
-    val batch = "${safeName(first, MAX_BATCH_NAME) ?: "_"} ${shortHash(identity)}"
+    val batch = "${safeFolder(first, MAX_BATCH_NAME)} ${shortHash(identity)}"
     return { folderPath(listOf(base, batch), it.folders.ifEmpty { listOf(first) }) }
 }
 
@@ -93,7 +103,7 @@ private fun folderPath(
     fixed: List<String>,
     folders: List<String>,
 ): String {
-    var kept = folders.map { safeName(it, MAX_FOLDER_NAME) ?: "_" }
+    var kept = folders.map { safeFolder(it) }
     while (fixed.size + kept.size > MAX_FOLDERS || utf8Length((fixed + kept).joinToString("/")) > MAX_FOLDER_PATH) {
         kept = kept.drop(1)
     }

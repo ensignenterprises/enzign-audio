@@ -46,6 +46,27 @@ final class UploadTests: XCTestCase {
         XCTAssertTrue(server.cancelled)
     }
 
+    /** A library file stood in for the bytes until it changed. */
+    func testSendsAgainWhatTheServerLetGoOf() async throws {
+        let server = FakeUploads(size: 10)
+        server.startOverOnComplete = true
+        let done = try await send(server)
+        XCTAssertTrue(done.completed)
+        XCTAssertEqual(server.received, Data(0 ..< 10))
+    }
+
+    func testAnUnreadableFileFailsAtOnce() async throws {
+        let server = FakeUploads(size: 20)
+        let sender = ChunkSender(client: makeClient(server), pause: { _ in XCTFail("waited to try again") })
+        do {
+            _ = try await sender.send(
+                BytesSource(bytes: Data(0 ..< 10)), .init(rootId: "r", fileName: "song.mp3", size: 20), chunkBytes: 20
+            ) { _ in }
+            XCTFail("sent a file that ended early")
+        } catch {}
+        XCTAssertTrue(server.cancelled)
+    }
+
     private func send(_ server: FakeUploads) async throws -> Upload {
         let sender = ChunkSender(client: makeClient(server), pause: { _ in })
         return try await sender.send(
@@ -70,6 +91,7 @@ private final class FakeUploads: ClientTransport, @unchecked Sendable {
     private var wasCancelled = false
     var loseResponseAt: Int?
     var refusal: String?
+    var startOverOnComplete = false
 
     init(size: Int) { self.size = size }
 
@@ -96,6 +118,11 @@ private final class FakeUploads: ClientTransport, @unchecked Sendable {
             return reply(200)
         case "completeUpload":
             if let refusal { return json(400, #"{"type":"about:blank","title":"Bad Request","status":400,"detail":"\#(refusal)"}"#) }
+            if startOverOnComplete {
+                startOverOnComplete = false
+                data = Data()
+                return reply(409)
+            }
             completed = true
             return reply(200)
         case "cancelUpload":

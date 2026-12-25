@@ -65,9 +65,11 @@ struct UploadsView: View {
             Task { await add(urls, to: target) }
         }
         // Adding stops soon after the screen locks.
-        .onChange(of: uploads.counts.busy, initial: true) { UIApplication.shared.isIdleTimerDisabled = uploads.counts.busy }
+        .onChange(of: adding, initial: true) { UIApplication.shared.isIdleTimerDisabled = adding }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
+
+    private var adding: Bool { uploads.counts.busy && !uploads.noSpace }
 
     private var listed: [UploadItem] {
         guard uploads.counts.total > Self.maxListedDone else { return uploads.items }

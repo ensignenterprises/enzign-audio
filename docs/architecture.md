@@ -540,7 +540,8 @@ after the app is left, and keeps the screen on while Add music shows.
 
 On iOS a connected computer and the Files app show the app's Documents folder
 (`UIFileSharingEnabled`). Add music lists the audio there and moves it into the
-library as music or audiobooks, deleting each file once the library has it.
+library as music or audiobooks, deleting each file once the library has it. The
+rest of a book's folder joins it when it is added later.
 The app keeps nothing else in that folder. The empty library and Add music
 explain how to copy music from a computer.
 

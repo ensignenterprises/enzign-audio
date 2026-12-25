@@ -43,19 +43,10 @@ internal fun UploadScreen(
     picker: AudioPicker,
 ) {
     var target by rememberSaveable { mutableStateOf<String?>(null) }
-    var notice by rememberSaveable { mutableStateOf<String?>(null) }
-    var reading by remember { mutableStateOf(false) }
     val policy = (uploads.access as? UploadAccess.Ready)?.policy
-    val add = { pick: AudioPick, nothing: String ->
-        reading = false
-        val folder = policy?.folders?.firstOrNull { it.rootId == target }
-        notice = nothing.takeIf { folder != null && !uploads.add(pick, folder) }
-    }
-    val files = picker.rememberPick { add(it, "The selected files could not be read.") }
-    val wholeFolder =
-        picker.rememberPickFolder({ reading = true }) {
-            add(it, "There is no music in that folder that can be added.")
-        }
+    val add = { read: ReadPick -> uploads.add(target, read) }
+    val files = picker.rememberPick(add)
+    val wholeFolder = picker.rememberPickFolder(add)
     when {
         uploads.access == UploadAccess.Loading -> LibraryLoading(Modifier.fillMaxWidth())
         policy == null || !policy.allowed -> LibraryMessage("Audio uploads are unavailable.", uploads::retry)
@@ -73,7 +64,7 @@ internal fun UploadScreen(
                     UploadFolderRow(
                         folder,
                         uploads.onDevice,
-                        !reading,
+                        !uploads.reading,
                         chooseFiles = {
                             target = folder.rootId
                             files()
@@ -84,8 +75,10 @@ internal fun UploadScreen(
                         },
                     )
                 }
-                if (reading) item { ReadingFolder() }
-                notice?.let { item { Text(it, Modifier.padding(20.dp)) } }
+                if (uploads.reading) item { ReadingFolder() }
+                if (uploads.foundNothing) {
+                    item { Text("There is nothing there that can be added.", Modifier.padding(20.dp)) }
+                }
                 item { UploadProgress(uploads) }
                 items(listed) { UploadRow(it, uploads.onDevice) }
                 if (uploads.onDevice && uploads.counts.total == 0) {

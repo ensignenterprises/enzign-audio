@@ -34,6 +34,7 @@ private class FakeServer : UploadsApi {
     var dropAfterStore = 0
     var failBeforeStore = 0
     var refuseOnComplete = false
+    var startOverOnComplete = false
     val offsets = mutableListOf<Long>()
 
     private fun upload() =
@@ -80,6 +81,11 @@ private class FakeServer : UploadsApi {
 
     override suspend fun completeUpload(uploadId: String): Upload {
         if (refuseOnComplete) throw problem(400)
+        if (startOverOnComplete) {
+            startOverOnComplete = false
+            stored = ByteArray(0)
+            throw problem(409)
+        }
         completed = true
         return upload()
     }
@@ -131,7 +137,18 @@ class ChunkSenderTest {
         val source = Bytes(data)
         send(server, source)
         assertArrayEquals(data, server.stored)
-        assertEquals(2, source.opens)
+        // The server has the chunk, so reading goes on where it was.
+        assertEquals(1, source.opens)
+    }
+
+    /** A library file stood in for the bytes until it changed. */
+    @Test
+    fun sendsAgainWhatTheServerLetGoOf() {
+        val server = FakeServer().apply { startOverOnComplete = true }
+        val done = send(server)
+        assertTrue(done.completed)
+        assertArrayEquals(data, server.stored)
+        assertFalse(server.canceled)
     }
 
     @Test

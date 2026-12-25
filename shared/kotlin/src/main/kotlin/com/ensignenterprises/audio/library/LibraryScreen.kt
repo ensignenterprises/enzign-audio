@@ -95,8 +95,9 @@ internal fun LibraryScreen(
     LaunchedEffect(connection) { connection.downloads?.start() }
     val uploads = rememberUploads(connection)
     val savedImports = audioPicker.rememberSaved()
-    LaunchedEffect(uploads) { if (connection.onDevice) uploads.resume(savedImports) }
     LaunchedEffect(uploads, page) {
+        // Only the first time counts, unless the library didn't answer then.
+        if (connection.onDevice) uploads.resume(savedImports)
         if (page == Destination.MORE || page == Destination.UPLOADS) uploads.refresh()
     }
     val moves = remember(connection) { LibraryMoves(connection.library, connection.scope) }

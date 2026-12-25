@@ -24,20 +24,24 @@ public struct FolderListing: Sendable {
         .isDirectoryKey, .isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .attributeModificationDateKey,
     ]
 
+    /** A file as it is now, or nil when there is none. */
+    static func file(_ url: URL, folders: [String]) -> File? {
+        guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true, let size = values.fileSize
+        else { return nil }
+        let changed = [values.contentModificationDate, values.attributeModificationDate].compactMap { $0 }.max()
+        return File(url: url, folders: folders, size: Int64(size), changed: changed)
+    }
+
     private mutating func list(_ folder: URL, _ names: [String]) {
         let children = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(Self.keys))) ?? []
         for child in children.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             let name = child.lastPathComponent
             if name.hasPrefix(".") {
                 if name.hasSuffix(".icloud") { inCloud.append(String(name.dropFirst().dropLast(".icloud".count))) }
-                continue
-            }
-            guard let values = try? child.resourceValues(forKeys: Self.keys) else { continue }
-            if values.isDirectory == true {
+            } else if let file = Self.file(child, folders: names) {
+                files.append(file)
+            } else if (try? child.resourceValues(forKeys: Self.keys))?.isDirectory == true {
                 list(child, names + [name])
-            } else if values.isRegularFile == true, let size = values.fileSize {
-                let changed = [values.contentModificationDate, values.attributeModificationDate].compactMap { $0 }.max()
-                files.append(File(url: child, folders: names, size: Int64(size), changed: changed))
             }
         }
     }

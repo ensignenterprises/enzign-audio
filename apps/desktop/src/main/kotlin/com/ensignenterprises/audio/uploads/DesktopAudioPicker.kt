@@ -2,10 +2,8 @@ package com.ensignenterprises.audio.uploads
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import com.ensignenterprises.audio.connection.onDeviceLibraryFolder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.FileDialog
 import java.awt.Frame
@@ -15,27 +13,21 @@ import javax.swing.UIManager
 
 internal object DesktopAudioPicker : AudioPicker {
     @Composable
-    override fun rememberPick(onPick: (AudioPick) -> Unit): () -> Unit = {
+    override fun rememberPick(onPick: (ReadPick) -> Unit): () -> Unit = {
         val dialog = FileDialog(null as Frame?, "Choose audio files", FileDialog.LOAD)
         try {
             dialog.isMultipleMode = true
             dialog.isVisible = true
             val files = dialog.files
-            if (files.isNotEmpty()) onPick(AudioPick(files.map(::DesktopAudioFile)))
+            if (files.isNotEmpty()) onPick { AudioPick(files.map(::DesktopAudioFile)) }
         } finally {
             dialog.dispose()
         }
     }
 
     @Composable
-    override fun rememberPickFolder(onReading: () -> Unit, onPick: (AudioPick) -> Unit): () -> Unit {
-        val scope = rememberCoroutineScope()
-        return {
-            chooseFolder()?.let { folder ->
-                onReading()
-                scope.launch { onPick(withContext(Dispatchers.IO) { audioFolder(folder) }) }
-            }
-        }
+    override fun rememberPickFolder(onPick: (ReadPick) -> Unit): () -> Unit = {
+        chooseFolder()?.let { folder -> onPick { withContext(Dispatchers.IO) { audioFolder(folder) } } }
     }
 
     @Composable

@@ -55,8 +55,9 @@ internal class SavedImports(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val freeSpace: (File) -> Long = File::getUsableSpace,
 ) {
-    /** Nothing may save a shorter list before the old one is read, or an older one after a newer. */
+    /** Keeps an older list from being saved after a newer one. */
     private val order = Mutex()
+    private var restored = false
     private val adapter = Serializer.moshi.adapter(SavedImportList::class.java)
 
     suspend fun hasRoom(bytes: Long): Boolean {
@@ -64,16 +65,20 @@ internal class SavedImports(
         return free >= bytes + SPARE_BYTES
     }
 
-    /** Hands what was left to [use] before anything else is saved. */
+    /** Hands over what was left. Nothing is saved before this, or the list would be lost. */
     suspend fun restore(use: (List<UploadItem>) -> Unit) {
-        order.withLock { use(withContext(io) { read() }) }
+        order.withLock {
+            use(withContext(io) { read() })
+            restored = true
+        }
     }
 
-    suspend fun save(items: SnapshotStateList<UploadItem>) =
+    suspend fun save(items: SnapshotStateList<UploadItem>) {
         order.withLock {
             val left = items.filter { !it.finished }
-            withContext(io) { write(left) }
+            if (restored) withContext(io) { write(left) }
         }
+    }
 
     private fun read(): List<UploadItem> =
         try {

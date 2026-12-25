@@ -85,13 +85,16 @@ class UploadNamesTest {
 
     @Test
     fun deepAndLongFoldersFitTheServersLimits() {
-        val deep = Named("a.mp3", folders = (1..12).map { "Level $it" })
-        val long = Named("a.mp3", folders = (1..6).map { "$it" + "曲".repeat(60) })
+        val deep = (1..12).map { "Level $it" }
+        val long = (1..6).map { "$it" + "曲".repeat(60) }
+        val dotted = listOf("J.S. Bach - The Well-Tempered Clavier, " + "Book and Fugue ".repeat(6))
         for (kind in LibraryKind.entries) {
-            for (file in listOf(deep, long)) {
-                val target = targets(kind, AudioPick(listOf(file), "tree")).single()
-                assertTrue(target, target.split("/").size <= 8 && target.toByteArray().size <= 400)
-                assertTrue(target, target.split("/").last().startsWith(file.folders.last().take(8)))
+            for (folders in listOf(deep, long, dotted)) {
+                val target = targets(kind, AudioPick(listOf(Named("a.mp3", folders = folders)), "tree")).single()
+                val parts = target.split("/")
+                assertTrue(target, parts.size <= 8 && target.toByteArray().size <= 400)
+                assertTrue(target, parts.last().startsWith(folders.last().take(8)))
+                assertTrue(target, parts.all { it.toByteArray().size <= 100 && it == it.trim(' ', '.') })
             }
         }
     }

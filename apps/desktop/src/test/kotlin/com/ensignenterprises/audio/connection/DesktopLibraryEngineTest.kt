@@ -20,7 +20,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -79,8 +78,8 @@ class DesktopLibraryEngineTest {
                     val uploads = Uploads(connection.uploads, connection.library, scope, onDevice = true)
                     uploads.refresh()
                     val music = (uploads.access as UploadAccess.Ready).policy.folders.single { it.kind == LibraryKind.music }
-                    assertTrue(uploads.add(audioFolder(File(temporary.root, "Chosen")), music))
-                    withTimeout(20_000) { while (uploads.counts.busy) delay(20) }
+                    uploads.add(music.rootId) { audioFolder(File(temporary.root, "Chosen")) }
+                    withTimeout(20_000) { while (uploads.counts.total == 0 || uploads.counts.busy) delay(20) }
                     uploads.counts
                 }
                 assertEquals(UploadCounts(total = 2, added = 2), add())
