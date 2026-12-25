@@ -6,8 +6,8 @@ and AI agents alike.
 
 - **Before big changes,** open an issue or draft a decision record
   ([docs/decisions](docs/decisions/)) so we agree on direction first.
-- **Run `mise run check:quick` while you work and `mise run check` once before
-  you push.** CI runs the same tasks. See "Working loop" in AGENTS.md.
+- **Run `mise run check:quick` while you work,** then push and let CI run
+  everything. Use `mise run check` only when CI is unavailable. See "Working loop" in AGENTS.md.
 - **License:** by contributing, you agree your contribution is licensed under
   [Apache-2.0](LICENSE), the project's license.
 - **Security problems:** report them privately; see [SECURITY.md](SECURITY.md).
