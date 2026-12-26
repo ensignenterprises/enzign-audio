@@ -27,6 +27,7 @@ internal interface KokoroAssets {
     fun model(
         environment: OrtEnvironment,
         options: OrtSession.SessionOptions,
+        name: String = "model.onnx",
     ): OrtSession
 
     fun available(): Boolean

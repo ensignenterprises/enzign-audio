@@ -23,6 +23,8 @@ import com.ensignenterprises.audio.playback.media3Path
 import com.ensignenterprises.audio.reader.ReaderNarration
 import com.ensignenterprises.audio.reader.ReaderPlaybackService
 import com.ensignenterprises.audio.reader.androidNarration
+import com.ensignenterprises.audio.reader.androidVoiceStudio
+import com.ensignenterprises.audio.reader.holdSpeaker
 import com.ensignenterprises.audio.spotify.SpotifyServices
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -37,12 +39,14 @@ class AudioApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val audible = AudibleOwner()
     internal var readerAudioReady: CompletableDeferred<Boolean>? = null
+    internal val voiceStudio by lazy { androidVoiceStudio(this) }
     private val readerNarration =
         lazy {
             val preferences = getSharedPreferences("reader-appearance", 0)
             ReaderNarration(
                 scope,
                 { androidNarration(this) },
+                holdSpeaker = { holdSpeaker(this, it) },
                 savedVoice = preferences.getString("narration-voice", null),
                 saveVoice = { preferences.edit().putString("narration-voice", it).apply() },
                 onPlay = ::startReaderAudio,

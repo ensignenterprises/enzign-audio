@@ -27,6 +27,20 @@ enum KokoroResources {
             return ReaderVoice(identifier: "kokoro:\(id)", label: "Kokoro · \(name) (\(region))")
         }
     }
+
+    static var custom: CustomVoices {
+        CustomVoices(root: URL.applicationSupportDirectory.appendingPathComponent("ReaderVoices", isDirectory: true))
+    }
+
+    static func customVoices() -> [ReaderVoice] {
+        ((try? custom.list()) ?? []).map { ReaderVoice(identifier: "kokoro:\($0.id)", label: $0.name) }
+    }
+
+    static func style(_ id: String) throws -> Data {
+        if id.hasPrefix(CustomVoices.prefix) { return try custom.pack(id) }
+        guard id.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "_") }) else { throw KokoroError.invalidOutput }
+        return try Data(contentsOf: file("voices/\(id).bin"), options: .mappedIfSafe)
+    }
 }
 
 private final class KokoroSessionHandle {
@@ -172,7 +186,7 @@ actor KokoroReading {
         switch script?.next() ?? .end {
         case .speak(let piece):
             let tokens = try await piece.tokens(model.vocabulary())
-            let style = try voice ?? Data(contentsOf: KokoroResources.file("voices/\(id).bin"), options: .mappedIfSafe)
+            let style = try voice ?? KokoroResources.style(id)
             voice = style
             let speech = try await model.render(tokens.ids, style: style, speed: speed * bookPace)
             return .speech(try piece.paced(speech, tokens: tokens, speed: speed))

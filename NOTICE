@@ -155,6 +155,13 @@ https://huggingface.co/hexgrad/Kokoro-82M
 https://github.com/koniwa/koniwa
 https://datashare.ed.ac.uk/handle/10283/2353
 
+Inno-Kokoro, by Remsky and contributors. The adapter and code are Apache-2.0.
+The separate voice.onnx enrollment model includes the WeSpeaker ResNet34
+speaker encoder distilled from Microsoft UniSpeech-SAT. The encoder and
+adapted enrollment graph are distributed under CC BY-SA 3.0.
+https://huggingface.co/remsky/kokoro-inno-clone-tuner
+https://creativecommons.org/licenses/by-sa/3.0/
+
 ONNX Runtime (MIT), copyright Microsoft Corporation and contributors.
 CMU Pronouncing Dictionary, copyright 1993–2015 Carnegie Mellon University.
 LibriSpeech lexicon (public domain), by Vassil Panayotov and contributors.

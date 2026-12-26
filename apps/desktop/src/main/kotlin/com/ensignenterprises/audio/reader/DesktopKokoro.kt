@@ -11,6 +11,9 @@ import com.ensignenterprises.audio.reader.kokoro.KokoroNarrator
 import com.ensignenterprises.audio.reader.kokoro.SPEECH_CUSHION
 import com.ensignenterprises.audio.reader.kokoro.SpeechOutput
 import com.ensignenterprises.audio.reader.kokoro.streamingPlayback
+import com.ensignenterprises.audio.reader.voices.CustomVoiceStore
+import com.ensignenterprises.audio.reader.voices.VoiceStudio
+import com.ensignenterprises.audio.reader.voices.enrollment
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -18,8 +21,16 @@ import java.nio.file.Path
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 
-internal fun desktopNarration(): Narrator =
-    KokoroNarrator(DesktopNarrator(), KokoroModel(DesktopKokoroAssets()), streamingPlayback { DesktopSpeechOutput() })
+internal fun desktopNarration(studio: VoiceStudio): Narrator =
+    KokoroNarrator(DesktopNarrator(), studio.model, studio.playback)
+
+internal fun desktopVoiceStudio(directory: Path): VoiceStudio {
+    val assets = DesktopKokoroAssets()
+    return VoiceStudio(
+        KokoroModel(assets), streamingPlayback { DesktopSpeechOutput() }, CustomVoiceStore(directory), DesktopMicrophone(),
+        assets.enrollment(),
+    )
+}
 
 internal class DesktopKokoroAssets(
     private val root: Path = System.getProperty("enzign.kokoro")?.let(Path::of)
@@ -28,8 +39,8 @@ internal class DesktopKokoroAssets(
 ) : KokoroAssets {
     override fun available(): Boolean = Files.isRegularFile(root.resolve("model.onnx"))
     override fun open(name: String) = Files.newInputStream(root.resolve(name))
-    override fun model(environment: OrtEnvironment, options: OrtSession.SessionOptions): OrtSession =
-        environment.createSession(root.resolve("model.onnx").toString(), options)
+    override fun model(environment: OrtEnvironment, options: OrtSession.SessionOptions, name: String): OrtSession =
+        environment.createSession(root.resolve(name).toString(), options)
 }
 
 /** One line for a whole reading. */

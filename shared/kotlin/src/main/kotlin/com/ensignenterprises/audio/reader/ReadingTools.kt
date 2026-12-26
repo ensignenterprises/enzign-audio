@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.platform.LocalPreferences
+import com.ensignenterprises.audio.reader.voices.AddVoiceDialog
+import com.ensignenterprises.audio.reader.voices.VoicePicker
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -76,18 +78,27 @@ internal fun ReadingActions(
         }
     }
 
+    fun select(name: String) {
+        narratorChoice.select(name)
+        narration.voice = name
+        val at = pending ?: narration.position?.takeIf { playing }
+        choice = null
+        pending = null
+        if (at != null) read(at)
+    }
+
     LaunchedEffect(tools.picked) {
         tools.picked?.let { read(it) }
         tools.picked = null
     }
     LaunchedEffect(choice) {
-        if (choice == "Voice" || choice == "Automatic") {
+        if (choice == "Voices" || choice == "Automatic") {
             val available = runCatching { narration.voices() }.getOrDefault(emptyList())
             currentCoroutineContext().ensureActive()
             voices = available
             if (choice == "Automatic") {
                 if (available.isEmpty()) {
-                    choice = "Voice"
+                    choice = "Voices"
                 } else {
                     choice = null
                     pending?.let { read(it) }
@@ -108,7 +119,7 @@ internal fun ReadingActions(
         }) {
             Text(if (playing) "Pause" else "Read aloud", color = ReaderColors.Accent)
         }
-        listOf("Voice", "Speed", "Sleep", "Highlights").forEach { label ->
+        listOf("Voices", "Speed", "Sleep", "Highlights").forEach { label ->
             TextButton(onClick = { choice = label }) {
                 Text(
                     if (label == "Speed") "${narration.speed}×" else label,
@@ -127,13 +138,28 @@ internal fun ReadingActions(
         pending = null
     }
     when (choice) {
-        "Voice" ->
-            VoicePicker(voices, close) { name ->
-                narratorChoice.select(name)
-                narration.voice = name
-                val at = pending ?: narration.position?.takeIf { playing }
-                close()
-                if (at != null) read(at)
+        "Voices" ->
+            VoicePicker(
+                options = voices,
+                close = close,
+                onAdd = {
+                    narration.pause()
+                    choice = "Add voice"
+                },
+                onRemoved = { id ->
+                    val left = voices.orEmpty() - id
+                    voices = left
+                    if (narration.voice == id) {
+                        narration.pause()
+                        narration.voice = narratorChoice.resolve(left)
+                    }
+                },
+                select = ::select,
+            )
+        "Add voice" ->
+            AddVoiceDialog(narration::solo, close) { voice ->
+                voices = voices.orEmpty() + voice.id
+                select(voice.id)
             }
         "Speed" -> NarrationSpeed(narration, close)
         "Sleep" -> NarrationSleep(narration, close)
@@ -183,7 +209,7 @@ private fun NarrationSleep(
 }
 
 @Composable
-private fun ReaderChoices(
+internal fun ReaderChoices(
     title: String,
     close: () -> Unit,
     content: @Composable () -> Unit,
@@ -257,32 +283,6 @@ private fun HighlightList(
                     supportingContent = { Text(mark.note) },
                 ) { Text(passage?.take(100) ?: "Passage unavailable") }
             }
-        }
-    }
-}
-
-@Composable
-private fun VoicePicker(
-    options: List<String>?,
-    close: () -> Unit,
-    select: (String) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    ReaderChoices("Offline voices", close) {
-        when {
-            options == null -> Text("Finding voices…")
-            options.isEmpty() -> Text("No voices available. Install an offline system voice to read aloud.")
-            else ->
-                LazyColumn {
-                    val top = recommendedVoices.filter { it in options }
-                    val visible = if (top.isEmpty() || expanded) options else top
-                    items(visible) { name ->
-                        ListItem(modifier = Modifier.clickable { select(name) }) { Text(name) }
-                    }
-                    if (visible.size < options.size) {
-                        item { TextButton(onClick = { expanded = true }) { Text("All voices") } }
-                    }
-                }
         }
     }
 }

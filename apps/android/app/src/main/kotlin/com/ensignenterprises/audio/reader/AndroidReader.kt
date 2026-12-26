@@ -15,6 +15,7 @@ internal class AndroidReader(
 
     override val storage = ReaderStore(context)
     override val narration = (context.applicationContext as AudioApplication).narration
+    override val voices = AndroidVoices(context.applicationContext as AudioApplication)
 
     @Composable
     override fun rememberImport(

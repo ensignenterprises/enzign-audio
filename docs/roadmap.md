@@ -190,6 +190,9 @@ After the switch:
 - [ ] Sync the voice cleanup choice between a profile's devices
 - [x] Bundled offline Kokoro narration and word timing on arm64 and x86-64 Android, iOS and desktop ([ADR 0021](decisions/0021-on-device-ebook-narration.md))
 - [x] Narration without halts inside sentences, whole paragraphs from printed lines, and everyday pronunciation, on Android, iOS and desktop ([ADR 0028](decisions/0028-natural-pacing-for-narration.md))
+- [x] Record or import a custom English voice, preview new text, select it for reading and remove it on the device
+- [ ] Verify Voice Memos imports and the 30-second limit on an iPhone after switching to Core Audio's file reader
+- [ ] Check custom voice likeness, microphone and interruption handling on physical devices with different speakers. Desktop currently imports WAV only.
 - [ ] Judge the new narration by ear on real phones: whether it still sounds robotic, the length of the rests, and headphones connected while it reads
 - [ ] Qualify Kokoro on physical phones and Windows/Linux laptops for startup, real-time headroom, locked-screen playback, memory, thermal load, battery and distribution size
 - [ ] Stored word timings for generated narration, pronunciation overrides and dialogue voices

@@ -1,6 +1,7 @@
 #include "KokoroRuntime.h"
 #include <onnxruntime_c_api.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct KokoroSession {
     const OrtApi *api;
@@ -72,6 +73,34 @@ static int tensor_count(const OrtApi *api, const OrtValue *value,
     int valid = succeeded(api, api->GetTensorElementType(info, &type)) && type == expected &&
         succeeded(api, api->GetTensorShapeElementCount(info, count));
     api->ReleaseTensorTypeAndShapeInfo(info);
+    return valid;
+}
+
+int kokoro_enroll(KokoroSession *session, float *pcm, size_t count, float *pack, size_t capacity) {
+    const size_t values = 510 * 256;
+    if (!session || !pcm || !pack || count < 80000 || count > 480000 || capacity != values) return 0;
+    const OrtApi *api = session->api;
+    const char *inputs[] = {"pcm"};
+    const char *outputs[] = {"pack", "voiced"};
+    const int64_t shape[] = {(int64_t)count};
+    OrtValue *input = NULL, *output[2] = {NULL, NULL};
+    if (!succeeded(api, api->CreateTensorWithDataAsOrtValue(session->memory, pcm, count * sizeof(float), shape,
+                    1, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &input))) return 0;
+    const OrtValue *ordered[] = {input};
+    size_t length = 0, frames = 0;
+    void *style = NULL, *voiced = NULL;
+    int valid = succeeded(api, api->Run(session->model, NULL, inputs, ordered, 1, outputs, 2, output)) &&
+        tensor_count(api, output[0], ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &length) && length == values &&
+        tensor_count(api, output[1], ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &frames) && frames == 1 &&
+        succeeded(api, api->GetTensorMutableData(output[0], &style)) &&
+        succeeded(api, api->GetTensorMutableData(output[1], &voiced));
+    if (valid) {
+        if (*(float *)voiced >= 100) memcpy(pack, style, values * sizeof(float));
+        else valid = -1;
+    }
+    api->ReleaseValue(input);
+    if (output[0]) api->ReleaseValue(output[0]);
+    if (output[1]) api->ReleaseValue(output[1]);
     return valid;
 }
 

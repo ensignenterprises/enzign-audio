@@ -13,7 +13,8 @@ enum ReaderSleep: String, CaseIterable {
 @Observable
 final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
     private let speech = AVSpeechSynthesizer()
-    private let kokoro = KokoroModel()
+    let kokoro = KokoroModel()
+    @ObservationIgnored var interruptVoiceSetup: (() -> Void)?
     @ObservationIgnored private lazy var pcm = playback()
     private var naturalTask: Task<Void, Never>?
     private var memoryWatch: Task<Void, Never>?
@@ -85,7 +86,7 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
                 return $0.name < $1.name
             }
         voices = systemVoices.map { ReaderVoice(identifier: $0.identifier, label: "\($0.name) · \($0.language)\($0.tier)") }
-            + KokoroResources.voices()
+            + KokoroResources.voices() + KokoroResources.customVoices()
         if !voices.contains(where: { $0.identifier == voiceID }) { voiceID = voices.first?.identifier ?? "" }
     }
 
@@ -103,6 +104,7 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
     var controlsSession: ReaderSession? { yielded ? nil : session }
 
     func yieldControls() {
+        interruptVoiceSetup?()
         pause()
         yielded = true
         setSleep(.off)
@@ -111,6 +113,7 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
 
     func play() {
         guard let at = session?.position, !isPlaying else { return }
+        interruptVoiceSetup?()
         if voices.isEmpty { refreshVoices() }
         guard !voiceID.isEmpty else { return }
         yielded = false
