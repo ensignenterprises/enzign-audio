@@ -99,6 +99,21 @@ class AppleMusicPlaybackTest {
     }
 
     @Test
+    fun skippingATrackThatFailsKeepsTheAlbumPlaying() {
+        playback.play(album)
+        musicKit.onEvent(AppleMusicEvent.Playing)
+        val before = musicKit.pauses
+        musicKit.onEvent(AppleMusicEvent.Failed(AppleMusicPlayProblem.NETWORK, 1, retrying = true))
+        musicKit.onEvent(AppleMusicEvent.Loading)
+        musicKit.onEvent(AppleMusicEvent.Playing)
+        assertEquals(AppleMusicPhase.Playing, phase)
+        // The skipped track's error doesn't turn a later pause into a failure.
+        musicKit.onEvent(AppleMusicEvent.Paused)
+        assertEquals(AppleMusicPhase.Paused, phase)
+        assertEquals(before, musicKit.pauses)
+    }
+
+    @Test
     fun loadingIsNotPlaying() {
         playback.play(album)
         musicKit.onEvent(AppleMusicEvent.Loading)

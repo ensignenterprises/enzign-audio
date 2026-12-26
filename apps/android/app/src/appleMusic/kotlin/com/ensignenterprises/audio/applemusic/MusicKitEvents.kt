@@ -13,13 +13,17 @@ import com.apple.android.music.playback.queue.PlaybackQueueItemsAdded
 internal class MusicKitEvents(
     private val tell: (AppleMusicEvent) -> Unit,
 ) : MediaPlayerController.Listener {
+    /**
+     * Reads the state as it is now, not as reported: when MusicKit skips a track it can't load,
+     * it reports a stop after it has already moved on to the next one.
+     */
     override fun onPlaybackStateChanged(
         controller: MediaPlayerController,
         previousState: Int,
         currentState: Int,
     ) = tell(
         when {
-            currentState != PlaybackState.PLAYING -> AppleMusicEvent.Paused
+            controller.playbackState != PlaybackState.PLAYING -> AppleMusicEvent.Paused
             controller.isBuffering -> AppleMusicEvent.Loading
             else -> AppleMusicEvent.Playing
         },
