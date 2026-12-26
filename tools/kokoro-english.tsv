@@ -148,7 +148,8 @@ verb-after	to i you he she it we they will would can could shall should may migh
 verb-after	shouldn't who let's i'll you'll we'll they'll he'll she'll i'd you'd he'd she'd we'd they'd
 # "She tears it", but "moved to tears".
 verb-s-after	he she it who
-verb-before	the a an his her my your their our its it this that these those them him me us up around
+article	a an the my your his her its our their
+verb-before	the a an his her my your their our its it them him me us up around
 # "had read", "was read"
 past-after	have has had having been was were is be already never i've you've we've they've he's she's it's
 # Shortened words. A title stands before a name, "vs." and "Jr." anywhere, and the short ones can end a sentence.
@@ -212,6 +213,8 @@ after-number	hrs	hours
 after-number	min	minutes
 # "Chapter I" counts and "Henry IV" is the fourth. Other Roman numerals are plain numbers, as in "Type II".
 numbered	chapter part book volume act scene section canto article appendix war phase
+# "Part I of the book": a one before these, although a small word follows.
+after-numeral	of is has and
 monarch	henry edward george william james charles louis richard elizabeth mary john paul pius benedict gregory leo innocent
 monarch	clement urban alexander nicholas catherine peter philip philippe ferdinand francis frederick napoleon rameses ptolemy
 monarch	christian gustav harald olaf alfonso leopold albert otto wilhelm ivan constantine justinian theodosius robert david

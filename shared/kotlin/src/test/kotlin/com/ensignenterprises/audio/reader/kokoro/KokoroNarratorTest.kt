@@ -147,7 +147,7 @@ class KokoroNarratorTest {
 
         heard.clear()
         val stopped = runCatching {
-            narrator.speakBlocks(VOICE, blocks("அந்த மணி ஒலித்தது."), 1f, { true }) { block, _ -> heard += block.position.item }
+            narrator.speakBlocks(VOICE, blocks("அந்த மணி ஒலித்தது. அவர்கள் எழுந்தார்கள்."), 1f, { true }) { block, _ -> heard += block.position.item }
         }
         assertTrue(stopped.exceptionOrNull() is NoOfflineVoice)
         assertEquals(listOf(1), heard.distinct())
@@ -155,6 +155,11 @@ class KokoroNarratorTest {
         val before = model.renders
         narrator.speak(VOICE, FIRST, 1f) {}
         assertTrue("The natural voice is still there", model.renders > before)
+        assertNull(narrator.fallbackNotice)
+
+        heard.clear()
+        narrator.speakBlocks(VOICE, blocks("λ → π"), 1f, { true }) { block, _ -> heard += block.position.item }
+        assertEquals("A lone sign is passed over", listOf(1, 3), heard.distinct())
     }
 
     @Test

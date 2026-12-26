@@ -34,7 +34,7 @@ internal fun speechPlan(words: Sequence<SpeechWord>): Sequence<SpeechPiece> =
                 piece = emptyList()
             }
             var left = sentence
-            while (piece.isEmpty() && cost(left) > allowed(planned)) {
+            while (piece.isEmpty() && allowed(planned) < LONGEST && cost(left) > allowed(planned)) {
                 val clause = firstClause(left, allowed(planned)) ?: break
                 yield(clause)
                 planned += cost(clause)
@@ -81,7 +81,7 @@ private fun fits(
     return together && rest != Rest.HEADING && (rest != Rest.PARAGRAPH || length < SHORT)
 }
 
-/** As much of a sentence as [most] allows, up to a mark. The rest has to be worth a piece of its own. */
+/** As much of a sentence as [most] allows, up to a mark, or the first part that ends with one. */
 private fun firstClause(
     sentence: SpeechPiece,
     most: Int,
@@ -91,8 +91,9 @@ private fun firstClause(
     var best = 0
     for (at in 1 until sentence.size) {
         length += cost(sentence[at - 1])
+        // The rest has to be worth a piece of its own.
         val ends = sentence[at - 1].rest >= Rest.CLAUSE && length >= LEAST && total - length >= LEAST
-        if (ends && (best == 0 || length <= most)) best = at
+        if (ends && length <= if (best == 0) LONGEST else most) best = at
     }
     return sentence.take(best).takeIf { best > 0 }
 }

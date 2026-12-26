@@ -190,7 +190,7 @@ private func foreignLanguage(_ text: String, readable: Set<String>) -> String? {
     let best = detector.languageHypotheses(withMaximum: 1).first
     let language = (best?.key.rawValue ?? "und").baseLanguage
     // The natural voice has no sounds for other scripts.
-    if !latin { return language }
+    if !latin { return readable.contains(language) || needsItsOwnVoice(text) ? language : nil }
     // Without a voice of its own, a French sentence sounds better in this voice than not at all.
     guard let best, best.key != .english, best.value >= 0.7, readable.contains(language) else { return nil }
     return language

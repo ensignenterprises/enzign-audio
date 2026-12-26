@@ -48,7 +48,7 @@ struct SpeechPlan {
             piece = []
         }
         var left = sentence
-        while piece.isEmpty && cost(left) > allowed, let clause = firstClause(left, atMost: allowed) {
+        while piece.isEmpty && allowed < longestPiece && cost(left) > allowed, let clause = firstClause(left, atMost: allowed) {
             ready.append(clause)
             planned += cost(clause)
             left.removeFirst(clause.count)
@@ -71,15 +71,16 @@ struct SpeechPlan {
 
 private func cost(_ words: SpeechPiece) -> Int { words.reduce(0) { $0 + $1.sounds.count + ($1.glued ? 0 : 1) } }
 
-/** As much of a sentence as allowed, up to a mark. The rest has to be worth a piece of its own. */
+/** As much of a sentence as allowed, up to a mark, or the first part that ends with one. */
 private func firstClause(_ sentence: SpeechPiece, atMost most: Int) -> SpeechPiece? {
     let total = cost(sentence)
     var length = 0
     var best = 0
     for at in 1..<max(1, sentence.count) {
         length += cost([sentence[at - 1]])
+        // The rest has to be worth a piece of its own.
         let ends = sentence[at - 1].rest >= .clause && length >= leastPiece && total - length >= leastPiece
-        if ends && (best == 0 || length <= most) { best = at }
+        if ends && length <= (best == 0 ? longestPiece : most) { best = at }
     }
     return best > 0 ? Array(sentence[..<best]) : nil
 }

@@ -102,7 +102,7 @@ struct EnglishNumbers {
         if !suffix.isEmpty { return NumberReading(phones: suffixed(digits, suffix), last: at) }
         if follows(at, "-", "–") { return range(at, digits) }
         if follows(at, ":") && digits.count == 2 {
-            return NumberReading(phones: sounds.sounds(minutes(digits)), last: at)
+            return NumberReading(phones: sounds.sounds(minutes(digits)), last: at, joinsNext: joinsNext(at))
         }
         return fraction(at, digits) ?? amount(at, digits)
     }
@@ -129,7 +129,7 @@ struct EnglishNumbers {
         if let names = currency(wholeStart(at - 1)), digits.count == 2, unit == nil {
             words = digits == "00" ? [] : ["and"] + cardinal(digits) + [digits == "01" ? names[2] : names[3]]
         }
-        return NumberReading(phones: sounds.sounds(words), last: at, unit: unit)
+        return NumberReading(phones: sounds.sounds(words), last: at, unit: unit, joinsNext: joinsNext(at))
     }
 
     private func wholeStart(_ at: Int) -> Int {

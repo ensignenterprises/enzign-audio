@@ -59,7 +59,7 @@ internal class SpeechQueue(
         /** Without a voice of its own, a French sentence sounds better in the natural voice than not at all. */
         suspend fun foreign(hasVoice: suspend (String) -> Boolean): ForeignPassage? =
             language
-                ?.takeIf { hasVoice(it) || !isMostlyLatin(passage.text) }
+                ?.takeIf { hasVoice(it) || needsItsOwnVoice(passage.text) }
                 ?.let { ForeignPassage(passage, start, it) }
     }
 

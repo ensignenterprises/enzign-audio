@@ -74,9 +74,19 @@ func fractionSign(_ sign: Character) -> (high: String, low: String)? {
     return (parts[0], parts[1])
 }
 
+/** The letters that belong to a script, which the ones in a formula don't. */
+private func scriptLetters(_ text: String) -> [Unicode.Scalar] {
+    text.unicodeScalars.filter {
+        $0.properties.isAlphabetic && !(0x2100...0x214F).contains($0.value) && !(0x1D400...0x1D7FF).contains($0.value)
+    }
+}
+
+/** Whether an English voice would leave out so much that reading on makes no sense. A lone π can be passed over. */
+public func needsItsOwnVoice(_ text: String) -> Bool { !isMostlyLatin(text) && scriptLetters(text).count > 20 }
+
 /** Whether a voice for English could at least try to read a text. */
 public func isMostlyLatin(_ text: String) -> Bool {
-    let letters = text.unicodeScalars.filter(\.properties.isAlphabetic)
+    let letters = scriptLetters(text)
     let latin = letters.filter { $0.value < 0x250 || (0x1E00...0x1EFF).contains($0.value) }
     return latin.count * 2 >= letters.count
 }
@@ -86,7 +96,7 @@ func plainWord(_ raw: String) -> String {
     if let last = raw.last, fractionSign(last) != nil { return raw }
     let word = raw.replacingOccurrences(of: "’", with: "'").lowercased().filter { !superscripts.contains($0) }
     let letters = word.map { folded[$0] ?? String($0) }.joined()
-    let kept = letters.decomposedStringWithCompatibilityMapping.unicodeScalars.filter {
+    let kept = letters.decomposedStringWithCompatibilityMapping.lowercased().unicodeScalars.filter {
         ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "'"
     }
     return String(String.UnicodeScalarView(kept)).trimmingCharacters(in: CharacterSet(charactersIn: "'"))

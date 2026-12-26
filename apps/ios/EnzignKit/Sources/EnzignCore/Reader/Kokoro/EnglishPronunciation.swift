@@ -211,20 +211,23 @@ private struct PronunciationReading {
     private func numeral(_ index: Int) -> String? {
         let raw = text.raw[index]
         guard raw.allSatisfy({ "IVXLC".contains($0) }), let value = roman(text.plain[index]).map(String.init) else { return nil }
-        let previous = text.word(index - 1)
+        let numbered = tables.has("numbered", text.word(index - 1))
+        let named = text.startsUpper(index - 1) && tables.has("monarch", text.word(index - 1))
         let counts: Bool
         switch raw {
         case "I": counts = isCountedI(index) || isHeading(index)
-        case "V", "X": counts = tables.has("numbered", previous) || isHeading(index)
+        case "V", "X": counts = numbered || named || isHeading(index)
         default: counts = raw.count > 1
         }
         guard counts else { return nil }
-        let named = raw.count > 1 && text.startsUpper(index - 1) && tables.has("monarch", previous)
+        if raw == "IV" && !numbered && text.startsLower(index - 1) { return sounds.letters("iv") } // "an IV drip"
         return sounds.sounds(named ? ["the"] + ordinal(value) : cardinal(value))
     }
 
     /** "V. In the Golden Age", unless the passage starts with a name like "V. S. Naipaul". */
-    private func isHeading(_ index: Int) -> Bool { index == 0 && text.gap(0).hasPrefix(".") && !startsInitials(0) }
+    private func isHeading(_ index: Int) -> Bool {
+        index == 0 && (text.ranges.count == 1 || text.gap(0).hasPrefix(".") && !startsInitials(0))
+    }
 
     /** Whether another initial follows, as in "I. M. Pei". */
     private func startsInitials(_ index: Int) -> Bool {
@@ -234,9 +237,10 @@ private struct PronunciationReading {
 
     /** The one of "Act I, Scene I", but not the reader in "the book I read" or "Book I read". */
     private func isCountedI(_ index: Int) -> Bool {
-        let previous = text.word(index - 1)
-        let counted = tables.has("numbered", previous) && text.startsUpper(index - 1)
-        return counted && (previous == "war" || !text.startsLower(index + 1))
+        guard text.startsUpper(index - 1), let previous = text.word(index - 1) else { return false }
+        if previous == "war" && text.word(index - 2) == "world" { return true }
+        let follows = !text.startsLower(index + 1) || tables.has("after-numeral", text.word(index + 1))
+        return follows && (tables.has("numbered", previous) || tables.has("monarch", previous))
     }
 
     private func plain(_ index: Int, _ after: String) -> String {
@@ -279,8 +283,11 @@ private struct PronunciationReading {
         sounds.known(word + "g").map { $0.dropLast() + "n" } ?? sounds.sound(word)
     }
 
-    /** The word before, unless a mark separates the two. */
-    private func neighbour(_ index: Int) -> String? { result.last?.rest == Rest.none ? text.word(index - 1) : nil }
+    /** The word one or two places before, unless a mark comes between. */
+    private func neighbour(_ index: Int, back: Int = 1) -> String? {
+        let between = result.suffix(back)
+        return between.count == back && between.allSatisfy { $0.rest == .none } ? text.word(index - back) : nil
+    }
 
     private func homograph(_ index: Int) -> String? {
         guard let forms = tables.row("homograph", text.plain[index]), forms.count == 3 else { return nil }
@@ -290,7 +297,13 @@ private struct PronunciationReading {
             asVerb = false
         } else {
             let before = text.plain[index].hasSuffix("s") ? "verb-s-after" : "verb-after"
-            asVerb = tables.has(before, previous) || tables.has("verb-before", text.word(index + 1)) || forms[2] == "verb"
+            if tables.has(before, previous) {
+                asVerb = true
+            } else if tables.has("article", neighbour(index, back: 2)) {
+                asVerb = false // "a cold wind"
+            } else {
+                asVerb = tables.has("verb-before", text.word(index + 1)) || forms[2] == "verb"
+            }
         }
         return sounds.accent(asVerb ? forms[1] : forms[0])
     }

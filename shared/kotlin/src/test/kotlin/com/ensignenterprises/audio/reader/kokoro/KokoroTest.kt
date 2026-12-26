@@ -71,6 +71,14 @@ class KokoroTest {
     }
 
     @Test
+    fun aLateFirstMarkNeverMakesAnOverlongPiece() {
+        val clause = "the bell rang over the town and the river ".repeat(14).trim()
+        val pieces = pieces("$clause, and the people came out to the road to see what the noise was about.")
+        assertTrue(pieces.size > 3)
+        assertTrue(pieces.all { piece -> piece.sumOf { it.sounds.length + 1 } <= 281 })
+    }
+
+    @Test
     fun aSentenceWithoutPunctuationStillKeepsEveryWord() {
         val pieces = pieces("the bell rang over the town and the river ".repeat(20))
         assertTrue(pieces.size > 2)
@@ -139,6 +147,8 @@ class KokoroTest {
         assertEquals("und", nonEnglishLanguage("ᚠᚢᚦᚨᚱᚲ"))
         assertNull(nonEnglishLanguage("The garden was very quiet."))
         assertNull(nonEnglishLanguage("1984"))
+        assertNull("The letters of a formula", nonEnglishLanguage("𝐸 = 𝑚𝑐²"))
+        assertTrue(!needsItsOwnVoice("π") && needsItsOwnVoice("அந்த மணி ஒலித்தது. அவர்கள் எழுந்தார்கள்."))
         assertNull(nonEnglishLanguage("The Greek word λόγος means more than a word."))
     }
 

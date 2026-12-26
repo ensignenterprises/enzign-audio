@@ -232,23 +232,32 @@ internal class EnglishPronunciation(
                     .takeIf { raw.all { it in "IVXLC" } }
                     ?.let(::roman)
                     ?.toString()
-            val previous = text.plain.getOrNull(index - 1)
-            val named = raw.length > 1 && text.startsUpper(index - 1) && tables.has("monarch", previous)
-            val counts =
-                when (raw) {
-                    "I" -> isCountedI(index) || isHeading(index)
-                    "V", "X" -> tables.has("numbered", previous) || isHeading(index)
-                    else -> raw.length > 1
-                }
+            val numbered = tables.has("numbered", text.plain.getOrNull(index - 1))
+            val named = text.startsUpper(index - 1) && tables.has("monarch", text.plain[index - 1])
             return when {
-                value == null || !counts -> null
+                value == null || !counts(index, numbered || named) -> null
+                raw == "IV" && !numbered && text.startsLower(index - 1) -> sounds.letters("iv") // "an IV drip"
                 named -> sounds.sounds(listOf("the") + ordinal(value))
                 else -> sounds.sounds(cardinal(value))
             }
         }
 
+        /** Whether a numeral stands for a number and not for a letter or the reader. */
+        private fun counts(
+            index: Int,
+            follows: Boolean,
+        ): Boolean =
+            when (text.raw[index]) {
+                "I" -> isCountedI(index) || isHeading(index)
+                "V", "X" -> follows || isHeading(index)
+                else -> text.raw[index].length > 1
+            }
+
         /** "V. In the Golden Age", unless the passage starts with a name like "V. S. Naipaul". */
-        private fun isHeading(index: Int) = index == 0 && text.gap(0).startsWith(".") && !startsInitials(0)
+        private fun isHeading(index: Int): Boolean {
+            val alone = text.ranges.size == 1
+            return index == 0 && (alone || text.gap(0).startsWith(".") && !startsInitials(0))
+        }
 
         /** Whether another initial follows, as in "I. M. Pei". */
         private fun startsInitials(index: Int): Boolean =
@@ -256,9 +265,11 @@ internal class EnglishPronunciation(
 
         /** The one of "Act I, Scene I", but not the reader in "the book I read" or "Book I read". */
         private fun isCountedI(index: Int): Boolean {
-            val previous = text.plain.getOrNull(index - 1)
-            val counted = tables.has("numbered", previous) && text.startsUpper(index - 1)
-            return counted && (previous == "war" || !text.startsLower(index + 1))
+            if (!text.startsUpper(index - 1)) return false
+            val previous = text.plain[index - 1]
+            val worldWar = previous == "war" && text.plain.getOrNull(index - 2) == "world"
+            val follows = !text.startsLower(index + 1) || tables.has("after-numeral", text.plain[index + 1])
+            return worldWar || follows && (tables.has("numbered", previous) || tables.has("monarch", previous))
         }
 
         @Suppress("CyclomaticComplexMethod")
@@ -310,10 +321,14 @@ internal class EnglishPronunciation(
             return whole.dropLast(1) + "n"
         }
 
-        /** The word before, unless a mark separates the two. */
-        private fun neighbour(index: Int): String? {
-            val together = result.lastOrNull()?.rest == Rest.NONE
-            return if (together) text.plain[index - 1] else null
+        /** The word one or two places before, unless a mark comes between. */
+        private fun neighbour(
+            index: Int,
+            back: Int = 1,
+        ): String? {
+            val between = result.takeLast(back)
+            val together = between.size == back && between.all { it.rest == Rest.NONE }
+            return if (together) text.plain[index - back] else null
         }
 
         private fun homograph(index: Int): String? {
@@ -324,6 +339,7 @@ internal class EnglishPronunciation(
                 when {
                     tables.has("noun-after", previous) -> false
                     tables.has(before, previous) -> true
+                    tables.has("article", neighbour(index, back = 2)) -> false // "a cold wind"
                     tables.has("verb-before", text.plain.getOrNull(index + 1)) -> true
                     else -> usual == "verb"
                 }

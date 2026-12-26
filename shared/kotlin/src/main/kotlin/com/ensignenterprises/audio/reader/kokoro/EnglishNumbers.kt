@@ -118,7 +118,7 @@ internal class EnglishNumbers(
             follows(at, ".") && suffix.isEmpty() -> decimal(at, digits, unit)
             suffix.isNotEmpty() -> NumberReading(suffixed(digits, suffix), at)
             follows(at, "-", "–") -> range(at, digits)
-            follows(at, ":") && digits.length == 2 -> NumberReading(sounds.sounds(minutes(digits)), at)
+            follows(at, ":") && digits.length == 2 -> minutes(at, digits)
             else -> fraction(at, digits) ?: amount(at, digits)
         }
     }
@@ -139,12 +139,18 @@ internal class EnglishNumbers(
             else -> sounds.sounds(cardinal(digits)) + " " + sounds.sound(suffix)
         }
 
-    private fun minutes(digits: String): List<String> =
-        when {
-            digits == "00" -> emptyList()
-            digits[0] == '0' -> listOf("o", small[digits[1].digitToInt()])
-            else -> cardinal(digits)
-        }
+    private fun minutes(
+        at: Int,
+        digits: String,
+    ): NumberReading {
+        val words =
+            when {
+                digits == "00" -> emptyList()
+                digits[0] == '0' -> listOf("o", small[digits[1].digitToInt()])
+                else -> cardinal(digits)
+            }
+        return NumberReading(sounds.sounds(words), at, joinsNext = joinsNext(at))
+    }
 
     private fun decimal(
         at: Int,
@@ -159,7 +165,7 @@ internal class EnglishNumbers(
                 digits == "00" -> emptyList()
                 else -> listOf("and") + cardinal(digits) + if (digits == "01") names[2] else names[3]
             }
-        return NumberReading(sounds.sounds(words), at, unit)
+        return NumberReading(sounds.sounds(words), at, unit, joinsNext(at))
     }
 
     private fun wholeStart(at: Int): Int {

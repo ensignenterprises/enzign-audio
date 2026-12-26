@@ -73,6 +73,13 @@ final class KokoroTests: XCTestCase {
         XCTAssertEqual(pieces.flatMap { $0 }.map(\.offset), english.words(text).map(\.offset))
     }
 
+    func testALateFirstMarkNeverMakesAnOverlongPiece() {
+        let clause = [String](repeating: "the bell rang over the town and the river", count: 14).joined(separator: " ")
+        let pieces = pieces(clause + ", and the people came out to the road to see what the noise was about.")
+        XCTAssertGreaterThan(pieces.count, 3)
+        XCTAssertTrue(pieces.allSatisfy { $0.reduce(0) { $0 + $1.sounds.count + 1 } <= 281 })
+    }
+
     func testRestsFollowThePunctuationAndNotTheModel() throws {
         // Like the model: 300 ms before the piece, 450 ms after it, and a stray 400 ms inside the first sentence.
         let rests: [Rest] = [.none, .clause, .sentence, .paragraph]
@@ -119,7 +126,10 @@ final class KokoroTests: XCTestCase {
     func testOtherScriptsAreRecognized() {
         XCTAssertTrue(isMostlyLatin("The Greek word λόγος means more than a word."))
         XCTAssertTrue(isMostlyLatin("1984"))
+        XCTAssertTrue(isMostlyLatin("𝐸 = 𝑚𝑐²"))
         XCTAssertFalse(isMostlyLatin("அந்த மணி ஒலித்தது."))
+        XCTAssertFalse(needsItsOwnVoice("π"))
+        XCTAssertTrue(needsItsOwnVoice("அந்த மணி ஒலித்தது. அவர்கள் எழுந்தார்கள்."))
     }
 
     func testInvalidSoundIsRejected() {

@@ -96,6 +96,7 @@ internal fun plainWord(raw: String): String {
     val letters = word.map { folded[it] ?: it.toString() }.joinToString("")
     return Normalizer
         .normalize(letters, Normalizer.Form.NFKD)
+        .lowercase(Locale.ROOT)
         .replace(marks, "")
         .filter { it in 'a'..'z' || it in '0'..'9' || it == '\'' }
         .trim('\'')

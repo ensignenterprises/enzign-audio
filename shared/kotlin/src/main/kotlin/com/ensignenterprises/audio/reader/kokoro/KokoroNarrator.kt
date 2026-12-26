@@ -87,6 +87,7 @@ internal class KokoroNarrator(
         val natural = naturalVoices().firstOrNull { it.label == voice }
         val reader = SystemReader(speed, enter, onWord)
         val able = natural != null && !failed && !invalidModel
+        if (able) fallbackNotice = null
         val finished = able && coroutineScope { Reading(this, script, natural.id, speed, reader).run() }
         if (!finished) reader.readAll(script.rest())
     }
@@ -109,7 +110,7 @@ internal class KokoroNarrator(
             language: String?,
         ): Boolean {
             if (passage.startCharacter == null) return enter(passage.blocks.first())
-            val voice = offlineVoice(language) ?: offlineVoice(null)?.takeIf { isMostlyLatin(passage.text) }
+            val voice = offlineVoice(language) ?: offlineVoice(null)?.takeUnless { needsItsOwnVoice(passage.text) }
             if (voice == null) {
                 fallbackNotice = "Install an offline system voice to continue narration."
                 throw NoOfflineVoice()
