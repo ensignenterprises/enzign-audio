@@ -24,9 +24,19 @@ internal class CleanVoices(
         return builder.build()
     }
 
-    private companion object {
-        const val KEY = "playback.cleanVoice."
-        const val VOICE = "voice"
-        const val CLEAN = "clean"
+    companion object {
+        private const val KEY = "playback.cleanVoice."
+        private const val VOICE = "voice"
+        private const val CLEAN = "clean"
+
+        /** Retry a failed cleaned recording only when this device has the original. */
+        fun downloadedOriginal(
+            url: HttpUrl,
+            downloaded: (HttpUrl) -> Boolean,
+        ): HttpUrl? {
+            if (url.queryParameter(VOICE) != CLEAN) return null
+            val original = url.newBuilder().removeAllQueryParameters(VOICE).build()
+            return original.takeIf(downloaded)
+        }
     }
 }

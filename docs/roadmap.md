@@ -187,6 +187,8 @@ After the switch:
 - [x] Clean up voice cuts into words less and leaves pauses quieter, after a first listen to family recordings ([ADR 0023](decisions/0023-gentler-voice-cleanup.md))
 - [x] Move songs and albums to Stories, and stories to Music, on Android, iOS and desktop
 - [ ] Judge the gentler voice cleanup by ear on family recordings, and measure it on the NAS
+- [x] Fall back to the downloaded original on Android and iOS when a cleaned story cannot stream. Let listeners switch cleanup off while offline.
+- [ ] Add the same automatic fallback to desktop playback
 - [ ] Sync the voice cleanup choice between a profile's devices
 - [x] Bundled offline Kokoro narration and word timing on arm64 and x86-64 Android, iOS and desktop ([ADR 0021](decisions/0021-on-device-ebook-narration.md))
 - [x] Narration without halts inside sentences, whole paragraphs from printed lines, and everyday pronunciation, on Android, iOS and desktop ([ADR 0028](decisions/0028-natural-pacing-for-narration.md))

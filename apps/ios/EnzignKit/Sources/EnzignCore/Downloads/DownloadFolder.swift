@@ -68,6 +68,13 @@ public final class DownloadFolder: @unchecked Sendable {
         return Self.size(file) == track.bytes ? (file, track) : nil
     }
 
+    /** A failed cleaned recording can be reopened as a separate item from the original download. */
+    public func originalForCleanVoice(_ path: String) -> String? {
+        guard let id = Self.trackID(path), let track = library.tracks[id],
+              MediaFormats.path(track.path, cleanVoice: true) == path else { return nil }
+        return media(track.path)?.track.path
+    }
+
     /** The server's saved answer for an API path without its query. */
     func answer(_ path: String) -> Data? { try? Data(contentsOf: file("answers", path)) }
 

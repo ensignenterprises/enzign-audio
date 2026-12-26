@@ -132,7 +132,7 @@ class PlaybackService : MediaSessionService() {
             it.restore()
             engine.addListener(it)
         }
-        recovery = paired?.let { Media3Recovery(engine, scope).also(engine::addListener) }
+        recovery = paired?.let { Media3Recovery(engine, scope, it::downloaded).also(engine::addListener) }
         positions =
             preferences?.let {
                 BookPositions(it, engine) { engine.playbackState != Player.STATE_IDLE || engine.playerError != null }

@@ -149,8 +149,13 @@ class VoiceCleanupTest {
     @Test
     fun turningItOffReturnsToTheOriginalInPlace() = test { cleanup ->
         voices.set("book", true)
+        assertTrue(cleanup.canToggle("book"))
+        assertFalse(cleanup.canToggle("other"))
         cleanup.turnOff()
         assertFalse(cleanup.isOn("book"))
+        assertFalse(cleanup.canToggle("book"))
+        cleanup.capable = true
+        assertTrue(cleanup.canToggle("book"))
         assertEquals(listOf(60_000L), player.reloads)
         assertFalse(player.now.showPlay)
     }

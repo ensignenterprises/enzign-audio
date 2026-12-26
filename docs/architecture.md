@@ -1151,7 +1151,10 @@ opens the same media URL with `voice=clean` there. Ready covers the start of
 the file as well, which players read before they seek. **Keep listening** plays
 the original until then. Turning it off returns to the original in place. The app
 remembers the choice for each story and pairing on the device. When the server
-can't clean a recording, the original goes on playing.
+can't clean a recording, the original goes on playing. A saved choice can
+be turned off even while offline. On Android and iOS, if the cleaned stream
+fails or stalls, the player reopens a complete local download of that part
+at the same position. The next selection still uses the saved preference.
 
 `voice=clean` returns 16 kHz mono WAV with a fixed length, a strong ETag and
 byte ranges. The server cleans ten-second sections as they are read, up to three

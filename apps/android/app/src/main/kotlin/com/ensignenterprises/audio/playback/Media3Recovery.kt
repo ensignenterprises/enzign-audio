@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
@@ -20,6 +21,7 @@ import javax.net.ssl.SSLPeerUnverifiedException
 internal class Media3Recovery(
     private val player: ExoPlayer,
     private val scope: CoroutineScope,
+    private val downloaded: (String) -> Boolean = { false },
 ) : Player.Listener {
     private val recovery = PlaybackRecovery()
     private var retry: Job? = null
@@ -48,7 +50,7 @@ internal class Media3Recovery(
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        if (!eligible) return
+        if (!eligible || player.playDownloadedOriginal(downloaded)) return
         val delayMs = if (error.transient()) recovery.retryDelayMs() else null
         if (delayMs == null) {
             player.pause()
@@ -60,6 +62,7 @@ internal class Media3Recovery(
     }
 
     private fun retryStall() {
+        if (player.playDownloadedOriginal(downloaded)) return
         val delayMs = recovery.retryDelayMs()
         if (delayMs == null) {
             player.pause()
@@ -135,6 +138,26 @@ internal class Media3Recovery(
         retry = null
         recovery.reset()
     }
+}
+
+/** Reopen at the same time, keeping the clean request in the saved queue for the next session. */
+@OptIn(UnstableApi::class)
+private fun ExoPlayer.playDownloadedOriginal(downloaded: (String) -> Boolean): Boolean {
+    val item = currentMediaItem ?: return false
+    val original =
+        item.localConfiguration
+            ?.uri
+            ?.toString()
+            ?.toHttpUrlOrNull()
+            ?.let { url -> CleanVoices.downloadedOriginal(url) { downloaded(it.toString()) } }
+    if (original != null) {
+        val index = currentMediaItemIndex
+        val position = currentPosition
+        replaceMediaItem(index, item.buildUpon().setUri(original.toString()).build())
+        seekTo(index, position)
+        prepare()
+    }
+    return original != null
 }
 
 private fun PlaybackException.transient(): Boolean =

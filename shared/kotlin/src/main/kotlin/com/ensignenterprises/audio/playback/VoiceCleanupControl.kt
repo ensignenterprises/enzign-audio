@@ -14,10 +14,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -31,15 +29,12 @@ import kotlinx.coroutines.flow.map
 
 private const val VOICE_CLEANUP = "voice-cleanup"
 
-/**
- * Null until the paired server says that it can clean voices. Keep it where it
- * outlives the player bar, which is not on every page.
- */
+/** Keep it where it outlives the player bar, which is not on every page. */
 @Composable
 internal fun rememberVoiceCleanup(
     player: PlaybackEngine,
     connection: DeviceConnection,
-): VoiceCleanup? {
+): VoiceCleanup {
     val preferencesFor = LocalPreferences.current
     val scope = rememberCoroutineScope()
     val cleanup =
@@ -47,18 +42,18 @@ internal fun rememberVoiceCleanup(
             val preferences = preferencesFor(playbackPreferencesKey(connection.libraryKey))
             VoiceCleanup(player, connection.library, CleanVoices(preferences), scope)
         }
-    var capable by remember(connection) { mutableStateOf<Boolean?>(null) }
     // Ask again with the next story if the server could not be reached.
-    LaunchedEffect(player, connection) {
+    LaunchedEffect(cleanup) {
         player.progress.map { it.item?.bookId }.distinctUntilChanged().filterNotNull().collect {
-            if (capable == null) {
-                capable = loadLibrary { connection.system.getSystemInfo() }?.capabilities?.contains(VOICE_CLEANUP)
+            if (cleanup.capable == null) {
+                val info = loadLibrary { connection.system.getSystemInfo() }
+                cleanup.capable = info?.capabilities?.contains(VOICE_CLEANUP)
             }
         }
     }
     // Android rebuilds the screen when it turns. Don't leave the story paused.
     DisposableEffect(cleanup) { onDispose(cleanup::stopWaiting) }
-    return cleanup.takeIf { capable == true }
+    return cleanup
 }
 
 @Composable
@@ -84,7 +79,7 @@ internal fun VoiceCleanupControl(
                 }
                 TextButton(onClick = cleanup::turnOff) { Text("Cancel") }
             }
-        } else {
+        } else if (cleanup.canToggle(book)) {
             FilterChip(
                 selected = on,
                 onClick = { if (on) cleanup.turnOff() else cleanup.turnOn() },

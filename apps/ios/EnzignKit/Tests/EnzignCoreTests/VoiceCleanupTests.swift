@@ -123,6 +123,20 @@ final class VoiceCleanupTests: XCTestCase {
         XCTAssertEqual(player.reloads, [60000])
     }
 
+    func testASavedChoiceCanBeTurnedOffWithoutAConnection() async {
+        voices.set("book", clean: true)
+        let server = VoiceServer(cleansVoices: { throw URLError(.notConnectedToInternet) }, prepare: { _, _ in false })
+        let cleanup = VoiceCleanup(player: player, voices: voices, server: server)
+        await cleanup.checkAvailability()
+        XCTAssertTrue(cleanup.canToggle("book"))
+        XCTAssertFalse(cleanup.canToggle("other"))
+        cleanup.turnOff()
+        XCTAssertFalse(cleanup.canToggle("book"))
+        XCTAssertFalse(voices.contains("book"))
+        XCTAssertEqual(player.reloads, [60000])
+        XCTAssertTrue(player.isPlaying)
+    }
+
     func testAFailingServerLeavesTheOriginalPlaying() async {
         let cleanup = cleanup()
         cleanup.turnOn()
@@ -162,6 +176,38 @@ final class VoiceCleanupTests: XCTestCase {
         XCTAssertTrue(clean.contains("formats="))
         XCTAssertNoThrow(try PairedOrigin.mediaURL(clean))
         XCTAssertFalse(MediaFormats.path(clean, cleanVoice: false).contains("voice"))
+    }
+
+    func testAFailedCleanVoiceCanReopenOnlyACompleteDownloadedPart() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = DownloadFolder(root)
+        let path = MediaFormats.path("/api/v1/media/tracks/part")
+        var part = SavedTrack(id: "part", title: "Part", path: path)
+        let book = SavedCollection(kind: .book, itemId: "book", title: "Story", artist: nil, tracks: [part.id])
+        var library = SavedLibrary()
+        library.keep(book, wanted: [part])
+        try folder.save(library, revision: 1)
+        voices.set("book", clean: true)
+        let clean = MediaFormats.path(path, cleanVoice: voices.contains("book"))
+        XCTAssertNil(folder.originalForCleanVoice(clean))
+
+        let bytes = Data([0, 1, 2, 3])
+        let file = folder.audio(part.id)
+        try folder.makeFolder(file.deletingLastPathComponent())
+        try bytes.write(to: file)
+        part.state = .done
+        part.bytes = Int64(bytes.count)
+        library.update(part)
+        try folder.save(library, revision: 2)
+        let reopened = DownloadFolder(root)
+        XCTAssertNil(reopened.media(clean))
+        let original = try XCTUnwrap(reopened.originalForCleanVoice(clean))
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(reopened.media(original)?.file)), bytes)
+        XCTAssertNil(reopened.originalForCleanVoice(original))
+        XCTAssertTrue(voices.contains("book"))
+        try Data([0]).write(to: file)
+        XCTAssertNil(reopened.originalForCleanVoice(clean))
     }
 
     private func until(_ condition: () -> Bool) async {
