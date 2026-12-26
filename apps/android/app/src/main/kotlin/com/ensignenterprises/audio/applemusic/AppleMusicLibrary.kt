@@ -70,13 +70,14 @@ internal enum class AppleMusicLoadProblem {
  * token; neither reaches the user's server.
  */
 internal class AppleMusicLibrary(
-    private val http: OkHttpClient,
+    http: OkHttpClient,
     private val developerToken: String,
     private val userToken: () -> String?,
     private val tokenRejected: (String) -> Unit,
     private val base: HttpUrl = API.toHttpUrl(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    private val http = http.newBuilder().followRedirects(false).build()
     private val json =
         Moshi
             .Builder()
@@ -106,33 +107,60 @@ internal class AppleMusicLibrary(
     ): AppleMusicLoad {
         val user = userToken() ?: return AppleMusicLoad.Failed(AppleMusicLoadProblem.SIGNED_OUT)
         val url = if (next == null) firstPage(path, kind) else nextPage(path, next)
-        return if (url == null) NOTHING else fetch(kind, url, user)
+        return if (url == null) NOTHING else fetch(url, user, tracks = kind == AppleMusicKind.SONG) { it.toLoad(kind) }
     }
 
-    private suspend fun fetch(
-        kind: AppleMusicKind,
-        url: HttpUrl,
+    /** Search only on submission. Use the listener's actual storefront, even with an empty library. */
+    suspend fun search(term: String): AppleMusicLoad {
+        val query = term.trim()
+        val user = userToken() ?: return failed(AppleMusicLoadProblem.SIGNED_OUT)
+        val storefront = base.newBuilder().addPathSegments("v1/me/storefront").build()
+        return if (query.isEmpty()) NOTHING else searchStorefront(storefront, user, query)
+    }
+
+    private suspend fun searchStorefront(
+        storefront: HttpUrl,
         user: String,
+        query: String,
+    ): AppleMusicLoad =
+        fetch(storefront, user) { page ->
+            val country = page.data?.singleOrNull()?.id
+            if (country == null || !country.matches(STOREFRONT)) return@fetch failed(AppleMusicLoadProblem.NETWORK)
+            if (userToken() != user) return@fetch failed(AppleMusicLoadProblem.SIGNED_OUT)
+            val url =
+                base
+                    .newBuilder()
+                    .addPathSegments("v1/catalog/$country/search")
+                    .addQueryParameter("types", "songs")
+                    .addQueryParameter("term", query)
+                    .addQueryParameter("limit", "25")
+                    .build()
+            // The public catalog needs only the developer token.
+            fetch(url, null) { it.catalogSongs() }
+        }
+
+    private suspend fun fetch(
+        url: HttpUrl,
+        user: String?,
+        tracks: Boolean = false,
+        read: suspend (PageJson) -> AppleMusicLoad,
     ): AppleMusicLoad {
         val request =
             Request
                 .Builder()
                 .url(url)
                 .header("Authorization", "Bearer $developerToken")
-                .header("Music-User-Token", user)
+                .apply { if (user != null) header("Music-User-Token", user) }
                 .build()
         return try {
             withContext(io) {
-                http.newCall(request).execute().use { response ->
-                    if (response.code == HTTP_FORBIDDEN) tokenRejected(user)
-                    val page = if (response.code == HTTP_OK) response.body?.source()?.let(json::fromJson) else null
-                    when {
-                        page != null -> page.toLoad(kind)
-                        // Apple's answer for a playlist without songs.
-                        response.code == HTTP_NOT_FOUND && kind == AppleMusicKind.SONG -> NOTHING
-                        else -> AppleMusicLoad.Failed(problemFor(response.code))
+                val page =
+                    http.newCall(request).execute().use { response ->
+                        if (response.code == HTTP_NOT_FOUND && tracks) return@withContext NOTHING
+                        if (response.code != HTTP_OK) return@withContext failed(problemFor(response.code, user))
+                        response.body?.source()?.let(json::fromJson)
                     }
-                }
+                if (page == null) failed(AppleMusicLoadProblem.NETWORK) else read(page)
             }
         } catch (_: IOException) {
             failed(AppleMusicLoadProblem.NETWORK)
@@ -143,10 +171,19 @@ internal class AppleMusicLibrary(
         }
     }
 
-    private fun problemFor(code: Int) =
+    private fun problemFor(
+        code: Int,
+        user: String?,
+    ) =
         when (code) {
             HTTP_UNAUTHORIZED -> AppleMusicLoadProblem.BUILD_KEY
-            HTTP_FORBIDDEN -> AppleMusicLoadProblem.SIGNED_OUT
+            HTTP_FORBIDDEN ->
+                if (user == null) {
+                    AppleMusicLoadProblem.BUILD_KEY
+                } else {
+                    tokenRejected(user)
+                    AppleMusicLoadProblem.SIGNED_OUT
+                }
             HTTP_TOO_MANY_REQUESTS -> AppleMusicLoadProblem.RATE_LIMITED
             else -> AppleMusicLoadProblem.NETWORK
         }
@@ -192,6 +229,16 @@ private fun PageJson.toLoad(kind: AppleMusicKind): AppleMusicLoad {
     return AppleMusicLoad.Loaded(rows.mapNotNull { it?.toItem(kind) }, next?.takeIf { rows.isNotEmpty() })
 }
 
+private fun PageJson.catalogSongs(): AppleMusicLoad {
+    val found = results ?: return AppleMusicLoad.Failed(AppleMusicLoadProblem.NETWORK)
+    val songs =
+        found.songs?.data.orEmpty().mapNotNull { row ->
+            if (row?.type != "songs" || row.id == null || !row.id.matches(SONG_ID)) return@mapNotNull null
+            row.toItem(AppleMusicKind.SONG)?.copy(catalogId = row.id)
+        }
+    return AppleMusicLoad.Loaded(songs.distinctBy { it.id }, null)
+}
+
 private fun ResourceJson.toItem(kind: AppleMusicKind): AppleMusicItem? {
     val name = attributes?.name?.takeIf { it.isNotBlank() }
     if (id == null || name == null) return null
@@ -214,6 +261,8 @@ private fun ResourceJson.toItem(kind: AppleMusicKind): AppleMusicItem? {
 }
 
 private const val MUSIC_VIDEO = "library-music-videos"
+private val STOREFRONT = Regex("[a-z]{2}")
+private val SONG_ID = Regex("[0-9]{1,20}")
 private val APPLE_ID = Regex("[A-Za-z0-9.\\-]{1,64}")
 private const val ARTWORK_SIZE = "300"
 private const val HTTPS_PORT = 443

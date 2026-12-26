@@ -36,7 +36,9 @@ internal class AppleMusicServices(
             // Library requests go only to Apple's API host.
             val http = OkHttpClient.Builder().followRedirects(false).build()
             val library = AppleMusicLibrary(http, developerToken, created::userToken, created::tokenRejected)
-            return AppleMusicServices(created, library, AppleMusicPlayback(sdk, audible, scope))
+            val playback = AppleMusicPlayback(sdk, audible, scope, account = created)
+            created.stopPlayback = playback::stop
+            return AppleMusicServices(created, library, playback)
         }
 
         /**

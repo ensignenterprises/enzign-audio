@@ -7,6 +7,24 @@ enum AppleMusicRoute: Hashable {
     case artist(String, [AppleMusicSong])
 }
 
+/** Discard the detail view and its private results if permission changes in Settings. */
+struct AppleMusicDetail: View {
+    @Environment(\.dismiss) private var dismiss
+    let model: AppleMusicModel
+    let route: AppleMusicRoute
+
+    var body: some View {
+        if model.authorized {
+            switch route {
+            case let .collection(collection): AppleMusicCollectionView(model: model, collection: collection)
+            case let .artist(name, songs): AppleMusicArtistView(model: model, name: name, songs: songs)
+            }
+        } else {
+            Color.clear.onAppear { dismiss() }
+        }
+    }
+}
+
 /** A playlist or album: play all of it, or find a song or an artist in it. */
 struct AppleMusicCollectionView: View {
     let model: AppleMusicModel
@@ -15,6 +33,7 @@ struct AppleMusicCollectionView: View {
     @State private var songs: [AppleMusicSong]?
     @State private var artists: [AppleMusicArtist] = []
     @State private var problem: AppleMusicModel.Problem?
+    @State private var retry = 0
     @State private var byArtist = false
     @State private var query = ""
 
@@ -42,7 +61,7 @@ struct AppleMusicCollectionView: View {
                 if let songs {
                     if byArtist { artistRows(songs) } else { songRows(songs) }
                 } else if let problem {
-                    RetryRow(message: problem.message) { Task { await load() } }.listRowBackground(Theme.background)
+                    RetryRow(message: problem.message) { retry += 1 }.listRowBackground(Theme.background)
                 } else {
                     ProgressView().tint(Theme.ivory).frame(maxWidth: .infinity).padding(20).listRowBackground(Theme.background)
                 }
@@ -54,7 +73,7 @@ struct AppleMusicCollectionView: View {
         .background(Theme.background)
         .navigationTitle(collection.title)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search songs and artists")
-        .task { if songs == nil { await load() } }
+        .task(id: retry) { if songs == nil { await load() } }
     }
 
     @ViewBuilder
@@ -93,14 +112,16 @@ struct AppleMusicCollectionView: View {
     }
 
     private func load() async {
+        guard model.checkAccess() else { return }
         problem = nil
         do {
             let found = try await collection.songs()
+            guard !Task.isCancelled, model.checkAccess() else { return }
             artists = AppleMusicArtist.list(credits: found.map(\.track.artistName))
             songs = found
         } catch {
             // Leaving the page cancels the load, and coming back starts it again.
-            if !Task.isCancelled { problem = AppleMusicModel.problem(for: error) }
+            problem = model.requestProblem(for: error)
         }
     }
 }

@@ -50,6 +50,8 @@ import coil3.compose.AsyncImage
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.streaming.privateArtworkLoader
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val ArtworkShape = RoundedCornerShape(4.dp)
 private const val ROW_ARTWORK = 56
@@ -68,21 +70,23 @@ internal class AppleMusicShelfState(
     var hasMore by mutableStateOf(true)
         private set
     private var next: String? = null
-    private var loading = false
+    private val loading = Mutex()
 
+    // Returning to a tab while a cancelled blocking call finishes must still load the shelf.
     suspend fun loadMore() {
-        if (loading || !hasMore) return
-        loading = true
-        problem = null
-        when (val page = library.load(shelf, next)) {
-            is AppleMusicLoad.Loaded -> {
-                items += page.items.filter { row -> items.none { it.id == row.id } }
-                next = page.next
-                hasMore = page.next != null
+        loading.withLock {
+            if (!hasMore) return
+            problem = null
+            when (val page = library.load(shelf, next)) {
+                is AppleMusicLoad.Loaded -> {
+                    val seen = items.mapTo(mutableSetOf()) { it.id }
+                    items += page.items.filter { row -> seen.add(row.id) }
+                    hasMore = page.next != null && page.next != next
+                    next = page.next
+                }
+                is AppleMusicLoad.Failed -> problem = page.problem
             }
-            is AppleMusicLoad.Failed -> problem = page.problem
         }
-        loading = false
     }
 }
 
@@ -98,7 +102,7 @@ internal fun AppleMusicLibraryView(
     val artworkLoader = remember(context) { privateArtworkLoader(context.applicationContext) }
     DisposableEffect(artworkLoader) { onDispose(artworkLoader::shutdown) }
     var opened by rememberSaveable(stateSaver = OpenedSaver) { mutableStateOf<AppleMusicItem?>(null) }
-    var selected by rememberSaveable { mutableStateOf(AppleMusicShelf.PLAYLISTS) }
+    var selected by rememberSaveable { mutableStateOf<AppleMusicShelf?>(AppleMusicShelf.PLAYLISTS) }
     var notice by remember { mutableStateOf<Int?>(null) }
     val nowPlaying by playback.nowPlaying.collectAsState()
     val shelves = remember(library) { AppleMusicShelf.entries.associateWith { AppleMusicShelfState(it, library) } }
@@ -107,15 +111,24 @@ internal fun AppleMusicLibraryView(
         val collection = opened
         if (collection == null) {
             ShelvesHeader(signOut)
-            PrimaryTabRow(selectedTabIndex = selected.ordinal) {
+            PrimaryTabRow(selectedTabIndex = selected?.ordinal ?: AppleMusicShelf.entries.size) {
                 AppleMusicShelf.entries.forEach { tab ->
                     Tab(tab == selected, onClick = { selected = tab }, text = { Text(stringResource(tab.label)) })
                 }
+                Tab(
+                    selected == null,
+                    onClick = { selected = null },
+                    text = { Text(stringResource(R.string.apple_music_catalog)) },
+                )
             }
-            val shelf = shelves.getValue(selected)
-            LazyColumn(Modifier.weight(1f), state = shelf.place) {
-                items(shelf.items, key = { it.id }) { item -> AppleMusicRow(item, artworkLoader) { opened = item } }
-                item { ShelfFooter(shelf) }
+            val shelf = selected?.let(shelves::getValue)
+            if (shelf == null) {
+                AppleMusicCatalog(library, artworkLoader, { played(playback.play(it)) }, Modifier.weight(1f))
+            } else {
+                LazyColumn(Modifier.weight(1f), state = shelf.place) {
+                    items(shelf.items, key = { it.id }) { item -> AppleMusicRow(item, artworkLoader) { opened = item } }
+                    item { ShelfFooter(shelf) }
+                }
             }
         } else {
             val songs = remember(library, collection.id) { AppleMusicSongs { library.songs(collection, it) } }

@@ -202,6 +202,7 @@ After the switch:
 - [ ] Public releases leave out Spotify and Apple Music until Spotify allows more than its tester list. Publisher keys for test builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers. The MusicKit App Service, key and Android SDK are set up. Apple Music plays on the owner's iPhone (build 17); Android is still to be checked on a phone
 - [x] Pick a song or an artist inside an Apple Music playlist or album, on Android and iOS
 - [x] Shuffle an Apple Music playlist from its songs page on iOS and Android
+- [ ] Verify Apple Music catalog search from an empty library, subscription loss, disconnect and reconnect on both stores’ signed builds. Check the Android developer-token update reminder.
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files
 - [x] Apple Music playback on iOS (MusicKit)
 - [ ] Send-to-Kindle; Project Gutenberg, LibriVox and podcasts

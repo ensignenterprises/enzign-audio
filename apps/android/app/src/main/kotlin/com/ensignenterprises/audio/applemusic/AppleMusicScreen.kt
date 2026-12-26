@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.applemusic
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,9 +22,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ensignenterprises.audio.BuildConfig
 import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.streaming.SignInProblem
 import com.ensignenterprises.audio.streaming.StreamingAccount
+import java.time.Instant
 
 /**
  * The Apple Music page, reachable with or without a paired server: sign in through the
@@ -39,13 +42,33 @@ internal fun AppleMusicScreen(
     val context = LocalContext.current
     val library = services.library
     val playback = services.playback
-    if (account == StreamingAccount.SignedIn && library != null && playback != null) {
-        AppleMusicLibraryView(library, playback, signOut = {
-            playback.stop()
-            session.requestSignOut()
-        }, modifier = modifier)
-    } else {
-        AppleMusicSignIn(account, { session.signIn(context) }, modifier)
+    val expiry = musicKitExpiry(BuildConfig.APPLE_MUSIC_DEVELOPER_TOKEN, Instant.now().epochSecond)
+    Column(modifier.fillMaxSize()) {
+        if (expiry == MusicKitExpiry.UPDATE_SOON) {
+            Text(stringResource(R.string.apple_music_update_soon), Modifier.padding(16.dp))
+        }
+        if (expiry == MusicKitExpiry.EXPIRED && library != null) {
+            ExpiredMusicKit(account, session::requestSignOut)
+        } else if (account == StreamingAccount.SignedIn && library != null && playback != null) {
+            AppleMusicLibraryView(library, playback, signOut = session::requestSignOut)
+        } else {
+            AppleMusicSignIn(account, { session.signIn(context) })
+        }
+    }
+}
+
+@Composable
+internal fun ExpiredMusicKit(
+    account: StreamingAccount,
+    signOut: () -> Unit,
+) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text(stringResource(R.string.apple_music_build_key))
+        val storageFailure = account == StreamingAccount.Failed(SignInProblem.STORAGE)
+        if (storageFailure) Text(stringResource(R.string.apple_music_storage), color = MaterialTheme.colorScheme.error)
+        if (account == StreamingAccount.SignedIn || storageFailure) {
+            Button(onClick = signOut) { Text(stringResource(R.string.apple_music_sign_out)) }
+        }
     }
 }
 

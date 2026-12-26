@@ -43,10 +43,12 @@ internal class AppleMusicPlayback(
     private val audible: AudibleOwner,
     private val scope: CoroutineScope,
     private val startLimitMillis: Long = START_LIMIT_MILLIS,
+    private val account: AppleMusicSession? = null,
 ) {
     private val playing = MutableStateFlow<AppleMusicNowPlaying?>(null)
     val nowPlaying: StateFlow<AppleMusicNowPlaying?> = playing.asStateFlow()
     private var timeout: Job? = null
+    private var playbackToken: String? = null
 
     /** What the user tapped last, to start it again after a failure. */
     private var tapped: Tapped? = null
@@ -105,6 +107,7 @@ internal class AppleMusicPlayback(
         // What still plays would otherwise look like the new item starting.
         if (playing.value != null) sdk.pause()
         tapped = item
+        playbackToken = account?.userToken()
         starting(item.item)
         if (!item.start()) fail(AppleMusicPlayProblem.UNSUPPORTED, null)
     }
@@ -126,8 +129,11 @@ internal class AppleMusicPlayback(
     fun stop() {
         timeout?.cancel()
         wanted = false
-        sdk.pause()
+        tapped = null
+        playbackToken = null
+        retrying = null
         playing.value = null
+        sdk.pause()
     }
 
     private fun starting(item: AppleMusicItem) {
@@ -186,6 +192,7 @@ internal class AppleMusicPlayback(
         wanted = false
         sdk.pause()
         settle(AppleMusicPhase.Failed(problem, code))
+        if (problem == AppleMusicPlayProblem.SIGN_IN) playbackToken?.let { account?.tokenRejected(it) }
     }
 
     private fun settle(phase: AppleMusicPhase) {
