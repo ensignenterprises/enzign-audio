@@ -36,6 +36,8 @@ internal data class AppleMusicItem(
     val subtitle: String,
     val artwork: String?,
     val catalogId: String?,
+    /** The album a song is on. */
+    val album: String = "",
 )
 
 internal sealed interface AppleMusicLoad {
@@ -63,8 +65,8 @@ internal enum class AppleMusicLoadProblem {
 }
 
 /**
- * Reads the signed-in user's library playlists and albums from the Apple Music API, a page
- * at a time. The phone calls Apple directly with the build's developer token and the user's
+ * Reads the signed-in user's library playlists and albums, and the songs in them, from the
+ * Apple Music API, a page at a time. The phone calls Apple directly with the build's developer token and the user's
  * token; neither reaches the user's server.
  */
 internal class AppleMusicLibrary(
@@ -85,14 +87,30 @@ internal class AppleMusicLibrary(
     suspend fun load(
         shelf: AppleMusicShelf,
         next: String? = null,
+    ): AppleMusicLoad = load(shelf.path, shelf.kind, next)
+
+    /** The songs in the user's playlist or album [collection], in its order. */
+    suspend fun songs(
+        collection: AppleMusicItem,
+        next: String? = null,
+    ): AppleMusicLoad {
+        val shelf = AppleMusicShelf.entries.firstOrNull { it.kind == collection.kind }
+        if (shelf == null || !collection.id.matches(APPLE_ID)) return NOTHING
+        return load("${shelf.path}/${collection.id}/tracks", AppleMusicKind.SONG, next)
+    }
+
+    private suspend fun load(
+        path: String,
+        kind: AppleMusicKind,
+        next: String?,
     ): AppleMusicLoad {
         val user = userToken() ?: return AppleMusicLoad.Failed(AppleMusicLoadProblem.SIGNED_OUT)
-        val url = if (next == null) firstPage(shelf) else nextPage(shelf, next)
-        return if (url == null) AppleMusicLoad.Loaded(emptyList(), null) else fetch(shelf, url, user)
+        val url = if (next == null) firstPage(path, kind) else nextPage(path, next)
+        return if (url == null) NOTHING else fetch(kind, url, user)
     }
 
     private suspend fun fetch(
-        shelf: AppleMusicShelf,
+        kind: AppleMusicKind,
         url: HttpUrl,
         user: String,
     ): AppleMusicLoad {
@@ -108,7 +126,12 @@ internal class AppleMusicLibrary(
                 http.newCall(request).execute().use { response ->
                     if (response.code == HTTP_FORBIDDEN) tokenRejected(user)
                     val page = if (response.code == HTTP_OK) response.body?.source()?.let(json::fromJson) else null
-                    page?.toLoad(shelf) ?: AppleMusicLoad.Failed(problemFor(response.code))
+                    when {
+                        page != null -> page.toLoad(kind)
+                        // Apple's answer for a playlist without songs.
+                        response.code == HTTP_NOT_FOUND && kind == AppleMusicKind.SONG -> NOTHING
+                        else -> AppleMusicLoad.Failed(problemFor(response.code))
+                    }
                 }
             }
         } catch (_: IOException) {
@@ -128,22 +151,26 @@ internal class AppleMusicLibrary(
             else -> AppleMusicLoadProblem.NETWORK
         }
 
-    private fun firstPage(shelf: AppleMusicShelf): HttpUrl =
+    private fun firstPage(
+        path: String,
+        kind: AppleMusicKind,
+    ): HttpUrl =
         base
             .newBuilder()
-            .addPathSegments(shelf.path)
+            .addPathSegments(path)
             .addQueryParameter("limit", PAGE_SIZE.toString())
-            .addQueryParameter("include", "catalog")
+            // Songs already carry their catalogue ID.
+            .apply { if (kind != AppleMusicKind.SONG) addQueryParameter("include", "catalog") }
             .build()
 
     /** Apple's `next` is a path on the same host. Anything else is ignored, so the tokens only ever go to Apple. */
     private fun nextPage(
-        shelf: AppleMusicShelf,
+        path: String,
         next: String,
     ): HttpUrl? {
-        val plain = next.startsWith("/${shelf.path}?") && !next.contains('#') && !next.contains('\\')
+        val plain = next.startsWith("/$path?") && !next.contains('#') && !next.contains('\\')
         val url = if (plain) base.resolve(next) else null
-        return url?.takeIf { it.host == base.host && it.scheme == base.scheme && it.encodedPath == "/${shelf.path}" }
+        return url?.takeIf { it.host == base.host && it.scheme == base.scheme && it.encodedPath == "/$path" }
     }
 
     private fun failed(problem: AppleMusicLoadProblem) = AppleMusicLoad.Failed(problem)
@@ -154,13 +181,15 @@ internal class AppleMusicLibrary(
         private const val HTTP_OK = 200
         private const val HTTP_UNAUTHORIZED = 401
         private const val HTTP_FORBIDDEN = 403
+        private const val HTTP_NOT_FOUND = 404
         private const val HTTP_TOO_MANY_REQUESTS = 429
+        private val NOTHING = AppleMusicLoad.Loaded(emptyList(), null)
     }
 }
 
-private fun PageJson.toLoad(shelf: AppleMusicShelf): AppleMusicLoad {
+private fun PageJson.toLoad(kind: AppleMusicKind): AppleMusicLoad {
     val rows = data.orEmpty()
-    return AppleMusicLoad.Loaded(rows.mapNotNull { it?.toItem(shelf.kind) }, next?.takeIf { rows.isNotEmpty() })
+    return AppleMusicLoad.Loaded(rows.mapNotNull { it?.toItem(kind) }, next?.takeIf { rows.isNotEmpty() })
 }
 
 private fun ResourceJson.toItem(kind: AppleMusicKind): AppleMusicItem? {
@@ -178,11 +207,14 @@ private fun ResourceJson.toItem(kind: AppleMusicKind): AppleMusicItem? {
         title = name,
         subtitle = attributes.artistName.orEmpty(),
         artwork = attributes.artwork?.url?.appleMusicArtworkUrl(),
-        catalogId = catalog?.takeIf { it.matches(CATALOG_ID) },
+        // MusicKit plays a playlist's songs here, not its videos.
+        catalogId = catalog?.takeIf { it.matches(APPLE_ID) && type != MUSIC_VIDEO },
+        album = attributes.albumName.orEmpty(),
     )
 }
 
-private val CATALOG_ID = Regex("[A-Za-z0-9.\\-]{1,64}")
+private const val MUSIC_VIDEO = "library-music-videos"
+private val APPLE_ID = Regex("[A-Za-z0-9.\\-]{1,64}")
 private const val ARTWORK_SIZE = "300"
 private const val HTTPS_PORT = 443
 

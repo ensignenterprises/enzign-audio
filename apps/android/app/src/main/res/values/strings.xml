@@ -35,6 +35,11 @@
     <string name="apple_music_sign_out_body">This deletes the Apple Music sign-in from this phone. To also remove this app’s access, open the Apple Music app’s settings.</string>
     <string name="apple_music_playlists">Playlists</string>
     <string name="apple_music_albums">Albums</string>
+    <string name="apple_music_songs">Songs</string>
+    <string name="apple_music_artists">Artists</string>
+    <string name="apple_music_search">Search songs and artists</string>
+    <string name="apple_music_no_songs">No songs here yet</string>
+    <string name="apple_music_no_matches">No matches</string>
     <string name="apple_music_empty">Nothing in your Apple Music library here yet</string>
     <string name="apple_music_cannot_play">This one plays only in the Apple Music app.</string>
     <string name="apple_music_starting">Starting…</string>
