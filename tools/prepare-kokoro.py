@@ -86,13 +86,22 @@ def patch(source, target):
 
 
 
-def patch_with_checker(source, target, offline):
+def build_graph(command, paths):
+    if command == "--build-voice":
+        sys.dont_write_bytecode = True
+        from kokoro_voice import prepare_voice
+        prepare_voice(*paths)
+    else:
+        patch(*paths)
+
+
+def with_checker(command, paths, offline):
     try:
         ready = importlib.metadata.version("onnx") == ONNX_VERSION
     except importlib.metadata.PackageNotFoundError:
         ready = False
     if ready:
-        patch(source, target)
+        build_graph(command, paths)
         return
     directory = OUT / "checker"
     python = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -105,7 +114,7 @@ def patch_with_checker(source, target, offline):
             str(python), "-m", "pip", "install", "--disable-pip-version-check", "--no-deps",
             "--only-binary=:all:", "--require-hashes", "-r", str(ROOT / "tools" / "kokoro-tools.txt"),
         ], check=True)
-    subprocess.run([str(python), __file__, "--patch-model", str(source), str(target)], check=True)
+    subprocess.run([str(python), __file__, command, *map(str, paths)], check=True)
 
 
 def write_dictionary(file, words):
@@ -126,7 +135,9 @@ def prepare_assets(pins, offline):
         ))
 
     if needs_patch:
-        write_atomic(model, lambda temporary: patch_with_checker(sources["model_quantized.onnx"], temporary, offline))
+        write_atomic(model, lambda temp: with_checker("--patch-model", [sources["model_quantized.onnx"], temp], offline))
+    encoder = [sources["voice-model.onnx"], sources["voice-model.safetensors"]]
+    write_atomic(resources / "voice.onnx", lambda temp: with_checker("--build-voice", [*encoder, temp], offline))
     write_atomic(resources / "model.sha256", lambda file: file.write_bytes((sha256(model) + "\n").encode()))
     vocab = json.loads(sources["tokenizer.json"].read_bytes())["model"]["vocab"]
     phones, british = kokoro_sounds.dictionaries(
@@ -191,8 +202,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=["assets", "android", "desktop"], nargs="?", default="assets")
     parser.add_argument("--patch-model", nargs=2, type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--build-voice", nargs=3, type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--offline", action="store_true", help="Use only local, verified inputs")
     args = parser.parse_args()
+    if args.build_voice:
+        build_graph("--build-voice", args.build_voice)
+        return
     if args.patch_model:
         patch(*args.patch_model)
         return

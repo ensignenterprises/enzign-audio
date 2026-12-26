@@ -16,6 +16,7 @@ struct ReaderPageView: View {
     @State private var listenOnOpen: Bool
     @State private var showContents = false
     @State private var showAppearance = false
+    @State private var showVoices = false
     @State private var edit: Annotation?
     private let ink = Theme.ivory
 
@@ -69,12 +70,19 @@ struct ReaderPageView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done", action: dismissPlayer) }
             }
             ToolbarItemGroup(placement: .primaryAction) {
+                Button("Voices", systemImage: "waveform") { showVoices = true }
                 Button("Contents and highlights", systemImage: "list.bullet") { showContents = true }
                 Button("Text and voice", systemImage: "textformat.size") { showAppearance = true }
             }
         }
         .sheet(isPresented: $showContents) { contents }
         .sheet(isPresented: $showAppearance) { appearance }
+        .sheet(isPresented: $showVoices) {
+            NavigationStack {
+                VoiceLibrary(narrator: narrator)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showVoices = false } } }
+            }
+        }
         .sheet(item: $edit) { annotation in
             AnnotationEditor(mark: annotation.mark, existing: annotation.existing, session: session)
         }
@@ -231,11 +239,11 @@ struct ReaderPageView: View {
                 Text("\(narrator.speed.formatted())×")
                 Section("Narration") {
                     ReaderVoiceChoices(narrator: narrator)
-                    Picker("All voices", selection: Binding(get: { narrator.voiceID }, set: narrator.chooseVoice)) {
-                        ForEach(narrator.voices, id: \.identifier) { voice in
-                            Text(voice.label).tag(voice.identifier)
-                        }
-                    }.pickerStyle(.navigationLink)
+                    NavigationLink {
+                        VoiceLibrary(narrator: narrator)
+                    } label: {
+                        LabeledContent("Voices", value: narrator.voices.first { $0.identifier == narrator.voiceID }?.label ?? "")
+                    }
                     Text("Narration runs on this device.")
                         .font(.footnote)
                 }

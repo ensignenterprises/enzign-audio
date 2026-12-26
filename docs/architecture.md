@@ -985,6 +985,25 @@ scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
 Kokoro-82M q8 model and 28 English voices. ONNX Runtime CPU generates
 audio in memory. Synthesis works offline for local and shared books.
 
+**Voices → Add custom voice** accepts a 5–30 second reading or an audio
+file. The microphone permission is requested only when recording starts.
+Android and iOS can import a Voice Memos M4A or WAV. Desktop accepts PCM WAV.
+The editor lets the reader listen, try again, and hear a different sentence
+before saving. One speaker in a quiet room works best. English narration
+approximates the speaker's tone and pitch, with the reader controlling pace.
+
+The build verifies the two pinned Inno-Kokoro inputs. `tools/kokoro_voice.py`
+adds 16 kHz feature extraction, pitch and spectral measurements and assembly
+of the 510 × 256 style table. The separate enrollment graph runs locally when
+creating a voice. Playback reuses the bundled Kokoro model, timing and
+streaming pipeline. Each device stores the name and generated table under a
+random ID. Neither the sample nor the table is sent to the library server.
+Recordings stay in memory on Android and desktop. iOS removes its temporary
+recording after decoding or cancellation. Imported originals stay untouched.
+Removing a voice deletes the saved profile. Android and iOS exclude profiles
+from app backups. Treat the profile like a recording because it can generate
+speech in the speaker's likeness.
+
 A paragraph is read as one passage, also when the book stores it as printed
 lines, while places and highlights keep the stored block and word numbers.
 `tools/kokoro_sounds.py` builds the dictionaries: CMUdict and the

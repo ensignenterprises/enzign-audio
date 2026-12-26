@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -42,6 +43,7 @@ internal class ReaderNarration(
     private val scope: CoroutineScope,
     engine: () -> Narrator,
     private val onPlay: suspend () -> Unit = {},
+    private val holdSpeaker: suspend (suspend () -> Unit) -> Unit = { it() },
     savedVoice: String? = null,
     private val saveVoice: (String?) -> Unit = {},
 ) {
@@ -49,6 +51,7 @@ internal class ReaderNarration(
     private val saveLock = Mutex()
     private val speechLock = Mutex()
     private var speech: Job? = null
+    private var solo: Job? = null
     private var timer: Job? = null
     private var player: PlaybackEngine? = null
 
@@ -68,6 +71,7 @@ internal class ReaderNarration(
 
     fun yieldControls() {
         pause()
+        solo?.cancel()
         setSleepTimer(ReaderSleep.OFF)
         yielded = true
     }
@@ -142,6 +146,7 @@ internal class ReaderNarration(
         val at = position
         val selectedVoice = voice
         if (playing || at == null || selectedVoice == null) return
+        solo?.cancel()
         failed = false
         yielded = false
         playing = true
@@ -176,8 +181,30 @@ internal class ReaderNarration(
 
     fun toggle() = if (playing) pause() else play()
 
+    /** Runs [block], which records or plays a clip, with everything else quiet. False if something took over. */
+    suspend fun solo(block: suspend () -> Unit): Boolean {
+        pause()
+        solo?.cancelAndJoin()
+        var finished = false
+        coroutineScope {
+            solo =
+                launch {
+                    speechLock.withLock {
+                        holdSpeaker {
+                            withSpeechOwner(player) {
+                                block()
+                                finished = true
+                            }
+                        }
+                    }
+                }
+        }
+        return finished
+    }
+
     fun stop(rememberSpot: Boolean = true) {
         pause()
+        solo?.cancel()
         val key = document?.key
         val at = position
         if (key != null && at != null) {

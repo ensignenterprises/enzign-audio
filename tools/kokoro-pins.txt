@@ -1,3 +1,5 @@
+8ae286e103b9ef59eb47ca578f4c82c05b5c48a1ae614832c39c463eb5ccd27d  voice-model.onnx  https://huggingface.co/remsky/kokoro-inno-clone-tuner/resolve/1c8bc7bf43125cfb2dbe61ba70dd105f21f73192/model.onnx
+71cb8e93544f697043197f27fa7f13f0f9f9161076b092aaff6d0894fec2b0e8  voice-model.safetensors  https://huggingface.co/remsky/kokoro-inno-clone-tuner/resolve/1c8bc7bf43125cfb2dbe61ba70dd105f21f73192/model.safetensors
 fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478  model_quantized.onnx  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model_quantized.onnx
 77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34  tokenizer.json  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/tokenizer.json
 81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22  cmudict.dict  https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict
