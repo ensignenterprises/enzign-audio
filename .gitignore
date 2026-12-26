@@ -32,3 +32,4 @@ local.properties
 .build/
 .swiftpm/
 xcuserdata/
+__pycache__/

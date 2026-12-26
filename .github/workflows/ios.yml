@@ -29,7 +29,7 @@ jobs:
         uses: ./.github/actions/passed-inputs
         with:
           job: ios-core
-          paths: apps/ios api tests/fixtures/kokoro-pronunciation.tsv tools/ios-gen.sh tools/swift.sh .github/workflows/ios.yml
+          paths: apps/ios api tests/fixtures/kokoro-pronunciation.tsv tools/kokoro-english.tsv tools/ios-gen.sh tools/swift.sh .github/workflows/ios.yml
       - name: Check the generated API client
         if: steps.passed.outputs.passed != 'true'
         run: tools/ios-gen.sh --check
@@ -62,7 +62,7 @@ jobs:
             apps/ios api transport server tests/fixtures mise.toml
             tools/build-transport.sh tools/ios-project.sh tools/ios-privacy-check.sh .github/workflows/ios.yml
             LICENSE NOTICE shared/licenses
-            tools/build-kokoro-ios.sh tools/kokoro-ios-settings.json tools/prepare-kokoro.py tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
+            tools/build-kokoro-ios.sh tools/kokoro-ios-settings.json tools/prepare-kokoro.py tools/kokoro_sounds.py tools/kokoro-english.tsv tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         if: steps.passed.outputs.passed != 'true'
         with:

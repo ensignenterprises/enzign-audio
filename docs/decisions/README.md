@@ -34,13 +34,14 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0018](0018-ios-beta-releases.md) | Release iOS betas like Android betas | Accepted |
 | [0019](0019-profiles-on-one-device.md) | Several profiles on one device, and invites from the apps | Accepted |
 | [0020](0020-one-engine-and-shared-apps.md) | One library engine and shared app screens | Accepted |
-| [0021](0021-on-device-ebook-narration.md) | On-device ebook narration with Kokoro | Accepted |
+| [0021](0021-on-device-ebook-narration.md) | On-device ebook narration with Kokoro | Accepted; partly superseded by 0028 |
 | [0022](0022-voice-cleanup.md) | Clean up old speech recordings on the server | Accepted, partly superseded by 0023 |
 | [0023](0023-gentler-voice-cleanup.md) | Clean voices without cutting into words | Accepted |
 | [0024](0024-saved-audio-on-the-device.md) | Keep played audio and library lists on the device | Accepted |
 | [0025](0025-offline-downloads.md) | Offline downloads are files each app keeps for itself | Proposed |
 | [0026](0026-smaller-copies-away-from-home.md) | Smaller copies of lossless music away from home | Accepted |
 | [0027](0027-updater-for-docker-installs.md) | The updater for Docker installs, and updating the apps | Accepted |
+| [0028](0028-natural-pacing-for-narration.md) | Read books aloud without halts | Accepted |
 
 ## Template
 

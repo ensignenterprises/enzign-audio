@@ -4,7 +4,10 @@ import android.os.Build
 import android.os.Process
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ensignenterprises.audio.reader.kokoro.KokoroModel
-import com.ensignenterprises.audio.reader.kokoro.kokoroChunks
+import com.ensignenterprises.audio.reader.kokoro.WordStart
+import com.ensignenterprises.audio.reader.kokoro.paceSpeech
+import com.ensignenterprises.audio.reader.kokoro.speechPlan
+import com.ensignenterprises.audio.reader.kokoro.speechTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -20,10 +23,11 @@ class KokoroRuntimeTest {
             assertTrue("Bundled voices unavailable on a supported ABI", voices.containsAll(recommendedVoices))
             model.prepare()
             val text = "A blue kite."
-            val input = kokoroChunks(model.pronunciation().words(text), model.vocabulary()).asSequence().single()
-            val audio = model.render(input, model.voice("af_heart"), 1f)
+            val piece = speechPlan(model.pronunciation().words(text).asSequence()).single()
+            val tokens = speechTokens(piece, model.vocabulary())
+            val audio = paceSpeech(model.render(tokens.ids, model.voice("af_heart"), 1f), piece, tokens, 1f)
             assertTrue(audio.samples.any { it > 0 })
-            assertEquals(readerWords(text).map { it.first }, audio.words.map { it.offset })
+            assertEquals(readerWords(text).map { it.first }, audio.words.map(WordStart::offset))
         }
     }
 }

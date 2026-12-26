@@ -2,7 +2,10 @@ package com.ensignenterprises.audio.reader
 
 import com.ensignenterprises.audio.reader.kokoro.KOKORO_RATE
 import com.ensignenterprises.audio.reader.kokoro.KokoroModel
-import com.ensignenterprises.audio.reader.kokoro.kokoroChunks
+import com.ensignenterprises.audio.reader.kokoro.WordStart
+import com.ensignenterprises.audio.reader.kokoro.paceSpeech
+import com.ensignenterprises.audio.reader.kokoro.speechPlan
+import com.ensignenterprises.audio.reader.kokoro.speechTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -30,12 +33,13 @@ class KokoroSmokeTest {
             assertEquals("kˈɑː", britishCar)
             for (name in listOf("af_heart", "bf_emma")) {
                 val pronunciation = model.pronunciation(british = name.startsWith('b'))
-                val inputs = kokoroChunks(pronunciation.words(text), model.vocabulary()).asSequence().toList()
-                assertEquals(1, inputs.size)
+                val piece = speechPlan(pronunciation.words(text).asSequence()).single()
+                val tokens = speechTokens(piece, model.vocabulary())
                 val style = model.voice(name)
-                val (audio, compute) = measureTimedValue { model.render(inputs.single(), style, 1f) }
+                val (raw, compute) = measureTimedValue { model.render(tokens.ids, style, 1f) }
+                val audio = paceSpeech(raw, piece, tokens, 1f)
                 val seconds = audio.samples.size.toDouble() / KOKORO_RATE
-                assertEquals(readerWords(text).map { it.first }, audio.words.map { it.offset })
+                assertEquals(readerWords(text).map { it.first }, audio.words.map(WordStart::offset))
                 assertTrue(audio.samples.any { it > 0 })
                 val computeSeconds = compute.inWholeMicroseconds / 1_000_000.0
                 println(String.format(Locale.ROOT, "%s: %.3fs compute / %.3fs audio, RTF %.3f", name, computeSeconds, seconds, computeSeconds / seconds))

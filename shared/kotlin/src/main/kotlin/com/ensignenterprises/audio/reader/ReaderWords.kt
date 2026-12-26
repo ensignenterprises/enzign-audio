@@ -33,6 +33,11 @@ internal class ReaderWordIndex(
         }
     private val chapterStarts = starts.runningFold(0) { total, blocks -> total + blocks.last() }
 
+    private val lineWidths = chapters.map { lazy { printedLineWidth(it.blocks) } }
+
+    /** The usual line length of a chapter that stores printed lines, or 0 when it stores paragraphs. */
+    fun lineWidth(chapter: Int): Int = lineWidths[chapter].value
+
     fun text(
         chapter: Int,
         item: Int,
@@ -82,6 +87,16 @@ internal class ReaderWordIndex(
             null
         }
 
+    /** Whether the first word of a block is in the middle of a sentence. */
+    private fun runsOnInto(block: ReaderPosition): Boolean {
+        val line = previousBlock(block)?.takeIf { it.chapter == block.chapter } ?: return false
+        val width = lineWidth(block.chapter)
+        return runsOn(
+            NarrationBlock(line, text(line.chapter, line.item), width),
+            NarrationBlock(block, text(block.chapter, block.item), width),
+        )
+    }
+
     fun skipSentence(
         at: ReaderPosition,
         forward: Boolean,
@@ -93,7 +108,7 @@ internal class ReaderWordIndex(
             val boundaries =
                 words.indices.filter { index ->
                     if (index == 0) {
-                        true
+                        !runsOnInto(block)
                     } else {
                         val gap = text.substring(words[index - 1].last + 1, words[index].first)
                         sentenceEnd.containsMatchIn(gap)

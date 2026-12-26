@@ -13,20 +13,25 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import com.ensignenterprises.audio.AudioApplication
+import com.ensignenterprises.audio.reader.kokoro.Heat
 import com.ensignenterprises.audio.reader.kokoro.KOKORO_RATE
 import com.ensignenterprises.audio.reader.kokoro.KokoroAssets
-import com.ensignenterprises.audio.reader.kokoro.KokoroAudio
 import com.ensignenterprises.audio.reader.kokoro.KokoroModel
 import com.ensignenterprises.audio.reader.kokoro.KokoroNarrator
-import com.ensignenterprises.audio.reader.kokoro.kokoroAudioPlayback
-import kotlinx.coroutines.delay
+import com.ensignenterprises.audio.reader.kokoro.SPEECH_CUSHION
+import com.ensignenterprises.audio.reader.kokoro.SpeechOutput
+import com.ensignenterprises.audio.reader.kokoro.streamingPlayback
 import java.nio.channels.FileChannel
 
 internal fun androidNarration(application: AudioApplication): Narrator {
     val power = application.getSystemService(PowerManager::class.java)
     val model = KokoroModel(AndroidKokoroAssets(application.assets))
-    return KokoroNarrator(AndroidNarrator(application), model, kokoroAudioPlayback(play = ::playKokoro)) {
-        power.currentThermalStatus < PowerManager.THERMAL_STATUS_SEVERE
+    return KokoroNarrator(AndroidNarrator(application), model, streamingPlayback { AndroidSpeechOutput() }) {
+        when (power.currentThermalStatus) {
+            in 0 until PowerManager.THERMAL_STATUS_SEVERE -> Heat.COOL
+            PowerManager.THERMAL_STATUS_SEVERE -> Heat.WARM
+            else -> Heat.HOT
+        }
     }
 }
 
@@ -57,52 +62,58 @@ internal class AndroidKokoroAssets(private val assets: AssetManager) : KokoroAss
         }
 }
 
-private suspend fun playKokoro(audio: KokoroAudio, onWord: suspend (Int) -> Unit) {
-    val format = AudioFormat.Builder()
-        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-        .setSampleRate(KOKORO_RATE)
-        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+/** One track for a whole reading. */
+internal class AndroidSpeechOutput : SpeechOutput {
+    private val track = AudioTrack.Builder()
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build(),
+        )
+        .setAudioFormat(
+            AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                .setSampleRate(KOKORO_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build(),
+        )
+        .setTransferMode(AudioTrack.MODE_STREAM)
+        .setBufferSizeInBytes(bufferFrames() * Float.SIZE_BYTES)
         .build()
-    val attributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_MEDIA)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
-    val track = AudioTrack.Builder().setAudioAttributes(attributes).setAudioFormat(format)
-        .setTransferMode(AudioTrack.MODE_STREAM).build()
-    try {
+
+    init {
         check(track.state == AudioTrack.STATE_INITIALIZED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            track.setStartThresholdInFrames(minOf(track.bufferSizeInFrames, audio.samples.size))
+            track.setStartThresholdInFrames(minOf(track.bufferSizeInFrames, SPEECH_CUSHION / 2))
+        } else {
+            // Without a threshold of its own, a track starts only once its buffer is full.
+            track.setBufferSizeInFrames(SPEECH_CUSHION)
         }
-        var written = 0
-        var word = 0
-        var lastHead = 0
-        var stalled = 0
-        while (true) {
-            written = writeSamples(track, audio.samples, written)
-            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-            val head = track.playbackHeadPosition
-            while (word < audio.words.size && audio.words[word].sample <= head) {
-                onWord(audio.words[word++].offset)
-            }
-            if (head >= audio.samples.size) break
-            stalled = if (head == lastHead && written > head) stalled + 1 else 0
-            check(stalled < 250) { "Reader audio stopped advancing" }
-            lastHead = head
-            delay(8)
-        }
-    } finally {
+        track.play()
+    }
+
+    private fun bufferFrames(): Int {
+        val least = AudioTrack.getMinBufferSize(
+            KOKORO_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT,
+        ) / Float.SIZE_BYTES
+        return maxOf(least, SPEECH_CUSHION * 2)
+    }
+
+    override fun write(samples: FloatArray, from: Int): Int {
+        if (from == samples.size) return 0
+        val written = track.write(samples, from, samples.size - from, AudioTrack.WRITE_NON_BLOCKING)
+        check(written >= 0) { "The audio track stopped" }
+        return written
+    }
+
+    override fun heard(): Long = track.playbackHeadPosition.toUInt().toLong()
+
+    override fun close() {
         if (track.state == AudioTrack.STATE_INITIALIZED) {
             track.pause()
             track.flush()
         }
         track.release()
     }
-}
-
-private fun writeSamples(track: AudioTrack, samples: FloatArray, from: Int): Int {
-    if (from == samples.size) return from
-    val written = track.write(samples, from, samples.size - from, AudioTrack.WRITE_NON_BLOCKING)
-    check(written >= 0)
-    return from + written
 }

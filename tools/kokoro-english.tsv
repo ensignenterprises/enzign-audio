@@ -1,0 +1,311 @@
+# How the reader says English. Read by tools/prepare-kokoro.py and, as english.tsv, by the Kotlin and Swift narrators.
+# Columns are separated by one tab. The first column names the table.
+#
+# Small grammar words are relaxed in speech, and the voices were trained that way.
+relaxed	the an of to and or if than that as at by for from in with through my he his she her hers it its we they their you your
+relaxed	this these those there am is are was were be been have has had can could will would he's he'll he'd she's she'll she'd
+relaxed	it's we're we'll we've we'd they're they'll they've they'd you're you'll you've you'd there's that's that'll get got
+half	but so on up down while though me him us our them who whose which what when where why how shall should might not some
+half	i'm i'll i've i'd near made make put go
+# Full strength again when a phrase ends on them: "Can you?", "as good as it could be".
+final	go made make put near so not be by can could get got has have there this these those through will would in on up down is are was were am do to
+# Sounds this list decides instead of the dictionary, for American voices.
+sound	an	ɐn
+sound	of	ʌv
+sound	and	ænd
+sound	was	wʌz
+sound	for	fɔɹ
+sound	or	ɔɹ
+sound	your	jʊɹ
+sound	you're	jʊɹ
+sound	on	ˌɔn
+sound	in	ɪn
+sound	than	ðən
+sound	because	bəkˈʌz
+sound	with	wɪð
+sound	without	wɪðˈWt
+sound	within	wɪðˈɪn
+sound	upon	əpˈɑn
+sound	until	ˌʌntˈɪl
+sound	been	bɪn
+sound	her	hɜɹ
+sound	hers	hɜɹz
+sound	herself	həɹsˈɛlf
+sound	myself	mIsˈɛlf
+sound	itself	ɪtsˈɛlf
+sound	themselves	ðəmsˈɛlvz
+sound	into	ˈɪntu
+sound	onto	ˈɔntu
+sound	just	ʤˈʌst
+sound	their	ðɛɹ
+sound	there	ðɛɹ
+sound	they're	ðɛɹ
+sound	there's	ðɛɹz
+sound	ye	ji
+sound	eh	ˈA
+sound	cannot	kənˈɑt
+sound	thirty	θˈɜɹTi
+sound	forty	fˈɔɹTi
+sound	seventy	sˈɛvənTi
+sound	eighty	ˈATi
+sound	ninety	nˈInTi
+sound	sometimes	sˈʌmtˌImz
+sound	etcetera	ˌɛtsˈɛTəɹə
+sound	versus	vˈɜɹsəz
+sound	messrs	mˈɛsəɹz
+sound	missus	mˈɪsᵻz
+sound	wind	wˈɪnd
+sound	read	ɹˈid
+sound	lead	lˈid
+sound	wound	wˈund
+# The same for British voices.
+sound-uk	of	ɒv
+sound-uk	and	and
+sound-uk	as	az
+sound-uk	an	ɐn
+sound-uk	for	fɔː
+sound-uk	from	fɹɒm
+sound-uk	are	ɑː
+sound-uk	was	wɒz
+sound-uk	were	wɜː
+sound-uk	than	ðən
+sound-uk	that	ðat
+sound-uk	have	hav
+sound-uk	has	haz
+sound-uk	had	had
+sound-uk	can	kan
+sound-uk	am	am
+sound-uk	at	at
+sound-uk	he	hiː
+sound-uk	she	ʃiː
+sound-uk	we	wiː
+sound-uk	you	juː
+sound-uk	your	jɔː
+sound-uk	my	mI
+sound-uk	by	bI
+sound-uk	be	biː
+sound-uk	been	biːn
+sound-uk	her	hɜː
+sound-uk	his	hɪz
+sound-uk	with	wɪð
+sound-uk	on	ˌɒn
+sound-uk	in	ɪn
+sound-uk	us	ˌʌs
+sound-uk	our	ˌWə
+sound-uk	one	wˈʌn
+sound-uk	once	wˈʌns
+sound-uk	said	sˈɛd
+sound-uk	himself	hɪmsˈɛlf
+sound-uk	herself	həːsˈɛlf
+sound-uk	myself	mIsˈɛlf
+sound-uk	because	bɪkˈɒz
+sound-uk	just	ʤˈʌst
+sound-uk	sure	ʃˈʊə
+sound-uk	there	ðɛː
+sound-uk	their	ðɛː
+sound-uk	they're	ðɛː
+sound-uk	says	sˈɛz
+sound-uk	girl	ɡˈɜːl
+sound-uk	read	ɹˈiːd
+sound-uk	lead	lˈiːd
+sound-uk	wind	wˈɪnd
+sound-uk	thirty	θˈɜːti
+sound-uk	forty	fˈɔːti
+sound-uk	eighty	ˈAti
+sound-uk	ninety	nˈInti
+sound-uk	seventy	sˈɛvənti
+# One spelling, two words: how it sounds as a noun or adjective, then as a verb. The neighbours decide, and
+# without a clue the last column does.
+homograph	use	jˈus	jˈuz	noun
+homograph	close	klˈOs	klˈOz	noun
+homograph	excuse	ɪkskjˈus	ɪkskjˈuz	noun
+homograph	object	ˈɑbʤɛkt	əbʤˈɛkt	noun
+homograph	subject	sˈʌbʤɛkt	səbʤˈɛkt	noun
+homograph	present	pɹˈɛzᵊnt	pɹəzˈɛnt	noun
+homograph	record	ɹˈɛkəɹd	ɹəkˈɔɹd	noun
+homograph	permit	pˈɜɹmˌɪt	pəɹmˈɪt	verb
+homograph	project	pɹˈɑʤˌɛkt	pɹəʤˈɛkt	noun
+homograph	conduct	kˈɑndˌʌkt	kəndˈʌkt	noun
+homograph	content	kˈɑntˌɛnt	kəntˈɛnt	verb
+homograph	desert	dˈɛzəɹt	dəzˈɜɹt	noun
+homograph	refuse	ɹˈɛfjˌus	ɹəfjˈuz	verb
+homograph	tear	tˈɪɹ	tˈɛɹ	noun
+homograph	tears	tˈɪɹz	tˈɛɹz	noun
+homograph	lives	lˈIvz	lˈɪvz	verb
+homograph	live	lˈIv	lˈɪv	verb
+homograph	wind	wˈɪnd	wˈInd	noun
+homograph	perfect	pˈɜɹfəkt	pəɹfˈɛkt	noun
+homograph	increase	ˈɪnkɹˌis	ɪnkɹˈis	verb
+homograph	contract	kˈɑntɹˌækt	kəntɹˈækt	noun
+homograph	progress	pɹˈɑɡɹˌɛs	pɹəɡɹˈɛs	noun
+homograph	protest	pɹˈOtˌɛst	pɹətˈɛst	noun
+homograph	rebel	ɹˈɛbᵊl	ɹəbˈɛl	noun
+homograph	separate	sˈɛpɹət	sˈɛpəɹˌAt	noun
+homograph	produce	pɹˈOdus	pɹədˈus	verb
+noun-after	a an the this that these those my your his her its our their no any some every each of in with by for
+noun-after	many few several other both two three more own such
+verb-after	to i you he she it we they will would can could shall should may might must not don't didn't won't can't cannot wouldn't couldn't
+verb-after	shouldn't who let's i'll you'll we'll they'll he'll she'll i'd you'd he'd she'd we'd they'd
+# "She tears it", but "moved to tears".
+verb-s-after	he she it who
+verb-before	the a an his her my your their our its it this that these those them him me us up around
+# "had read", "was read"
+past-after	have has had having been was were is be already never i've you've we've they've he's she's it's
+# Shortened words. A title stands before a name, "vs." and "Jr." anywhere, and the short ones can end a sentence.
+title	mr	mister
+title	mrs	missus
+title	ms	miz
+title	dr	doctor
+title	prof	professor
+title	capt	captain
+title	col	colonel
+title	gen	general
+title	lt	lieutenant
+title	sgt	sergeant
+title	maj	major
+title	gov	governor
+title	sen	senator
+title	rev	reverend
+title	messrs	messrs
+title	mme	madame
+title	mlle	mademoiselle
+title	mt	mount
+title	ft	fort
+anywhere	vs	versus
+anywhere	jr	junior
+anywhere	sr	senior
+short	etc	etcetera
+short	ave	avenue
+short	rd	road
+short	blvd	boulevard
+short	dept	department
+short	inc	incorporated
+short	ltd	limited
+short	co	company
+short	corp	corporation
+short	bros	brothers
+short	approx	approximately
+before-number	jan	january
+before-number	feb	february
+before-number	aug	august
+before-number	sept	september
+before-number	oct	october
+before-number	nov	november
+before-number	dec	december
+before-number	no	number
+before-number	vol	volume
+before-number	ch	chapter
+before-number	p	page
+before-number	pp	pages
+before-number	fig	figure
+before-number	sec	section
+after-number	ft	feet
+after-number	lb	pounds
+after-number	lbs	pounds
+after-number	oz	ounces
+after-number	km	kilometers
+after-number	cm	centimeters
+after-number	mm	millimeters
+after-number	kg	kilograms
+after-number	mph	miles per hour
+after-number	hrs	hours
+after-number	min	minutes
+# "Chapter I" counts and "Henry IV" is the fourth. Other Roman numerals are plain numbers, as in "Type II".
+numbered	chapter part book volume act scene section canto article appendix war phase
+monarch	henry edward george william james charles louis richard elizabeth mary john paul pius benedict gregory leo innocent
+monarch	clement urban alexander nicholas catherine peter philip philippe ferdinand francis frederick napoleon rameses ptolemy
+monarch	christian gustav harald olaf alfonso leopold albert otto wilhelm ivan constantine justinian theodosius robert david
+monarch	malcolm kenneth joseph maximilian rudolf sigismund baldwin tarquin cleopatra xerxes darius artaxerxes mehmed selim
+magnitude	hundred thousand million billion trillion
+# "well-known" leans on its second half, "tea-table" on its first.
+lean-second	and well half ill so ever over under self all non semi twenty thirty forty fifty sixty seventy eighty ninety
+# 'Tis and 'em start with an apostrophe, not a quotation mark.
+clipped	tis twas twere twill em til till cause bout round neath tween n
+# Words a long sentence can break before when it has no punctuation left to break at.
+joiner	and or but nor that which who whom when where while because if as than so for with from into of in on at to by
+letter	a	ˈA
+letter	b	bˈi
+letter	c	sˈi
+letter	d	dˈi
+letter	e	ˈi
+letter	f	ˈɛf
+letter	g	ʤˈi
+letter	h	ˈAʧ
+letter	i	ˈI
+letter	j	ʤˈA
+letter	k	kˈA
+letter	l	ˈɛl
+letter	m	ˈɛm
+letter	n	ˈɛn
+letter	o	ˈO
+letter	p	pˈi
+letter	q	kjˈu
+letter	r	ˈɑɹ
+letter	s	ˈɛs
+letter	t	tˈi
+letter	u	jˈu
+letter	v	vˈi
+letter	w	dˈʌbᵊlju
+letter	x	ˈɛks
+letter	y	wˈI
+letter	z	zˈi
+# Letter groups for names that no dictionary has, longest first.
+spelling	tion	ʃən
+spelling	sion	ʒən
+spelling	tch	ʧ
+spelling	dge	ʤ
+spelling	igh	I
+spelling	sh	ʃ
+spelling	ch	ʧ
+spelling	th	θ
+spelling	ph	f
+spelling	ng	ŋ
+spelling	ck	k
+spelling	qu	kw
+spelling	ee	i
+spelling	ea	i
+spelling	ai	A
+spelling	ay	A
+spelling	oa	O
+spelling	au	ɔ
+spelling	aw	ɔ
+spelling	ew	ju
+spelling	ie	i
+spelling	ey	i
+spelling	wh	w
+spelling	oo	u
+spelling	ou	W
+spelling	ow	W
+spelling	oi	Y
+spelling	oy	Y
+spelling	ar	ɑɹ
+spelling	or	ɔɹ
+spelling	er	əɹ
+spelling	ir	əɹ
+spelling	ur	əɹ
+spelling	a	æ
+spelling	b	b
+spelling	c	k
+spelling	d	d
+spelling	e	ɛ
+spelling	f	f
+spelling	g	ɡ
+spelling	h	h
+spelling	i	ɪ
+spelling	j	ʤ
+spelling	k	k
+spelling	l	l
+spelling	m	m
+spelling	n	n
+spelling	o	ɑ
+spelling	p	p
+spelling	q	k
+spelling	r	ɹ
+spelling	s	s
+spelling	t	t
+spelling	u	ʌ
+spelling	v	v
+spelling	w	w
+spelling	x	ks
+spelling	y	j
+spelling	z	z

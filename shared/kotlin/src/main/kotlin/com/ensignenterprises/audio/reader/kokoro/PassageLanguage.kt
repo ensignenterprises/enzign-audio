@@ -2,6 +2,7 @@
 
 package com.ensignenterprises.audio.reader.kokoro
 
+import com.ensignenterprises.audio.reader.NarrationPassage
 import com.ensignenterprises.audio.reader.readerWords
 import java.lang.Character.UnicodeScript
 import java.util.Locale
@@ -64,7 +65,24 @@ private val scripts =
         UnicodeScript.HIRAGANA to "ja",
         UnicodeScript.KATAKANA to "ja",
         UnicodeScript.THAI to "th",
+        UnicodeScript.ARMENIAN to "hy",
+        UnicodeScript.BENGALI to "bn",
+        UnicodeScript.ETHIOPIC to "am",
+        UnicodeScript.GEORGIAN to "ka",
+        UnicodeScript.GUJARATI to "gu",
+        UnicodeScript.GURMUKHI to "pa",
+        UnicodeScript.KANNADA to "kn",
+        UnicodeScript.KHMER to "km",
+        UnicodeScript.LAO to "lo",
+        UnicodeScript.MALAYALAM to "ml",
+        UnicodeScript.MYANMAR to "my",
+        UnicodeScript.SINHALA to "si",
+        UnicodeScript.TAMIL to "ta",
+        UnicodeScript.TELUGU to "te",
     )
+
+/** Stands for a script that no table here knows. */
+private const val UNKNOWN = "und"
 
 /** Leave short or ambiguous Latin passages in the English pronunciation pipeline. */
 internal fun nonEnglishLanguage(text: String): String? {
@@ -76,15 +94,21 @@ internal fun nonEnglishLanguage(text: String): String? {
     return strongest.key.takeIf { it != "en" && strongest.value >= 3 }
 }
 
-private fun nonLatinLanguage(excerpt: String): String? {
-    val languages =
-        excerpt
-            .codePoints()
-            .toArray()
-            .asSequence()
-            .mapNotNull { point -> scripts[UnicodeScript.of(point)] }
-            .toList()
+/** The language of what is left to read in a passage, when it isn't English. */
+internal fun NarrationPassage.language(): String? = startCharacter?.let { nonEnglishLanguage(text.substring(it)) }
 
+private fun letters(text: String) = text.codePoints().toArray().filter(Character::isLetter)
+
+/** Whether a voice for English could at least try. */
+internal fun isMostlyLatin(text: String): Boolean {
+    val letters = letters(text)
+    return letters.count { UnicodeScript.of(it) == UnicodeScript.LATIN } * 2 >= letters.size
+}
+
+/** A few foreign letters inside an English passage don't make it foreign. */
+private fun nonLatinLanguage(excerpt: String): String? {
+    if (isMostlyLatin(excerpt)) return null
+    val languages = letters(excerpt).mapNotNull { scripts[UnicodeScript.of(it)] }
     return if ("ja" in languages) {
         "ja"
     } else {
@@ -92,6 +116,6 @@ private fun nonLatinLanguage(excerpt: String): String? {
             .groupingBy { it }
             .eachCount()
             .maxByOrNull { it.value }
-            ?.key
+            ?.key ?: UNKNOWN
     }
 }
