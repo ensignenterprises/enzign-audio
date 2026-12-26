@@ -82,13 +82,18 @@ private func scriptLetters(_ text: String) -> [Unicode.Scalar] {
 }
 
 /** Whether an English voice would leave out so much that reading on makes no sense. A lone π can be passed over. */
-public func needsItsOwnVoice(_ text: String) -> Bool { !isMostlyLatin(text) && scriptLetters(text).count > 20 }
+public func needsItsOwnVoice(_ text: String) -> Bool {
+    !isMostlyLatin(text) && scriptLetters(text).filter { !isLatin($0) }.count > 20
+}
+
+private func isLatin(_ letter: Unicode.Scalar) -> Bool {
+    letter.value < 0x250 || (0x1E00...0x1EFF).contains(letter.value)
+}
 
 /** Whether a voice for English could at least try to read a text. */
 public func isMostlyLatin(_ text: String) -> Bool {
     let letters = scriptLetters(text)
-    let latin = letters.filter { $0.value < 0x250 || (0x1E00...0x1EFF).contains($0.value) }
-    return latin.count * 2 >= letters.count
+    return letters.filter(isLatin).count * 2 >= letters.count
 }
 
 /** Lower case, without accents or footnote numbers. Empty for a word English has no letters for. */

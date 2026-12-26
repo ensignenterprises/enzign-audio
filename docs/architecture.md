@@ -1014,7 +1014,8 @@ narrators in Kotlin and Swift add numbers, marks and context, and share the
 fixture `tests/fixtures/kokoro-pronunciation.tsv`. Text is spoken in pieces of
 whole sentences. The silence the model puts around a piece is removed, and every
 rest is set from the punctuation. One audio output stays open for the whole
-reading, with up to a minute prepared ahead across paragraphs and chapters.
+reading, with up to a minute prepared ahead across paragraphs and chapters. A
+slow device starts to speak only when it is a few seconds ahead.
 The end-of-chapter sleep timer stops before the next chapter plays. The
 duration output maps phonemes back to the reader's word offsets. The native
 playback head drives the highlight and progress.
@@ -1257,12 +1258,13 @@ publisher's tester list.
   in the app, the repo or CI. The page shows only when the build setting
   `APPLE_MUSIC_ENABLED` is `YES` (Info.plist `EnzignAppleMusicEnabled`;
   `ios-release` sets it from the `APPLE_MUSIC_ENABLED` variable). It asks for
-  Media & Apple Music access, lists the user's library playlists and albums,
-  and plays them with `ApplicationMusicPlayer`, explaining a missing
-  subscription, denied access or an App ID without MusicKit. A bar under the
-  list follows each tap (`AppleMusicPlayback.swift`): starting, playing, or
-  why it failed with Apple's error code and a retry. A start that isn't
-  playing after 15 seconds counts as failed.
+  Media & Apple Music access, lists the user's library playlists and albums
+  and the songs in each, and plays them with `ApplicationMusicPlayer`,
+  explaining a missing subscription, denied access or an App ID without
+  MusicKit. A bar under the list follows each tap
+  (`AppleMusicPlayback.swift`): starting, playing, or why it failed with
+  Apple's error code and a retry. A start that isn't playing after 15 seconds
+  counts as failed.
 - **Android** uses Apple's MusicKit for Android SDK, which Apple ships only
   behind an Apple Developer sign-in and which may not be republished. Given
   `APPLE_MUSICKIT_SDK_DIR` (or the Gradle property `appleMusic.sdkDir`), a
@@ -1282,12 +1284,21 @@ publisher's tester list.
   User Token. It is sealed like Spotify's tokens. MusicKit saves its own
   unsealed copy in the app's private preferences when it makes a player, which
   backups and phone-to-phone transfers leave out. Both are deleted on sign-out
-  or when Apple answers 403. The page lists library playlists and albums from
-  the Apple Music API, 100 at a time, following only Apple's own `next` paths,
-  and plays an item's catalogue album or playlist with MusicKit's in-app player.
-  Items with no catalogue ID play only in the Apple Music app. MusicKit
-  reports errors only to a listener (`MusicKitEvents.kt`); the bar under the
-  list shows them the same way as on iOS, after at most 20 seconds.
+  or when Apple answers 403. The page lists library playlists and albums, and
+  the songs in each, from the Apple Music API, 100 at a time, following only
+  Apple's own `next` paths, and plays a catalogue album, playlist or list of
+  songs with MusicKit's in-app player. Items with no catalogue ID play only in
+  the Apple Music app. MusicKit reports errors only to a listener
+  (`MusicKitEvents.kt`); the bar under the list shows them the same way as on
+  iOS, after at most 20 seconds.
+- **Inside a playlist or album**, both apps list its songs and, when there is
+  more than one, its artists, with a search over both. Play starts all of it. A
+  tapped song plays on through the playlist; an artist's page plays only that
+  artist's songs. The queue starts at the tapped song, so there is nothing
+  before it to go back to. On Android it holds at most 300 songs, because
+  MusicKit asks Apple for all of them in one request. A shared credit
+  ("Ana & Ben") is listed as written and also counts for Ana if the playlist
+  credits Ana alone.
 
 ### One player at a time
 

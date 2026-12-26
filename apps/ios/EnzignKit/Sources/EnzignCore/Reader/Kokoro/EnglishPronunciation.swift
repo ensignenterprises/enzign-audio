@@ -220,7 +220,9 @@ private struct PronunciationReading {
         default: counts = raw.count > 1
         }
         guard counts else { return nil }
-        if raw == "IV" && !numbered && text.startsLower(index - 1) { return sounds.letters("iv") } // "an IV drip"
+        if raw == "IV" && !numbered && (text.startsLower(index - 1) || tables.has("article", text.word(index - 1))) {
+            return sounds.letters("iv") // "An IV drip"
+        }
         return sounds.sounds(named ? ["the"] + ordinal(value) : cardinal(value))
     }
 
@@ -283,10 +285,13 @@ private struct PronunciationReading {
         sounds.known(word + "g").map { $0.dropLast() + "n" } ?? sounds.sound(word)
     }
 
-    /** The word one or two places before, unless a mark comes between. */
-    private func neighbour(_ index: Int, back: Int = 1) -> String? {
-        let between = result.suffix(back)
-        return between.count == back && between.allSatisfy { $0.rest == .none } ? text.word(index - back) : nil
+    /** The word before, unless a mark comes between. */
+    private func neighbour(_ index: Int) -> String? { result.last?.rest == Rest.none ? text.word(index - 1) : nil }
+
+    /** "A real live leg". No plain verb can follow "a" and one more word. */
+    private func describesOne(_ index: Int) -> Bool {
+        let together = result.count > 1 && result.suffix(2).allSatisfy { $0.rest == .none }
+        return together && tables.has("single", text.word(index - 2)) && !text.plain[index].hasSuffix("s")
     }
 
     private func homograph(_ index: Int) -> String? {
@@ -299,8 +304,10 @@ private struct PronunciationReading {
             let before = text.plain[index].hasSuffix("s") ? "verb-s-after" : "verb-after"
             if tables.has(before, previous) {
                 asVerb = true
-            } else if tables.has("article", neighbour(index, back: 2)) {
-                asVerb = false // "a cold wind"
+            } else if describesOne(index) {
+                asVerb = false
+            } else if tables.has("pointer", text.word(index + 1)) {
+                asVerb = previous == nil || tables.has("joins-clause", previous) // "Close that door"
             } else {
                 asVerb = tables.has("verb-before", text.word(index + 1)) || forms[2] == "verb"
             }

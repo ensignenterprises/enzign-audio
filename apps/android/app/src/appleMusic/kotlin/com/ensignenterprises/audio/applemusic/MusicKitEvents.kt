@@ -67,7 +67,13 @@ internal class MusicKitEvents(
         controller: MediaPlayerController,
         previous: PlayerQueueItem?,
         current: PlayerQueueItem?,
-    ) = Unit
+    ) {
+        val song = current?.item ?: return
+        val title = song.title
+        if (!title.isNullOrBlank()) {
+            tell(AppleMusicEvent.Song(song.subscriptionStoreId, title, song.artistName.orEmpty()))
+        }
+    }
 
     override fun onItemEnded(
         controller: MediaPlayerController,

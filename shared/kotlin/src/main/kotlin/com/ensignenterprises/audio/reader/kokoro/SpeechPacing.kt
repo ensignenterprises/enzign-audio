@@ -33,10 +33,11 @@ private const val EDGE_BEFORE = 30
 private const val LAG = 50
 private const val EDGE_AFTER = 60
 
-/** The model's sound for a piece, with the length of each token in frames of 25 ms. */
+/** The model's sound for a piece, with the length of each token in frames of 25 ms and the seconds it took to make. */
 internal class RawSpeech(
     val samples: FloatArray,
     val frames: LongArray,
+    val took: Double = 0.0,
 ) {
     init {
         require(samples.isNotEmpty() && samples.size <= MAX_AUDIO_SAMPLES && samples.all(Float::isFinite))
@@ -53,6 +54,7 @@ internal data class WordStart(
 internal class PacedSpeech(
     val samples: FloatArray,
     val words: List<WordStart>,
+    val took: Double = 0.0,
 )
 
 /**
@@ -98,7 +100,7 @@ private class SpeechPacing(
     fun pace(): PacedSpeech {
         val quiet = quietHops()
         val first = quiet.indexOfFirst { !it }
-        if (first < 0 || said.isEmpty()) return PacedSpeech(FloatArray(0), emptyList())
+        if (first < 0 || said.isEmpty()) return PacedSpeech(FloatArray(0), emptyList(), speech.took)
         val begin = max(0, first * HOP - span(EDGE_BEFORE))
         val end = min(samples.size, (quiet.indexOfLast { !it } + 1) * HOP + span(EDGE_AFTER))
         val edits = edits(runs(quiet).filter { it.from > begin && it.until < end })
@@ -111,7 +113,7 @@ private class SpeechPacing(
                 last = max(last, output.position(starts[tokens.spans[index].first] - span(LAG)))
                 WordStart(min(last, paced.size - 1), piece[index].offset)
             }
-        return PacedSpeech(paced, words)
+        return PacedSpeech(paced, words, speech.took)
     }
 
     private fun span(milliseconds: Int) = milliseconds * (KOKORO_RATE / 1000)

@@ -152,7 +152,7 @@ final class AppleMusicModel {
         return AppleMusicPlayback.Failure(message: message, code: code)
     }
 
-    private static func problem(for error: Error) -> Problem {
+    static func problem(for error: Error) -> Problem {
         guard let token = error as? MusicTokenRequestError else { return .failed }
         switch token {
         case .developerTokenRequestFailed: return .notSetUp

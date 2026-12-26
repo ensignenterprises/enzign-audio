@@ -10,6 +10,7 @@ internal class PageJson(
 
 internal class ResourceJson(
     val id: String?,
+    val type: String?,
     val attributes: AttributesJson?,
     val relationships: RelationshipsJson?,
 )
@@ -17,6 +18,7 @@ internal class ResourceJson(
 internal class AttributesJson(
     val name: String?,
     val artistName: String?,
+    val albumName: String?,
     val artwork: ArtworkJson?,
     val playParams: PlayParamsJson?,
 )

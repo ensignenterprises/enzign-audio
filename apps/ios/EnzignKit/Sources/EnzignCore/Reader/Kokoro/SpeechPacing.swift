@@ -31,13 +31,16 @@ private extension Rest {
 public struct RawSpeech: Sendable {
     let samples: [Float]
     let frames: [Int]
+    /** The seconds it took to make. */
+    let took: Double
 
-    public init(samples: [Float], frames: [Int64]) throws {
+    public init(samples: [Float], frames: [Int64], took: Double = 0) throws {
         guard !samples.isEmpty, samples.count <= maxSamples, samples.allSatisfy(\.isFinite),
               frames.allSatisfy({ $0 >= 0 && $0 <= maxSamples / frameSamples }),
               frames.reduce(0, +) * Int64(frameSamples) == samples.count else { throw KokoroError.invalidOutput }
         self.samples = samples
         self.frames = frames.map(Int.init)
+        self.took = took
     }
 }
 

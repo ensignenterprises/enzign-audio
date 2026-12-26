@@ -12,10 +12,13 @@ public final class SpeechQueue {
     private var ready: [NarratedSpeech] = []
     private var failure: Error?
     private var last: Item?
+    private var samples = 0
+    private var took = 0.0
+    private var started = false
     private var task: Task<Void, Never>?
 
     /** Seconds of speech that nobody has asked for yet. */
-    public private(set) var reserve = 0.0
+    public var reserve: Double { Double(samples) / Double(kokoroSampleRate) }
 
     /** - Parameter hasRoom: Whether to prepare more, given the reserve. Asked again until it agrees. */
     public init(prepare: @escaping @Sendable () async throws -> Item, hasRoom: @escaping @MainActor (Double) throws -> Bool) {
@@ -27,26 +30,31 @@ public final class SpeechQueue {
                     guard let self, !Task.isCancelled else { return }
                     if case .speech(let speech) = item {
                         ready.append(speech)
-                        reserve += Double(speech.samples.count) / Double(kokoroSampleRate)
+                        samples += speech.samples.count
+                        took += speech.took
+                        if !started { started = canStart(ready: reserve, took: took) }
                     } else {
                         last = item
+                        started = true
                         return
                     }
                 }
             } catch {
                 self?.failure = error
+                self?.started = true
             }
         }
     }
 
     /** The next speech, or nil when none is ready. */
     public func next() throws -> NarratedSpeech? {
+        guard started else { return nil }
         guard !ready.isEmpty else {
             if let failure { throw failure }
             return nil
         }
         let speech = ready.removeFirst()
-        reserve -= Double(speech.samples.count) / Double(kokoroSampleRate)
+        samples -= speech.samples.count
         return speech
     }
 
@@ -64,6 +72,14 @@ public final class SpeechQueue {
     func finish() async { await task?.value }
 }
 
+/**
+ Whether a reading can start with this many seconds of speech, which took `took` seconds to make. A slow device first gets
+ a little ahead, because a wait after the first sentence sounds like a halt.
+ */
+public func canStart(ready: Double, took: Double) -> Bool {
+    ready > 0 && ready >= min(6, (took / ready - 0.3) * 20)
+}
+
 /** The voice works ahead in bursts, so that a busy moment is never heard and the phone can rest in between. */
 public struct SpeechReserve {
     private var filling = true
@@ -77,7 +93,7 @@ public struct SpeechReserve {
     }
 }
 
-/** Now and then a short wait between sentences is fine. A voice that stops after each one isn't. */
+/** A phone may need a moment to get ahead, and the other voice sounds much worse. But not all the time. */
 public struct SpeechPatience {
     private var waited = 0
     private var spoken = 0
@@ -88,7 +104,7 @@ public struct SpeechPatience {
 
     public mutating func waited(_ samples: Int) throws {
         waited += samples
-        if waited > 3 * kokoroSampleRate && waited * 5 > spoken { throw KokoroError.tooSlow }
+        if waited > 8 * kokoroSampleRate && waited * 4 > spoken { throw KokoroError.tooSlow }
     }
 }
 

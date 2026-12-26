@@ -95,7 +95,7 @@ internal fun nonEnglishLanguage(text: String): String? {
 }
 
 /** The language of what is left to read in a passage, when it isn't English. */
-internal fun NarrationPassage.language(): String? = startCharacter?.let { nonEnglishLanguage(text.substring(it)) }
+internal fun NarrationPassage.language(): String? = nonEnglishLanguage(unread)
 
 private const val PASSING_LETTERS = 20
 
@@ -103,14 +103,19 @@ private const val PASSING_LETTERS = 20
 private fun letters(text: String) =
     text.codePoints().toArray().filter { Character.isLetter(it) && UnicodeScript.of(it) != UnicodeScript.COMMON }
 
+private fun isLatin(letter: Int) = UnicodeScript.of(letter) == UnicodeScript.LATIN
+
 /** Whether a voice for English could at least try. */
 internal fun isMostlyLatin(text: String): Boolean {
     val letters = letters(text)
-    return letters.count { UnicodeScript.of(it) == UnicodeScript.LATIN } * 2 >= letters.size
+    return letters.count(::isLatin) * 2 >= letters.size
 }
 
 /** Whether an English voice would leave out so much that reading on makes no sense. A lone π can be passed over. */
-internal fun needsItsOwnVoice(text: String): Boolean = !isMostlyLatin(text) && letters(text).size > PASSING_LETTERS
+internal fun needsItsOwnVoice(text: String): Boolean {
+    val foreign = letters(text).count { !isLatin(it) }
+    return foreign > PASSING_LETTERS && !isMostlyLatin(text)
+}
 
 /** A few foreign letters inside an English passage don't make it foreign. */
 private fun nonLatinLanguage(excerpt: String): String? {

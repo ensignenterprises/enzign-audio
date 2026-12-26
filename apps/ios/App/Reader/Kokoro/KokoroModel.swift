@@ -70,6 +70,7 @@ private final class KokoroSessionHandle {
             }
         }
         var result = KokoroResult()
+        let began = ProcessInfo.processInfo.systemUptime
         let ok = ids.withUnsafeMutableBufferPointer { idsBuffer in
             voice.withUnsafeMutableBufferPointer { voiceBuffer in
                 kokoro_synthesize(pointer, idsBuffer.baseAddress, idsBuffer.count, voiceBuffer.baseAddress, speed, &result)
@@ -79,7 +80,8 @@ private final class KokoroSessionHandle {
         defer { kokoro_release_result(pointer, &result) }
         return try RawSpeech(
             samples: Array(UnsafeBufferPointer(start: result.samples, count: result.sample_count)),
-            frames: Array(UnsafeBufferPointer(start: result.frames, count: result.frame_count))
+            frames: Array(UnsafeBufferPointer(start: result.frames, count: result.frame_count)),
+            took: ProcessInfo.processInfo.systemUptime - began
         )
     }
 }

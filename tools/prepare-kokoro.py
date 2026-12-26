@@ -39,7 +39,7 @@ def write_atomic(path, write):
 
 
 def fetch(name, pin, offline):
-    digest, url = pin
+    digest, urls = pin
     path = OUT / "downloads" / name
     if path.exists():
         if sha256(path) != digest:
@@ -49,13 +49,17 @@ def fetch(name, pin, offline):
         raise FileNotFoundError(path)
 
     def download(temporary):
-        subprocess.run([
-            "curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https",
-            "--retry", "3", "--connect-timeout", "20", "--max-time", "240",
-            "-o", str(temporary), url,
-        ], check=True)
-        if sha256(temporary) != digest:
-            raise ValueError(f"Wrong SHA-256 for downloaded {name}")
+        for url in urls:
+            # The curl of macOS doesn't see a 503 over HTTP/2 as something to retry.
+            result = subprocess.run([
+                "curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https",
+                "--retry", "3", "--retry-all-errors", "--connect-timeout", "20", "--max-time", "240",
+                "-o", str(temporary), url,
+            ])
+            if result.returncode == 0 and sha256(temporary) == digest:
+                return
+            print(f"No {name} with the right SHA-256 from {url}", file=sys.stderr)
+        raise ValueError(f"Could not download {name}")
 
     write_atomic(path, download)
     return path
@@ -193,8 +197,8 @@ def desktop_classes(pins, offline):
 def read_pins():
     pins = {}
     for line in PINS.read_text().splitlines():
-        digest, name, url = line.split()
-        pins[name] = (digest, url)
+        digest, name, *urls = line.split()
+        pins[name] = (digest, urls)
     return pins
 
 

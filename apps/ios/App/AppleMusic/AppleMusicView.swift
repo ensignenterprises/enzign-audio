@@ -2,7 +2,7 @@ import MusicKit
 import SwiftUI
 import UIKit
 
-/** The Apple Music page: access, then the user's library playlists and albums. Empty when this build has no Apple Music. */
+/** The Apple Music page: access, then the user's library playlists and albums, each opening its songs. Empty when this build has no Apple Music. */
 struct AppleMusicView: View {
     @Environment(AppModel.self) private var app
 
@@ -27,6 +27,12 @@ private struct AppleMusicPage: View {
         }
         .background(Theme.background)
         .navigationTitle("Apple Music")
+        .navigationDestination(for: AppleMusicRoute.self) { route in
+            switch route {
+            case let .collection(collection): AppleMusicCollectionView(model: model, collection: collection)
+            case let .artist(name, songs): AppleMusicArtistView(model: model, name: name, songs: songs)
+            }
+        }
         .task { await model.load() }
     }
 
@@ -69,19 +75,23 @@ private struct AppleMusicPage: View {
                 switch shelf {
                 case .playlists:
                     ForEach(model.playlists) { playlist in
-                        AppleMusicRow(title: playlist.name, subtitle: playlist.curatorName, artwork: playlist.artwork, explicit: false) {
-                            model.play(playlist)
+                        NavigationLink(value: AppleMusicRoute.collection(.playlist(playlist))) {
+                            AppleMusicLabel(
+                                title: playlist.name, subtitle: attributed(playlist.curatorName), artwork: playlist.artwork, explicit: false
+                            )
                         }
+                        .listRowBackground(Theme.background)
                         .onAppear { if playlist.id == model.playlists.last?.id { Task { await model.loadMore(.playlists) } } }
                     }
                 case .albums:
                     ForEach(model.albums) { album in
-                        AppleMusicRow(
-                            title: album.title, subtitle: album.artistName, artwork: album.artwork,
-                            explicit: album.contentRating == .explicit
-                        ) {
-                            model.play(album)
+                        NavigationLink(value: AppleMusicRoute.collection(.album(album))) {
+                            AppleMusicLabel(
+                                title: album.title, subtitle: attributed(album.artistName), artwork: album.artwork,
+                                explicit: album.contentRating == .explicit
+                            )
                         }
+                        .listRowBackground(Theme.background)
                         .onAppear { if album.id == model.albums.last?.id { Task { await model.loadMore(.albums) } } }
                     }
                 }
@@ -95,58 +105,58 @@ private struct AppleMusicPage: View {
             AppleMusicPlayerBar(playback: model.playback)
         }
     }
+
+    private func attributed(_ name: String?) -> String {
+        name.map { "\($0) · Apple Music" } ?? "Apple Music"
+    }
 }
 
-private struct AppleMusicRow: View {
+/** A playlist, album or song in a list. */
+struct AppleMusicLabel: View {
     let title: String
-    let subtitle: String?
+    let subtitle: String
     let artwork: Artwork?
     let explicit: Bool
-    let play: () -> Void
 
     var body: some View {
-        Button(action: play) {
-            HStack(spacing: 14) {
-                Group {
-                    if let artwork {
-                        ArtworkImage(artwork, width: 52, height: 52)
-                    } else {
-                        Theme.surfaceVariant
-                    }
+        HStack(spacing: 14) {
+            Group {
+                if let artwork {
+                    ArtworkImage(artwork, width: 52, height: 52)
+                } else {
+                    Theme.surfaceVariant
                 }
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).foregroundStyle(Theme.ivory).lineLimit(2)
-                    HStack(spacing: 6) {
-                        if explicit {
-                            Text("E")
-                                .font(.caption2.bold())
-                                .foregroundStyle(Theme.background)
-                                .padding(.horizontal, 4)
-                                .background(Theme.muted, in: RoundedRectangle(cornerRadius: 2))
-                                .accessibilityLabel("Explicit")
-                        }
-                        Text(subtitle.map { "\($0) · Apple Music" } ?? "Apple Music")
-                            .font(.caption)
-                            .foregroundStyle(Theme.muted)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
             }
-            .padding(.vertical, 4)
-            // Without this, a tap on the empty space beside a short title does nothing.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            .frame(width: 52, height: 52)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).foregroundStyle(Theme.ivory).lineLimit(2)
+                HStack(spacing: 6) {
+                    if explicit {
+                        Text("E")
+                            .font(.caption2.bold())
+                            .foregroundStyle(Theme.background)
+                            .padding(.horizontal, 4)
+                            .background(Theme.muted, in: RoundedRectangle(cornerRadius: 2))
+                            .accessibilityLabel("Explicit")
+                    }
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.plain)
-        .listRowBackground(Theme.background)
+        .padding(.vertical, 4)
+        // Without this, a tap on the empty space beside a short title does nothing.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
 /** Under the list, always in view: the tapped item starting, playing, or why it didn't. */
-private struct AppleMusicPlayerBar: View {
+struct AppleMusicPlayerBar: View {
     let playback: AppleMusicPlayback
 
     var body: some View {

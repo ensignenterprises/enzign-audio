@@ -73,6 +73,62 @@ class AppleMusicPlaybackTest {
         assertEquals(AppleMusicPhase.Starting, phase)
     }
 
+    private fun song(
+        name: String,
+        catalogId: String?,
+    ) = AppleMusicItem("i.$name", AppleMusicKind.SONG, name, "Ana", "cover-$name", catalogId)
+
+    @Test
+    fun aSongPlaysAndThenTheOnesAfterItThatCan() {
+        val songs = listOf(song("a", "1"), song("b", "2"), song("upload", null), song("c", "3"), song("b", "2"))
+        assertTrue(playback.play(songs, 1))
+        assertEquals(listOf(listOf("2", "3", "2")), musicKit.songs)
+        assertFalse(playback.play(songs, 2))
+        assertFalse(playback.play(emptyList(), 0))
+        assertEquals(1, musicKit.songs.size)
+    }
+
+    @Test
+    fun aLongPlaylistAsksForNoMoreSongsThanAppleAnswers() {
+        playback.play(List(500) { song("$it", "$it") }, 100)
+        assertEquals((100 until 400).map { "$it" }, musicKit.songs.single())
+    }
+
+    @Test
+    fun theSongTheQueueReachesIsShownAndARetryStartsAtTheTappedOne() {
+        val songs = listOf(song("a", "1"), song("b", "2"))
+        playback.play(songs, 0)
+        musicKit.onEvent(AppleMusicEvent.Playing)
+        musicKit.onEvent(AppleMusicEvent.Song("2", "b", "Ana"))
+        assertEquals(songs[1], playback.nowPlaying.value?.item)
+        // Apple can answer with another edition of a song, whose cover isn't known here.
+        musicKit.onEvent(AppleMusicEvent.Song("9", "b (Live)", "Ana"))
+        assertEquals(
+            "b (Live)",
+            playback.nowPlaying.value
+                ?.item
+                ?.title,
+        )
+        assertEquals(
+            null,
+            playback.nowPlaying.value
+                ?.item
+                ?.artwork,
+        )
+        musicKit.onEvent(AppleMusicEvent.Failed(AppleMusicPlayProblem.UNKNOWN, 5))
+        playback.togglePause()
+        assertEquals(listOf(listOf("1", "2"), listOf("1", "2")), musicKit.songs)
+        assertEquals(songs[0], playback.nowPlaying.value?.item)
+    }
+
+    @Test
+    fun anAlbumShowsItsCurrentSongUnderItsOwnCover() {
+        playback.play(album.copy(artwork = "cover"))
+        musicKit.onEvent(AppleMusicEvent.Song("7", "Track one", "Band"))
+        val shown = playback.nowPlaying.value?.item
+        assertEquals("Track one" to "cover", shown?.title to shown?.artwork)
+    }
+
     @Test
     fun aDeviceMusicKitCannotRunOnIsExplained() {
         musicKit.starts = false
