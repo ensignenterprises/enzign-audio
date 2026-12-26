@@ -108,6 +108,8 @@ class AppleMusicLibraryViewTest {
         rule.onNodeWithText("Tides").performClick()
         rule.onNodeWithText("Play").performClick()
         assertEquals(listOf<Any>(listOf("12"), listOf("11", "12")), asked)
+        rule.onNodeWithText("Shuffle").performClick()
+        assertEquals(listOf("11", "12"), (asked.last() as List<*>).map { it.toString() }.sorted())
         rule.onNodeWithContentDescription("Back").performClick()
 
         rule.onNodeWithText("Albums").performClick()
@@ -116,6 +118,7 @@ class AppleMusicLibraryViewTest {
         restoration.emulateSavedInstanceStateRestore()
         await("Tides")
         asked.clear()
+        rule.onNodeWithText("Shuffle").assertDoesNotExist()
         rule.onNodeWithText("Play").performClick()
         assertEquals(listOf<Any>("77"), asked)
         rule.onNodeWithContentDescription("Back").performClick()

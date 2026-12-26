@@ -1292,8 +1292,11 @@ publisher's tester list.
   (`MusicKitEvents.kt`); the bar under the list shows them the same way as on
   iOS, after at most 20 seconds.
 - **Inside a playlist or album**, both apps list its songs and, when there is
-  more than one, its artists, with a search over both. Play starts all of it. A
-  tapped song plays on through the playlist; an artist's page plays only that
+  more than one, its artists, with a search over both. Play starts all of it.
+  Playlists also offer Shuffle, which leaves the saved playlist unchanged.
+  iOS asks MusicKit to shuffle songs and turns shuffle off for ordinary Play.
+  Android shuffles all pages before taking up to 300 playable songs.
+  A tapped song plays on through the playlist. An artist's page plays only that
   artist's songs. The queue starts at the tapped song, so there is nothing
   before it to go back to. On Android it holds at most 300 songs, because
   MusicKit asks Apple for all of them in one request. A shared credit

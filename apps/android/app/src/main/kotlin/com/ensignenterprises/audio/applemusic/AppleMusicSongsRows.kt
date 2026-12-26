@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.applemusic
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,12 +23,28 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.R
+import com.ensignenterprises.audio.library.LibraryText
+import com.ensignenterprises.audio.playback.ShuffleIcon
 
 @Composable
-internal fun PlayButton(play: () -> Unit) {
-    Button(onClick = play, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Icon(Icons.Default.PlayArrow, null)
-        Text(stringResource(R.string.play), Modifier.padding(start = 8.dp))
+internal fun PlayButtons(
+    play: () -> Unit,
+    shuffle: (() -> Unit)? = null,
+) {
+    FlowRow(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Button(onClick = play) {
+            Icon(Icons.Default.PlayArrow, null)
+            Text(stringResource(R.string.play), Modifier.padding(start = 8.dp))
+        }
+        if (shuffle != null) {
+            OutlinedButton(onClick = shuffle) {
+                Icon(ShuffleIcon, null)
+                Text(LibraryText.SHUFFLE, Modifier.padding(start = 8.dp))
+            }
+        }
     }
 }
 

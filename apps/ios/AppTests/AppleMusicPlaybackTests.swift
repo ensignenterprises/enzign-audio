@@ -6,6 +6,10 @@ private final class FakePlayer: AppleMusicPlayer {
     var isPlaying = false
     var plays = 0
     var pauses = 0
+    var shuffleModes: [Bool] = []
+
+    func setShuffle(_ enabled: Bool) { shuffleModes.append(enabled) }
+
     /** What each play() does, first call first. */
     var answers: [@MainActor () async throws -> Void] = []
 
@@ -47,6 +51,22 @@ final class AppleMusicPlaybackTests: XCTestCase {
         XCTAssertEqual(playback.title, "Album")
         try await eventually("started") { playback.state == .started }
         XCTAssertEqual(queued, 1)
+    }
+
+    func testPlaylistShuffleSurvivesRetryAndResumeUntilAnotherPlayTap() async throws {
+        let player = FakePlayer()
+        player.answers = [{ [refusal] in throw refusal }, { player.isPlaying = true }, { player.isPlaying = true }]
+        let playback = playback(player)
+        playback.start("Road trip", shuffle: true) {}
+        try await eventually("failed") { self.failure(playback) != nil }
+        playback.retry()
+        try await eventually("retried") { playback.state == .started }
+        playback.togglePlay()
+        playback.togglePlay()
+        try await eventually("resumed") { playback.state == .started }
+        XCTAssertEqual(player.shuffleModes, [true, true])
+        playback.start("Album") {}
+        XCTAssertEqual(player.shuffleModes, [true, true, false])
     }
 
     func testARefusalShowsApplesCodeAndRetryPlaysTheItemAgain() async throws {
