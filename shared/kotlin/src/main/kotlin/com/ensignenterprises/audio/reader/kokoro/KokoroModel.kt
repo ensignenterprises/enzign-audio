@@ -144,11 +144,13 @@ internal class KokoroModel(
         rows.get(style)
         val embedding = FloatBuffer.wrap(style)
         val rate = FloatBuffer.wrap(floatArrayOf(speed))
+        val began = System.nanoTime()
         val output =
             OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1, ids.size.toLong())).use { tokens ->
                 synthesize(model, env, tokens, embedding, rate)
             }
-        return output.use { readOutput(it, ids.size) }
+        val took = (System.nanoTime() - began) / 1e9
+        return output.use { readOutput(it, ids.size, took) }
     }
 
     private fun synthesize(
@@ -184,11 +186,12 @@ internal class KokoroModel(
     private fun readOutput(
         outputs: OrtSession.Result,
         count: Int,
+        took: Double,
     ): RawSpeech {
         val pcm = (outputs.get("waveform").orElseThrow() as OnnxTensor).floatBuffer
         val duration = (outputs.get("duration").orElseThrow() as OnnxTensor).longBuffer
         require(pcm.remaining() <= MAX_AUDIO_SAMPLES && duration.remaining() == count)
-        return RawSpeech(FloatArray(pcm.remaining()).also(pcm::get), LongArray(count).also(duration::get))
+        return RawSpeech(FloatArray(pcm.remaining()).also(pcm::get), LongArray(count).also(duration::get), took)
     }
 
     @Synchronized

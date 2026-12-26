@@ -63,7 +63,9 @@ words. Misaki's dictionaries stay out, because nobody has said where they come
 from. We compared against them to find the rules and copied nothing.
 
 **Play one stream, prepared ahead.** One audio output stays open for the whole
-reading. The voice prepares up to 60 s ahead, in bursts. It hands over to a
+reading. The voice prepares up to 60 s ahead, in bursts. A device that needs
+more than 0.3 s for a second of speech first gets up to 6 s ahead, because a
+wait after the first sentence sounds like a halt. The voice hands over to a
 system voice only when the listener has waited more than 8 s in total and a
 quarter as long as the voice has spoken, when the model fails, when the phone is
 critically hot, or for another language. A passage in a language that no

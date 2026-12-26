@@ -13,11 +13,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.min
 
 // The voice works ahead in bursts, so that a busy moment is never heard and the phone can rest in between.
 private const val FULL = 60 * KOKORO_RATE
 private const val REFILL = 40 * KOKORO_RATE
 private const val WARM = 20 * KOKORO_RATE
+
+// A device that needs less than this part of a second for a second of speech is never behind.
+private const val QUICK = 0.3
+private const val HEAD_START = 6.0
+
+/**
+ * Whether a reading can start with [ready] seconds of speech that took [took] seconds to make. A slow device first gets
+ * a little ahead, because a wait after the first sentence sounds like a halt.
+ */
+internal fun canStart(
+    ready: Double,
+    took: Double,
+): Boolean = ready > 0 && ready >= min(HEAD_START, (took / ready - QUICK) * 20)
 
 internal enum class Heat { COOL, WARM, HOT }
 
@@ -71,6 +85,9 @@ internal class SpeechQueue(
     private val reached = Channel<Unit>(Channel.CONFLATED)
     private var held: Item? = null
     private var finished = false
+    private var took = 0.0
+
+    @Volatile private var started = false
 
     /** Set when playback reached a passage for another voice. */
     var foreign: ForeignPassage? = null
@@ -80,12 +97,13 @@ internal class SpeechQueue(
             val result = runCatching { prepare() }
             result.exceptionOrNull()?.let { items.trySend(Item.Failed(it)) }
             items.close()
+            started = true
         }
 
     override val ended: Boolean get() = foreign != null || peek() == null && finished
 
     override fun next(): PacedSpeech? =
-        when (val item = peek()) {
+        when (val item = if (started) peek() else null) {
             null -> null
             is Item.Ready -> {
                 held = null
@@ -131,6 +149,7 @@ internal class SpeechQueue(
             if (foreign != null) {
                 items.send(Item.Foreign(foreign))
                 upcoming = take()
+                started = true
                 // These take no room in the reserve, so a whole book of them would be read ahead.
                 reached.receive()
             } else {
@@ -146,6 +165,8 @@ internal class SpeechQueue(
         val speech = render(piece)
         reserve.update { it + speech.samples.size }
         items.send(Item.Ready(speech))
+        took += speech.took
+        if (!started) started = canStart(reserve.value.toDouble() / KOKORO_RATE, took)
     }
 
     /** The words up to the next passage in another language. */

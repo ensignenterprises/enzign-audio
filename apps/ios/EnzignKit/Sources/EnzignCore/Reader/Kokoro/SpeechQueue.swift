@@ -12,6 +12,8 @@ public final class SpeechQueue {
     private var ready: [NarratedSpeech] = []
     private var failure: Error?
     private var last: Item?
+    private var took = 0.0
+    private var started = false
     private var task: Task<Void, Never>?
 
     /** Seconds of speech that nobody has asked for yet. */
@@ -28,19 +30,24 @@ public final class SpeechQueue {
                     if case .speech(let speech) = item {
                         ready.append(speech)
                         reserve += Double(speech.samples.count) / Double(kokoroSampleRate)
+                        took += speech.took
+                        if !started { started = canStart(ready: reserve, took: took) }
                     } else {
                         last = item
+                        started = true
                         return
                     }
                 }
             } catch {
                 self?.failure = error
+                self?.started = true
             }
         }
     }
 
     /** The next speech, or nil when none is ready. */
     public func next() throws -> NarratedSpeech? {
+        guard started else { return nil }
         guard !ready.isEmpty else {
             if let failure { throw failure }
             return nil
@@ -62,6 +69,14 @@ public final class SpeechQueue {
 
     /** Waits until nothing more will be prepared. */
     func finish() async { await task?.value }
+}
+
+/**
+ Whether a reading can start with this many seconds of speech, which took `took` seconds to make. A slow device first gets
+ a little ahead, because a wait after the first sentence sounds like a halt.
+ */
+public func canStart(ready: Double, took: Double) -> Bool {
+    ready > 0 && ready >= min(6, (took / ready - 0.3) * 20)
 }
 
 /** The voice works ahead in bursts, so that a busy moment is never heard and the phone can rest in between. */

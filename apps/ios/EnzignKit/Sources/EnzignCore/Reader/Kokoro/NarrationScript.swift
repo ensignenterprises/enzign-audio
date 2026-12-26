@@ -12,10 +12,13 @@ public struct NarratedSpeech: Sendable {
 
     public let samples: [Float]
     public let words: [Word]
+    /** The seconds it took to make. */
+    let took: Double
 
-    public init(samples: [Float], words: [Word]) {
+    public init(samples: [Float], words: [Word], took: Double = 0) {
         self.samples = samples
         self.words = words
+        self.took = took
     }
 }
 
@@ -28,7 +31,8 @@ public struct NarrationPiece: Sendable {
 
     public func paced(_ speech: RawSpeech, tokens: SpeechTokens, speed: Float) throws -> NarratedSpeech {
         let paced = try SpeechPacing(speech, piece: words, tokens: tokens, speed: speed).pace()
-        return NarratedSpeech(samples: paced.samples, words: paced.words.map { .init(sample: $0.sample, place: places[$0.word]) })
+        let words = paced.words.map { NarratedSpeech.Word(sample: $0.sample, place: places[$0.word]) }
+        return NarratedSpeech(samples: paced.samples, words: words, took: speech.took)
     }
 }
 

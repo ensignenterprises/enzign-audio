@@ -187,6 +187,29 @@ final class KokoroTests: XCTestCase {
         XCTAssertThrowsError(try queue.next()) { XCTAssertEqual($0 as? KokoroError, .noAudio) }
     }
 
+    @MainActor
+    func testASlowDeviceGetsAheadBeforeItStarts() async throws {
+        XCTAssertTrue(canStart(ready: 2, took: 0.6))
+        XCTAssertFalse(canStart(ready: 2, took: 1.4))
+        XCTAssertTrue(canStart(ready: 6, took: 9))
+        XCTAssertFalse(canStart(ready: 0, took: 0))
+        let (stream, continuation) = AsyncStream<SpeechQueue.Item>.makeStream()
+        let queue = SpeechQueue(prepare: {
+            for await item in stream { return item }
+            return .end
+        }, hasRoom: { _ in true })
+        let slow = NarratedSpeech(samples: [Float](repeating: 0, count: 2 * kokoroSampleRate), words: [], took: 1.4)
+        for _ in 0..<2 { continuation.yield(.speech(slow)) }
+        while queue.reserve < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(try queue.next())
+        // A short text has nothing to get ahead of.
+        continuation.finish()
+        await queue.finish()
+        XCTAssertNotNil(try queue.next())
+        XCTAssertNotNil(try queue.next())
+        XCTAssertNotNil(queue.ending)
+    }
+
     func testReserveFillsInBurstsAndRestsWhenWarm() {
         var reserve = SpeechReserve()
         XCTAssertTrue(reserve.hasRoom(50, warm: false))
