@@ -15,35 +15,46 @@ Connect.** Nothing here is built into the app, and no workflow uploads it.
   aloud. Add files to your iPhone or iPad and start listening. No server is
   needed.
 
-  MUSIC: Albums, artists, playlists, favorites, shuffle, repeat and a sleep
+  Browse albums and artists, build playlists, save favorites and set a sleep
   timer.
 
-  AUDIOBOOKS: Chapters, bookmarks with notes, playback speed, and your place
-  saved in every book.
+  In audiobooks, skip chapters, bookmark with notes, change speed and return
+  to your place in each book.
 
-  EBOOKS: Open EPUB, PDF and TXT files, highlight and take notes, or listen in
+  Open EPUB, PDF and TXT files, highlight and take notes, or listen in
   natural voices that run on your device, with each word highlighted.
 
-  YOUR OWN SERVER: Have a NAS, home server or spare laptop? Run the free Enzign
+  Have a NAS, home server or spare laptop? Run the free Enzign
   Archive server and play your whole library from it, at home and away. Pair by
   scanning a QR code. Download albums, stories and playlists to listen without
   a connection. Each person in your household gets their own profile.
 
-  PRIVATE: No ads, no analytics and no account. Your library and listening
-  history stay on your devices and your server.
+  No ads or analytics. No Enzign account is needed. Local playback and
+  reading work without a streaming subscription.
 
   The app and the server are free and open source under the Apache 2.0 license.
 
+## Optional Apple Music paragraph
+
+Place this after the opening paragraph only for a qualified Apple Music build.
+Omit it and all provider screenshots when the service is off.
+
+  No music collection yet? Connect Apple Music to search for songs, browse
+  albums and playlists, and listen without a home server. Catalog playback
+  requires an Apple Music subscription and internet access. Enzign Archive
+  does not download Apple Music songs.
+
 ## App Store Connect answers
 
-- **App privacy:** Data Not Collected. Library data and progress go only to the
-  server the user runs or was invited to, never to Enzign. Away from home, a
-  relay can carry the encrypted traffic and see connection metadata; Tailscale
-  operates the default relays. Check Apple's definition of data collected by
-  third-party partners against that relay before answering.
-- **Encryption:** exempt; `ITSAppUsesNonExemptEncryption` in `Info.plist` says why.
-- **Review notes:** No sign-in is needed. Play music on this device adds and
-  plays the reviewer's own files, and Read on this device opens a book. Pairing with a
-  server needs a test server or a demo video.
+- Review App Privacy against the [privacy draft](../../android/store/PRIVACY.md)
+  and [release checklist](../../android/store/RELEASE.md). Check the server,
+  relay metadata and optional MusicKit access, searches, artwork and playback
+  against Apple's definitions. Spotify is excluded from public release.
+- Confirm the encryption exemption in `Info.plist` applies to the final
+  binary and linked libraries.
+- Reviewers can add and play local files or read a book without signing in.
+  Provide a test server or demo video for pairing. For the Apple Music build,
+  explain the subscription, demonstrate a search from an empty library and
+  show Disconnect and system revocation. Do not supply personal credentials.
 - **Screenshots:** a 6.9-inch iPhone and a 13-inch iPad set. They are not kept
   in the repo.
