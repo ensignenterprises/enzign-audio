@@ -17,14 +17,30 @@ internal class MusicKitEvents(
         controller: MediaPlayerController,
         previousState: Int,
         currentState: Int,
-    ) = tell(if (currentState == PlaybackState.PLAYING) AppleMusicEvent.Playing else AppleMusicEvent.Paused)
+    ) = tell(
+        when {
+            currentState != PlaybackState.PLAYING -> AppleMusicEvent.Paused
+            controller.isBuffering -> AppleMusicEvent.Loading
+            else -> AppleMusicEvent.Playing
+        },
+    )
+
+    /** MusicKit says PLAYING as soon as it has a queue; sound starts when the buffering ends. */
+    override fun onBufferingStateChanged(
+        controller: MediaPlayerController,
+        buffering: Boolean,
+    ) {
+        if (controller.playbackState == PlaybackState.PLAYING) {
+            tell(if (buffering) AppleMusicEvent.Loading else AppleMusicEvent.Playing)
+        }
+    }
 
     override fun onPlaybackError(
         controller: MediaPlayerController,
         error: MediaPlayerException,
     ) {
         Log.w(TAG, "MusicKit playback error ${error.type}: ${error.cause?.javaClass?.simpleName}")
-        // MusicKit retries a dropped connection by itself.
+        // Also MusicKit's type for media errors it can't name. It may recover from these by itself.
         val retrying = error.type == MediaPlayerException.TYPE_IO
         tell(AppleMusicEvent.Failed(problem(error.type), error.type, retrying))
     }
@@ -42,11 +58,6 @@ internal class MusicKitEvents(
     override fun onPlayerStateRestored(controller: MediaPlayerController) = Unit
 
     override fun onPlaybackStateUpdated(controller: MediaPlayerController) = Unit
-
-    override fun onBufferingStateChanged(
-        controller: MediaPlayerController,
-        buffering: Boolean,
-    ) = Unit
 
     override fun onCurrentItemChanged(
         controller: MediaPlayerController,

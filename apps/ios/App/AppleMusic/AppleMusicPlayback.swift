@@ -53,12 +53,17 @@ final class AppleMusicPlayback {
     @ObservationIgnored private var timeout: Task<Void, Never>?
     /** MusicKit answered the current start, so a playing state belongs to it. */
     @ObservationIgnored private var answered = false
+    /** play() calls MusicKit hasn't answered. Any of them can still start making sound. */
+    @ObservationIgnored private var unanswered = 0
     /** Another player took over before Apple Music started, so a late start must stay silent. */
     @ObservationIgnored private var yielded = false
+    /** How far MusicKit's playing state can lag behind its answer. */
+    @ObservationIgnored private let lag: Duration
 
-    init(player: AppleMusicPlayer, startLimit: Duration = .seconds(15), explain: @escaping @MainActor (Error?) -> Failure) {
+    init(player: AppleMusicPlayer, startLimit: Duration = .seconds(15), lag: Duration = .seconds(2), explain: @escaping @MainActor (Error?) -> Failure) {
         self.player = player
         self.startLimit = startLimit
+        self.lag = lag
         self.explain = explain
     }
 
@@ -85,14 +90,26 @@ final class AppleMusicPlayback {
 
     /** Called before another player in the app starts. */
     func yield() {
-        if state == .starting {
+        if state != .idle, state != .started || unanswered > 0 {
             attempt += 1
             timeout?.cancel()
             yielded = true
             state = .idle
             player.pause()
+            endYieldAfterLag()
         } else if player.isPlaying {
             player.pause()
+        }
+    }
+
+    /** Lets the lock screen start Apple Music again once no earlier start can still turn audible. */
+    private func endYieldAfterLag() {
+        guard unanswered == 0 else { return }
+        let current = attempt
+        Task { [weak self, lag] in
+            try? await Task.sleep(for: lag)
+            guard let self, attempt == current else { return }
+            yielded = false
         }
     }
 
@@ -121,6 +138,7 @@ final class AppleMusicPlayback {
             guard !Task.isCancelled else { return }
             self?.timedOut(current)
         }
+        unanswered += 1
         Task {
             do {
                 try await player.play()
@@ -132,10 +150,11 @@ final class AppleMusicPlayback {
     }
 
     private func finished(_ current: Int, _ error: Error?) {
+        unanswered -= 1
         guard current == attempt else {
             if yielded {
                 if player.isPlaying { player.pause() }
-                yielded = false
+                endYieldAfterLag()
             }
             return
         }

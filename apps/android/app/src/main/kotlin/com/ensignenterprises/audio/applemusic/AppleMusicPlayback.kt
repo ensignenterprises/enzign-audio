@@ -46,7 +46,13 @@ internal class AppleMusicPlayback(
     val nowPlaying: StateFlow<AppleMusicNowPlaying?> = playing.asStateFlow()
     private var timeout: Job? = null
 
-    /** What MusicKit last said it was retrying, which explains a timeout. */
+    /**
+     * Whether sound from MusicKit is wanted. Its pause does nothing while a queue loads, so an
+     * item paused or overtaken by then still starts, and is paused as soon as it does.
+     */
+    private var wanted = false
+
+    /** What MusicKit last said it was retrying, which explains a timeout or a stop. */
     private var retrying: AppleMusicEvent.Failed? = null
 
     init {
@@ -62,7 +68,7 @@ internal class AppleMusicPlayback(
     fun play(item: AppleMusicItem): Boolean {
         val catalogId = item.catalogId ?: return false
         // What still plays would otherwise look like the new item starting.
-        if (sdk.isPlaying()) sdk.pause()
+        if (playing.value != null) sdk.pause()
         starting(item)
         if (!sdk.play(item.kind, catalogId)) fail(AppleMusicPlayProblem.UNSUPPORTED, null)
         return true
@@ -84,12 +90,14 @@ internal class AppleMusicPlayback(
     /** Stops and forgets what was playing, as on sign-out. */
     fun stop() {
         timeout?.cancel()
+        wanted = false
         sdk.pause()
         playing.value = null
     }
 
     private fun starting(item: AppleMusicItem) {
         audible.claim(AudibleSource.APPLE_MUSIC)
+        wanted = true
         retrying = null
         playing.value = AppleMusicNowPlaying(item, AppleMusicPhase.Starting)
         timeout?.cancel()
@@ -97,7 +105,7 @@ internal class AppleMusicPlayback(
             scope.launch {
                 delay(startLimitMillis)
                 if (sdk.isPlaying()) {
-                    enter(AppleMusicPhase.Playing)
+                    settle(AppleMusicPhase.Playing)
                 } else {
                     fail(retrying?.problem ?: AppleMusicPlayProblem.UNKNOWN, retrying?.code)
                 }
@@ -105,16 +113,31 @@ internal class AppleMusicPlayback(
     }
 
     private fun heard(event: AppleMusicEvent) {
-        val phase = playing.value?.phase ?: return
         when (event) {
-            AppleMusicEvent.Playing -> settle(AppleMusicPhase.Playing)
-            // While starting, this is the previous item stopping.
-            AppleMusicEvent.Paused -> if (phase == AppleMusicPhase.Playing) settle(AppleMusicPhase.Paused)
+            AppleMusicEvent.Loading -> if (!wanted) sdk.pause()
+            AppleMusicEvent.Playing ->
+                if (wanted) {
+                    retrying = null
+                    settle(AppleMusicPhase.Playing)
+                } else {
+                    sdk.pause()
+                }
+            AppleMusicEvent.Paused -> if (wanted) stopped()
             is AppleMusicEvent.Failed ->
                 when {
+                    !wanted -> Unit
                     event.retrying -> retrying = event
-                    phase != AppleMusicPhase.Paused -> fail(event.problem, event.code)
+                    else -> fail(event.problem, event.code)
                 }
+        }
+    }
+
+    private fun stopped() {
+        val error = retrying
+        when {
+            error != null -> fail(error.problem, error.code)
+            // While starting, this is the previous item stopping.
+            playing.value?.phase == AppleMusicPhase.Playing -> settle(AppleMusicPhase.Paused)
         }
     }
 
@@ -123,25 +146,24 @@ internal class AppleMusicPlayback(
         code: Int?,
     ) {
         // MusicKit must not start by itself after the user was told it failed.
+        wanted = false
         sdk.pause()
         settle(AppleMusicPhase.Failed(problem, code))
     }
 
     private fun settle(phase: AppleMusicPhase) {
-        enter(phase)
         timeout?.cancel()
-    }
-
-    private fun enter(phase: AppleMusicPhase) {
         playing.value = playing.value?.copy(phase = phase)
     }
 
     private fun pause() {
+        wanted = false
         sdk.pause()
         settle(AppleMusicPhase.Paused)
     }
 
     private fun pauseForOthers() {
+        wanted = false
         val phase = playing.value?.phase
         if (phase == AppleMusicPhase.Starting || phase == AppleMusicPhase.Playing) pause()
     }

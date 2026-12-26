@@ -27,6 +27,9 @@ internal enum class AppleMusicPlayProblem { NETWORK, SUBSCRIPTION, SIGN_IN, OTHE
 
 /** What MusicKit's player reports while it plays, on the main thread. */
 internal sealed interface AppleMusicEvent {
+    /** Set to play but still loading, so nothing is heard yet. */
+    data object Loading : AppleMusicEvent
+
     data object Playing : AppleMusicEvent
 
     /** Paused, or stopped at the end of the queue. */
@@ -49,6 +52,7 @@ internal interface AppleMusicSdk {
     /** Hears whether what [play] accepted really plays. */
     var onEvent: (AppleMusicEvent) -> Unit
 
+    /** Whether it is audible, not just loading. */
     fun isPlaying(): Boolean
 
     /** Whether the Apple Music app, which signs the user in, is installed. */

@@ -90,6 +90,54 @@ class AppleMusicPlaybackTest {
     }
 
     @Test
+    fun anErrorThatStopsPlaybackIsShownEvenIfMusicKitMeantToRetry() {
+        playback.play(album)
+        musicKit.onEvent(AppleMusicEvent.Playing)
+        musicKit.onEvent(AppleMusicEvent.Failed(AppleMusicPlayProblem.NETWORK, 1, retrying = true))
+        musicKit.onEvent(AppleMusicEvent.Paused)
+        assertEquals(AppleMusicPhase.Failed(AppleMusicPlayProblem.NETWORK, 1), phase)
+    }
+
+    @Test
+    fun loadingIsNotPlaying() {
+        playback.play(album)
+        musicKit.onEvent(AppleMusicEvent.Loading)
+        assertEquals(AppleMusicPhase.Starting, phase)
+    }
+
+    @Test
+    fun anItemPausedOrOvertakenWhileLoadingIsPausedWhenItStartsAnyway() {
+        val interruptions = listOf(playback::togglePause, { audible.claim(AudibleSource.LIBRARY) })
+        interruptions.forEach { interrupt ->
+            playback.play(album)
+            interrupt()
+            val before = musicKit.pauses
+            musicKit.onEvent(AppleMusicEvent.Playing)
+            assertEquals(before + 1, musicKit.pauses)
+            assertEquals(AppleMusicPhase.Paused, phase)
+        }
+    }
+
+    @Test
+    fun anItemStillLoadingAtSignOutStaysSilent() {
+        playback.play(album)
+        playback.stop()
+        val before = musicKit.pauses
+        musicKit.onEvent(AppleMusicEvent.Playing)
+        assertEquals(before + 1, musicKit.pauses)
+        assertEquals(null, phase)
+    }
+
+    @Test
+    fun musicKitMayResumeAfterAShortInterruption() {
+        playback.play(album)
+        musicKit.onEvent(AppleMusicEvent.Playing)
+        musicKit.onEvent(AppleMusicEvent.Paused)
+        musicKit.onEvent(AppleMusicEvent.Playing)
+        assertEquals(AppleMusicPhase.Playing, phase)
+    }
+
+    @Test
     fun silenceEndsInAFailure() {
         val impatient = AppleMusicPlayback(musicKit, audible, scope, startLimitMillis = 50)
         impatient.play(album)

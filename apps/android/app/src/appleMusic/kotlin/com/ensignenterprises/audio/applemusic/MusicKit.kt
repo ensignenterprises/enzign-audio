@@ -105,7 +105,7 @@ private class MusicKit(
         return true
     }
 
-    override fun isPlaying() = controller?.playbackState == PlaybackState.PLAYING
+    override fun isPlaying() = controller?.let { it.playbackState == PlaybackState.PLAYING && !it.isBuffering } ?: false
 
     override fun pause() {
         pending.pause()

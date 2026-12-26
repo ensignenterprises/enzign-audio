@@ -40,7 +40,7 @@ final class AppleMusicModel {
 
     /** Follows a tap until it plays or fails. Its problems show beside the player, not in the list. */
     @ObservationIgnored private(set) lazy var playback = AppleMusicPlayback(player: MusicKitPlayer()) { [weak self] error in
-        Self.playFailure(for: error, canPlay: self?.canPlay ?? true)
+        AppleMusicModel.playFailure(for: error, canPlay: self?.canPlay ?? true)
     }
 
     /** Pauses the app's own player; set by AppModel so only one player is audible. */

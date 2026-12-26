@@ -24,8 +24,8 @@ private final class FakePlayer: AppleMusicPlayer {
 final class AppleMusicPlaybackTests: XCTestCase {
     private let refusal = NSError(domain: "MPMusicPlayerControllerErrorDomain", code: 6)
 
-    private func playback(_ player: FakePlayer, limit: Duration = .seconds(30), canPlay: Bool = true) -> AppleMusicPlayback {
-        AppleMusicPlayback(player: player, startLimit: limit) { AppleMusicModel.playFailure(for: $0, canPlay: canPlay) }
+    private func playback(_ player: FakePlayer, limit: Duration = .seconds(30), lag: Duration = .seconds(30), canPlay: Bool = true) -> AppleMusicPlayback {
+        AppleMusicPlayback(player: player, startLimit: limit, lag: lag) { AppleMusicModel.playFailure(for: $0, canPlay: canPlay) }
     }
 
     private func eventually(_ what: String, until done: () -> Bool) async throws {
@@ -117,6 +117,55 @@ final class AppleMusicPlaybackTests: XCTestCase {
         try await eventually("paused again") { player.pauses > before }
         XCTAssertFalse(player.isPlaying)
         XCTAssertEqual(playback.state, .idle)
+    }
+
+    func testAStateThatLagsBehindTheAnswerStaysSilentToo() async throws {
+        let player = FakePlayer()
+        var answers = 0
+        player.answers = [
+            { try await Task.sleep(for: .milliseconds(20)); answers += 1 },
+            { try await Task.sleep(for: .milliseconds(60)); answers += 1 },
+        ]
+        let playback = playback(player)
+        playback.start("First") {}
+        playback.start("Second") {}
+        try await eventually("asked") { player.plays == 2 }
+        playback.yield()
+        var takeovers = 0
+        playback.pauseOthers = { takeovers += 1 }
+        for answered in 1 ... 2 {
+            try await eventually("answered") { answers == answered }
+            try await Task.sleep(for: .milliseconds(10))
+            player.isPlaying = true
+            playback.playerChanged()
+            XCTAssertFalse(player.isPlaying)
+        }
+        XCTAssertEqual(takeovers, 0)
+    }
+
+    func testATimedOutStartCannotTakeOverLater() async throws {
+        let player = FakePlayer()
+        player.answers = [{ try await Task.sleep(for: .seconds(60)) }]
+        let playback = playback(player, limit: .milliseconds(50))
+        playback.start("Album") {}
+        try await eventually("failed") { self.failure(playback) != nil }
+        playback.yield()
+        player.isPlaying = true
+        playback.playerChanged()
+        XCTAssertFalse(player.isPlaying)
+    }
+
+    func testTheLockScreenCanStartAppleMusicAgainAfterAYield() async throws {
+        let player = FakePlayer()
+        let playback = playback(player, lag: .milliseconds(20))
+        playback.start("Album") {}
+        try await eventually("asked") { player.plays == 1 }
+        playback.yield()
+        try await Task.sleep(for: .milliseconds(300))
+        player.isPlaying = true
+        playback.playerChanged()
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(playback.state, .started)
     }
 
     func testAFailedResumeIsShown() async throws {
