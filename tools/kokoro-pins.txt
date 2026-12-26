@@ -1,7 +1,7 @@
 fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478  model_quantized.onnx  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model_quantized.onnx
 77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34  tokenizer.json  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/tokenizer.json
 81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22  cmudict.dict  https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict
-d722bc29908cd338ae738edd70f61826a6fca29aaa704a9493f0006773f79d71  librispeech-lexicon.dict  https://www.openslr.org/resources/11/librispeech-lexicon.txt
+d722bc29908cd338ae738edd70f61826a6fca29aaa704a9493f0006773f79d71  librispeech-lexicon.dict  https://www.openslr.org/resources/11/librispeech-lexicon.txt  https://openslr.elda.org/resources/11/librispeech-lexicon.txt
 bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a  CMUdict.txt  https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/LICENSE
 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c  ONNXRuntime.txt  https://raw.githubusercontent.com/microsoft/onnxruntime/fab30a46491a40f5e4c968b80e8a59acbbb91b53/LICENSE
 d8696258afcf9df7827a5e01d6b6d55ee9b461b4e82020f5f48242deb9cc2270  ONNXRuntime-ThirdPartyNotices.txt  https://raw.githubusercontent.com/microsoft/onnxruntime/fab30a46491a40f5e4c968b80e8a59acbbb91b53/ThirdPartyNotices.txt
