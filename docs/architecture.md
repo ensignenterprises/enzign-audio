@@ -995,7 +995,8 @@ narrators in Kotlin and Swift add numbers, marks and context, and share the
 fixture `tests/fixtures/kokoro-pronunciation.tsv`. Text is spoken in pieces of
 whole sentences. The silence the model puts around a piece is removed, and every
 rest is set from the punctuation. One audio output stays open for the whole
-reading, with up to a minute prepared ahead across paragraphs and chapters.
+reading, with up to a minute prepared ahead across paragraphs and chapters. A
+slow device starts to speak only when it is a few seconds ahead.
 The end-of-chapter sleep timer stops before the next chapter plays. The
 duration output maps phonemes back to the reader's word offsets. The native
 playback head drives the highlight and progress.
