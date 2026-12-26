@@ -2,8 +2,8 @@
 """Checks how the Kokoro build inputs are downloaded, with a stand-in for curl."""
 import hashlib
 import importlib.util
-import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
@@ -14,37 +14,43 @@ spec = importlib.util.spec_from_file_location("prepare_kokoro", TOOLS / "prepare
 prepare = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prepare)
 
-# Writes the last part of the address, or fails like the curl of macOS on a 503.
-CURL = """#!/usr/bin/env bash
-echo "$*" >>"$CURL_LOG"
-while [ "$1" != -o ]; do shift; done
-case "$3" in *busy*) exit 56;; esac
-printf %s "${3##*/}" >"$2"
-"""
 DIGEST = hashlib.sha256(b"words").hexdigest()
+URLS = ["https://busy.test/words", "https://wrong.test/other", "https://mirror.test/words"]
+calls = []
+
+
+def curl(command, check=False):
+    """Writes the last part of the address, or stops halfway like the curl of macOS on a 503."""
+    calls.append(command)
+    url = command[-1]
+    busy = "busy" in url
+    Path(command[command.index("-o") + 1]).write_text("wor" if busy else url.rsplit("/", 1)[1])
+    if busy and check:
+        raise subprocess.CalledProcessError(56, command)
+    return subprocess.CompletedProcess(command, 56 if busy else 0)
+
 
 with TemporaryDirectory() as directory:
-    scratch = Path(directory)
-    prepare.OUT = scratch
-    log = scratch / "log"
-    curl = scratch / "curl"
-    curl.write_text(CURL)
-    curl.chmod(0o755)
-    os.environ.update(PATH=f"{scratch}:{os.environ['PATH']}", CURL_LOG=str(log))
+    prepare.OUT = Path(directory)
+    downloads = prepare.OUT / "downloads"
+    real, prepare.subprocess.run = prepare.subprocess.run, curl
+    try:
+        assert prepare.fetch("mirrored", (DIGEST, URLS), False).read_text() == "words"
+        assert [call[-1] for call in calls] == URLS
+        for call in calls:
+            assert call[0] == "curl" and "--retry-all-errors" in call
+            assert int(call[call.index("--retry") + 1]) > 0
 
-    urls = ["https://busy.test/words", "https://wrong.test/other", "https://mirror.test/words"]
-    assert prepare.fetch("mirrored", (DIGEST, urls), False).read_text() == "words"
-    calls = log.read_text().splitlines()
-    assert [call.split()[-1] for call in calls] == urls
-    assert all("--retry-all-errors" in call for call in calls)
-
-    for name, only in (("busy", urls[:1]), ("wrong", urls[1:2])):
-        try:
-            prepare.fetch(name, (DIGEST, only), False)
-        except ValueError:
-            assert not (scratch / "downloads" / name).exists()
-        else:
-            raise AssertionError(f"{name} was accepted")
+        for name, only in (("busy", URLS[:1]), ("wrong", URLS[1:2])):
+            try:
+                prepare.fetch(name, (DIGEST, only), False)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"{name} was accepted")
+        assert [file.name for file in downloads.iterdir()] == ["mirrored"], "A failed download was left behind"
+    finally:
+        prepare.subprocess.run = real
 
 pins = prepare.read_pins()
 assert all(len(digest) == 64 and urls for digest, urls in pins.values())

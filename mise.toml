@@ -244,6 +244,7 @@ run = 'if command -v jq >/dev/null 2>&1; then bash tests/ci/gate.sh; else echo "
 [tasks."ci:kokoro-test"]
 description = "Check how the Kokoro build inputs are downloaded, without the network"
 run = "python3 tests/ci/kokoro-downloads.py"
+run_windows = "python tests/ci/kokoro-downloads.py"
 
 [tasks.check]
 description = "Run every check that applies locally"
