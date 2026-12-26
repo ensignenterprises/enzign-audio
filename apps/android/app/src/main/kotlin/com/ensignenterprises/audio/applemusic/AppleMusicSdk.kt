@@ -19,8 +19,7 @@ internal sealed interface AppleMusicGrant {
     data object Failed : AppleMusicGrant
 }
 
-/** Which kind of catalogue container a row plays. */
-internal enum class AppleMusicKind { ALBUM, PLAYLIST }
+internal enum class AppleMusicKind { ALBUM, PLAYLIST, SONG }
 
 /** Why MusicKit didn't play. */
 internal enum class AppleMusicPlayProblem { NETWORK, SUBSCRIPTION, SIGN_IN, OTHER_DEVICE, AGE, UNSUPPORTED, UNKNOWN }
@@ -34,6 +33,13 @@ internal sealed interface AppleMusicEvent {
 
     /** Paused, or stopped at the end of the queue. */
     data object Paused : AppleMusicEvent
+
+    /** The queue moved to this song. */
+    data class Song(
+        val catalogId: String?,
+        val title: String,
+        val artist: String,
+    ) : AppleMusicEvent
 
     /** [code] is MusicKit's error type, for a bug report. When [retrying], MusicKit is still trying by itself. */
     data class Failed(
@@ -72,10 +78,20 @@ internal interface AppleMusicSdk {
         catalogId: String,
     ): Boolean
 
+    /**
+     * Plays these catalogue songs in order, as [play] does. MusicKit asks Apple for all of them
+     * at once, and Apple answers for at most [MAX_SONGS].
+     */
+    fun playSongs(catalogIds: List<String>): Boolean
+
     fun pause()
 
     fun resume()
 
     /** Tells MusicKit that the user's token changed or was deleted. */
     fun tokensChanged()
+
+    companion object {
+        const val MAX_SONGS = 300
+    }
 }

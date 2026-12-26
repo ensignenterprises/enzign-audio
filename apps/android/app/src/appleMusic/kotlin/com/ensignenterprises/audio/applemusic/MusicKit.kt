@@ -9,6 +9,7 @@ import android.util.Log
 import com.apple.android.music.playback.controller.MediaPlayerController
 import com.apple.android.music.playback.controller.MediaPlayerControllerFactory
 import com.apple.android.music.playback.model.MediaContainerType
+import com.apple.android.music.playback.model.MediaItemType
 import com.apple.android.music.playback.model.PlaybackState
 import com.apple.android.music.playback.queue.CatalogPlaybackQueueItemProvider
 import com.apple.android.music.playback.queue.PlaybackQueueItemProvider
@@ -93,13 +94,23 @@ private class MusicKit(
         kind: AppleMusicKind,
         catalogId: String,
     ): Boolean {
+        val queue = CatalogPlaybackQueueItemProvider.Builder()
+        when (kind) {
+            AppleMusicKind.ALBUM -> queue.containers(MediaContainerType.ALBUM, catalogId)
+            AppleMusicKind.PLAYLIST -> queue.containers(MediaContainerType.PLAYLIST, catalogId)
+            AppleMusicKind.SONG -> queue.items(MediaItemType.SONG, catalogId)
+        }
+        return play(queue.build())
+    }
+
+    @Suppress("SpreadOperator")
+    override fun playSongs(catalogIds: List<String>): Boolean {
+        val songs = catalogIds.toTypedArray()
+        return play(CatalogPlaybackQueueItemProvider.Builder().items(MediaItemType.SONG, *songs).build())
+    }
+
+    private fun play(queue: PlaybackQueueItemProvider): Boolean {
         if (!natives) return false
-        val container =
-            when (kind) {
-                AppleMusicKind.ALBUM -> MediaContainerType.ALBUM
-                AppleMusicKind.PLAYLIST -> MediaContainerType.PLAYLIST
-            }
-        val queue = CatalogPlaybackQueueItemProvider.Builder().containers(container, catalogId).build()
         pending.play(queue)
         controller?.let(::start) ?: makeController()
         return true

@@ -24,7 +24,7 @@ internal sealed interface AppleMusicPhase {
     ) : AppleMusicPhase
 }
 
-/** The item the user tapped last, and how playing it goes. */
+/** The item the user tapped last, or the song its queue has reached, and how playing goes. */
 internal data class AppleMusicNowPlaying(
     val item: AppleMusicItem,
     val phase: AppleMusicPhase,
@@ -36,6 +36,7 @@ internal data class AppleMusicNowPlaying(
  * claims it: exactly one component is audible at a time. MusicKit accepts an item long before
  * it plays and can fail without a word, so a start that isn't audible in time counts as failed.
  */
+@Suppress("TooManyFunctions")
 internal class AppleMusicPlayback(
     private val sdk: AppleMusicSdk,
     private val audible: AudibleOwner,
@@ -45,6 +46,9 @@ internal class AppleMusicPlayback(
     private val playing = MutableStateFlow<AppleMusicNowPlaying?>(null)
     val nowPlaying: StateFlow<AppleMusicNowPlaying?> = playing.asStateFlow()
     private var timeout: Job? = null
+
+    /** What the user tapped last, to start it again after a failure. */
+    private var tapped: Tapped? = null
 
     /**
      * Whether sound from MusicKit is wanted. Its pause does nothing while a queue loads, so an
@@ -67,11 +71,32 @@ internal class AppleMusicPlayback(
     /** Plays [item]; false when it has no catalogue ID, so only the Apple Music app can. */
     fun play(item: AppleMusicItem): Boolean {
         val catalogId = item.catalogId ?: return false
+        start(Tapped(item) { sdk.play(item.kind, catalogId) })
+        return true
+    }
+
+    /**
+     * Plays the song at [index] and then the ones that follow it in [songs]; false when only the
+     * Apple Music app can play it. The queue starts at the song instead of pointing into the
+     * whole list, because MusicKit drops songs it can't find, which would shift such a place.
+     */
+    fun play(
+        songs: List<AppleMusicItem>,
+        index: Int,
+    ): Boolean {
+        val song = songs.getOrNull(index)
+        if (song?.catalogId == null) return false
+        val queue = songs.drop(index).filter { it.catalogId != null }.take(AppleMusicSdk.MAX_SONGS)
+        start(Tapped(song, queue) { sdk.playSongs(queue.mapNotNull { it.catalogId }) })
+        return true
+    }
+
+    private fun start(item: Tapped) {
         // What still plays would otherwise look like the new item starting.
         if (playing.value != null) sdk.pause()
-        starting(item)
-        if (!sdk.play(item.kind, catalogId)) fail(AppleMusicPlayProblem.UNSUPPORTED, null)
-        return true
+        tapped = item
+        starting(item.item)
+        if (!item.start()) fail(AppleMusicPlayProblem.UNSUPPORTED, null)
     }
 
     /** Pauses, resumes, or tries a failed item again. */
@@ -83,7 +108,7 @@ internal class AppleMusicPlayback(
                 starting(current.item)
                 sdk.resume()
             }
-            is AppleMusicPhase.Failed -> play(current.item)
+            is AppleMusicPhase.Failed -> tapped?.let(::start)
         }
     }
 
@@ -123,6 +148,8 @@ internal class AppleMusicPlayback(
                     sdk.pause()
                 }
             AppleMusicEvent.Paused -> if (wanted) stopped()
+            is AppleMusicEvent.Song ->
+                playing.value = playing.value?.let { it.copy(item = tapped?.at(event) ?: it.item) }
             is AppleMusicEvent.Failed ->
                 when {
                     !wanted -> Unit
@@ -166,6 +193,21 @@ internal class AppleMusicPlayback(
         wanted = false
         val phase = playing.value?.phase
         if (phase == AppleMusicPhase.Starting || phase == AppleMusicPhase.Playing) pause()
+    }
+
+    private class Tapped(
+        val item: AppleMusicItem,
+        val songs: List<AppleMusicItem> = emptyList(),
+        val start: () -> Boolean,
+    ) {
+        /** What to show for a song of the queue. Only its own row has its cover. */
+        fun at(song: AppleMusicEvent.Song): AppleMusicItem =
+            songs.firstOrNull { it.catalogId == song.catalogId }
+                ?: item.copy(
+                    title = song.title,
+                    subtitle = song.artist,
+                    artwork = item.artwork.takeIf { songs.isEmpty() },
+                )
     }
 
     private companion object {

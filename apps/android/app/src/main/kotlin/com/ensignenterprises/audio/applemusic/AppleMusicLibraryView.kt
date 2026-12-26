@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +60,9 @@ internal class AppleMusicShelfState(
     private val library: AppleMusicLibrary,
 ) {
     val items = mutableStateListOf<AppleMusicItem>()
+
+    /** Kept here, so that closing a playlist finds the list where it was. */
+    val place = LazyListState()
     var problem by mutableStateOf<AppleMusicLoadProblem?>(null)
         private set
     var hasMore by mutableStateOf(true)
@@ -81,7 +86,7 @@ internal class AppleMusicShelfState(
     }
 }
 
-/** The signed-in user's Apple Music library playlists and albums, on their own page. */
+/** The signed-in user's Apple Music library playlists and albums, each opening its songs. */
 @Composable
 internal fun AppleMusicLibraryView(
     library: AppleMusicLibrary,
@@ -92,13 +97,79 @@ internal fun AppleMusicLibraryView(
     val context = LocalContext.current
     val artworkLoader = remember(context) { privateArtworkLoader(context.applicationContext) }
     DisposableEffect(artworkLoader) { onDispose(artworkLoader::shutdown) }
+    var opened by rememberSaveable(stateSaver = OpenedSaver) { mutableStateOf<AppleMusicItem?>(null) }
     var selected by rememberSaveable { mutableStateOf(AppleMusicShelf.PLAYLISTS) }
-    var confirmSignOut by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Int?>(null) }
-    val shelves = remember(library) { AppleMusicShelf.entries.associateWith { AppleMusicShelfState(it, library) } }
-    val shelf = shelves.getValue(selected)
     val nowPlaying by playback.nowPlaying.collectAsState()
+    val shelves = remember(library) { AppleMusicShelf.entries.associateWith { AppleMusicShelfState(it, library) } }
+    val played = { playable: Boolean -> notice = if (playable) null else R.string.apple_music_cannot_play }
     Column(modifier.fillMaxSize()) {
+        val collection = opened
+        if (collection == null) {
+            ShelvesHeader(signOut)
+            PrimaryTabRow(selectedTabIndex = selected.ordinal) {
+                AppleMusicShelf.entries.forEach { tab ->
+                    Tab(tab == selected, onClick = { selected = tab }, text = { Text(stringResource(tab.label)) })
+                }
+            }
+            val shelf = shelves.getValue(selected)
+            LazyColumn(Modifier.weight(1f), state = shelf.place) {
+                items(shelf.items, key = { it.id }) { item -> AppleMusicRow(item, artworkLoader) { opened = item } }
+                item { ShelfFooter(shelf) }
+            }
+        } else {
+            val songs = remember(library, collection.id) { AppleMusicSongs { library.songs(collection, it) } }
+            val actions =
+                AppleMusicSongsActions(
+                    // A playlist the user never shared has no catalogue ID, but its songs do.
+                    playAll =
+                        {
+                            val all = songs.songs.orEmpty()
+                            played(playback.play(collection) || playback.play(all, all.firstPlayable()))
+                        }.takeIf { collection.catalogId != null || songs.songs != null },
+                    play = { list, index -> played(playback.play(list, index)) },
+                    close = {
+                        opened = null
+                        notice = null
+                    },
+                )
+            AppleMusicSongsView(collection.title, songs, artworkLoader, actions, Modifier.weight(1f))
+        }
+        notice?.let { Text(stringResource(it), Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
+        nowPlaying?.let { AppleMusicPlayerBar(it, artworkLoader, playback::togglePause) }
+    }
+}
+
+private val OpenedSaver =
+    mapSaver<AppleMusicItem?>(
+        save = { item ->
+            item
+                ?.run {
+                    mapOf(
+                        "id" to id,
+                        "kind" to kind.name,
+                        "title" to title,
+                        "subtitle" to subtitle,
+                        "artwork" to artwork,
+                        "catalogId" to catalogId,
+                    )
+                }.orEmpty()
+        },
+        restore = {
+            AppleMusicItem(
+                id = it["id"] as String,
+                kind = AppleMusicKind.valueOf(it["kind"] as String),
+                title = it["title"] as String,
+                subtitle = it["subtitle"] as String,
+                artwork = it["artwork"] as String?,
+                catalogId = it["catalogId"] as String?,
+            )
+        },
+    )
+
+@Composable
+private fun ShelvesHeader(signOut: () -> Unit) {
+    var confirmSignOut by remember { mutableStateOf(false) }
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -111,22 +182,6 @@ internal fun AppleMusicLibraryView(
             )
             TextButton(onClick = { confirmSignOut = true }) { Text(stringResource(R.string.apple_music_sign_out)) }
         }
-        PrimaryTabRow(selectedTabIndex = selected.ordinal) {
-            AppleMusicShelf.entries.forEach { tab ->
-                Tab(tab == selected, onClick = { selected = tab }, text = { Text(stringResource(tab.label)) })
-            }
-        }
-        LazyColumn(Modifier.weight(1f)) {
-            items(shelf.items, key = { it.id }) { item ->
-                AppleMusicRow(item, artworkLoader) {
-                    notice = if (playback.play(item)) null else R.string.apple_music_cannot_play
-                }
-            }
-            item { ShelfFooter(shelf) }
-        }
-        notice?.let { Text(stringResource(it), Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
-        nowPlaying?.let { AppleMusicPlayerBar(it, artworkLoader, playback::togglePause) }
-    }
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
@@ -170,15 +225,15 @@ private fun ShelfFooter(shelf: AppleMusicShelfState) {
 }
 
 @Composable
-private fun AppleMusicRow(
+internal fun AppleMusicRow(
     item: AppleMusicItem,
     artworkLoader: ImageLoader,
-    play: () -> Unit,
+    tap: () -> Unit,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = play)
+            .clickable(role = Role.Button, onClick = tap)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,

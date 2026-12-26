@@ -7,6 +7,7 @@ internal class FakeMusicKit(
     var installed: Boolean = true,
 ) : AppleMusicSdk {
     val played = mutableListOf<Pair<AppleMusicKind, String>>()
+    val songs = mutableListOf<List<String>>()
     var pauses = 0
     var resumes = 0
     var onTokensChanged: () -> Unit = {}
@@ -27,6 +28,11 @@ internal class FakeMusicKit(
         catalogId: String,
     ): Boolean {
         played += kind to catalogId
+        return starts
+    }
+
+    override fun playSongs(catalogIds: List<String>): Boolean {
+        songs += catalogIds
         return starts
     }
 
