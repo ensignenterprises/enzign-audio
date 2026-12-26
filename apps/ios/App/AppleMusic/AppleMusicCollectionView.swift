@@ -110,7 +110,8 @@ struct AppleMusicArtistView: View {
     var body: some View {
         VStack(spacing: 0) {
             List {
-                if let first = songs.first {
+                // Starting at a song Apple no longer offers would play none of them.
+                if let first = songs.first(where: { $0.track.playParameters != nil }) ?? songs.first {
                     AppleMusicPlayButton { model.play(songs, from: first) }
                 }
                 ForEach(songs) { song in
