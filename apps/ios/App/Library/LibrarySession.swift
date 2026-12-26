@@ -210,6 +210,13 @@ final class LibrarySession {
 
     private var setupKey: String { "setup-dismissed-" + connection.storageKey }
 
+    private var lastReadKey: String { "reader.lastShared." + connection.storageKey }
+
+    var lastSharedBook: String? {
+        get { defaults.data(forKey: lastReadKey).map { String(decoding: $0, as: UTF8.self) } }
+        set { defaults.set(newValue.map { Data($0.utf8) }, forKey: lastReadKey) }
+    }
+
     var setupDismissed: Bool { defaults.data(forKey: setupKey) != nil }
 
     func finishSetup() {

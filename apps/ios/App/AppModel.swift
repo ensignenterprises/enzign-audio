@@ -44,6 +44,7 @@ final class AppModel {
                 quality: quality, unauthorized: revoked
             )
         }
+        Task.detached(priority: .utility) { [defaults] in defaults.migrateActivity() }
         pairing.restore()
         // Only one player is audible: each pauses the other as it starts.
         let narrator = self.narrator

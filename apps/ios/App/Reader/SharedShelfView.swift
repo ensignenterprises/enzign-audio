@@ -16,7 +16,6 @@ struct SharedShelfView: View {
     @State private var selected: UUID?
     @State private var listen = false
     @State private var lastRead: String?
-    private var lastReadKey: String { "reader.lastShared." + session.connection.storageKey }
     @State private var ids: [String: UUID] = [:]
     @State private var progress: [String: SharedReading] = [:]
 
@@ -84,7 +83,7 @@ struct SharedShelfView: View {
             Button("Cancel", role: .cancel) {}
         }
         .task {
-            lastRead = UserDefaults.standard.string(forKey: lastReadKey)
+            lastRead = session.lastSharedBook
             if books.isEmpty { await load() }
             else if let book = books.first(where: { $0.id == lastRead }) { await readProgress(for: [book]) }
         }
