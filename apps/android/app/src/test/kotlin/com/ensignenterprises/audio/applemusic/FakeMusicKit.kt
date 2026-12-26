@@ -11,6 +11,10 @@ internal class FakeMusicKit(
     var resumes = 0
     var onTokensChanged: () -> Unit = {}
     var starts = true
+    var audible = false
+    override var onEvent: (AppleMusicEvent) -> Unit = {}
+
+    override fun isPlaying() = audible
 
     override fun appInstalled() = installed
 

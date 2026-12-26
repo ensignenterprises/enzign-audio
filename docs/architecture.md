@@ -1228,7 +1228,10 @@ publisher's tester list.
   `ios-release` sets it from the `APPLE_MUSIC_ENABLED` variable). It asks for
   Media & Apple Music access, lists the user's library playlists and albums,
   and plays them with `ApplicationMusicPlayer`, explaining a missing
-  subscription, denied access or an App ID without MusicKit.
+  subscription, denied access or an App ID without MusicKit. A bar under the
+  list follows each tap (`AppleMusicPlayback.swift`): starting, playing, or
+  why it failed with Apple's error code and a retry. A start that isn't
+  playing after 15 seconds counts as failed.
 - **Android** uses Apple's MusicKit for Android SDK, which Apple ships only
   behind an Apple Developer sign-in and which may not be republished. Given
   `APPLE_MUSICKIT_SDK_DIR` (or the Gradle property `appleMusic.sdkDir`), a
@@ -1251,7 +1254,9 @@ publisher's tester list.
   or when Apple answers 403. The page lists library playlists and albums from
   the Apple Music API, 100 at a time, following only Apple's own `next` paths,
   and plays an item's catalogue album or playlist with MusicKit's in-app player.
-  Items with no catalogue ID play only in the Apple Music app.
+  Items with no catalogue ID play only in the Apple Music app. MusicKit
+  reports errors only to a listener (`MusicKitEvents.kt`); the bar under the
+  list shows them the same way as on iOS, after at most 20 seconds.
 
 ### One player at a time
 

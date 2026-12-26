@@ -1,0 +1,139 @@
+@testable import EnzignArchive
+import XCTest
+
+@MainActor
+private final class FakePlayer: AppleMusicPlayer {
+    var isPlaying = false
+    var plays = 0
+    var pauses = 0
+    /** What each play() does, first call first. */
+    var answers: [@MainActor () async throws -> Void] = []
+
+    func play() async throws {
+        plays += 1
+        if !answers.isEmpty { try await answers.removeFirst()() }
+    }
+
+    func pause() {
+        pauses += 1
+        isPlaying = false
+    }
+}
+
+@MainActor
+final class AppleMusicPlaybackTests: XCTestCase {
+    private let refusal = NSError(domain: "MPMusicPlayerControllerErrorDomain", code: 6)
+
+    private func playback(_ player: FakePlayer, limit: Duration = .seconds(30), canPlay: Bool = true) -> AppleMusicPlayback {
+        AppleMusicPlayback(player: player, startLimit: limit) { AppleMusicModel.playFailure(for: $0, canPlay: canPlay) }
+    }
+
+    private func eventually(_ what: String, until done: () -> Bool) async throws {
+        for _ in 0 ..< 500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), what)
+    }
+
+    private func failure(_ playback: AppleMusicPlayback) -> AppleMusicPlayback.Failure? {
+        if case let .failed(failure) = playback.state { failure } else { nil }
+    }
+
+    func testATapShowsAtOnceAndThenPlays() async throws {
+        let player = FakePlayer()
+        player.answers = [{ player.isPlaying = true }]
+        let playback = playback(player)
+        var queued = 0
+        playback.start("Album") { queued += 1 }
+        XCTAssertEqual(playback.state, .starting)
+        XCTAssertEqual(playback.title, "Album")
+        try await eventually("started") { playback.state == .started }
+        XCTAssertEqual(queued, 1)
+    }
+
+    func testARefusalShowsApplesCodeAndRetryPlaysTheItemAgain() async throws {
+        let player = FakePlayer()
+        player.answers = [{ [refusal] in throw refusal }, { player.isPlaying = true }]
+        let playback = playback(player)
+        var queued = 0
+        playback.start("Album") { queued += 1 }
+        try await eventually("failed") { self.failure(playback) != nil }
+        XCTAssertEqual(failure(playback)?.code, "MPMusicPlayerControllerErrorDomain 6")
+        playback.retry()
+        XCTAssertEqual(playback.state, .starting)
+        try await eventually("started") { playback.state == .started }
+        XCTAssertEqual(queued, 2)
+    }
+
+    func testAnAnswerWithoutSoundFails() async throws {
+        let player = FakePlayer()
+        let playback = playback(player, limit: .milliseconds(50))
+        playback.start("Album") {}
+        try await eventually("failed") { self.failure(playback) != nil }
+        XCTAssertNil(failure(playback)?.code)
+    }
+
+    func testNoAnswerFailsAndALateStartClearsTheMessage() async throws {
+        let player = FakePlayer()
+        player.answers = [{ try await Task.sleep(for: .seconds(60)) }]
+        let playback = playback(player, limit: .milliseconds(50))
+        playback.start("Album") {}
+        try await eventually("failed") { self.failure(playback) != nil }
+        player.isPlaying = true
+        playback.playerChanged()
+        XCTAssertEqual(playback.state, .started)
+    }
+
+    func testALateRefusalOfAnOlderTapIsIgnored() async throws {
+        let player = FakePlayer()
+        var refused = false
+        player.answers = [
+            { [refusal] in
+                try await Task.sleep(for: .milliseconds(100))
+                refused = true
+                throw refusal
+            },
+            { player.isPlaying = true },
+        ]
+        let playback = playback(player)
+        playback.start("First") {}
+        try await eventually("first asked") { player.plays == 1 }
+        playback.start("Second") {}
+        try await eventually("first refused") { refused }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(playback.state, .started)
+        XCTAssertEqual(playback.title, "Second")
+    }
+
+    func testAStartOvertakenByAnotherPlayerStaysSilent() async throws {
+        let player = FakePlayer()
+        player.answers = [{
+            try await Task.sleep(for: .milliseconds(50))
+            player.isPlaying = true
+        }]
+        let playback = playback(player)
+        playback.start("Album") {}
+        try await eventually("asked") { player.plays == 1 }
+        playback.yield()
+        let before = player.pauses
+        try await eventually("paused again") { player.pauses > before }
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(playback.state, .idle)
+    }
+
+    func testAFailedResumeIsShown() async throws {
+        let player = FakePlayer()
+        player.answers = [{ [refusal] in throw refusal }]
+        let playback = playback(player)
+        playback.togglePlay()
+        try await eventually("failed") { self.failure(playback) != nil }
+    }
+
+    func testNoSubscriptionOnlyExplainsAFailure() async throws {
+        let player = FakePlayer()
+        player.answers = [{ [refusal] in throw refusal }]
+        let playback = playback(player, canPlay: false)
+        playback.start("Album") {}
+        try await eventually("failed") { self.failure(playback) != nil }
+        XCTAssertEqual(player.plays, 1)
+        XCTAssertEqual(failure(playback)?.message, AppleMusicModel.Problem.noSubscription.message)
+    }
+}

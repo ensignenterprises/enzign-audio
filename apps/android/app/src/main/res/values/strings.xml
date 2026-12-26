@@ -37,6 +37,14 @@
     <string name="apple_music_albums">Albums</string>
     <string name="apple_music_empty">Nothing in your Apple Music library here yet</string>
     <string name="apple_music_cannot_play">This one plays only in the Apple Music app.</string>
+    <string name="apple_music_starting">Starting…</string>
+    <string name="apple_music_did_not_start">Apple Music didn’t start. Open the Apple Music app, play something there, then try again.</string>
+    <string name="apple_music_no_subscription">Playing needs an active Apple Music subscription.</string>
+    <string name="apple_music_play_sign_in">Apple Music didn’t accept the sign-in. Sign out here, then sign in again.</string>
+    <string name="apple_music_other_device">Apple Music is playing on another device. Stop it there, then try again.</string>
+    <string name="apple_music_age">Apple needs to check your age first. Open the Apple Music app and play this there.</string>
+    <string name="apple_music_unsupported">Apple Music can’t play inside this app on this device.</string>
+    <string name="apple_music_error_code">%1$s (error %2$d)</string>
     <string name="apple_music_denied">Apple Music didn’t allow the sign-in. Playing needs an active Apple Music subscription.</string>
     <string name="apple_music_network">Couldn’t reach Apple Music. Check your connection and try again.</string>
     <string name="apple_music_rejected">Apple Music didn’t accept the sign-in. Try again.</string>
