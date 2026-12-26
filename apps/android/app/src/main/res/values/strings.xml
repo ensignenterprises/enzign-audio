@@ -26,7 +26,12 @@
     <string name="pause">Pause</string>
     <string name="library_folders">Library folders</string>
     <string name="apple_music">Apple Music</string>
-    <string name="apple_music_explainer">See your Apple Music playlists and albums here and play them. This phone talks to Apple directly. Your sign-in stays on this phone and never reaches your server.</string>
+    <string name="apple_music_explainer">Search Apple Music for songs or play your playlists and albums. Searches and playback requests go directly to Apple. Your sign-in stays on this phone and never reaches your server.</string>
+    <string name="apple_music_catalog">Catalog</string>
+    <string name="apple_music_catalog_search">Song or artist</string>
+    <string name="apple_music_catalog_hint">Search Apple Music, even if you haven’t saved any songs.</string>
+    <string name="apple_music_search_action">Search</string>
+    <string name="apple_music_update_soon">Update Enzign Archive in Google Play soon to keep using Apple Music.</string>
     <string name="apple_music_needs">Signing in needs the Apple Music app. Playing needs an Apple Music subscription.</string>
     <string name="apple_music_sign_in">Sign in to Apple Music</string>
     <string name="apple_music_signing_in">Finish signing in to Apple Music.</string>
@@ -40,7 +45,7 @@
     <string name="apple_music_search">Search songs and artists</string>
     <string name="apple_music_no_songs">No songs here yet</string>
     <string name="apple_music_no_matches">No matches</string>
-    <string name="apple_music_empty">Nothing in your Apple Music library here yet</string>
+    <string name="apple_music_empty">Nothing saved here yet. Open Catalog to search Apple Music.</string>
     <string name="apple_music_cannot_play">This one plays only in the Apple Music app.</string>
     <string name="apple_music_starting">Starting…</string>
     <string name="apple_music_did_not_start">Apple Music didn’t start. Open the Apple Music app, play something there, then try again.</string>
@@ -56,7 +61,7 @@
     <string name="apple_music_expired">Apple Music ended the sign-in. Sign in again.</string>
     <string name="apple_music_needs_app">Signing in needs the Apple Music app. Install it from Google Play, then try again.</string>
     <string name="apple_music_storage">Couldn’t use this phone’s secure storage for the Apple Music sign-in. Try again.</string>
-    <string name="apple_music_build_key">Apple Music turned down this version of the app. Update the app, then try again.</string>
+    <string name="apple_music_build_key">This version can’t connect to Apple Music. Update Enzign Archive in Google Play, then try again.</string>
     <string name="apple_music_rate_limited">Apple Music is busy. Try again in a minute.</string>
     <string name="spotify">Spotify</string>
     <string name="spotify_explainer">See your Spotify playlists, liked songs and saved albums here, and play them through the Spotify app. This phone talks to Spotify directly. Your sign-in stays on this phone and never reaches your server.</string>

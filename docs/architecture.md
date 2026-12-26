@@ -1284,6 +1284,19 @@ publisher's tester list.
   ("Ana & Ben") is listed as written and also counts for Ana if the playlist
   credits Ana alone.
 
+- **Catalog search** works even with no saved music. Opening Apple Music and
+  submitting a term searches for up to 25 songs. iOS uses MusicKit and checks
+  catalog playback entitlement separately from loading the library.
+  Android asks Apple for the listener's storefront, then searches it with
+  only the developer token. MusicKit reports missing or expired subscriptions
+  at sign-in or playback. A tap plays one result. Search terms stay in memory.
+  No streaming audio enters the app's download, analysis or narration paths.
+- **Disconnect** on iOS clears playback, searches and library state and
+  remembers the choice locally. The listener can separately revoke the
+  system permission in Settings. Android also clears playback when a user
+  token is rejected. It shows an update reminder in the last 30 days of the
+  developer token and still offers sign-out after expiry.
+
 ### One player at a time
 
 On Android, `playback/AudibleOwner.kt` records which component last claimed

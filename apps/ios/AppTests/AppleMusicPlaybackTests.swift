@@ -2,10 +2,11 @@
 import XCTest
 
 @MainActor
-private final class FakePlayer: AppleMusicPlayer {
+final class FakeAppleMusicPlayer: AppleMusicPlayer {
     var isPlaying = false
     var plays = 0
     var pauses = 0
+    var stops = 0
     var shuffleModes: [Bool] = []
 
     func setShuffle(_ enabled: Bool) { shuffleModes.append(enabled) }
@@ -22,10 +23,16 @@ private final class FakePlayer: AppleMusicPlayer {
         pauses += 1
         isPlaying = false
     }
+
+    func stopAndClearQueue() {
+        stops += 1
+        isPlaying = false
+    }
 }
 
 @MainActor
 final class AppleMusicPlaybackTests: XCTestCase {
+    private typealias FakePlayer = FakeAppleMusicPlayer
     private let refusal = NSError(domain: "MPMusicPlayerControllerErrorDomain", code: 6)
 
     private func playback(_ player: FakePlayer, limit: Duration = .seconds(30), lag: Duration = .seconds(30), canPlay: Bool = true) -> AppleMusicPlayback {
@@ -204,5 +211,50 @@ final class AppleMusicPlaybackTests: XCTestCase {
         try await eventually("failed") { self.failure(playback) != nil }
         XCTAssertEqual(player.plays, 1)
         XCTAssertEqual(failure(playback)?.message, AppleMusicModel.Problem.noSubscription.message)
+    }
+
+    func testResetCancelsAnUnstartedPlayAndForgetsItsRetry() async throws {
+        let player = FakePlayer()
+        let playback = playback(player)
+        var queued = 0
+        playback.start("Old", requiresSubscription: true) { queued += 1 }
+        playback.reset()
+        playback.retry()
+        playback.togglePlay()
+        await Task.yield()
+        XCTAssertEqual(player.plays, 0)
+        XCTAssertEqual(player.stops, 1)
+        XCTAssertEqual(queued, 1)
+        XCTAssertEqual(playback.title, "")
+        XCTAssertFalse(playback.requiresSubscription)
+        XCTAssertEqual(playback.state, .idle)
+    }
+
+    func testDisconnectedPlaybackCannotReclaimTheSpeakerUntilANewTap() async throws {
+        let player = FakePlayer()
+        let playback = playback(player)
+        var release: CheckedContinuation<Void, Never>?
+        var cancelled = false
+        player.answers = [{
+            await withCheckedContinuation { release = $0 }
+            cancelled = Task.isCancelled
+            player.isPlaying = true
+        }, { player.isPlaying = true }]
+        var takeovers = 0
+        playback.pauseOthers = { takeovers += 1 }
+        playback.start("Old") {}
+        try await eventually("asked") { release != nil }
+        playback.reset()
+        release?.resume()
+        try await eventually("stopped again") { player.stops == 2 }
+        XCTAssertTrue(cancelled)
+        player.isPlaying = true
+        playback.playerChanged()
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(playback.state, .idle)
+        XCTAssertEqual(takeovers, 1)
+        playback.start("New") {}
+        try await eventually("new start") { playback.state == .started }
+        XCTAssertEqual(takeovers, 2)
     }
 }

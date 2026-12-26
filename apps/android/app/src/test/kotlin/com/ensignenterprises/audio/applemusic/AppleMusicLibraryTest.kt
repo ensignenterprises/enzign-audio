@@ -1,6 +1,9 @@
 package com.ensignenterprises.audio.applemusic
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -9,6 +12,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class AppleMusicLibraryTest {
     private val server = MockWebServer().apply { start() }
@@ -31,6 +36,107 @@ class AppleMusicLibraryTest {
         body: String,
         code: Int = 200,
     ) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+
+    @Test
+    fun returningWhileACancelledRequestIsStillClosingLoadsTheShelf() =
+        runBlocking {
+            val entered = CountDownLatch(1)
+            val finish = CountDownLatch(1)
+            val http =
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor { chain ->
+                        if (entered.count > 0) {
+                            entered.countDown()
+                            check(finish.await(5, TimeUnit.SECONDS))
+                            throw CancellationException("left the page")
+                        }
+                        chain.proceed(chain.request())
+                    }.build()
+            val source = AppleMusicLibrary(http, "dev", { user }, {}, server.url("/"))
+            val shelf = AppleMusicShelfState(AppleMusicShelf.ALBUMS, source)
+            respond("""{"data":[]}""")
+            val old = launch(start = CoroutineStart.UNDISPATCHED) { shelf.loadMore() }
+            check(entered.await(5, TimeUnit.SECONDS))
+            old.cancel()
+            val reopened = launch(start = CoroutineStart.UNDISPATCHED) { shelf.loadMore() }
+            finish.countDown()
+            reopened.join()
+            assertEquals(false, shelf.hasMore)
+        }
+
+    @Test
+    fun leavingAShelfDuringLoadingAllowsItToLoadWhenReopened() =
+        runBlocking {
+            var first = true
+            val http =
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor { chain ->
+                        if (first) {
+                            first = false
+                            throw CancellationException("tab changed")
+                        }
+                        chain.proceed(chain.request())
+                    }.build()
+            val source = AppleMusicLibrary(http, "dev", { user }, {}, server.url("/"), Dispatchers.Unconfined)
+            val shelf = AppleMusicShelfState(AppleMusicShelf.ALBUMS, source)
+            try {
+                shelf.loadMore()
+            } catch (_: CancellationException) {
+                // Re-open the same shelf.
+            }
+            respond("""{"data":[{"id":"l.1","attributes":{"name":"Album"}}]}""")
+            shelf.loadMore()
+            assertEquals("Album", shelf.items.single().title)
+        }
+
+    @Test
+    fun catalogSearchUsesTheSignedInStorefrontAndOnlySendsTheTermToApple() =
+        runBlocking {
+            respond("""{"data":[{"id":"ca"}]}""")
+            respond(
+                """
+                {"results":{"songs":{"data":[
+                  {"id":"42","type":"songs","attributes":{"name":"Lantern","artistName":"Ana"}},
+                  {"id":"42","type":"songs","attributes":{"name":"Duplicate"}},
+                  {"id":"43","type":"music-videos","attributes":{"name":"Not audio"}},
+                  {"id":"../bad","type":"songs","attributes":{"name":"Invalid"}}
+                ]}}}
+                """.trimIndent(),
+            )
+            val results = library.search("  A & B?  ") as AppleMusicLoad.Loaded
+            val storefront = server.takeRequest()
+            assertEquals("/v1/me/storefront", storefront.path)
+            assertEquals("user-token", storefront.getHeader("Music-User-Token"))
+            val request = server.takeRequest()
+            assertEquals("/v1/catalog/ca/search", request.requestUrl?.encodedPath)
+            assertEquals("A & B?", request.requestUrl?.queryParameter("term"))
+            assertEquals("songs", request.requestUrl?.queryParameter("types"))
+            assertEquals("Bearer developer-token", request.getHeader("Authorization"))
+            assertNull(request.getHeader("Music-User-Token"))
+            val song = results.items.single()
+            assertEquals("42", song.catalogId)
+            assertEquals("Lantern", song.title)
+            assertEquals(AppleMusicKind.SONG, song.kind)
+        }
+
+    @Test
+    fun catalogRejectsForeignStorefrontsAndRedirectsAndPreservesSignInOnDeveloperErrors() =
+        runBlocking {
+            assertEquals(AppleMusicLoad.Loaded(emptyList(), null), library.search(" "))
+            respond("""{"data":[{"id":"../../bad"}]}""")
+            assertEquals(AppleMusicLoad.Failed(AppleMusicLoadProblem.NETWORK), library.search("first"))
+            server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", server.url("/other")))
+            respond("""{"data":[{"id":"us"}]}""")
+            assertEquals(AppleMusicLoad.Failed(AppleMusicLoadProblem.NETWORK), library.search("second"))
+            respond("", 403)
+            assertEquals(AppleMusicLoad.Failed(AppleMusicLoadProblem.BUILD_KEY), library.search("third"))
+            assertEquals(emptyList<String>(), rejected)
+            user = null
+            assertEquals(AppleMusicLoad.Failed(AppleMusicLoadProblem.SIGNED_OUT), library.search("fourth"))
+            assertEquals(4, server.requestCount)
+        }
 
     @Test
     fun readsPlaylistsWithBothTokensAndPrefersTheCatalogueId() =
