@@ -35,9 +35,42 @@ final class CustomVoiceImportTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
-    private func writeRecording(_ samples: [Float], to url: URL) throws {
+    func testVoiceMemoSampleRate() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let rate = 48_000
+        let samples = (0..<(rate * 6)).map { Float(sin(Double($0) * 0.04)) }
+        try writeRecording(samples, to: url, rate: rate)
+        let clip = try await VoiceClip.decode(url)
+        XCTAssertEqual(Double(clip.samples.count) / Double(VoiceClip.rate), 6, accuracy: 0.1)
+        XCTAssertFalse(clip.shortened)
+    }
+
+    func testRecorderFormatAndThirtySecondLimit() async throws {
+        for seconds in [5, 30, 31] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+            defer { try? FileManager.default.removeItem(at: url) }
+            do {
+                let file = try AVAudioFile(forWriting: url, settings: [
+                    AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: Double(VoiceClip.rate),
+                    AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16
+                ])
+                let frames = AVAudioFrameCount(VoiceClip.rate)
+                let block = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames))
+                block.frameLength = frames
+                let channel = try XCTUnwrap(block.floatChannelData)[0]
+                for index in 0..<VoiceClip.rate { channel[index] = Float(sin(Double(index) * 0.1)) * 0.2 }
+                for _ in 0..<seconds { try file.write(from: block) }
+            }
+            let clip = try await VoiceClip.decode(url)
+            XCTAssertEqual(clip.samples.count, min(seconds, 30) * VoiceClip.rate)
+            XCTAssertEqual(clip.shortened, seconds > 30)
+        }
+    }
+
+    private func writeRecording(_ samples: [Float], to url: URL, rate: Int = kokoroSampleRate) throws {
         let file = try AVAudioFile(forWriting: url, settings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Double(kokoroSampleRate),
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Double(rate),
             AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000
         ])
         let frames = AVAudioFrameCount(samples.count)

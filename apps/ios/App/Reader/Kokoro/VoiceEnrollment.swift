@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import EnzignCore
 import KokoroRuntime
@@ -29,35 +30,40 @@ struct VoiceClip: Sendable {
     static func decode(_ url: URL) async throws -> VoiceClip {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let file = try AVAudioFile(forReading: url)
-        let input = file.processingFormat
-        guard input.sampleRate.isFinite, (8_000...192_000).contains(input.sampleRate),
-              (1...8).contains(input.channelCount),
-              let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1),
-              let converter = AVAudioConverter(from: input, to: format),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * limit)),
-              let source = AVAudioPCMBuffer(pcmFormat: input, frameCapacity: 8192) else { throw VoiceError.unreadable }
-        converter.downmix = true
-        var error: NSError?
-        var failed = false
-        let status = converter.convert(to: buffer, error: &error) { requested, state in
-            do {
-                try file.read(into: source, frameCount: min(requested, source.frameCapacity))
-                if source.frameLength > 0 {
-                    state.pointee = .haveData
-                    return source
-                }
-            } catch { failed = true }
-            state.pointee = .endOfStream
-            return nil
+        // Let Core Audio handle compressed packets, sample-rate conversion and the final partial
+        // read together. The number of decoded frames need not match the container's estimate.
+        func check(_ status: OSStatus) throws {
+            if status != noErr { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
         }
-        try Task.checkCancellation()
-        guard !failed, status != .error, let data = buffer.floatChannelData else { throw VoiceError.unreadable }
-        let samples = Array(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
+        var opened: ExtAudioFileRef?
+        try check(ExtAudioFileOpenURL(url as CFURL, &opened))
+        guard let file = opened else { throw VoiceError.unreadable }
+        defer { ExtAudioFileDispose(file) }
+        var input = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        try check(ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileDataFormat, &size, &input))
+        guard (8_000...192_000).contains(input.mSampleRate), (1...8).contains(input.mChannelsPerFrame),
+              let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1),
+              let block = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8192),
+              let data = block.floatChannelData else { throw VoiceError.unreadable }
+        try check(ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, size, format.streamDescription))
+        var samples = [Float]()
+        let maximum = rate * limit
+        // Read one extra frame to distinguish exactly 30 seconds from a truncated import.
+        while samples.count <= maximum {
+            try Task.checkCancellation()
+            var frames = min(block.frameCapacity, UInt32(maximum + 1 - samples.count))
+            block.frameLength = frames
+            try check(ExtAudioFileRead(file, &frames, block.mutableAudioBufferList))
+            if frames == 0 { break }
+            samples.append(contentsOf: UnsafeBufferPointer(start: data[0], count: Int(frames)))
+        }
+        let shortened = samples.count > maximum
+        if shortened { samples.removeLast() }
         guard samples.count >= rate * 5 else { throw VoiceError.length }
         guard samples.allSatisfy(\.isFinite), samples.contains(where: { abs($0) > 0.01 }) else { throw VoiceError.quiet }
         guard samples.lazy.filter({ abs($0) >= 0.999 }).count < samples.count / 100 else { throw VoiceError.distorted }
-        return VoiceClip(samples: samples, shortened: Double(file.length) > input.sampleRate * Double(limit))
+        return VoiceClip(samples: samples, shortened: shortened)
     }
 
     func encode() async throws -> Data {

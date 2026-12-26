@@ -999,7 +999,8 @@ creating a voice. Playback reuses the bundled Kokoro model, timing and
 streaming pipeline. Each device stores the name and generated table under a
 random ID. Neither the sample nor the table is sent to the library server.
 Recordings stay in memory on Android and desktop. iOS removes its temporary
-recording after decoding or cancellation. Imported originals stay untouched.
+recording after decoding or cancellation. On iOS, Core Audio decodes the
+recording in small blocks of 16 kHz mono audio. Imported originals stay untouched.
 Removing a voice deletes the saved profile. Android and iOS exclude profiles
 from app backups. Treat the profile like a recording because it can generate
 speech in the speaker's likeness.
