@@ -67,7 +67,7 @@ internal fun AppleMusicSongsView(
         val term = query.trim()
         LazyColumn(state = place) {
             val playAll = actions.playAll.takeIf { term.isEmpty() && songs?.isEmpty() != true }
-            if (playAll != null) item { PlayButton(playAll) }
+            if (playAll != null) item { PlayButtons(playAll, actions.shuffle) }
             when {
                 songs == null -> item { SongsLoading(state.problem) { scope.launch { state.load() } } }
                 songs.isEmpty() -> item { NothingHere(R.string.apple_music_no_songs) }
@@ -107,7 +107,7 @@ private fun ArtistSongs(
     play: (List<AppleMusicItem>, Int) -> Unit,
 ) {
     LazyColumn {
-        item { PlayButton { play(songs, songs.firstPlayable()) } }
+        item { PlayButtons(play = { play(songs, songs.firstPlayable()) }) }
         songRows(songs.withIndex().toList(), artworkLoader) { play(songs, it) }
     }
 }

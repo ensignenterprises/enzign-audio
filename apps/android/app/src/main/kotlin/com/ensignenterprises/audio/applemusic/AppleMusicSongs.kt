@@ -46,6 +46,7 @@ internal class AppleMusicSongsActions(
     /** Plays the song at a place in a list, then the ones after it. */
     val play: (List<AppleMusicItem>, Int) -> Unit,
     val close: () -> Unit,
+    val shuffle: (() -> Unit)? = null,
 )
 
 internal fun AppleMusicItem.matches(term: String) =

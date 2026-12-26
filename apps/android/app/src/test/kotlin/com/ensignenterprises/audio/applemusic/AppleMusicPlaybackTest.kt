@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class AppleMusicPlaybackTest {
     private val musicKit = FakeMusicKit()
@@ -86,6 +87,32 @@ class AppleMusicPlaybackTest {
         assertFalse(playback.play(songs, 2))
         assertFalse(playback.play(emptyList(), 0))
         assertEquals(1, musicKit.songs.size)
+    }
+
+    @Test
+    fun shuffleKeepsRepeatsSkipsUnavailableSongsAndRetriesTheSameQueue() {
+        val songs = listOf(song("a", "1"), song("b", "2"), song("upload", null), song("c", "3"), song("b", "2"))
+        assertFalse(playback.shuffle(emptyList()))
+        assertFalse(playback.shuffle(listOf(song("upload", null))))
+        assertTrue(playback.shuffle(songs, Random(42)))
+        val queue = musicKit.songs.single()
+        assertEquals(listOf("1", "2", "2", "3"), queue.sorted())
+        val current = playback.nowPlaying.value?.item
+        assertEquals(queue.first(), current?.catalogId)
+        musicKit.onEvent(AppleMusicEvent.Failed(AppleMusicPlayProblem.NETWORK))
+        playback.togglePause()
+        assertEquals(listOf(queue, queue), musicKit.songs)
+        playback.play(songs, 0)
+        assertEquals(listOf("1", "2", "3", "2"), musicKit.songs.last())
+    }
+
+    @Test
+    fun shuffleIncludesTheEndOfALongPlaylistBeforeApplyingTheLimit() {
+        val songs = List(500) { song("$it", "$it") }
+        assertTrue(playback.shuffle(songs, Random(42)))
+        val queue = musicKit.songs.single()
+        assertEquals(AppleMusicSdk.MAX_SONGS, queue.distinct().size)
+        assertTrue(queue.any { it.toInt() >= AppleMusicSdk.MAX_SONGS })
     }
 
     @Test
