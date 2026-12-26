@@ -446,7 +446,11 @@ connection, including its tailcat bridge. Switching to an admin profile
 uses the iPhone or iPad screen lock. Only the active pairing polls for
 approval or uploads book progress. Removing a pairing in the picker
 removes it from this device. Reader imports and streaming sign-ins are
-device-wide. Imported books are excluded from backups.
+device-wide. Imported books are excluded from backups. Play history,
+pending reading notes, spoken positions, per-story cleanup choices and the
+last shared book ID use backup-excluded Application Support files. The app
+moves existing preferences on startup and on access and removes the old
+value only after the file is in place.
 
 Admins open More › Household to manage profiles and approve, dismiss or
 revoke devices. An invite can be home-only for five minutes or work at
