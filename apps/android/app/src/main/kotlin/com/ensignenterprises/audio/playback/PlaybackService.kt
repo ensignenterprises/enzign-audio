@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.ensignenterprises.audio.AudioApplication
 import com.ensignenterprises.audio.MainActivity
@@ -222,7 +223,7 @@ class PlaybackService : MediaSessionService() {
                     localQueue?.switch(kind) == true
             if (switched) (application as AudioApplication).sleepTimer.cancel()
             return Futures.immediateFuture(
-                SessionResult(if (switched) SessionResult.RESULT_SUCCESS else SessionResult.RESULT_ERROR_INVALID_STATE),
+                SessionResult(if (switched) SessionResult.RESULT_SUCCESS else SessionError.ERROR_INVALID_STATE),
             )
         }
 

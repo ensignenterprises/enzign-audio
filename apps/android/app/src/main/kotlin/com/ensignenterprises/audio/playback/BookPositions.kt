@@ -1,7 +1,9 @@
 package com.ensignenterprises.audio.playback
 
+import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import com.ensignenterprises.audio.platform.ShelfPreferences
 import com.ensignenterprises.audio.progress.BookPosition
 import com.ensignenterprises.audio.progress.savePosition
@@ -34,6 +36,7 @@ internal class BookPositions(
         }
     }
 
+    @OptIn(UnstableApi::class)
     override fun onPositionDiscontinuity(
         oldPosition: Player.PositionInfo,
         newPosition: Player.PositionInfo,

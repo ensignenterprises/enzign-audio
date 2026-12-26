@@ -132,6 +132,7 @@ android {
         // An unconfigured build disables the redirect receiver, so it claims no links.
         manifestPlaceholders +=
             mapOf(
+                "spotifyVerifyLink" to (spotifyRedirectUri?.scheme == "https").toString(),
                 "spotifyRedirectEnabled" to (spotifyRedirectUri != null).toString(),
                 "spotifyRedirectScheme" to (spotifyRedirectUri?.scheme ?: "com.ensignenterprises.audio.unconfigured"),
                 "spotifyRedirectHost" to (spotifyRedirectUri?.host ?: "spotify"),
