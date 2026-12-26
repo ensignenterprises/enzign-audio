@@ -7,6 +7,7 @@ struct KokoroSession {
     OrtEnv *environment;
     OrtSession *model;
     OrtMemoryInfo *memory;
+    OrtRunOptions *run;
 };
 
 static int succeeded(const OrtApi *api, OrtStatus *status) {
@@ -42,7 +43,8 @@ KokoroSession *kokoro_open(const char *path, int *invalid_model) {
         succeeded(api, api->SetSessionLogSeverityLevel(options, ORT_LOGGING_LEVEL_FATAL)) &&
         succeeded(api, api->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0")) &&
         open_model(session, path, options, invalid_model) &&
-        succeeded(api, api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &session->memory));
+        succeeded(api, api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &session->memory)) &&
+        succeeded(api, api->CreateRunOptions(&session->run));
     if (options != NULL) api->ReleaseSessionOptions(options);
     if (ready) return session;
     kokoro_close(session);
@@ -51,10 +53,15 @@ KokoroSession *kokoro_open(const char *path, int *invalid_model) {
 
 void kokoro_close(KokoroSession *session) {
     if (session == NULL) return;
+    if (session->run != NULL) session->api->ReleaseRunOptions(session->run);
     if (session->memory != NULL) session->api->ReleaseMemoryInfo(session->memory);
     if (session->model != NULL) session->api->ReleaseSession(session->model);
     if (session->environment != NULL) session->api->ReleaseEnv(session->environment);
     free(session);
+}
+
+void kokoro_interrupt(KokoroSession *session) {
+    succeeded(session->api, session->api->RunOptionsSetTerminate(session->run));
 }
 
 static int tensor_count(const OrtApi *api, const OrtValue *value,
@@ -82,6 +89,7 @@ int kokoro_synthesize(KokoroSession *session, int64_t *ids, size_t count,
     void *samples = NULL;
     void *frames = NULL;
     int ready =
+        succeeded(api, api->RunOptionsUnsetTerminate(session->run)) &&
         succeeded(api, api->CreateTensorWithDataAsOrtValue(memory, ids, count * sizeof(*ids), tokens, 2,
                                                            ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &input[0])) &&
         succeeded(api, api->CreateTensorWithDataAsOrtValue(memory, style, 256 * sizeof(*style), row, 2,
@@ -90,10 +98,10 @@ int kokoro_synthesize(KokoroSession *session, int64_t *ids, size_t count,
                                                            ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &input[2]));
     const OrtValue *ordered_inputs[] = {input[0], input[1], input[2]};
     int valid = ready &&
-        succeeded(api, api->Run(session->model, NULL, input_names, ordered_inputs, 3, output_names, 2, output)) &&
+        succeeded(api, api->Run(session->model, session->run, input_names, ordered_inputs, 3, output_names, 2, output)) &&
         tensor_count(api, output[0], ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &result->sample_count) &&
         tensor_count(api, output[1], ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &result->frame_count) &&
-        result->sample_count <= 45 * 24000 && result->frame_count == count &&
+        result->sample_count <= 90 * 24000 && result->frame_count == count &&
         succeeded(api, api->GetTensorMutableData(output[0], &samples)) &&
         succeeded(api, api->GetTensorMutableData(output[1], &frames));
 

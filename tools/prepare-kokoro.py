@@ -7,7 +7,6 @@ import importlib.metadata
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -15,37 +14,14 @@ from tempfile import NamedTemporaryFile
 import venv
 import zipfile
 
+import kokoro_sounds
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "out" / "kokoro"
 PINS = ROOT / "tools" / "kokoro-pins.txt"
+ENGLISH = ROOT / "tools" / "kokoro-english.tsv"
 ONNX_VERSION = "1.23.2"
 MODEL_HASH = "5eb205d4e97e682cefbaae8050b05644f4b2a3e666bf784b46482c8d871d4461"
-PHONES = dict(
-    AA="ɑ", AE="æ", AH="ʌ", AO="ɔ", AW="W", AY="I", B="b", CH="ʧ", D="d",
-    DH="ð", EH="ɛ", ER="ɜɹ", EY="A", F="f", G="ɡ", HH="h", IH="ɪ",
-    IY="i", JH="ʤ", K="k", L="l", M="m", N="n", NG="ŋ", OW="O", OY="Y",
-    P="p", R="ɹ", S="s", SH="ʃ", T="t", TH="θ", UH="ʊ", UW="u", V="v",
-    W="w", Y="j", Z="z", ZH="ʒ",
-)
-
-# MFA's allophones are projected onto the Kokoro British phone inventory.
-UK_VOWELS = {
-    "a": "a", "aj": "I", "aw": "W", "e": "ɛ", "ej": "A", "i": "i", "iː": "iː",
-    "ɐ": "ʌ", "ɑ": "ɑ", "ɑː": "ɑː", "ɒ": "ɒ", "ɒː": "ɔː", "ɔj": "Y",
-    "ə": "ə", "əw": "Q", "ɛ": "ɛ", "ɛː": "ɛː", "ɜ": "ɜ", "ɜː": "ɜː",
-    "ɪ": "ɪ", "ʉ": "u", "ʉː": "uː", "ʊ": "ʊ",
-}
-UK_CONSONANTS = {
-    **{phone: phone for phone in "bdfhjklmnpstvwzðŋɡɹʃʒθ"},
-    "bʲ": "bj", "c": "k", "cʰ": "k", "cʷ": "kw", "dʒ": "ʤ", "dʲ": "dj", "d̪": "d",
-    "fʲ": "fj", "kʰ": "k", "kʷ": "kw", "mʲ": "mj", "m̩": "ᵊm", "n̩": "ᵊn",
-    "pʰ": "p", "pʲ": "pj", "pʷ": "pw", "tʃ": "ʧ", "tʰ": "t", "tʲ": "tj", "tʷ": "tw",
-    "t̪": "t", "vʲ": "vj", "vʷ": "vw", "ç": "h", "ɟ": "ɡ", "ɟʷ": "ɡw", "ɡʷ": "ɡw",
-    "ɫ": "l", "ɫ̩": "ᵊl", "ɲ": "nj", "ʎ": "lj", "ʔ": "t",
-}
-US_VOWELS = set("ɑæʌɔWIɛɜAɪiOYʊuə")
-
-
 def sha256(path):
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
@@ -131,64 +107,6 @@ def patch_with_checker(source, target, offline):
         ], check=True)
     subprocess.run([str(python), __file__, "--patch-model", str(source), str(target)], check=True)
 
-def phonemes(arpabet):
-    for phone in arpabet.split():
-        stress = phone[-1] if phone[-1].isdigit() else ""
-        if stress in ("1", "2"):
-            yield "ˈ" if stress == "1" else "ˌ"
-        yield {"AH0": "ə", "ER0": "əɹ"}.get(phone) or PHONES[phone.rstrip("012")]
-
-
-def dictionary(source, vocab):
-    words = {}
-    for line in source.read_text(encoding="utf-8").splitlines():
-        if not line or line.startswith(";;;"):
-            continue
-        word, pronunciation = line.partition(" ")[::2]
-        word = re.sub(r"\(\d+\)$", "", word)
-        phones = "".join(phonemes(pronunciation.split("#", 1)[0]))
-        if not phones or not set(phones) <= vocab:
-            raise ValueError(f"Dictionary entry has unsupported phones: {word}")
-        words.setdefault(word, phones)
-    return words
-
-
-def stress_uk(phones, reference):
-    vowels = [index for index, phone in enumerate(phones) if phone in UK_VOWELS]
-    stress = {}
-    nuclei = [(index, phone) for index, phone in enumerate(reference) if phone in US_VOWELS]
-    for order, (index, _) in enumerate(nuclei):
-        if index and reference[index - 1] in "ˈˌ" and order < len(vowels):
-            stress[vowels[order]] = reference[index - 1]
-    if "ˈ" not in stress.values() and vowels:
-        strongest = next((index for index in vowels if phones[index] != "ə"), vowels[0])
-        stress[strongest] = "ˈ"
-    return stress
-
-
-def british_dictionary(source, american, vocab):
-    words = {}
-    probabilities = {}
-    for line in source.read_text(encoding="utf-8").splitlines():
-        columns = line.split("\t")
-        word, pronunciation = columns[0], columns[-1]
-        phones = pronunciation.split()
-        if not phones or "spn" in phones:
-            continue
-        rank = float(columns[1]) if len(columns) > 2 else 1.0
-        if rank <= probabilities.get(word, 0):
-            continue
-        stress = stress_uk(phones, american.get(word, ""))
-        mapped = "".join(
-            stress.get(index, "") + (UK_VOWELS.get(phone) or UK_CONSONANTS[phone])
-            for index, phone in enumerate(phones)
-        )
-        if not mapped or not set(mapped) <= vocab:
-            raise ValueError(f"British dictionary entry has unsupported phones: {word}")
-        probabilities[word] = rank
-        words[word] = mapped
-    return words
-
 
 def write_dictionary(file, words):
     file.write_bytes("".join(f"{word}\t{words[word]}\n" for word in sorted(words)).encode("utf-8"))
@@ -211,11 +129,14 @@ def prepare_assets(pins, offline):
         write_atomic(model, lambda temporary: patch_with_checker(sources["model_quantized.onnx"], temporary, offline))
     write_atomic(resources / "model.sha256", lambda file: file.write_bytes((sha256(model) + "\n").encode()))
     vocab = json.loads(sources["tokenizer.json"].read_bytes())["model"]["vocab"]
-    phones = dictionary(sources["cmudict.dict"], set(vocab))
-    british = british_dictionary(sources["english_uk_mfa_v3.1.0.dict"], phones, set(vocab))
+    phones, british = kokoro_sounds.dictionaries(
+        sources["cmudict.dict"], sources["librispeech-lexicon.dict"], sources["english_uk_mfa_v3.1.0.dict"],
+        ENGLISH, set(vocab),
+    )
     symbols = "".join(f"{symbol}\t{value}\n" for symbol, value in vocab.items())
     write_atomic(resources / "lexicon.tsv", lambda file: write_dictionary(file, phones))
     write_atomic(resources / "lexicon-uk.tsv", lambda file: write_dictionary(file, british))
+    write_atomic(resources / "english.tsv", lambda file: shutil.copyfile(ENGLISH, file))
     write_atomic(resources / "vocab.tsv", lambda file: file.write_bytes(symbols.encode("utf-8")))
 
     voices = sorted(name.removesuffix(".bin") for name in sources if name.endswith(".bin"))

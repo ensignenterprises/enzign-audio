@@ -189,6 +189,8 @@ After the switch:
 - [ ] Judge the gentler voice cleanup by ear on family recordings, and measure it on the NAS
 - [ ] Sync the voice cleanup choice between a profile's devices
 - [x] Bundled offline Kokoro narration and word timing on arm64 and x86-64 Android, iOS and desktop ([ADR 0021](decisions/0021-on-device-ebook-narration.md))
+- [x] Narration without halts inside sentences, whole paragraphs from printed lines, and everyday pronunciation, on Android, iOS and desktop ([ADR 0028](decisions/0028-natural-pacing-for-narration.md))
+- [ ] Judge the new narration by ear on real phones: whether it still sounds robotic, the length of the rests, and headphones connected while it reads
 - [ ] Qualify Kokoro on physical phones and Windows/Linux laptops for startup, real-time headroom, locked-screen playback, memory, thermal load, battery and distribution size
 - [ ] Stored word timings for generated narration, pronunciation overrides and dialogue voices
 - [ ] Voice Lab: own and AI voices generated on phones and PCs, with consent safeguards

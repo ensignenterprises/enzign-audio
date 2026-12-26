@@ -43,54 +43,59 @@ internal interface KokoroSynthesis : Closeable {
 
     fun prepare()
 
+    /** Speaks the tokens in [ids]. */
     fun render(
-        input: KokoroInput,
+        ids: LongArray,
         voice: ByteBuffer,
         speed: Float,
-    ): KokoroAudio
+    ): RawSpeech
+
+    /** Ends a synthesis that nobody will hear. It fails on its own thread. */
+    fun interrupt() = Unit
 }
 
 internal class InvalidKokoroModel(
     cause: Exception,
 ) : Exception(cause)
 
+@Suppress("TooManyFunctions")
 internal class KokoroModel(
     private val assets: KokoroAssets,
 ) : KokoroSynthesis {
     private var environment: OrtEnvironment? = null
     private var session: OrtSession? = null
 
-    private var americanLexicon: Map<String, String>? = null
-    private var britishLexicon: Map<String, String>? = null
+    private var tables: EnglishTables? = null
+    private var americanLexicon: SoundTable? = null
+    private var britishLexicon: SoundTable? = null
     private var vocab: Map<Char, Long>? = null
+    private val runLock = Any()
+    private var running: OrtSession.RunOptions? = null
 
     override fun pronunciation(british: Boolean): EnglishPronunciation {
-        val common = americanLexicon ?: table("lexicon.tsv").toMap().also { americanLexicon = it }
-        val regional =
-            if (british) {
-                britishLexicon ?: table("lexicon-uk.tsv").toMap().also { britishLexicon = it }
-            } else {
-                emptyMap()
-            }
-        return EnglishPronunciation(common, regional)
+        val words = tables ?: lines("english.tsv") { EnglishTables(it) }.also { tables = it }
+        val common = americanLexicon ?: lexicon("lexicon.tsv").also { americanLexicon = it }
+        val regional = if (british) britishLexicon ?: lexicon("lexicon-uk.tsv").also { britishLexicon = it } else null
+        return EnglishPronunciation(EnglishSounds(words, common, regional))
     }
 
     override fun vocabulary(): Map<Char, Long> =
-        vocab ?: table("vocab.tsv")
-            .associate { (symbol, id) ->
-                symbol.single() to id.toLong()
-            }.also { vocab = it }
+        vocab ?: lines("vocab.tsv") { rows ->
+            rows.associate { it.first() to it.substringAfter('\t').toLong() }
+        }.also { vocab = it }
+
+    private fun lexicon(name: String) = SoundTable(assets.open(name).use(InputStream::readBytes))
+
+    private fun <T> lines(
+        name: String,
+        read: (Sequence<String>) -> T,
+    ): T = assets.open(name).bufferedReader().useLines(read)
 
     override fun voices(): List<KokoroVoice> =
         if (assets.available()) {
             assets.open("voices.txt").bufferedReader().useLines { rows -> rows.map(::KokoroVoice).toList() }
         } else {
             emptyList()
-        }
-
-    private fun table(name: String): List<Pair<String, String>> =
-        assets.open(name).bufferedReader().useLines { rows ->
-            rows.map { it.substringBefore('\t') to it.substringAfter('\t') }.toList()
         }
 
     override fun voice(id: String): ByteBuffer =
@@ -125,26 +130,27 @@ internal class KokoroModel(
 
     @Synchronized
     override fun render(
-        input: KokoroInput,
+        ids: LongArray,
         voice: ByteBuffer,
         speed: Float,
-    ): KokoroAudio {
-        val env = environment ?: throw UnsupportedPronunciation()
-        val model = session ?: throw UnsupportedPronunciation()
-        val count = input.ids.size.toLong()
+    ): RawSpeech {
+        val env = environment ?: throw NoKokoroModel()
+        val model = session ?: throw NoKokoroModel()
         val style = FloatArray(256)
-        val row = (input.ids.size - 2).coerceIn(0, 509)
+        // The voice's style for this many sounds, without the two blank tokens around them.
+        val row = (ids.size - 3).coerceIn(0, 509)
         val rows = voice.asFloatBuffer()
         rows.position(row * style.size)
         rows.get(style)
-        val ids = LongBuffer.wrap(input.ids)
         val embedding = FloatBuffer.wrap(style)
         val rate = FloatBuffer.wrap(floatArrayOf(speed))
+        val began = System.nanoTime()
         val output =
-            OnnxTensor.createTensor(env, ids, longArrayOf(1, count)).use { tokens ->
+            OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1, ids.size.toLong())).use { tokens ->
                 synthesize(model, env, tokens, embedding, rate)
             }
-        return output.use { alignKokoro(input, readOutput(it, count.toInt())) }
+        val took = (System.nanoTime() - began) / 1e9
+        return output.use { readOutput(it, ids.size, took) }
     }
 
     private fun synthesize(
@@ -156,18 +162,36 @@ internal class KokoroModel(
     ): OrtSession.Result =
         OnnxTensor.createTensor(env, style, longArrayOf(1, style.remaining().toLong())).use { embedding ->
             OnnxTensor.createTensor(env, rate, longArrayOf(1)).use { speed ->
-                model.run(mapOf("input_ids" to tokens, "style" to embedding, "speed" to speed))
+                interruptible { model.run(mapOf("input_ids" to tokens, "style" to embedding, "speed" to speed), it) }
+            }
+        }
+
+    // The model itself stays locked for the whole run, so this can't wait for it.
+    override fun interrupt() =
+        synchronized(runLock) {
+            running?.setTerminate(true)
+            Unit
+        }
+
+    private fun <T> interruptible(run: (OrtSession.RunOptions) -> T): T =
+        OrtSession.RunOptions().use { options ->
+            synchronized(runLock) { running = options }
+            try {
+                run(options)
+            } finally {
+                synchronized(runLock) { running = null }
             }
         }
 
     private fun readOutput(
         outputs: OrtSession.Result,
         count: Int,
-    ): KokoroOutput {
+        took: Double,
+    ): RawSpeech {
         val pcm = (outputs.get("waveform").orElseThrow() as OnnxTensor).floatBuffer
         val duration = (outputs.get("duration").orElseThrow() as OnnxTensor).longBuffer
-        require(pcm.remaining() <= KOKORO_RATE * 45 && duration.remaining() == count)
-        return KokoroOutput(FloatArray(pcm.remaining()).also(pcm::get), LongArray(count).also(duration::get))
+        require(pcm.remaining() <= MAX_AUDIO_SAMPLES && duration.remaining() == count)
+        return RawSpeech(FloatArray(pcm.remaining()).also(pcm::get), LongArray(count).also(duration::get), took)
     }
 
     @Synchronized
@@ -175,6 +199,7 @@ internal class KokoroModel(
         val opened = session
         session = null
         environment = null
+        tables = null
         americanLexicon = null
         britishLexicon = null
         vocab = null

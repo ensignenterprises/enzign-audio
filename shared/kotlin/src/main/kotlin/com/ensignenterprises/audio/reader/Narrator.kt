@@ -26,6 +26,7 @@ internal interface Narrator : Closeable {
 
     suspend fun fallbackVoice(language: String?): String? = voices().firstOrNull()
 
+    /** Reads [blocks] in order. [enter] hears of each block as it starts, and stops the reading by returning false. */
     suspend fun speakBlocks(
         voice: String,
         blocks: Sequence<NarrationBlock>,
@@ -33,10 +34,8 @@ internal interface Narrator : Closeable {
         enter: (NarrationBlock) -> Boolean,
         onWord: (NarrationBlock, Int) -> Unit,
     ) {
-        for (block in blocks) {
-            if (!enter(block)) return
-            val from = block.startCharacter ?: continue
-            speakWithEstimates(voice, block.text.substring(from), speed) { onWord(block, from + it) }
+        for (passage in narrationPassages(blocks)) {
+            if (!speakPassage(voice, passage, speed, enter, onWord)) return
         }
     }
 
@@ -49,12 +48,29 @@ internal interface Narrator : Closeable {
     )
 }
 
-internal class NarrationBlock(
-    val position: ReaderPosition,
-    val text: String,
-) {
-    val words by lazy { readerWords(text) }
-    val startCharacter get() = words.getOrNull(position.offset)?.first
+/** Returns false when [enter] stops the reading. */
+internal suspend fun Narrator.speakPassage(
+    voice: String,
+    passage: NarrationPassage,
+    speed: Float,
+    enter: (NarrationBlock) -> Boolean,
+    onWord: (NarrationBlock, Int) -> Unit,
+): Boolean {
+    var block = passage.blocks.first()
+    val from = passage.startCharacter
+    val wanted = enter(block)
+    if (!wanted || from == null) return wanted
+    for (part in speechParts(passage.text, from)) {
+        speakWithEstimates(voice, passage.text.substring(part), speed) { character ->
+            val place = passage.place(part.first + character)
+            if (place.block !== block) {
+                block = place.block
+                enter(block)
+            }
+            onWord(block, place.character)
+        }
+    }
+    return true
 }
 
 /** Older system voices need estimates until they emit real word boundaries. */

@@ -1,7 +1,166 @@
-Dr. Wren read the article.	0:dˈɑktəɹ|4:ɹˈɛn|9:ɹˈid|14:ði|18:ˈɑɹtɪkəl.
-She has read it.	0:ʃˈi|4:hˈæz|8:ɹˈɛd|13:ˈɪt.
-$12.50	1:twˈɛlv dˈɑləɹz|4:fˈɪfti sˈɛnts
-21st	0:twˈɛnti fˈɜɹst
-3.14	0:θɹˈi|2:pˈYnt wˈʌn fˈɔɹ
-Vashley’s.	0:vˈæʃliz.
-A. B. read it.	0:ˈA|3:bˈi|6:ɹˈid|11:ˈɪt.
+# How English is spoken, checked by both the Kotlin and the Swift tests against tools/kokoro-english.tsv.
+# word: a small dictionary. us and uk: text, then offset:sounds of each word. + joins it to the word before,
+# / is a short rest and // the end of a sentence.
+word	about	əbˈWt
+word	alice	ˈæləs
+word	an	ɐn
+word	and	ænd
+word	article	ˈɑɹTəkᵊl
+word	as	æz
+word	asked	ˈæskt
+word	at	æt
+word	baker	bˈAkəɹ
+word	be	bi
+word	before	bəfˈɔɹ
+word	began	bəɡˈæn
+word	better	bˈɛTəɹ
+word	blew	blˈu
+word	book	bˈʊk
+word	by	bI
+word	caesar's	sˈizəɹz
+word	can	kæn
+word	cold	kˈOld
+word	come	kˈʌm
+word	could	kʊd
+word	doctor	dˈɑktəɹ
+word	dollar	dˈɑləɹ
+word	don't	dˈOnt
+word	door	dˈɔɹ
+word	eighteen	Atˈin
+word	eighth	ˈAtθ
+word	eighty	ˈATi
+word	elizabeth	ɪlˈɪzəbəθ
+word	ende	ˈɛnd
+word	england	ˈɪŋɡlənd
+word	etcetera	ˌɛtsˈɛTəɹə
+word	fall	fˈɔl
+word	fbi	ˈɛfbˈiˈI
+word	fbi's	ˈɛfbˈiˈIz
+word	firelighter	fˈIəɹlˌITəɹ
+word	first	fˈɜɹst
+word	for	fɔɹ
+word	four	fˈɔɹ
+word	george	ʤˈɔɹʤ
+word	girl	ɡˈɜɹl
+word	go	ɡˌO
+word	going	ɡˈOɪŋ
+word	half	hˈæf
+word	has	hæz
+word	he	hi
+word	her	hɜɹ
+word	here	hˈɪɹ
+word	hour	ˈWəɹ
+word	houses	hˈWsᵻz
+word	hundred	hˈʌndɹəd
+word	in	ɪn
+word	is	ɪz
+word	it	ɪt
+word	january	ʤˈænjuˌɛɹi
+word	john	ʤˈɑn
+word	know	nˈO
+word	liked	lˈIkt
+word	little	lˈɪTᵊl
+word	liv	lˈɪv
+word	long	lˈɔŋ
+word	man	mˈæn
+word	mannered	mˈænəɹd
+word	marye	mˈɛɹi
+word	miles	mˈIlz
+word	million	mˈɪljən
+word	moved	mˈuvd
+word	near	nˌɪɹ
+word	nineteen	nˈIntˈin
+word	ninety	nˈInTi
+word	no	nˈO
+word	not	nˌɑt
+word	nothing	nˈʌθɪŋ
+word	oeuvre	ˈuvɹə
+word	of	ʌv
+word	on	ˌɔn
+word	one	wˈʌn
+word	or	ɔɹ
+word	over	ˈOvəɹ
+word	pages	pˈAʤᵻz
+word	people	pˈipᵊl
+word	percent	pəɹsˈɛnt
+word	pounds	pˈWndz
+word	roll	ɹˈOl
+word	said	sˈɛd
+word	scene	sˈin
+word	season	sˈizᵊn
+word	seven	sˈɛvən
+word	shall	ʃˌæl
+word	she	ʃi
+word	sixteen	sɪkstˈin
+word	stopped	stˈɑpt
+word	table	tˈAbᵊl
+word	tall	tˈɔl
+word	that	ðæt
+word	the	ðə
+word	their	ðɛɹ
+word	then	ðˈɛn
+word	there	ðɛɹ
+word	they	ðA
+word	think	θˈɪŋk
+word	thirty	θˈɜɹTi
+word	this	ðɪs
+word	thought	θˈɔt
+word	thousand	θˈWzᵊnd
+word	tis	tˈɪz
+word	told	tˈOld
+word	tolkien	tˈɔlkiˌɛn
+word	two	tˈu
+word	type	tˈIp
+word	university	jˌunəvˈɜɹsəTi
+word	us	ˌʌs
+word	use	jˈus
+word	version	vˈɜɹʒən
+word	waited	wˈATᵻd
+word	war	wˈɔɹ
+word	was	wʌz
+word	were	wɜɹ
+word	what	wˌʌt
+word	why	wˌI
+word	wire	wˈIəɹ
+word	word	wˈɜɹd
+word	world	wˈɜɹld
+word	wren	ɹˈɛn
+word	year	jˈɪɹ
+word	you	ju
+word-uk	article	ˈɑːtɪkᵊl
+word-uk	houses	hˈWzɪz
+word-uk	on	ˌɒn
+word-uk	pretty	pɹˈɪti
+word-uk	she	ʃiː
+word-uk	story	stˈɔːɹi
+word-uk	very	vˈɛɹi
+word-uk	was	wɒz
+us	Dr. Wren read the article.	0:dˈɑktəɹ 4:ɹˈɛn 9:ɹˈid 14:ði 18:ˈɑɹTəkᵊl.//
+us	She has read it, and it was a little better.	0:ʃˌi 4:hæz 8:ɹˈɛd 13:ɪt,/ 17:ænd 21:ɪt 24:wʌz 28:ɐ 30:lˈɪTᵊl 37:bˈɛTəɹ.//
+us	It cost $12.50, or £5 million in 1984; $2.5 million was not $1.	0:ˌɪt 3:kˈɑst 9:twˈɛlv dˈɑləɹz 12:ænd fˈɪfti sˈɛnts,/ 16:ɔɹ 20:fˈIv 22:mˈɪljən pˈWndz 30:ɪn 33:nˈIntˈin ˈATi fˈɔɹ;/ 40:tˈu 42:pˈYnt fˈIv 44:mˈɪljən dˈɑləɹz 52:wʌz 56:nˌɑt 61:wˈʌn dˈɑləɹ.//
+us	Over 1,000,000 people came at 10:30 on the 21st, and 50% left by 7:05.	0:ˈOvəɹ 5:wˈʌn mˈɪljən 7: 11: 15:pˈipᵊl 22:kˈAm 27:æt 30:tˈɛn 33:θˈɜɹTi 36:ˌɔn 39:ðə 43:twˈɛnti fˈɜɹst,/ 49:ænd 53:fˈɪfti pəɹsˈɛnt 57:lˈɛft 62:bI 65:sˈɛvən 67:ˈO fˈIv.//
+us	About 5,000–10,000 people paid $1,000.50 or 1,234.56 in 1990-1995.	0:əbˈWt 6:fˈIv θˈWzᵊnd 8: 12:tə tˈɛn θˈWzᵊnd 15: 19:pˈipᵊl 26:pˈAd 32:wˈʌn θˈWzᵊnd dˈɑləɹz 34: 38:ænd fˈɪfti sˈɛnts 41:ɔɹ 44:wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd θˈɜɹTi fˈɔɹ 46: 50:pˈYnt fˈIv sˈɪks 53:ɪn 56:nˈIntˈin nˈInTi 61:tə nˈIntˈin nˈInTi fˈIv.//
+us	“Well!” thought Alice, “after such a fall as this, I shall think nothing of it!”	1:“wˈɛl!”/ 8:θˈɔt 16:ˈæləs,/ 24:“ˈæftəɹ 30:sˈʌʧ 35:ɐ 37:fˈɔl 42:æz 45:ðˈɪs,/ 51:ˌI 53:ʃˌæl 59:θˈɪŋk 65:nˈʌθɪŋ 73:ʌv 76:ɪt!”//
+us	"No," he said. "What?" she asked -- "why not?"	1:“nˈO,”/ 6:hi 9:sˈɛd.// 16:“wˌʌt?”/ 23:ʃi 27:ˈæskt—/ 37:“wˌI 41:nˈɑt?”//
+us	‘I can’t,’ said he, ‘not here.’ ’Tis the season, rock 'n' roll.	1:“ˌI 3:kˈænt,”/ 11:sˈɛd 16:hi,/ 21:“nˌɑt 25:hˈɪɹ.”// 33:tˈɪz 37:ðə 41:sˈizᵊn,/ 49:ɹˈɑk 55:ən 58:ɹˈOl.//
+us	She was a well-mannered girl of three-and-twenty by the tea-table.	0:ʃˌi 4:wʌz 8:ɐ 10:wˌɛl 15+mˈænəɹd 24:ɡˈɜɹl 29:ʌv 32:θɹˈi 38+ænd 42+twˈɛnti 49:bI 52:ðə 56:tˈi 60+tˌAbᵊl.//
+us	He lived on Baker St. near St. Mary’s, etc. Then he left.	0:hˌi 3:lˈɪvd 9:ˌɔn 12:bˈAkəɹ 18:stɹˈit 22:nˌɪɹ 27:sˈAnt 31:mˈɛɹiz,/ 39:ˌɛtsˈɛTəɹə.// 44:ðˈɛn 49:hi 52:lˈɛft.//
+us	At 5 p.m. J. R. R. Tolkien met the U.S. envoy.	0:ˌæt 3:fˈIv 5:pˌi 7+ˈɛm.// 10:ʤˈA 13:ˈɑɹ 16:ˈɑɹ 19:tˈɔlkiˌɛn 27:mˈɛt 31:ðə 35:jˌu 37+ˈɛs 40:ˈɛnvY.//
+us	Henry VIII read Chapter IV of World War I. Type II, Act I, Scene V. She was ill.	0:hˈɛnɹi 6:ðə ˈAtθ 11:ɹˈid 16:ʧˈæptəɹ 24:fˈɔɹ 27:ʌv 30:wˈɜɹld 36:wˈɔɹ 40:wˈʌn.// 43:tˈIp 48:tˈu,/ 52:ˈækt 56:wˈʌn,/ 59:sˈin 65:fˈIv.// 68:ʃˌi 72:wʌz 76:ˈɪl.//
+us	The book I read was on every part I liked, said I. Then he left.	0:ðə 4:bˈʊk 9:ˌI 11:ɹˈid 16:wʌz 20:ˌɔn 23:ˈɛvəɹi 29:pˈɑɹt 34:ˌI 36:lˈIkt,/ 43:sˈɛd 48:ˌI.// 51:ðˈɛn 56:hi 59:lˈɛft.//
+us	XII. The end	0:twˈɛlv.// 5:ði 9:ˈɛnd//
+us	Come here, hon. He told Jan. She left. On Jan. 5 he was 6 ft. tall.	0:kˈʌm 5:hˈɪɹ,/ 11:hˈɑn.// 16:hˌi 19:tˈOld 24:ʤˈæn.// 29:ʃˌi 33:lˈɛft.// 39:ˌɔn 42:ʤˈænjuˌɛɹi 47:fˈIv 49:hi 52:wʌz 56:sˈɪks 58:fˈit 62:tˈɔl.//
+us	John lives in the house. Their lives were long. She was moved to tears. She tears it.	0:ʤˈɑn 5:lˈɪvz 11:ɪn 14:ðə 18:hˈWs.// 25:ðˌɛɹ 31:lˈIvz 37:wɜɹ 42:lˈɔŋ.// 48:ʃˌi 52:wʌz 56:mˈuvd 62:tə 65:tˈɪɹz.// 72:ʃˌi 76:tˈɛɹz 82:ɪt.//
+us	Cæsar’s ½ manœuvre¹ was goin’ on ... and on for 2½ miles and 5⅜ miles.	0:sˈizəɹz 8:wˈʌn hˈæf 10:mˈænˌuvɹə 20:wʌz 24:ɡˈOɪn 30:ˈɔn…/ 37:ænd 41:ˌɔn 44:fɔɹ 48:tˈu ænd ɐ hˈæf 51:mˈIlz 57:ænd 61:fˈIv ænd θɹˈi ˈAtθs 64:mˈIlz.//
+us	The 1990s, pages 10–20, John 3:16, 1/2 of 3.14, and 1905.	0:ðə 4:nˈIntˈin nˈInTiz,/ 11:pˈAʤᵻz 17:tˈɛn 20:tə twˈɛnti,/ 24:ʤˈɑn 29:θɹˈi 31:sɪkstˈin,/ 35:wˈʌn hˈæf 37: 39:ʌv 42:θɹˈi 44:pˈYnt wˈʌn fˈɔɹ,/ 48:ænd 52:nˈIntˈin ˈO fˈIv.//
+us	The FBI told us; the US did not. MP3 and H2O. CHAPTER ONE	0:ði 4:ˈɛfbˈiˈI 8:tˈOld 13:ˌʌs;/ 17:ðə 21:jˌuˈɛs 24:dˈɪd 28:nˈɑt.// 33:ˌɛmpˈi θɹˈi 37:ænd 41:ˈAʧ tˈu ˈO.// 46:ʧˈæptəɹ 54:wˈʌn//
+us	I use the use of it. They live near a live wire. He was close to her; close the door.	0:ˌI 2:jˈuz 6:ðə 10:jˈus 14:ʌv 17:ɪt.// 21:ðˌA 26:lˈɪv 31:nˌɪɹ 36:ɐ 38:lˈIv 43:wˈIəɹ.// 49:hˌi 52:wʌz 56:klˈOs 62:tə 65:hɜɹ;/ 70:klˈOz 76:ðə 80:dˈɔɹ.//
+us	An hour, a year, the one, the university, the end, to eat, to go. Can you? It could be.	0:ˌɐn 3:ˈWəɹ,/ 9:ɐ 11:jˈɪɹ,/ 17:ðə 21:wˈʌn,/ 26:ðə 30:jˌunəvˈɜɹsəTi,/ 42:ði 46:ˈɛnd,/ 51:tʊ 54:ˈit,/ 59:tə 62:ɡˈO.// 66:kˌæn 70:ju?// 75:ˌɪt 78:kʊd 84:bˈi.//
+us	[12] The word.[3] “No—” she began—then stopped. “I don’t know…” he said.	1: 5:ðə 9:wˈɜɹd.// 15: 19:“nˈO—”/ 24:ʃi 28:bəɡˈæn—/ 34:ðˈɛn 39:stˈɑpt.// 49:“ˌI 51:dˈOnt 57:nˈO…”/ 64:hi 67:sˈɛd.//
+us	Houses waited. Zyxglorb’s firelighter stopped. Mapple left.	0:hˈWsᵻz 7:wˈATᵻd.// 15:zˈiksɡlɔɹbs 26:fˈIəɹlˌITəɹ 38:stˈɑpt.// 47:mˈæpl 54:lˈɛft.//
+uk	Dr. Wren read the article.	0:dˈɒktə 4:ɹˈɛn 9:ɹˈiːd 14:ði 18:ˈɑːtɪkᵊl.//
+uk	She was a little better at 10:30, near the car on the FBI’s road.	0:ʃˌiː 4:wɒz 8:ɐ 10:lˈɪtᵊl 17:bˈɛtə 24:at 27:tˈɛn 30:θˈɜːti,/ 34:nˌɪə 39:ðə 43:kˈɑː 47:ˌɒn 50:ði 54:ˈɛfbˈiːˈIz 60:ɹˈQd.//
+uk	Houses waited for the very pretty story.	0:hˈWzɪz 7:wˈAtɪd 14:fɔː 18:ðə 22:vˈɛɹi 27:pɹˈɪti 34:stˈɔːɹi.//
+us	Before the War I lived there. World War I ended. Part I of the book. George V met Elizabeth I of England. An IV drip.	0:bəfˈɔɹ 7:ðə 11:wˈɔɹ 15:ˌI 17:lˈɪvd 23:ðˈɛɹ.// 30:wˈɜɹld 36:wˈɔɹ 40:wˈʌn 42:ˈɛndᵻd.// 49:pˈɑɹt 54:wˈʌn 56:ʌv 59:ðə 63:bˈʊk.// 69:ʤˈɔɹʤ 76:ðə fˈɪfθ 78:mˈɛt 82:ɪlˈɪzəbəθ 92:ðə fˈɜɹst 94:ʌv 97:ˈɪŋɡlənd.// 106:ˌɐn 109:ˌIvˈi 112:dɹˈɪp.//
+us	Version 2.1.3, John 3:16–18 and 1.5–2.5 of it. A cold wind that blew. Close that door. The boy lives here. The people live here. What a real live leg this is!	0:vˈɜɹʒən 8:tˈu 10:pˈYnt wˈʌn 12:pˈYnt θɹˈi,/ 15:ʤˈɑn 20:θɹˈi 22:sɪkstˈin 25:tə Atˈin 28:ænd 32:wˈʌn 34:pˈYnt fˈIv 36:tə tˈu 38:pˈYnt fˈIv 40:ʌv 43:ɪt.// 47:ɐ 49:kˈOld 54:wˈɪnd 59:ðæt 64:blˈu.// 70:klˈOz 76:ðæt 81:dˈɔɹ.// 87:ðə 91:bˈY 95:lˈɪvz 101:hˈɪɹ.// 107:ðə 111:pˈipᵊl 118:lˈɪv 123:hˈɪɹ.// 129:wˌʌt 134:ɐ 136:ɹˈil 141:lˈIv 146:lˈɛɡ 150:ðɪs 155:ˈɪz!//
+us	V	0:fˈIv//

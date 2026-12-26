@@ -328,7 +328,7 @@ internal class ReaderNarration(
         try {
             val blocks =
                 generateSequence(start, book.words::nextNarrationBlock).map {
-                    NarrationBlock(it, book.words.text(it.chapter, it.item))
+                    NarrationBlock(it, book.words.text(it.chapter, it.item), book.words.lineWidth(it.chapter))
                 }
             var chapter = start.chapter
             var stoppedAtChapter = false

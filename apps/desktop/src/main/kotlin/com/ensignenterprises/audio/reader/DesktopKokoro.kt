@@ -6,11 +6,11 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import com.ensignenterprises.audio.reader.kokoro.KOKORO_RATE
 import com.ensignenterprises.audio.reader.kokoro.KokoroAssets
-import com.ensignenterprises.audio.reader.kokoro.KokoroAudio
 import com.ensignenterprises.audio.reader.kokoro.KokoroModel
 import com.ensignenterprises.audio.reader.kokoro.KokoroNarrator
-import com.ensignenterprises.audio.reader.kokoro.kokoroAudioPlayback
-import kotlinx.coroutines.delay
+import com.ensignenterprises.audio.reader.kokoro.SPEECH_CUSHION
+import com.ensignenterprises.audio.reader.kokoro.SpeechOutput
+import com.ensignenterprises.audio.reader.kokoro.streamingPlayback
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -19,7 +19,7 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 
 internal fun desktopNarration(): Narrator =
-    KokoroNarrator(DesktopNarrator(), KokoroModel(DesktopKokoroAssets()), kokoroAudioPlayback(play = ::playKokoro))
+    KokoroNarrator(DesktopNarrator(), KokoroModel(DesktopKokoroAssets()), streamingPlayback { DesktopSpeechOutput() })
 
 internal class DesktopKokoroAssets(
     private val root: Path = System.getProperty("enzign.kokoro")?.let(Path::of)
@@ -32,33 +32,29 @@ internal class DesktopKokoroAssets(
         environment.createSession(root.resolve("model.onnx").toString(), options)
 }
 
-private suspend fun playKokoro(audio: KokoroAudio, onWord: suspend (Int) -> Unit) {
-    val format = AudioFormat(KOKORO_RATE.toFloat(), 16, 1, true, false)
-    val pcm = ByteBuffer.allocate(audio.samples.size * format.frameSize).order(ByteOrder.LITTLE_ENDIAN).apply {
-        audio.samples.forEach { putShort((it.coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort()) }
-    }.array()
-    val line = AudioSystem.getSourceDataLine(format)
-    try {
-        line.open(format, KOKORO_RATE * format.frameSize / 10)
+/** One line for a whole reading. */
+private class DesktopSpeechOutput : SpeechOutput {
+    private val format = AudioFormat(KOKORO_RATE.toFloat(), 16, 1, true, false)
+    private val line = AudioSystem.getSourceDataLine(format)
+
+    init {
+        line.open(format, SPEECH_CUSHION * 2 * format.frameSize)
         line.start()
-        var written = 0
-        var word = 0
-        var lastHead = 0L
-        var stalled = 0
-        while (true) {
-            val count = minOf(line.available(), pcm.size - written)
-            if (count > 0) written += line.write(pcm, written, count)
-            val head = line.longFramePosition
-            while (word < audio.words.size && audio.words[word].sample <= head) {
-                onWord(audio.words[word++].offset)
-            }
-            if (head >= audio.samples.size) break
-            stalled = if (head == lastHead) stalled + 1 else 0
-            check(stalled < 250) { "Reader audio stopped advancing" }
-            lastHead = head
-            delay(8)
+    }
+
+    override fun write(samples: FloatArray, from: Int): Int {
+        val count = minOf(line.available() / format.frameSize, samples.size - from)
+        if (count <= 0) return 0
+        val pcm = ByteBuffer.allocate(count * format.frameSize).order(ByteOrder.LITTLE_ENDIAN)
+        for (index in from until from + count) {
+            pcm.putShort((samples[index].coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort())
         }
-    } finally {
+        return line.write(pcm.array(), 0, pcm.capacity()) / format.frameSize
+    }
+
+    override fun heard(): Long = line.longFramePosition
+
+    override fun close() {
         if (line.isOpen) {
             line.stop()
             line.flush()

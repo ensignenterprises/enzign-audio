@@ -982,17 +982,30 @@ The reader renders blocks lazily and restores the saved word. Initial layout
 reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
 highlight or note. Narration follows the spoken word until the reader
 scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
-Kokoro-82M q8 model and 28 English voices. American voices use CMUdict and
-native pronunciation rules. British voices look up the English (UK) MFA
-lexicon before using the shared fallback. ONNX Runtime CPU generates
-audio in memory, with one chunk prepared ahead across paragraphs and chapters.
+Kokoro-82M q8 model and 28 English voices. ONNX Runtime CPU generates
+audio in memory. Synthesis works offline for local and shared books.
+
+A paragraph is read as one passage, also when the book stores it as printed
+lines, while places and highlights keep the stored block and word numbers.
+`tools/kokoro_sounds.py` builds the dictionaries: CMUdict and the
+LibriSpeech lexicon in everyday American sounds, and the English (UK) MFA
+lexicon for British voices. `tools/kokoro-english.tsv` holds the relaxed small
+words, abbreviations and words with two sounds, and ships with the apps. The
+narrators in Kotlin and Swift add numbers, marks and context, and share the
+fixture `tests/fixtures/kokoro-pronunciation.tsv`. Text is spoken in pieces of
+whole sentences. The silence the model puts around a piece is removed, and every
+rest is set from the punctuation. One audio output stays open for the whole
+reading, with up to a minute prepared ahead across paragraphs and chapters. A
+slow device starts to speak only when it is a few seconds ahead.
 The end-of-chapter sleep timer stops before the next chapter plays. The
 duration output maps phonemes back to the reader's word offsets. The native
-playback head drives the highlight and progress. Synthesis works offline for local and
-shared books. The voice picker also offers installed offline system voices.
-Kokoro falls back to them when it cannot synthesize or repeatedly runs out of
-ready audio. Starting a different book or selecting a voice retries transient
-failures. Android offers Kokoro only when its 64-bit native runtime loads on
+playback head drives the highlight and progress.
+[ADR 0028](decisions/0028-natural-pacing-for-narration.md)
+
+The voice picker also offers installed offline system voices. Kokoro hands over
+to them for passages in another language, on a critically hot phone, and when it
+fails or keeps running out of ready audio. Starting a different book or
+selecting a voice retries transient failures. Android offers Kokoro only when its 64-bit native runtime loads on
 arm64-v8a or x86_64. ARMv7 installations use offline system voices.
 Linux uses installed Flite voices. The reader estimates timing for system
 voices without word events. Build tasks check the model and voice hashes and

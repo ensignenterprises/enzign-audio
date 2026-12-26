@@ -205,7 +205,7 @@ val issueLanCertificate = tasks.register<Exec>("issueLanCertificate") {
 
 tasks.test {
     val kokoroFixture = file("../../tests/fixtures/kokoro-pronunciation.tsv")
-    inputs.file(kokoroFixture)
+    inputs.files(kokoroFixture, "../../tools/kokoro-english.tsv")
     systemProperty("enzign.fixture.kokoro", kokoroFixture.absolutePath)
     if (providers.gradleProperty("kokoroSmoke").isPresent) {
         dependsOn(prepareKokoro, prepareOrtNative)

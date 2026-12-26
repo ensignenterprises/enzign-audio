@@ -22,3 +22,9 @@ CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
 https://github.com/MontrealCorpusTools/mfa-models/releases/tag/dictionary-english_uk_mfa-v3.1.0
 Enzign Archive selects pronunciations using the published weights, maps
 their phones to the Kokoro vocabulary and supplies stress marks.
+
+LibriSpeech lexicon (OpenSLR 11), public domain
+Pronunciations for names and older words in public-domain books.
+https://www.openslr.org/11/
+Enzign Archive uses the words that CMUdict lacks, adds missing stress marks and
+maps both to everyday American sounds in the Kokoro vocabulary.

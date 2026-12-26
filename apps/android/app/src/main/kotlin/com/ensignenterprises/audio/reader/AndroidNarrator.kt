@@ -19,8 +19,13 @@ internal class AndroidNarrator(
     private val engine = TextToSpeech(application) { ready.complete(it == TextToSpeech.SUCCESS) }
     private val offline by lazy {
         engine.voices.orEmpty()
-            .filterNot { it.isNetworkConnectionRequired || "notInstalled" in it.features.orEmpty() }
+            // A name ending in "-language" stands for a voice that another entry names.
+            .filterNot {
+                val missing = "notInstalled" in it.features.orEmpty()
+                it.isNetworkConnectionRequired || missing || it.name.endsWith("-language")
+            }
             .sortedWith(compareByDescending<Voice> { it.locale.language == Locale.getDefault().language }
+                .thenByDescending { it.locale.country == Locale.getDefault().country }
                 .thenByDescending { it.quality })
             .associateBy { "${it.locale.displayLanguage} · ${it.name}" }
     }

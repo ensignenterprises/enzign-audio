@@ -287,7 +287,7 @@ tasks.matching { it.name.matches(kokoroConsumers) }.configureEach {
 tasks.withType<Test>().configureEach {
     val mediaFixture = rootProject.file("../../out/fixtures/tagged.wav")
     val kokoroFixture = repoRoot.resolve("tests/fixtures/kokoro-pronunciation.tsv")
-    inputs.files(mediaFixture, kokoroFixture)
+    inputs.files(mediaFixture, kokoroFixture, repoRoot.resolve("tools/kokoro-english.tsv"))
     systemProperty("enzign.fixture.kokoro", kokoroFixture.absolutePath)
     systemProperty("enzign.fixture.wav", mediaFixture.absolutePath)
 }

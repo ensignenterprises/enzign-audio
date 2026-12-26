@@ -22,9 +22,11 @@ public struct ReaderWordIndex: Sendable {
     private let chapters: [ReaderChapter]
     private let starts: [[Int]]
     private let chapterStarts: [Int]
+    private let lineWidths: [Int]
 
     init(chapters: [ReaderChapter]) {
         self.chapters = chapters
+        lineWidths = chapters.map { printedLineWidth($0.blocks) }
         var bookStarts = [0]
         self.starts = chapters.map { chapter in
             var counts = [0]
@@ -37,6 +39,9 @@ public struct ReaderWordIndex: Sendable {
         }
         self.chapterStarts = bookStarts
     }
+
+    /** The usual line length of a chapter that stores printed lines, or 0 when it stores paragraphs. */
+    func lineWidth(chapter: Int) -> Int { lineWidths[chapter] }
 
     public func text(chapter: Int, block: Int) -> String {
         block < 0 ? chapters[chapter].title : chapters[chapter].blocks[block]
@@ -91,7 +96,7 @@ public struct ReaderWordIndex: Sendable {
             let text = text(chapter: block.chapter, block: block.block)
             let words = readerWords(text)
             let boundaries = words.indices.filter { index in
-                guard index > 0 else { return true }
+                guard index > 0 else { return !runsOnInto(block) }
                 let start = NSMaxRange(words[index - 1])
                 let gap = NSRange(location: start, length: words[index].location - start)
                 return sentenceEnd.numberOfMatches(in: (text as NSString).substring(with: gap), range: NSRange(location: 0, length: gap.length)) > 0

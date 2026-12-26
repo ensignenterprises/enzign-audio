@@ -157,6 +157,8 @@ https://datashare.ed.ac.uk/handle/10283/2353
 
 ONNX Runtime (MIT), copyright Microsoft Corporation and contributors.
 CMU Pronouncing Dictionary, copyright 1993–2015 Carnegie Mellon University.
+LibriSpeech lexicon (public domain), by Vassil Panayotov and contributors.
+https://www.openslr.org/11/
 English (UK) MFA dictionary v3.1.0 (CC BY 4.0), Michael McAuliffe and Morgan
 Sonderegger, Montreal Forced Aligner. Adapted for Kokoro's phone inventory.
 https://github.com/MontrealCorpusTools/mfa-models/releases/tag/dictionary-english_uk_mfa-v3.1.0

@@ -11,9 +11,9 @@ import com.ensignenterprises.audio.reader.ReaderNarration
 import com.ensignenterprises.audio.reader.ReaderPosition
 import com.ensignenterprises.audio.reader.ReaderSleep
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -26,7 +26,6 @@ import org.junit.Test
 import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -34,133 +33,183 @@ class KokoroNarratorTest {
     @Test
     fun directSystemSpeechPreservesLeadingPunctuation() = runBlocking {
         val system = SystemVoice()
-        val narrator = KokoroNarrator(system, SyntheticModel(), KokoroPlayback { _, _ -> error("Unexpected audio") })
+        val narrator = KokoroNarrator(system, SyntheticModel(), silentPlayback)
         val text = "…The bell rang."
         val callbacks = mutableListOf<Int>()
         narrator.speak("System", text, 1f) { callbacks += it }
-        assertEquals(text, system.spoken)
+        assertEquals(listOf(text), system.spoken)
         assertEquals(listOf(0), callbacks)
     }
 
     @Test
-    fun failedPrefetchResumesFromTheLastAudibleWord() = runBlocking {
+    fun aFailureResumesFromTheLastAudibleWord() = runBlocking {
         val system = SystemVoice()
-        val model = SyntheticModel(failSecond = true)
-        val player = KokoroPlayback { audio, emit -> audio.words.forEach { emit(it.offset) } }
-        val narrator = KokoroNarrator(system, model, player)
-        narrator.speak(model.voices().single().label, PASSAGE, 1f) {}
-        assertEquals("morning. Soon there was just rain.", system.spoken)
+        val heard = mutableListOf<Int>()
+        val narrator = KokoroNarrator(system, SyntheticModel(onRender = { check(it != 2) }), instantPlayback)
+        narrator.speak(VOICE, "$FIRST $SECOND", 1f) { heard += it }
+        assertEquals(listOf("morning. $SECOND"), system.spoken)
         assertEquals("Using an offline system voice.", narrator.fallbackNotice)
+        assertEquals(listOf(0, 4, 9, 14, 17, 21), heard.take(6))
     }
 
     @Test
-    fun nextChunkSynthesizesDuringPlaybackAndCancelStopsAudio() = runBlocking {
+    fun theNextPieceIsPreparedDuringPlaybackAndCancelStopsAudio() = runBlocking {
         val system = SystemVoice()
-        val model = SyntheticModel()
-        val started = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val model = SyntheticModel(onRender = { if (it == 2) second.complete(Unit) })
         val stopped = CompletableDeferred<Unit>()
-        val narrator = KokoroNarrator(system, model, KokoroPlayback { _, _ ->
+        val narrator = KokoroNarrator(system, model, { _, _ ->
             try {
-                started.complete(Unit)
                 awaitCancellation()
             } finally {
                 stopped.complete(Unit)
             }
         })
-        val reading = launch { narrator.speak(model.voices().single().label, PASSAGE, 1f) {} }
-        try {
-            withTimeout(5_000) {
-                started.await()
-                model.second.await()
-            }
-        } finally {
-            reading.cancelAndJoin()
-        }
+        val reading = launch { narrator.speak(VOICE, "$FIRST $SECOND", 1f) {} }
+        withTimeout(5_000) { second.await() }
+        reading.cancelAndJoin()
         assertTrue(stopped.isCompleted)
-        assertEquals(null, system.spoken)
+        assertTrue(system.spoken.isEmpty())
     }
 
     @Test
-    fun prefetchCrossesParagraphAndChapterButSleepStopsBeforeChapterAudio() = runBlocking {
-        val rendered = List(3) { CompletableDeferred<Unit>() }
-        val model = SyntheticModel(onRender = { rendered[it - 1].complete(Unit) })
-        var played = 0
-        val narrator = KokoroNarrator(SystemVoice(), model, KokoroPlayback { _, _ ->
-            withTimeout(5_000) { rendered[++played].await() }
+    fun speechIsPreparedAcrossChaptersButSleepStopsBeforeTheNextOne() = runBlocking {
+        val third = CompletableDeferred<Unit>()
+        val model = SyntheticModel(onRender = { if (it == 3) third.complete(Unit) })
+        val narrator = KokoroNarrator(SystemVoice(), model, { source, heard ->
+            withTimeout(5_000) { third.await() }
+            instantPlayback.play(source, heard)
         })
         val reading = ReaderNarration(this, { narrator }, savedVoice = VOICE)
         val book = book(blocks = listOf(FIRST, "", SECOND))
         reading.setSleepTimer(ReaderSleep.CHAPTER)
         reading.start(book, book.words.position(0, 1), persist = {})
         reading.awaitPause()
-        assertEquals(2, played)
         assertEquals(book.words.position(1, 0), reading.position)
         assertEquals(ReaderSleep.OFF, reading.sleep)
     }
 
     @Test
-    fun repeatedEmptyQueueFallsBackAtTheNextParagraph() = runBlocking {
-        val second = RenderGate()
-        val third = RenderGate()
-        val model = SyntheticModel(onRender = { if (it == 2) second.hold() else if (it == 3) third.hold() })
+    fun aVoiceThatCannotKeepUpHandsTheRestOfTheBookOver() = runBlocking {
         val system = SystemVoice()
-        val enteredSecond = CompletableDeferred<Unit>()
-        val enteredThird = CompletableDeferred<Unit>()
-        var played = 0
-        val narrator = KokoroNarrator(system, model, KokoroPlayback { _, _ ->
-            withTimeout(5_000) { if (++played == 1) second.started.await() else third.started.await() }
+        val narrator = KokoroNarrator(system, SyntheticModel(), { source, heard ->
+            instantPlayback.play(limited(source, 1), heard)
+            throw SpeechTooSlow()
         })
-        val phrases = listOf(FIRST, SECOND, THIRD)
-        val blocks = phrases.mapIndexed { index, text -> NarrationBlock(ReaderPosition(item = index), text) }
-        val reading = launch {
-            narrator.speakBlocks(VOICE, blocks.asSequence(), 1f, enter = {
-                if (it.position.item == 1) enteredSecond.complete(Unit)
-                if (it.position.item == 2) enteredThird.complete(Unit)
-                true
-            }) { _, _ -> }
-        }
-        try {
-            withTimeout(5_000) {
-                enteredSecond.await()
-                second.resume()
-                enteredThird.await()
-                third.resume()
-                reading.join()
-            }
-            assertEquals(2, played)
-            assertEquals(THIRD, system.spoken)
-        } finally {
-            second.resume()
-            third.resume()
-            reading.cancelAndJoin()
-        }
+        val blocks = listOf(FIRST, SECOND, THIRD).mapIndexed { index, text -> NarrationBlock(ReaderPosition(item = index + 1), text) }
+        val entered = mutableListOf<Int>()
+        narrator.speakBlocks(VOICE, blocks.asSequence(), 1f, { entered += it.position.item; true }) { _, _ -> }
+        assertEquals(listOf("morning.", SECOND, THIRD), system.spoken)
+        assertEquals(listOf(1, 1, 2, 3), entered)
     }
 
     @Test
-    fun audioDeviceWorkStaysOnTheAudioDispatcherAndWordsReturnToTheCaller() = runBlocking {
-        val caller = Thread.currentThread()
-        val operations = mutableListOf<String>()
-        lateinit var worker: Thread
-        Executors.newSingleThreadExecutor { task ->
-            Thread(task, "test-kokoro-audio").also { worker = it }
-        }.asCoroutineDispatcher().use { audio ->
-            val player = kokoroAudioPlayback(audio) { _, word ->
-                assertEquals(worker, Thread.currentThread())
-                operations += "open"
-                try {
-                    operations += "write"
-                    word(7)
-                } finally {
-                    assertEquals(worker, Thread.currentThread())
-                    operations += "close"
-                }
-            }
-            player.play(KokoroAudio(floatArrayOf(0f), emptyList())) {
-                assertEquals(caller, Thread.currentThread())
-                operations += "word $it"
-            }
+    fun aHotPhoneUsesTheSystemVoiceOnlyForNow() = runBlocking {
+        val system = SystemVoice()
+        var heat = Heat.HOT
+        val model = SyntheticModel()
+        val narrator = KokoroNarrator(system, model, instantPlayback) { heat }
+        narrator.speak(VOICE, FIRST, 1f) {}
+        assertEquals(listOf(FIRST), system.spoken)
+        heat = Heat.WARM
+        narrator.speak(VOICE, FIRST, 1f) {}
+        assertEquals(1, model.renders)
+        assertEquals(1, system.spoken.size)
+    }
+
+    @Test
+    fun theNaturalVoiceContinuesAfterAPassageInAnotherLanguage() = runBlocking {
+        val system = SystemVoice()
+        val narrator = KokoroNarrator(system, SyntheticModel(), instantPlayback)
+        val french = "Nous allons chez vous avec cette lettre."
+        val blocks = listOf(FIRST, french, THIRD).mapIndexed { index, text -> NarrationBlock(ReaderPosition(item = index + 1), text) }
+        val heard = mutableListOf<Pair<Int, Int>>()
+        narrator.speakBlocks(VOICE, blocks.asSequence(), 1f, { true }) { block, at -> heard += block.position.item to at }
+        assertEquals(listOf(french), system.spoken)
+        assertEquals("fr", system.language)
+        assertEquals(listOf(1, 2, 3), heard.map { it.first }.distinct())
+        assertEquals(listOf(0, 2, 8), heard.filter { it.first == 3 }.map { it.second })
+        assertNull(narrator.fallbackNotice)
+    }
+
+    @Test
+    fun aLanguageWithoutAVoiceStopsOnlyWhenItsLettersAreForeign() = runBlocking {
+        val system = SystemVoice(languages = setOf("de"))
+        val model = SyntheticModel()
+        val narrator = KokoroNarrator(system, model, instantPlayback)
+        fun blocks(foreign: String) = listOf(FIRST, foreign, THIRD)
+            .mapIndexed { index, text -> NarrationBlock(ReaderPosition(item = index + 1), text) }.asSequence()
+        val heard = mutableListOf<Int>()
+        narrator.speakBlocks(VOICE, blocks("Nous allons chez vous avec cette lettre."), 1f, { true }) { block, _ ->
+            heard += block.position.item
         }
-        assertEquals(listOf("open", "write", "word 7", "close"), operations)
+        assertEquals(listOf(1, 2, 3), heard.distinct())
+        assertTrue(system.spoken.isEmpty())
+
+        heard.clear()
+        val stopped = runCatching {
+            narrator.speakBlocks(VOICE, blocks("அந்த மணி ஒலித்தது. அவர்கள் எழுந்தார்கள்."), 1f, { true }) { block, _ -> heard += block.position.item }
+        }
+        assertTrue(stopped.exceptionOrNull() is NoOfflineVoice)
+        assertEquals(listOf(1), heard.distinct())
+        assertEquals("Install an offline system voice to continue narration.", narrator.fallbackNotice)
+        val before = model.renders
+        narrator.speak(VOICE, FIRST, 1f) {}
+        assertTrue("The natural voice is still there", model.renders > before)
+        assertNull(narrator.fallbackNotice)
+
+        heard.clear()
+        narrator.speakBlocks(VOICE, blocks("λ → π"), 1f, { true }) { block, _ -> heard += block.position.item }
+        assertEquals("A lone sign is passed over", listOf(1, 3), heard.distinct())
+    }
+
+    @Test
+    fun aForeignBookIsNotReadAheadWhileItsFirstPassagePlays() = runBlocking {
+        val speaking = CompletableDeferred<Unit>()
+        val system = object : Narrator {
+            override suspend fun voices() = listOf("System")
+            override suspend fun speak(voice: String, text: String, speed: Float, onWord: (Int) -> Unit) {
+                speaking.complete(Unit)
+                awaitCancellation()
+            }
+            override fun close() = Unit
+        }
+        val taken = AtomicInteger()
+        val blocks = generateSequence(1) { it + 1 }.map {
+            taken.incrementAndGet()
+            NarrationBlock(ReaderPosition(item = it), "Она вышла из дома рано утром и долго шла вдоль реки.")
+        }
+        val reading = launch {
+            KokoroNarrator(system, SyntheticModel(), instantPlayback).speakBlocks(VOICE, blocks, 1f, { true }) { _, _ -> }
+        }
+        withTimeout(5_000) { speaking.await() }
+        delay(100)
+        assertTrue("$taken", taken.get() < 8)
+        withTimeout(2_000) { reading.cancelAndJoin() }
+    }
+
+    @Test
+    fun aForeignEndOfAPassageIsNotSkippedAfterASeek() = runBlocking {
+        val text = "The bell rang over the town and the river, and people came to see it from far away, and then they said: " +
+            "Она вышла из дома рано утром и долго шла вдоль реки."
+        val word = text.substringBefore("Она").trim().split(' ').size
+        val narrator = KokoroNarrator(SystemVoice(languages = emptySet()), SyntheticModel(), instantPlayback)
+        val start = NarrationBlock(ReaderPosition(item = 1, offset = word), text)
+        val stopped = runCatching { narrator.speakBlocks(VOICE, sequenceOf(start), 1f, { true }) { _, _ -> } }
+        assertTrue("${stopped.exceptionOrNull()}", stopped.exceptionOrNull() is NoOfflineVoice)
+    }
+
+    @Test
+    fun printedLinesAreSpokenTogetherAndKeepTheirPlaces() = runBlocking {
+        val model = SyntheticModel()
+        val narrator = KokoroNarrator(SystemVoice(), model, instantPlayback)
+        val lines = listOf("The bell rang over the town and all of", "the people came out to see it.")
+        val blocks = lines.mapIndexed { index, text -> NarrationBlock(ReaderPosition(item = index + 1), text) }
+        val heard = mutableListOf<Pair<Int, Int>>()
+        narrator.speakBlocks(VOICE, blocks.asSequence(), 1f, { true }) { block, at -> heard += block.position.item to at }
+        assertEquals(1, model.renders)
+        assertEquals(BOOK_PACE, model.speed)
+        assertEquals(blocks.flatMap { block -> block.words.map { block.position.item to it.first } }, heard)
     }
 
     @Test
@@ -171,7 +220,7 @@ class KokoroNarratorTest {
             probeThread = Thread.currentThread()
             throw UnsatisfiedLinkError()
         })
-        val narrator = KokoroNarrator(SystemVoice(), model, KokoroPlayback { _, _ -> error("Unexpected audio") })
+        val narrator = KokoroNarrator(SystemVoice(), model, silentPlayback)
         assertEquals(listOf("System"), narrator.voices())
         assertTrue(probeThread != null && probeThread != caller)
     }
@@ -184,40 +233,34 @@ class KokoroNarratorTest {
             onRender = { check(it != 1 && it != 3) },
             onClose = { check(Thread.currentThread() != caller); closed.incrementAndGet() },
         )
-        var played = 0
-        val narrator = KokoroNarrator(SystemVoice(), model, KokoroPlayback { _, _ -> played++ })
+        val narrator = KokoroNarrator(SystemVoice(), model, instantPlayback)
         val reading = ReaderNarration(this, { narrator }, savedVoice = VOICE)
-        fun start(id: Long) {
+        suspend fun read(id: Long) {
             val book = book(id, listOf(FIRST), lastChapter = false)
             reading.start(book, book.words.position(0, 1), persist = {})
+            reading.awaitPause()
         }
-        start(1)
-        reading.awaitPause()
+        read(1)
         assertEquals(1, closed.get())
-        assertEquals(0, played)
-
-        start(1)
-        reading.awaitPause()
+        read(1)
         assertEquals(1, model.renders)
 
         reading.voice = VOICE
-        start(1)
-        reading.awaitPause()
-        assertEquals(1, played)
+        read(1)
+        assertEquals(2, model.renders)
+        assertNull(narrator.fallbackNotice)
 
-        start(1)
-        reading.awaitPause()
+        read(1)
         assertEquals(2, closed.get())
-        start(2)
-        reading.awaitPause()
-        assertEquals(2, played)
+        read(2)
+        assertEquals(4, model.renders)
         assertNull(narrator.fallbackNotice)
     }
 
     @Test
     fun missingModelStaysDisabledAfterReset() = runBlocking {
         val model = SyntheticModel(onPrepare = { throw InvalidKokoroModel(FileNotFoundException()) })
-        val narrator = KokoroNarrator(SystemVoice(), model, KokoroPlayback { _, _ -> error("Unexpected audio") })
+        val narrator = KokoroNarrator(SystemVoice(), model, instantPlayback)
         narrator.speak(VOICE, FIRST, 1f) {}
         narrator.resetFailures()
         narrator.speak(VOICE, FIRST, 1f) {}
@@ -226,43 +269,60 @@ class KokoroNarratorTest {
 
     @Test
     fun disposeReturnsBeforeInferenceAndClosesOffTheCallerAfterItJoins() = runBlocking {
-        val gate = RenderGate()
+        val started = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
         val closed = CompletableDeferred<Thread>()
-        val model = SyntheticModel(onRender = { gate.hold() }, onClose = { closed.complete(Thread.currentThread()) })
-        val narrator = KokoroNarrator(SystemVoice(), model, KokoroPlayback { _, _ -> error("Unexpected audio") })
+        val model = SyntheticModel(
+            onRender = {
+                started.complete(Unit)
+                check(resume.await(5, TimeUnit.SECONDS))
+            },
+            onClose = { closed.complete(Thread.currentThread()) },
+        )
+        val narrator = KokoroNarrator(SystemVoice(), model, instantPlayback)
         val reading = ReaderNarration(this, { narrator }, savedVoice = VOICE)
         val book = book()
         val caller = Thread.currentThread()
         reading.start(book, book.words.position(0, 1), persist = {})
         try {
-            withTimeout(5_000) { gate.started.await() }
+            withTimeout(5_000) { started.await() }
             reading.close()
             assertFalse(closed.isCompleted)
         } finally {
-            gate.resume()
+            resume.countDown()
         }
         assertTrue(withTimeout(5_000) { closed.await() } != caller)
     }
 
     @Test
-    fun resumeInsideNumberKeepsPronunciationAndAbsoluteWordTimings() = runBlocking {
+    fun stoppingEndsASynthesisThatNobodyWillHear() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val interrupted = CountDownLatch(1)
+        val model = SyntheticModel(
+            onRender = {
+                started.complete(Unit)
+                check(interrupted.await(5, TimeUnit.SECONDS))
+                error("Interrupted")
+            },
+            onInterrupt = interrupted::countDown,
+        )
+        val system = SystemVoice()
+        val reading = launch { KokoroNarrator(system, model, instantPlayback).speak(VOICE, FIRST, 1f) {} }
+        withTimeout(5_000) { started.await() }
+        withTimeout(2_000) { reading.cancelAndJoin() }
+        assertTrue(system.spoken.isEmpty())
+    }
+
+    @Test
+    fun readingFromInsideANumberKeepsItsPlace() = runBlocking {
         val text = "Paid \$12.50 and measured 3.14."
-        val g2p = EnglishPronunciation(emptyMap())
-        val allWords = g2p.words(text).toList()
-        for (startWord in listOf(2, 6)) {
-            val start = allWords[startWord].offset
-            val model = SyntheticModel(vocabularyText = text)
+        for ((word, places) in listOf(2 to listOf(9, 12, 16, 25, 27), 6 to listOf(27))) {
             val heard = mutableListOf<Int>()
-            val narrator = KokoroNarrator(SystemVoice(), model, KokoroPlayback { audio, word ->
-                audio.words.forEach { word(it.offset) }
-            })
+            val narrator = KokoroNarrator(SystemVoice(), SyntheticModel(), instantPlayback)
             narrator.speakBlocks(
-                VOICE, sequenceOf(NarrationBlock(ReaderPosition(offset = startWord), text)), 1f, { true },
+                VOICE, sequenceOf(NarrationBlock(ReaderPosition(item = 1, offset = word), text)), 1f, { true },
             ) { _, offset -> heard += offset }
-            val expected = kokoroChunks(allWords.drop(startWord).asSequence(), model.vocabulary()).next()
-            assertTrue(expected.ids.contentEquals(model.inputs.first().ids))
-            assertEquals(start, heard.first())
-            assertEquals(allWords.drop(startWord).map { it.offset }, heard)
+            assertEquals(places, heard)
         }
     }
 
@@ -278,70 +338,76 @@ class KokoroNarratorTest {
         )
     }
 
-    private class RenderGate {
-        val started = CompletableDeferred<Unit>()
-        private val resume = CountDownLatch(1)
-
-        fun hold() {
-            started.complete(Unit)
-            check(resume.await(5, TimeUnit.SECONDS))
-        }
-
-        fun resume() = resume.countDown()
-    }
-
-    private class SystemVoice : Narrator {
-        var spoken: String? = null
+    private class SystemVoice(private val languages: Set<String>? = null) : Narrator {
+        val spoken = mutableListOf<String>()
+        var language: String? = null
         override suspend fun voices() = listOf("System")
+        override suspend fun fallbackVoice(language: String?): String? {
+            if (language != null) this.language = language
+            return "System".takeIf { language == null || languages == null || language in languages }
+        }
         override suspend fun speak(voice: String, text: String, speed: Float, onWord: (Int) -> Unit) {
-            spoken = text
+            spoken += text
             onWord(0)
         }
         override fun close() = Unit
     }
 
+    /** A model that hums one frame for each token. */
     private class SyntheticModel(
-        private val failSecond: Boolean = false,
-        private val vocabularyText: String = "$PASSAGE $THIRD",
         private val listVoices: () -> List<KokoroVoice> = { listOf(KokoroVoice("af_heart")) },
         private val onPrepare: () -> Unit = {},
         private val onRender: (Int) -> Unit = {},
         private val onClose: () -> Unit = {},
+        private val onInterrupt: () -> Unit = {},
     ) : KokoroSynthesis {
-        private val g2p = EnglishPronunciation(emptyMap())
+        private val pronunciation = EnglishPronunciation(EnglishSounds(kokoroTables, SoundTable(emptyMap())))
         var renders = 0
             private set
         var prepares = 0
             private set
-        val second = CompletableDeferred<Unit>()
-        val inputs = mutableListOf<KokoroInput>()
+        var speed = 0f
+            private set
 
-        override fun pronunciation(british: Boolean) = g2p
-        override fun vocabulary(): Map<Char, Long> = g2p.words(vocabularyText).flatMap { (it.phones + it.after).asSequence() }
-            .plus(' ').distinct().mapIndexed { index, symbol -> symbol to (index + 1L) }.toMap()
+        override fun pronunciation(british: Boolean) = pronunciation
+        override fun vocabulary(): Map<Char, Long> = ('\u0020'..'\u2100').associateWith { it.code.toLong() }
         override fun voices() = listVoices()
         override fun voice(id: String): ByteBuffer = ByteBuffer.allocate(0)
         override fun prepare() {
             prepares++
             onPrepare()
         }
-        override fun render(input: KokoroInput, voice: ByteBuffer, speed: Float): KokoroAudio {
-            if (++renders == 2) {
-                second.complete(Unit)
-                check(!failSecond)
-            }
-            inputs += input
-            onRender(renders)
-            return KokoroAudio(FloatArray(KOKORO_RATE), input.offsets.filter { it >= 0 }.distinct().map { KokoroBoundary(0, it) })
+        override fun render(ids: LongArray, voice: ByteBuffer, speed: Float): RawSpeech {
+            this.speed = speed
+            onRender(++renders)
+            return RawSpeech(FloatArray(ids.size * 600) { 0.2f }, LongArray(ids.size) { 1 })
         }
+        override fun interrupt() = onInterrupt()
         override fun close() = onClose()
     }
 
     private companion object {
         const val FIRST = "The bell rang in the morning."
-        const val SECOND = "Soon there was just rain."
+        val SECOND = "Soon there was just rain, " + "and it fell on the town and the river ".repeat(3) + "until dark."
         const val THIRD = "A quiet house."
-        const val PASSAGE = "$FIRST $SECOND"
         val VOICE = KokoroVoice("af_heart").label
+        val silentPlayback = SpeechPlayback { _, _ -> error("Unexpected audio") }
+
+        /** Hears every word as soon as it is ready. */
+        val instantPlayback = SpeechPlayback { source, heard ->
+            var stopped = false
+            while (!stopped) {
+                val speech = source.next()
+                if (speech == null && source.ended) break
+                stopped = speech?.words?.any { !heard(it) } == true
+                yield()
+            }
+        }
+
+        fun limited(source: SpeechSource, pieces: Int) = object : SpeechSource {
+            private var taken = 0
+            override val ended get() = taken == pieces
+            override fun next() = if (ended) null else source.next()?.also { taken++ }
+        }
     }
 }
