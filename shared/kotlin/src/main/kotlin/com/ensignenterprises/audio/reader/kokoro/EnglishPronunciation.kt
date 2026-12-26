@@ -236,10 +236,16 @@ internal class EnglishPronunciation(
             val named = text.startsUpper(index - 1) && tables.has("monarch", text.plain[index - 1])
             return when {
                 value == null || !counts(index, numbered || named) -> null
-                raw == "IV" && !numbered && text.startsLower(index - 1) -> sounds.letters("iv") // "an IV drip"
+                raw == "IV" && !numbered && isDrip(index) -> sounds.letters("iv")
                 named -> sounds.sounds(listOf("the") + ordinal(value))
                 else -> sounds.sounds(cardinal(value))
             }
+        }
+
+        /** "An IV drip" and "started an IV". */
+        private fun isDrip(index: Int): Boolean {
+            val article = tables.has("article", text.plain.getOrNull(index - 1))
+            return article || text.startsLower(index - 1)
         }
 
         /** Whether a numeral stands for a number and not for a letter or the reader. */
@@ -321,15 +327,19 @@ internal class EnglishPronunciation(
             return whole.dropLast(1) + "n"
         }
 
-        /** The word one or two places before, unless a mark comes between. */
-        private fun neighbour(
-            index: Int,
-            back: Int = 1,
-        ): String? {
-            val between = result.takeLast(back)
-            val together = between.size == back && between.all { it.rest == Rest.NONE }
-            return if (together) text.plain[index - back] else null
+        /** The word before, unless a mark comes between. */
+        private fun neighbour(index: Int): String? {
+            val together = result.lastOrNull()?.rest == Rest.NONE
+            return if (together) text.plain[index - 1] else null
         }
+
+        /** "A real live leg". No plain verb can follow "a" and one more word. */
+        private fun describesOne(index: Int): Boolean {
+            val together = result.size > 1 && result.takeLast(2).all { it.rest == Rest.NONE }
+            return together && tables.has("single", text.plain[index - 2]) && !text.plain[index].endsWith("s")
+        }
+
+        private fun opensClause(previous: String?) = previous == null || tables.has("joins-clause", previous)
 
         private fun homograph(index: Int): String? {
             val (noun, verb, usual) = tables.row("homograph", text.plain[index]) ?: return null
@@ -339,7 +349,8 @@ internal class EnglishPronunciation(
                 when {
                     tables.has("noun-after", previous) -> false
                     tables.has(before, previous) -> true
-                    tables.has("article", neighbour(index, back = 2)) -> false // "a cold wind"
+                    describesOne(index) -> false
+                    tables.has("pointer", text.plain.getOrNull(index + 1)) -> opensClause(previous) // "Close that door"
                     tables.has("verb-before", text.plain.getOrNull(index + 1)) -> true
                     else -> usual == "verb"
                 }

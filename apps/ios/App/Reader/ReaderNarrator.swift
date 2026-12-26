@@ -271,10 +271,11 @@ final class ReaderNarrator: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func readNatural(_ index: ReaderWordIndex, from start: ReaderPosition, reading: KokoroReading) async {
+        // A seek can cancel this before it starts, and the new place must stay.
+        guard !Task.isCancelled, enterNaturalBlock(start) else { return }
         let workload = KokoroWorkload()
         let queue = SpeechQueue(prepare: { try await reading.next() }, hasRoom: { try workload.hasRoom($0) })
         defer { queue.cancel() }
-        guard enterNaturalBlock(start) else { return }
         do {
             try await pcm.play(queue) { place in
                 let at = index.position(chapter: place.chapter, block: place.block, offset: place.offset)

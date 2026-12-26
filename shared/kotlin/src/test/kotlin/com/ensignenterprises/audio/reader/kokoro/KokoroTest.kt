@@ -148,6 +148,7 @@ class KokoroTest {
         assertNull(nonEnglishLanguage("The garden was very quiet."))
         assertNull(nonEnglishLanguage("1984"))
         assertNull("The letters of a formula", nonEnglishLanguage("𝐸 = 𝑚𝑐²"))
+        assertTrue(!needsItsOwnVoice("Equation ABC αβγδεζηθικλμν"))
         assertTrue(!needsItsOwnVoice("π") && needsItsOwnVoice("அந்த மணி ஒலித்தது. அவர்கள் எழுந்தார்கள்."))
         assertNull(nonEnglishLanguage("The Greek word λόγος means more than a word."))
     }

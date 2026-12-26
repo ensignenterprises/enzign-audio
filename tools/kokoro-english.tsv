@@ -149,6 +149,10 @@ verb-after	shouldn't who let's i'll you'll we'll they'll he'll she'll i'd you'd 
 # "She tears it", but "moved to tears".
 verb-s-after	he she it who
 article	a an the my your his her its our their
+# "Close that door" starts with a verb, but "a cold wind that blew" has a noun.
+pointer	that this these those
+single	a an
+joins-clause	and or then please just now but
 verb-before	the a an his her my your their our its it them him me us up around
 # "had read", "was read"
 past-after	have has had having been was were is be already never i've you've we've they've he's she's it's

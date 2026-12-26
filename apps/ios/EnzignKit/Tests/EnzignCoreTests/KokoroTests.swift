@@ -129,6 +129,7 @@ final class KokoroTests: XCTestCase {
         XCTAssertTrue(isMostlyLatin("𝐸 = 𝑚𝑐²"))
         XCTAssertFalse(isMostlyLatin("அந்த மணி ஒலித்தது."))
         XCTAssertFalse(needsItsOwnVoice("π"))
+        XCTAssertFalse(needsItsOwnVoice("Equation ABC αβγδεζηθικλμν"))
         XCTAssertTrue(needsItsOwnVoice("அந்த மணி ஒலித்தது. அவர்கள் எழுந்தார்கள்."))
     }
 
@@ -199,8 +200,8 @@ final class KokoroTests: XCTestCase {
     func testOnlyAVoiceThatKeepsStoppingIsTooSlow() throws {
         var patience = SpeechPatience()
         patience.spoke(30 * kokoroSampleRate)
-        try patience.waited(4 * kokoroSampleRate)
-        XCTAssertThrowsError(try patience.waited(4 * kokoroSampleRate)) { XCTAssertEqual($0 as? KokoroError, .tooSlow) }
+        try patience.waited(7 * kokoroSampleRate)
+        XCTAssertThrowsError(try patience.waited(2 * kokoroSampleRate)) { XCTAssertEqual($0 as? KokoroError, .tooSlow) }
     }
 
     func testVoiceAndBookResetOnlyTransientModelFailures() {

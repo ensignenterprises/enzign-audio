@@ -58,6 +58,9 @@ internal class NarrationPassage(
     /** The offset of the first word to read, or null when there is none. */
     val startCharacter get() = words.getOrNull(startWord)?.first
 
+    /** The text from there on. */
+    val unread get() = startCharacter?.let(text::substring).orEmpty()
+
     /** The book's own place for a character of [text]. */
     fun place(character: Int): NarrationPlace {
         val index = starts.indexOfLast { it <= character }.coerceAtLeast(0)

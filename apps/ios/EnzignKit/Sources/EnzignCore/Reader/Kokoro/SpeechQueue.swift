@@ -77,7 +77,7 @@ public struct SpeechReserve {
     }
 }
 
-/** Now and then a short wait between sentences is fine. A voice that stops after each one isn't. */
+/** A phone may need a moment to get ahead, and the other voice sounds much worse. But not all the time. */
 public struct SpeechPatience {
     private var waited = 0
     private var spoken = 0
@@ -88,7 +88,7 @@ public struct SpeechPatience {
 
     public mutating func waited(_ samples: Int) throws {
         waited += samples
-        if waited > 3 * kokoroSampleRate && waited * 5 > spoken { throw KokoroError.tooSlow }
+        if waited > 8 * kokoroSampleRate && waited * 4 > spoken { throw KokoroError.tooSlow }
     }
 }
 

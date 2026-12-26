@@ -64,12 +64,13 @@ from. We compared against them to find the rules and copied nothing.
 
 **Play one stream, prepared ahead.** One audio output stays open for the whole
 reading. The voice prepares up to 60 s ahead, in bursts. It hands over to a
-system voice only when more than a fifth of the reading is waiting, when the
-model fails, when the phone is critically hot, or for another language. A
-passage in a language that no installed voice reads stays with the natural voice
-if it uses Latin letters. Otherwise reading stops there and says why. On iPhone,
-work with the screen off stays under 60% of one processor core once 15 s are
-ready, because iOS ends apps that use more than 80% for a minute.
+system voice only when the listener has waited more than 8 s in total and a
+quarter as long as the voice has spoken, when the model fails, when the phone is
+critically hot, or for another language. A passage in a language that no
+installed voice reads stays with the natural voice if it uses Latin letters.
+Otherwise reading stops there and says why. On iPhone, work with the screen off
+stays under 60% of one processor core once 15 s are ready, because iOS ends apps
+that use more than 80% for a minute.
 
 ## Consequences
 

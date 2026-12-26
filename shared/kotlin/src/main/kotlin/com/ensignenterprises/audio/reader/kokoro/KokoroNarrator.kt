@@ -110,7 +110,7 @@ internal class KokoroNarrator(
             language: String?,
         ): Boolean {
             if (passage.startCharacter == null) return enter(passage.blocks.first())
-            val voice = offlineVoice(language) ?: offlineVoice(null)?.takeUnless { needsItsOwnVoice(passage.text) }
+            val voice = offlineVoice(language) ?: offlineVoice(null)?.takeUnless { needsItsOwnVoice(passage.unread) }
             if (voice == null) {
                 fallbackNotice = "Install an offline system voice to continue narration."
                 throw NoOfflineVoice()

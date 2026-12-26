@@ -16,7 +16,7 @@ private const val STALLED_STEPS = 250
 
 /** How much an output needs before it starts. Silence fills it up while the next piece is prepared. */
 internal const val SPEECH_CUSHION = KOKORO_RATE / 4
-private const val PATIENCE = 3 * KOKORO_RATE
+private const val PATIENCE = 8 * KOKORO_RATE
 
 /** An audio device at 24 kHz mono that stays open for a whole reading. */
 internal interface SpeechOutput : Closeable {
@@ -125,8 +125,8 @@ private class SpeechStream(
         val count = output.write(silence, 0)
         written += count
         if (!source.ended) waited += count
-        // Now and then a short wait between sentences is fine. A voice that stops after each one isn't.
-        if (waited > PATIENCE && waited * 5 > spoken) throw SpeechTooSlow()
+        // A phone may need a moment to get ahead, and the other voice sounds much worse. But not all the time.
+        if (waited > PATIENCE && waited * 4 > spoken) throw SpeechTooSlow()
     }
 
     private fun checkProgress(head: Long) {

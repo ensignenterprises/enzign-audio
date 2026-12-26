@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -59,13 +61,14 @@ internal class SpeechQueue(
         /** Without a voice of its own, a French sentence sounds better in the natural voice than not at all. */
         suspend fun foreign(hasVoice: suspend (String) -> Boolean): ForeignPassage? =
             language
-                ?.takeIf { hasVoice(it) || needsItsOwnVoice(passage.text) }
+                ?.takeIf { hasVoice(it) || needsItsOwnVoice(passage.unread) }
                 ?.let { ForeignPassage(passage, start, it) }
     }
 
     private val items = Channel<Item>(Channel.UNLIMITED)
     private val reserve = MutableStateFlow(0)
     private var upcoming = take()
+    private val reached = Channel<Unit>(Channel.CONFLATED)
     private var held: Item? = null
     private var finished = false
 
@@ -90,6 +93,7 @@ internal class SpeechQueue(
                 item.speech
             }
             is Item.Foreign -> {
+                if (foreign == null) reached.trySend(Unit)
                 foreign = item.passage
                 null
             }
@@ -127,6 +131,8 @@ internal class SpeechQueue(
             if (foreign != null) {
                 items.send(Item.Foreign(foreign))
                 upcoming = take()
+                // These take no room in the reserve, so a whole book of them would be read ahead.
+                reached.receive()
             } else {
                 upcoming = Upcoming(next.passage, next.start, null)
                 speechPlan(english()).forEach { speak(it) }
@@ -136,6 +142,7 @@ internal class SpeechQueue(
 
     private suspend fun speak(piece: SpeechPiece) {
         awaitRoom()
+        currentCoroutineContext().ensureActive()
         val speech = render(piece)
         reserve.update { it + speech.samples.size }
         items.send(Item.Ready(speech))

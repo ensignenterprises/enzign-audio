@@ -13,6 +13,7 @@ import com.ensignenterprises.audio.reader.ReaderSleep
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -160,6 +161,42 @@ class KokoroNarratorTest {
         heard.clear()
         narrator.speakBlocks(VOICE, blocks("λ → π"), 1f, { true }) { block, _ -> heard += block.position.item }
         assertEquals("A lone sign is passed over", listOf(1, 3), heard.distinct())
+    }
+
+    @Test
+    fun aForeignBookIsNotReadAheadWhileItsFirstPassagePlays() = runBlocking {
+        val speaking = CompletableDeferred<Unit>()
+        val system = object : Narrator {
+            override suspend fun voices() = listOf("System")
+            override suspend fun speak(voice: String, text: String, speed: Float, onWord: (Int) -> Unit) {
+                speaking.complete(Unit)
+                awaitCancellation()
+            }
+            override fun close() = Unit
+        }
+        val taken = AtomicInteger()
+        val blocks = generateSequence(1) { it + 1 }.map {
+            taken.incrementAndGet()
+            NarrationBlock(ReaderPosition(item = it), "Она вышла из дома рано утром и долго шла вдоль реки.")
+        }
+        val reading = launch {
+            KokoroNarrator(system, SyntheticModel(), instantPlayback).speakBlocks(VOICE, blocks, 1f, { true }) { _, _ -> }
+        }
+        withTimeout(5_000) { speaking.await() }
+        delay(100)
+        assertTrue("$taken", taken.get() < 8)
+        withTimeout(2_000) { reading.cancelAndJoin() }
+    }
+
+    @Test
+    fun aForeignEndOfAPassageIsNotSkippedAfterASeek() = runBlocking {
+        val text = "The bell rang over the town and the river, and people came to see it from far away, and then they said: " +
+            "Она вышла из дома рано утром и долго шла вдоль реки."
+        val word = text.substringBefore("Она").trim().split(' ').size
+        val narrator = KokoroNarrator(SystemVoice(languages = emptySet()), SyntheticModel(), instantPlayback)
+        val start = NarrationBlock(ReaderPosition(item = 1, offset = word), text)
+        val stopped = runCatching { narrator.speakBlocks(VOICE, sequenceOf(start), 1f, { true }) { _, _ -> } }
+        assertTrue("${stopped.exceptionOrNull()}", stopped.exceptionOrNull() is NoOfflineVoice)
     }
 
     @Test
