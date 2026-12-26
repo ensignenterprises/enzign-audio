@@ -1345,7 +1345,10 @@ that the redemption response also returns. An admin approves with
 approving twice succeeds. Revoking a pending device dismisses it. A pending
 device not approved within 24 hours is ignored everywhere and deleted when
 the next device pairs, which also frees its key. Home-only redemptions are
-approved at once.
+approved at once. When a saved invitation still looks pending after 24 hours,
+the apps check the server before discarding it. A device already approved
+while the app was closed can still connect. Switching to a pending profile
+still requires the same device verification.
 
 **Pairing.** An admin creates a code for a profile. Codes are 128 random
 bits, expire after five minutes (tailcat codes optionally up to 24 hours)

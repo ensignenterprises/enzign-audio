@@ -151,8 +151,8 @@ internal class PairingRepository(
             // The phone's own library has no household admin to protect.
             val unlock = verify.takeUnless { entry.onDevice }
             val record = if (entry.onDevice) onDeviceRecord(id) else storage { store.read(id) }
-            if (record == null || expired(record)) {
-                removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
+            if (record == null) {
+                removeLocked(id, LostConnection.STORAGE)
                 return@serialized
             }
             val unlocked = unlock != null && (entry.role == ProfileRole.admin || record.pending != null)
@@ -167,7 +167,20 @@ internal class PairingRepository(
                 val target = connect(id, record)
                 candidate = target
                 // An unreachable server can't confirm a member, so ask for the screen lock instead.
-                val profile = if (unlock != null && !unlocked) readOrNull(target) else null
+                val profile =
+                    if (expired(record)) {
+                        val approved = attempt { readProfile(target) }.getOrNull()
+                        if (approved == null) {
+                            removeLocked(id, LostConnection.NOT_APPROVED)
+                            return@serialized
+                        }
+                        markApproved(id, target)
+                        approved
+                    } else if (unlock != null && !unlocked) {
+                        readOrNull(target)
+                    } else {
+                        null
+                    }
                 val refreshed = if (profile == null) entry else entry.withProfile(profile)
                 if (unlock != null && !unlocked && profile?.role != ProfileRole.member) {
                     if (profile != null) updateProfile(entry, profile)
@@ -257,8 +270,7 @@ internal class PairingRepository(
                 attempt { onDeviceRecord(id) }
                     .onSuccess { publish(stateFor(connect(id, it))) }
                     .onFailure { publish(PairingState.Unpaired(LostConnection.ON_DEVICE)) }
-            record == null || expired(record) ->
-                removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
+            record == null -> removeLocked(id, LostConnection.STORAGE)
             else -> publish(stateFor(connect(id, record)))
         }
     }
@@ -292,17 +304,18 @@ internal class PairingRepository(
     private suspend fun awaitApproval(connection: DeviceConnection) {
         var pause = approvalPollMillis
         while ((state.value as? PairingState.AwaitingApproval)?.connection === connection) {
+            // The server may have approved this device while the app was closed.
+            val profile = attempt { readProfile(connection) }.getOrNull()
+            if (profile != null) {
+                approve(connection, profile)
+                return
+            }
             if (expired(connection.record)) {
                 serialized {
                     if (current === connection) {
                         saved.value.activeId?.let { removeLocked(it, LostConnection.NOT_APPROVED) }
                     }
                 }
-                return
-            }
-            val profile = attempt { readProfile(connection) }.getOrNull()
-            if (profile != null) {
-                approve(connection, profile)
                 return
             }
             delay(pause)
@@ -316,13 +329,18 @@ internal class PairingRepository(
     ) = serialized {
         if ((state.value as? PairingState.AwaitingApproval)?.connection !== connection) return@serialized
         val entry = checkNotNull(saved.value.active)
-        val approved = connection.record.copy(pending = null)
-        attempt { store.write(entry.id, approved) }
+        markApproved(entry.id, connection)
         updateProfile(entry, profile)
-        // Keep the open bridge. The record also reflects approval if we restore it
-        // as part of a later cancelled switch.
-        connection.markApproved()
         publish(PairingState.Connected(connection), refresh = false)
+    }
+
+    private fun markApproved(
+        id: String,
+        connection: DeviceConnection,
+    ) {
+        attempt { store.write(id, connection.record.copy(pending = null)) }
+        // A cancelled switch can restore this same open connection.
+        connection.markApproved()
     }
 
     private suspend fun refreshProfile(connection: DeviceConnection) {
