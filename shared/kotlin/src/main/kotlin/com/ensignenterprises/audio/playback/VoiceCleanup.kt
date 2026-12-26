@@ -29,6 +29,9 @@ internal class VoiceCleanup(
     private val voices: CleanVoices,
     private val scope: CoroutineScope,
 ) {
+    /** Null until the server answers. A saved choice can still be turned off. */
+    var capable by mutableStateOf<Boolean?>(null)
+
     /** The story being prepared. */
     var preparing by mutableStateOf<String?>(null)
         private set
@@ -171,3 +174,5 @@ internal class VoiceCleanup(
         const val MAX_MISSES = 3
     }
 }
+
+internal fun VoiceCleanup.canToggle(book: String): Boolean = capable == true || isOn(book)

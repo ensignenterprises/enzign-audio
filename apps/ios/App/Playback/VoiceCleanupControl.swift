@@ -32,7 +32,7 @@ struct VoiceCleanupControl: View {
                     if !isPlaying { Button("Keep listening") { voice.keepListening() } }
                     Button("Cancel") { voice.turnOff() }
                 }
-            } else if voice.available {
+            } else if voice.canToggle(book) {
                 let on = voice.isOn(book)
                 Button { on ? voice.turnOff() : voice.turnOn() } label: {
                     Label("Clean up voice", systemImage: on ? "checkmark.circle.fill" : "waveform")
