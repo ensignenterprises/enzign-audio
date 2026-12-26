@@ -241,9 +241,14 @@ run = "tools/check-changed.sh"
 description = "Exercise the CI gate with synthetic job results"
 run = 'if command -v jq >/dev/null 2>&1; then bash tests/ci/gate.sh; else echo "Skipping gate tests without jq."; fi'
 
+[tasks."ci:kokoro-test"]
+description = "Check how the Kokoro build inputs are downloaded, without the network"
+run = "python3 tests/ci/kokoro-downloads.py"
+run_windows = "python tests/ci/kokoro-downloads.py"
+
 [tasks.check]
 description = "Run every check that applies locally"
-depends = ["server:check", "transport:check", "size", "ci:gate-test"]
+depends = ["server:check", "transport:check", "size", "ci:gate-test", "ci:kokoro-test"]
 run = """
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64|MINGW*-x86_64|MSYS*-x86_64)
