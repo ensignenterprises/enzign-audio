@@ -80,6 +80,46 @@ class AppleMusicLibraryTest {
         }
 
     @Test
+    fun readsTheSongsOfAPlaylistInOrder() =
+        runBlocking {
+            val playlist = AppleMusicItem("p.1", AppleMusicKind.PLAYLIST, "Road trip", "", null, null)
+            respond(
+                """
+                {"data":[
+                  {"id":"i.1","type":"library-songs","attributes":{"name":"One","artistName":"Ana","albumName":"Harbour",
+                   "playParams":{"id":"i.1","kind":"song","catalogId":"1440"}}},
+                  {"id":"i.2","type":"library-songs","attributes":{"name":"My upload","artistName":"Ben"}},
+                  {"id":"i.3","type":"library-music-videos","attributes":{"name":"Video","playParams":{"catalogId":"1441"}}},
+                  {"id":"i.1","type":"library-songs","attributes":{"name":"One","playParams":{"catalogId":"1440"}}}
+                ],"next":"/v1/me/library/playlists/p.1/tracks?offset=100"}
+                """.trimIndent(),
+            )
+            val page = library.songs(playlist) as AppleMusicLoad.Loaded
+            assertEquals("/v1/me/library/playlists/p.1/tracks?limit=100", server.takeRequest().path)
+            assertEquals(listOf("1440", null, null, "1440"), page.items.map { it.catalogId })
+            assertEquals("Ana", page.items[0].subtitle)
+            assertEquals("Harbour", page.items[0].album)
+
+            respond("""{"data":[]}""")
+            assertEquals(AppleMusicLoad.Loaded(emptyList(), null), library.songs(playlist, page.next))
+            assertEquals(page.next, server.takeRequest().path)
+            // Another playlist's path isn't this one's next page.
+            library.songs(playlist, "/v1/me/library/playlists/p.2/tracks?offset=100")
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
+    fun aPlaylistWithoutSongsIsEmptyRatherThanBroken() =
+        runBlocking {
+            respond("""{"errors":[{"status":"404"}]}""", 404)
+            val album = AppleMusicItem("l.1", AppleMusicKind.ALBUM, "Album", "Band", null, null)
+            assertEquals(AppleMusicLoad.Loaded(emptyList(), null), library.songs(album))
+            assertEquals("/v1/me/library/albums/l.1/tracks?limit=100", server.takeRequest().path)
+            library.songs(album.copy(id = "../../x"))
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
     fun explainsWhatWentWrong() =
         runBlocking {
             val expected =
