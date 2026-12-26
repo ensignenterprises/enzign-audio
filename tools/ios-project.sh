@@ -15,7 +15,9 @@ if [ ! -x "$tool" ]; then
   echo "$sha256  $zip" | shasum -a 256 -c - >/dev/null
   unzip -q -o "$zip" -d "out/tools/xcodegen-$version"
 fi
-"$tool" generate --spec apps/ios/project.yml --quiet
+spec=apps/ios/project.yml
+if [ -n "${SPOTIFY_CLIENT_ID:-}" ]; then spec=apps/ios/project-spotify.yml; fi
+"$tool" generate --spec "$spec" --quiet
 resolved=apps/ios/EnzignArchive.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 mkdir -p "$resolved"
 cp apps/ios/EnzignKit/Package.resolved "$resolved/Package.resolved"

@@ -80,6 +80,16 @@ if (appleMusicToken != null && !appleMusicToken.matches(Regex("[A-Za-z0-9_-]+\\.
 }
 val appleMusicSources = if (musicKitSdk) "src/appleMusic" else "src/withoutAppleMusic"
 
+// Enforce the release decision even if a Gradle property overrides an environment value.
+if (env("MOBILE_CHANNEL") != null) {
+    check(env("MOBILE_CHANNEL") != "production" || spotifyClientId == null) { "Spotify has no public approval" }
+    check(spotifyClientId == env("SPOTIFY_CLIENT_ID")) { "Unexpected Spotify client" }
+    check(setting("spotify.redirectUri", "SPOTIFY_REDIRECT_URI") == env("SPOTIFY_REDIRECT_URI")) { "Unexpected Spotify redirect" }
+    check(musicKitSdk == (env("APPLE_MUSIC_ENABLED") == "YES")) { "Unexpected MusicKit configuration" }
+    check(setting("appleMusic.sdkDir", "APPLE_MUSICKIT_SDK_DIR") == env("APPLE_MUSICKIT_SDK_DIR")) { "Unexpected MusicKit SDK" }
+    check(appleMusicToken == env("APPLE_MUSIC_DEVELOPER_TOKEN")) { "Unexpected MusicKit token source" }
+}
+
 // The App Remote SDK isn't published to Maven, so the build fetches Spotify's
 // release and checks it against a pinned SHA-256 before compiling against it.
 val spotifyAppRemoteUrl =
