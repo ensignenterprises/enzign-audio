@@ -1,0 +1,20 @@
+# No signing permissions or keys. Check the build people can actually install.
+name: musickit-renewal
+on:
+  schedule:
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deadline:
+    if: vars.ANDROID_MUSICKIT_LIVE == 'true' || vars.ANDROID_MUSICKIT_EXPIRES != '' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the Play build's renewal deadline
+        env:
+          ANDROID_MUSICKIT_EXPIRES: ${{ vars.ANDROID_MUSICKIT_EXPIRES }}
+        run: python3 tools/mobile-release.py renewal

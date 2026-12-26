@@ -1,0 +1,12 @@
+# Deliberately separate from the project used for store candidates.
+include:
+  - project.yml
+packages:
+  SpotifyiOS:
+    url: https://github.com/spotify/ios-sdk.git
+    revision: 0b3e54771738ad5e64f22c8e5e19ca76d6becc6c
+targets:
+  EnzignArchive:
+    dependencies:
+      - package: SpotifyiOS
+        product: SpotifyiOS

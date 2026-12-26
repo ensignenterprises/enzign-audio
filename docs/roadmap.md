@@ -199,7 +199,9 @@ After the switch:
 - [x] Sign in to Spotify on Android without a server, browse playlists, liked songs and saved albums, and play them through the Spotify app (ADR 0017)
 - [x] Apple Music on Android, built around the publisher's MusicKit for Android SDK and a developer token signed in CI (ADR 0017)
 - [x] Spotify App Remote playback and Apple Music playback without a server on iOS (ADR 0017)
-- [ ] Public releases leave out Spotify and Apple Music until Spotify allows more than its tester list. Publisher keys for test builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers. The MusicKit App Service, key and Android SDK are set up. Apple Music plays on the owner's iPhone (build 17); Android is still to be checked on a phone
+- [ ] Qualify Apple Music independently on signed production candidates ([ADR 0029](decisions/0029-mobile-production-candidates.md)). The MusicKit App Service, key and Android SDK are set up for testing. The owner played Apple Music on iPhone build 17. Check both stores' candidates on phones, including an empty library, interrupted playback and revoking access.
+- [ ] Protect both production environments, test upgrading from beta, set the public Android token deadline at rollout and ship renewals at least every 90 days.
+- [ ] Keep Spotify out of production until Spotify approves both Business access and coexistence in writing. Review scopes, branding, disconnect, Premium handling and playback on both phones before a separate enabling PR.
 - [x] Pick a song or an artist inside an Apple Music playlist or album, on Android and iOS
 - [x] Shuffle an Apple Music playlist from its songs page on iOS and Android
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files

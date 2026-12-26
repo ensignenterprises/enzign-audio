@@ -1,5 +1,5 @@
 # Archives the iPhone and iPad app, signs it and uploads it to TestFlight with
-# the App Store Connect API key in the protected `ios-beta` environment
+# the App Store Connect API key in the protected iOS environment
 # (ADR 0011, ADR 0018). Signing is cloud-managed: Xcode creates the
 # distribution certificate and App Store profile through the API key, so no
 # .p12 or provisioning profile is stored anywhere. Same triggers and
@@ -8,6 +8,11 @@ name: ios-release
 
 on:
   workflow_dispatch:
+    inputs:
+      candidate_version:
+        description: 'Production candidate X.Y.Z from main (blank for a tester build)'
+        type: string
+        required: false
   push:
     tags: ['v*']
 
@@ -23,33 +28,32 @@ jobs:
     runs-on: macos-26
     # A clean Kokoro runtime build alone can take over an hour.
     timeout-minutes: 120
-    environment: ios-beta
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    environment: ${{ (github.ref_type == 'tag' || inputs.candidate_version) && 'ios-production' || 'ios-beta' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify release ref and streaming configuration
+        working-directory: .
+        env:
+          SIGNING_ENVIRONMENT: ${{ (github.ref_type == 'tag' || inputs.candidate_version) && 'ios-production' || 'ios-beta' }}
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          ENABLE_APPLE: ${{ vars.APPLE_MUSIC_ENABLED }}
+          ENABLE_SPOTIFY_TESTS: ${{ vars.SPOTIFY_TESTING_ENABLED }}
+          TEST_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+          TEST_REDIRECT_URI: ${{ vars.SPOTIFY_REDIRECT_URI }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          python3 tools/mobile-release.py ios
       # No caches: a signing job should only run code from this commit.
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: go
           cache: false
-
-      - name: Set version
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          # TestFlight needs a higher build number for every upload; run numbers only grow.
-          # A v1.2.3 tag sets the version; otherwise the project's MARKETING_VERSION stays.
-          echo "IOS_BUILD_NUMBER=$RUN_NUMBER" >> "$GITHUB_ENV"
-          if [ "$REF_TYPE" = tag ]; then
-            version="${REF_NAME#v}"
-            [[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "::error::tag $REF_NAME is not v1, v1.2 or v1.2.3"; exit 1; }
-            echo "IOS_MARKETING_VERSION=$version" >> "$GITHUB_ENV"
-          fi
 
       - name: Check the signing secrets
         env:
@@ -59,7 +63,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           for name in ASC_PRIVATE_KEY ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do
-            [ -n "${!name}" ] || { echo "::error::$name is not set in the ios-beta environment"; exit 1; }
+            [ -n "${!name}" ] || { echo "::error::$name is not set in the selected iOS environment"; exit 1; }
           done
 
       - name: Build the tailcat bridge for iOS
@@ -69,21 +73,8 @@ jobs:
         run: tools/ios-project.sh
 
       - name: Archive (Release)
-        env:
-          # Streaming services (ADR 0017), from ios-beta environment variables. The
-          # Spotify client ID is public; empty hides Spotify. Apple Music shows only
-          # when APPLE_MUSIC_ENABLED is true and the App ID has the MusicKit service.
-          # Tag builds are the ones offered to the public, so they leave out both:
-          # Spotify admits only accounts on the publisher's tester list.
-          SPOTIFY_CLIENT_ID: ${{ github.ref_type != 'tag' && vars.SPOTIFY_CLIENT_ID || '' }}
-          APPLE_MUSIC_ENABLED: ${{ github.ref_type != 'tag' && vars.APPLE_MUSIC_ENABLED == 'true' && 'YES' || 'NO' }}
         run: |
           set -o pipefail
-          if [ -z "$SPOTIFY_CLIENT_ID" ]; then
-            echo "::notice::This build hides Spotify: it is a public release, or SPOTIFY_CLIENT_ID is not set."
-          elif ! [[ "$SPOTIFY_CLIENT_ID" =~ ^[0-9a-f]{32}$ ]]; then
-            echo "::error::SPOTIFY_CLIENT_ID must be the 32-character client ID from the Spotify dashboard"; exit 1
-          fi
           versions=(CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER")
           [ -z "${IOS_MARKETING_VERSION:-}" ] || versions+=(MARKETING_VERSION="$IOS_MARKETING_VERSION")
           versions+=(SPOTIFY_CLIENT_ID="$SPOTIFY_CLIENT_ID" APPLE_MUSIC_ENABLED="$APPLE_MUSIC_ENABLED")
@@ -98,6 +89,17 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tee out/ios/archive.log | grep -E '(error|ARCHIVE)' || true
           grep -q 'ARCHIVE SUCCEEDED' out/ios/archive.log
+          app=out/ios/EnzignArchive.xcarchive/Products/Applications/EnzignArchive.app
+          tools/ios-privacy-check.sh "$app"
+          value() { plutil -extract "$1" raw "$app/Info.plist"; }
+          test "$(value CFBundleIdentifier)" = "$MOBILE_APP_ID"
+          test "$(value CFBundleVersion)" = "$IOS_BUILD_NUMBER"
+          test "$(value EnzignAppleMusicEnabled)" = "$APPLE_MUSIC_ENABLED"
+          test "$(value EnzignSpotifyClientID)" = "$SPOTIFY_CLIENT_ID"
+          if [ "$MOBILE_CHANNEL" = production ]; then
+            test "$(value CFBundleShortVersionString)" = "$IOS_MARKETING_VERSION"
+            test -z "$SPOTIFY_CLIENT_ID"
+          fi
 
       - name: Sign and upload to TestFlight
         env:

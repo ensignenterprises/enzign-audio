@@ -18,9 +18,6 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
     DEAD_CODE_STRIPPING: "YES"
 packages:
-  SpotifyiOS:
-    url: https://github.com/spotify/ios-sdk.git
-    revision: 0b3e54771738ad5e64f22c8e5e19ca76d6becc6c
   EnzignKit:
     path: EnzignKit
   KokoroRuntime:
@@ -46,8 +43,6 @@ targets:
     dependencies:
       - package: KokoroRuntime
         product: KokoroRuntime
-      - package: SpotifyiOS
-        product: SpotifyiOS
       - package: EnzignKit
         product: EnzignAPI
       - package: EnzignKit
@@ -72,7 +67,7 @@ targets:
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: "NO"
         # Streaming services (ADR 0017). The release workflow sets these from the
-        # ios-beta environment; empty or NO hides the service. The Spotify client ID
+        # selected signing environment; empty or NO hides the service. The Spotify client ID
         # is public (sign-in uses PKCE). Apple Music needs no key: Apple signs the
         # MusicKit developer token once the App ID has the MusicKit App Service.
         SPOTIFY_CLIENT_ID: ""

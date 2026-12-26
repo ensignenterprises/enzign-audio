@@ -358,18 +358,19 @@ and the reasons in [decisions/](decisions/).
   links to the public privacy policy, and draft Play listing art lives in
   `apps/android/store/`.
   `ANDROID_VERSION_CODE` and `ANDROID_VERSION_NAME` override the default
-  version. Run `android-release` manually from `main` or push a `v*` tag.
-  The `android-beta` environment must allow both the `main` branch and
-  `v*` tags and requires reviewer approval before signing. The workflow
+  version. Run `android-release` from `main` in `android-beta` for testing.
+  Setting `candidate_version` or using an approved version tag on main
+  selects `android-production` (see [Streaming services](#streaming-services)).
+  The workflow
   decodes the upload keystore into the runner's temporary directory, builds
   the bundle, checks the signer matches the upload key, deletes the keystore
-  and uploads the `.aab` and R8's `mapping.txt` as workflow artifacts. Its versionCode is the workflow
-  run number. When the `android-beta` environment holds
+  and keeps R8's `mapping.txt` as a workflow artifact. Only bundles without
+  MusicKit are kept as artifacts. Its versionCode is the workflow
+  run number. When the selected environment holds
   `PLAY_SERVICE_ACCOUNT_JSON`, `tools/play-upload.sh` then releases the bundle
   to Google Play's internal testing track through the Play Developer API.
   The script can only target the internal track, and afterwards logs the
-  track's releases and version codes. Without the secret, the step only logs a
-  notice.
+  track's releases and version codes. MusicKit builds require Play delivery.
 
 ## Shared Compose apps
 
@@ -480,10 +481,10 @@ Release app for devices and runs unit tests on an iPhone simulator.
 Kokoro links ONNX Runtime statically. CI rejects an archive that also
 embeds the runtime as a separate framework.
 `ios-release` archives the app, signs it with cloud-managed certificates
-through the App Store Connect API key in the `ios-beta` environment and
-uploads it to TestFlight, when run by hand from `main` or on a `v*` tag
-([0018](decisions/0018-ios-beta-releases.md)). Its build number is the run
-number.
+through the App Store Connect API key and uploads it to TestFlight.
+Manual runs on main use `ios-beta` unless a candidate version is supplied.
+Candidates and version tags use `ios-production`. Its build number is
+the workflow run number ([0018](decisions/0018-ios-beta-releases.md)).
 
 `App/Resources/PrivacyInfo.xcprivacy` declares no tracking and no collected
 data, and the reasons for the system APIs that the app and its Go and ONNX
@@ -1182,9 +1183,12 @@ leaves out the capability and `voice=clean` plays the original.
 to Spotify and Apple Music on the device, with or without a paired server. The
 device talks to the service directly; nothing about the account reaches the
 user's server or us. A build without a service's keys hides it and still
-builds. The release workflows leave both services out of `v*` tag builds, the
-ones offered to the public, because Spotify admits only accounts on the
-publisher's tester list.
+builds. [Mobile release controls](decisions/0029-mobile-production-candidates.md)
+apply to both platforms. Versioned candidates and tags require an explicit
+`APPLE_MUSIC_ENABLED` value of `true` or `false` and exclude Spotify. A beta
+can set `SPOTIFY_TESTING_ENABLED=true` with a test client ID only when
+Apple Music is off. XcodeGen includes the Spotify package only for builds
+generated with a client ID. Neither workflow publishes to the public.
 
 ### Spotify
 
@@ -1197,7 +1201,7 @@ publisher's tester list.
   for an https App Link. Android fails the build on a malformed ID or redirect,
   and without an ID omits App Remote and disables the redirect receiver. The
   release workflows read `SPOTIFY_CLIENT_ID` from a GitHub Actions variable;
-  `ios-release` fails on a malformed one.
+  both release jobs reject a malformed tester ID.
 - **Sign-in.** OAuth 2.0 Authorization Code with PKCE (S256), in a Custom Tab
   on Android and an `ASWebAuthenticationSession` on iOS, asking only for
   `playlist-read-private`, `playlist-read-collaborative` and
@@ -1258,9 +1262,12 @@ publisher's tester list.
   (`appleMusic.developerToken`), a MusicKit developer token, and fails when
   only one of the two is set. `android-release` downloads the AARs from the
   latest release of a private repository and signs a 180-day token with
-  `tools/musickit-token.sh` from the MusicKit key in the `android-beta`
-  environment, so the key never reaches the build or the app. A release must
-  be rebuilt before its token expires.
+  `tools/musickit-token.sh` with the protected environment's MusicKit key.
+  Only the developer token goes into the app. A Play update renews it.
+  The weekly `musickit-renewal` check warns by failing when the public
+  version has 90 days or less left. Set repository variables
+  `ANDROID_MUSICKIT_LIVE=true` and `ANDROID_MUSICKIT_EXPIRES=YYYY-MM-DD`
+  at rollout. A missing or impossible date fails the active check.
 - **Android sign-in** goes through the Apple Music app, which returns a Music
   User Token. It is sealed like Spotify's tokens. MusicKit saves its own
   unsealed copy in the app's private preferences when it makes a player, which
