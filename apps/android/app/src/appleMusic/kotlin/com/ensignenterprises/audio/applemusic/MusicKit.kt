@@ -9,6 +9,7 @@ import android.util.Log
 import com.apple.android.music.playback.controller.MediaPlayerController
 import com.apple.android.music.playback.controller.MediaPlayerControllerFactory
 import com.apple.android.music.playback.model.MediaContainerType
+import com.apple.android.music.playback.model.PlaybackState
 import com.apple.android.music.playback.queue.CatalogPlaybackQueueItemProvider
 import com.apple.android.music.playback.queue.PlaybackQueueItemProvider
 import com.apple.android.sdk.authentication.AuthenticationFactory
@@ -28,7 +29,7 @@ internal fun musicKit(
  * (it takes seconds), and kept for the life of the process, as MusicKit shares state
  * across the process. Every call into it runs on the main thread.
  */
-@Suppress("TooGenericExceptionCaught")
+@Suppress("TooGenericExceptionCaught", "TooManyFunctions")
 private class MusicKit(
     private val context: Context,
     private val tokens: MusicKitTokens,
@@ -39,6 +40,7 @@ private class MusicKit(
     private var controller: MediaPlayerController? = null
     private var making = false
     private val pending = PendingStart<PlaybackQueueItemProvider>()
+    override var onEvent: (AppleMusicEvent) -> Unit = {}
 
     /** MusicKit never loads its own native libraries. A device without its ABIs can't play. */
     private val natives by lazy {
@@ -103,6 +105,8 @@ private class MusicKit(
         return true
     }
 
+    override fun isPlaying() = controller?.let { it.playbackState == PlaybackState.PLAYING && !it.isBuffering } ?: false
+
     override fun pause() {
         pending.pause()
         controller?.pause()
@@ -134,6 +138,11 @@ private class MusicKit(
         pending.take()?.let { (queue, playing) -> player.prepare(queue, playing) }
     }
 
+    private fun giveUp(problem: AppleMusicPlayProblem) {
+        pending.take()
+        onEvent(AppleMusicEvent.Failed(problem))
+    }
+
     private fun makeController() {
         if (making) return
         making = true
@@ -144,13 +153,21 @@ private class MusicKit(
                 } catch (e: RuntimeException) {
                     Log.w(TAG, "MusicKit's player could not be made: ${e.javaClass.simpleName}")
                     null
+                } catch (e: LinkageError) {
+                    Log.w(TAG, "MusicKit's player could not be linked: ${e.javaClass.simpleName}")
+                    null
                 }
             main.post {
                 making = false
                 controller = made
+                made?.addListener(MusicKitEvents { onEvent(it) })
                 // The user may have signed out while the player was being made.
                 tokensChanged()
-                if (made != null && userToken() != null) start(made) else pending.take()
+                when {
+                    made == null -> giveUp(AppleMusicPlayProblem.UNKNOWN)
+                    userToken() == null -> giveUp(AppleMusicPlayProblem.SIGN_IN)
+                    else -> start(made)
+                }
             }
         }, "MusicKit").start()
     }

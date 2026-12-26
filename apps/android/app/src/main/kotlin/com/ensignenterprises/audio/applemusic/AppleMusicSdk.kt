@@ -22,12 +22,39 @@ internal sealed interface AppleMusicGrant {
 /** Which kind of catalogue container a row plays. */
 internal enum class AppleMusicKind { ALBUM, PLAYLIST }
 
+/** Why MusicKit didn't play. */
+internal enum class AppleMusicPlayProblem { NETWORK, SUBSCRIPTION, SIGN_IN, OTHER_DEVICE, AGE, UNSUPPORTED, UNKNOWN }
+
+/** What MusicKit's player reports while it plays, on the main thread. */
+internal sealed interface AppleMusicEvent {
+    /** Set to play but still loading, so nothing is heard yet. */
+    data object Loading : AppleMusicEvent
+
+    data object Playing : AppleMusicEvent
+
+    /** Paused, or stopped at the end of the queue. */
+    data object Paused : AppleMusicEvent
+
+    /** [code] is MusicKit's error type, for a bug report. When [retrying], MusicKit is still trying by itself. */
+    data class Failed(
+        val problem: AppleMusicPlayProblem,
+        val code: Int? = null,
+        val retrying: Boolean = false,
+    ) : AppleMusicEvent
+}
+
 /**
  * Apple's MusicKit for Android, which only builds given the publisher's copy of the SDK
  * (src/appleMusic) have. Everything that touches the SDK goes through here, so the rest
  * of the app builds and is tested without it.
  */
 internal interface AppleMusicSdk {
+    /** Hears whether what [play] accepted really plays. */
+    var onEvent: (AppleMusicEvent) -> Unit
+
+    /** Whether it is audible, not just loading. */
+    fun isPlaying(): Boolean
+
     /** Whether the Apple Music app, which signs the user in, is installed. */
     fun appInstalled(): Boolean
 
@@ -36,7 +63,10 @@ internal interface AppleMusicSdk {
 
     fun grant(data: Intent?): AppleMusicGrant
 
-    /** Starts playing a catalogue album or playlist; false when MusicKit couldn't start. */
+    /**
+     * Asks for a catalogue album or playlist; [onEvent] tells how it goes. False when MusicKit
+     * can't run on this device.
+     */
     fun play(
         kind: AppleMusicKind,
         catalogId: String,

@@ -70,7 +70,7 @@ private struct AppleMusicPage: View {
                 case .playlists:
                     ForEach(model.playlists) { playlist in
                         AppleMusicRow(title: playlist.name, subtitle: playlist.curatorName, artwork: playlist.artwork, explicit: false) {
-                            Task { await model.play(playlist) }
+                            model.play(playlist)
                         }
                         .onAppear { if playlist.id == model.playlists.last?.id { Task { await model.loadMore(.playlists) } } }
                     }
@@ -80,7 +80,7 @@ private struct AppleMusicPage: View {
                             title: album.title, subtitle: album.artistName, artwork: album.artwork,
                             explicit: album.contentRating == .explicit
                         ) {
-                            Task { await model.play(album) }
+                            model.play(album)
                         }
                         .onAppear { if album.id == model.albums.last?.id { Task { await model.loadMore(.albums) } } }
                     }
@@ -92,7 +92,7 @@ private struct AppleMusicPage: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .refreshable { await model.load(force: true) }
-            AppleMusicNowPlaying(model: model)
+            AppleMusicPlayerBar(playback: model.playback)
         }
     }
 }
@@ -136,36 +136,80 @@ private struct AppleMusicRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 4)
+            // Without this, a tap on the empty space beside a short title does nothing.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .listRowBackground(Theme.background)
     }
 }
 
+/** Under the list, always in view: the tapped item starting, playing, or why it didn't. */
+private struct AppleMusicPlayerBar: View {
+    let playback: AppleMusicPlayback
+
+    var body: some View {
+        switch playback.state {
+        case .starting:
+            HStack(spacing: 12) {
+                Text("Starting \(playback.title)").foregroundStyle(Theme.ivory).lineLimit(1)
+                Spacer()
+                ProgressView().tint(Theme.ivory)
+            }
+            .appleMusicBar()
+        case let .failed(failure):
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(playback.title).foregroundStyle(Theme.ivory).lineLimit(1)
+                    Text(failure.message).font(.callout).foregroundStyle(Theme.error)
+                    if let code = failure.code {
+                        Text(code).font(.caption).foregroundStyle(Theme.muted).textSelection(.enabled)
+                    }
+                }
+                Spacer()
+                Button("Try again") { playback.retry() }
+            }
+            .appleMusicBar()
+        case .idle, .started:
+            // A new start replaces MusicKit's queue object, so watch the new one.
+            AppleMusicNowPlaying(playback: playback).id(playback.attempt)
+        }
+    }
+}
+
+private extension View {
+    func appleMusicBar() -> some View {
+        padding(.horizontal, 20).padding(.vertical, 12).background(Theme.surface)
+    }
+}
+
 /** What Apple Music is playing, with play and pause. */
 private struct AppleMusicNowPlaying: View {
-    let model: AppleMusicModel
+    let playback: AppleMusicPlayback
     @ObservedObject private var state = ApplicationMusicPlayer.shared.state
     @ObservedObject private var queue = ApplicationMusicPlayer.shared.queue
 
+    init(playback: AppleMusicPlayback) {
+        self.playback = playback
+    }
+
     var body: some View {
-        if let entry = queue.currentEntry {
+        if let title = queue.currentEntry?.title ?? (playback.state == .started ? playback.title : nil) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.title).foregroundStyle(Theme.ivory).lineLimit(1)
-                    Text(entry.subtitle.map { "\($0) · Apple Music" } ?? "Apple Music")
+                    Text(title).foregroundStyle(Theme.ivory).lineLimit(1)
+                    Text(queue.currentEntry?.subtitle.map { "\($0) · Apple Music" } ?? "Apple Music")
                         .font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer()
-                Button { Task { await model.togglePlay() } } label: {
+                Button { playback.togglePlay() } label: {
                     Image(systemName: state.playbackStatus == .playing ? "pause.fill" : "play.fill")
                         .font(.title2)
                         .accessibilityLabel(state.playbackStatus == .playing ? "Pause" : "Play")
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(Theme.surface)
+            .appleMusicBar()
         }
     }
 }

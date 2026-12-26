@@ -38,8 +38,17 @@ final class AppleMusicModel {
     private(set) var playlistBatch: MusicItemCollection<MusicKit.Playlist>?
     private(set) var albumBatch: MusicItemCollection<MusicKit.Album>?
 
+    /** Follows a tap until it plays or fails. Its problems show beside the player, not in the list. */
+    @ObservationIgnored private(set) lazy var playback = AppleMusicPlayback(player: MusicKitPlayer()) { [weak self] error in
+        AppleMusicModel.playFailure(for: error, canPlay: self?.canPlay ?? true)
+    }
+
     /** Pauses the app's own player; set by AppModel so only one player is audible. */
-    @ObservationIgnored var pauseOtherPlayback: () -> Void = {}
+    var pauseOtherPlayback: () -> Void {
+        get { playback.pauseOthers }
+        set { playback.pauseOthers = newValue }
+    }
+
     @ObservationIgnored private var watcher: AnyCancellable?
     @ObservationIgnored private var loaded = false
 
@@ -52,7 +61,7 @@ final class AppleMusicModel {
         // Apple Music can also start from the lock screen or Control Center.
         watcher = ApplicationMusicPlayer.shared.state.objectWillChange.sink { [weak self] _ in
             // objectWillChange fires before the change lands, so check on the next turn.
-            Task { @MainActor [weak self] in self?.playerChanged() }
+            Task { @MainActor [weak self] in self?.playback.playerChanged() }
         }
     }
 
@@ -113,47 +122,34 @@ final class AppleMusicModel {
         }
     }
 
-    func play(_ playlist: MusicKit.Playlist) async {
-        await play(ApplicationMusicPlayer.Queue(for: [playlist]))
+    func play(_ playlist: MusicKit.Playlist) {
+        playback.start(playlist.name) { ApplicationMusicPlayer.shared.queue = ApplicationMusicPlayer.Queue(for: [playlist]) }
     }
 
-    func play(_ album: MusicKit.Album) async {
-        await play(ApplicationMusicPlayer.Queue(for: [album]))
-    }
-
-    func togglePlay() async {
-        let player = ApplicationMusicPlayer.shared
-        if player.state.playbackStatus == .playing {
-            player.pause()
-        } else {
-            pauseOtherPlayback()
-            try? await player.play()
-        }
+    func play(_ album: MusicKit.Album) {
+        playback.start(album.title) { ApplicationMusicPlayer.shared.queue = ApplicationMusicPlayer.Queue(for: [album]) }
     }
 
     /** Called before the app's own player starts. */
     func pauseForOtherPlayback() {
-        let player = ApplicationMusicPlayer.shared
-        if player.state.playbackStatus == .playing { player.pause() }
+        playback.yield()
     }
 
-    private func play(_ queue: ApplicationMusicPlayer.Queue) async {
-        guard canPlay else {
-            problem = .noSubscription
-            return
+    /** Why a tap didn't play. Without a subscription, owned music can still play, so that only explains a failure. */
+    static func playFailure(for error: Error?, canPlay: Bool) -> AppleMusicPlayback.Failure {
+        let known = if let error { problem(for: error) } else { Problem.failed }
+        let message = if known != .failed {
+            known.message
+        } else if !canPlay {
+            Problem.noSubscription.message
+        } else {
+            "Apple Music didn’t start. Open the Music app, play something there, then try again."
         }
-        let player = ApplicationMusicPlayer.shared
-        pauseOtherPlayback()
-        player.queue = queue
-        do {
-            try await player.play()
-        } catch {
-            problem = Self.problem(for: error)
+        let code = error.map { error in
+            let detail = error as NSError
+            return "\(detail.domain) \(detail.code)"
         }
-    }
-
-    private func playerChanged() {
-        if ApplicationMusicPlayer.shared.state.playbackStatus == .playing { pauseOtherPlayback() }
+        return AppleMusicPlayback.Failure(message: message, code: code)
     }
 
     private static func problem(for error: Error) -> Problem {

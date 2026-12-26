@@ -152,6 +152,9 @@ private struct SpotifyRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 4)
+            // Without this, a tap on the empty space beside a short title does nothing.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

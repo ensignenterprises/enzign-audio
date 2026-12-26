@@ -13,16 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -57,7 +51,6 @@ import kotlinx.coroutines.launch
 
 private val ArtworkShape = RoundedCornerShape(4.dp)
 private const val ROW_ARTWORK = 56
-private const val BAR_ARTWORK = 44
 
 /** One tab's rows, loaded a page at a time. */
 internal class AppleMusicShelfState(
@@ -132,7 +125,7 @@ internal fun AppleMusicLibraryView(
             item { ShelfFooter(shelf) }
         }
         notice?.let { Text(stringResource(it), Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
-        nowPlaying?.let { NowPlayingBar(it, artworkLoader, playback::togglePause) }
+        nowPlaying?.let { AppleMusicPlayerBar(it, artworkLoader, playback::togglePause) }
     }
     if (confirmSignOut) {
         AlertDialog(
@@ -190,7 +183,7 @@ private fun AppleMusicRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(item.artwork, artworkLoader, ROW_ARTWORK)
+        AppleMusicArtwork(item.artwork, artworkLoader, ROW_ARTWORK)
         Column(Modifier.weight(1f)) {
             Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (item.subtitle.isNotEmpty()) {
@@ -207,53 +200,12 @@ private fun AppleMusicRow(
 }
 
 @Composable
-private fun Artwork(
+internal fun AppleMusicArtwork(
     url: String?,
     artworkLoader: ImageLoader,
     size: Int,
 ) {
     Box(Modifier.size(size.dp).clip(ArtworkShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
         if (url != null) AsyncImage(url, null, artworkLoader, Modifier.size(size.dp), contentScale = ContentScale.Fit)
-    }
-}
-
-/** What MusicKit is playing, with Apple Music's name and play and pause. */
-@Composable
-private fun NowPlayingBar(
-    playing: AppleMusicNowPlaying,
-    artworkLoader: ImageLoader,
-    togglePause: () -> Unit,
-) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Row(
-            Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Artwork(playing.artwork, artworkLoader, BAR_ARTWORK)
-            Column(Modifier.weight(1f)) {
-                Text(playing.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOf(stringResource(R.string.apple_music), playing.subtitle)
-                        .filter { it.isNotEmpty() }
-                        .joinToString(" · "),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(onClick = togglePause) {
-                if (playing.paused) {
-                    Icon(Icons.Default.PlayArrow, stringResource(R.string.play))
-                } else {
-                    Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.pause))
-                }
-            }
-        }
     }
 }
