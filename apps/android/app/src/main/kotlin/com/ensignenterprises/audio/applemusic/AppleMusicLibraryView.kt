@@ -128,6 +128,10 @@ internal fun AppleMusicLibraryView(
                             played(playback.play(collection) || playback.play(all, all.firstPlayable()))
                         }.takeIf { collection.catalogId != null || songs.songs != null },
                     play = { list, index -> played(playback.play(list, index)) },
+                    shuffle =
+                        songs.songs?.takeIf { collection.kind == AppleMusicKind.PLAYLIST }?.let { all ->
+                            { played(playback.shuffle(all)) }
+                        },
                     close = {
                         opened = null
                         notice = null

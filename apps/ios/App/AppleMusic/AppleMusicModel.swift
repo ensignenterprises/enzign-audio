@@ -122,8 +122,10 @@ final class AppleMusicModel {
         }
     }
 
-    func play(_ playlist: MusicKit.Playlist) {
-        playback.start(playlist.name) { ApplicationMusicPlayer.shared.queue = ApplicationMusicPlayer.Queue(for: [playlist]) }
+    func play(_ playlist: MusicKit.Playlist, shuffle: Bool = false) {
+        playback.start(playlist.name, shuffle: shuffle) {
+            ApplicationMusicPlayer.shared.queue = ApplicationMusicPlayer.Queue(for: [playlist])
+        }
     }
 
     func play(_ album: MusicKit.Album) {

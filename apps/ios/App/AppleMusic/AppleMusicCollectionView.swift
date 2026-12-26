@@ -33,7 +33,11 @@ struct AppleMusicCollectionView: View {
             }
             List {
                 if term.isEmpty, songs?.isEmpty != true {
-                    AppleMusicPlayButton { model.play(collection) }
+                    if case let .playlist(playlist) = collection {
+                        AppleMusicPlayButton(play: { model.play(playlist) }, shuffle: { model.play(playlist, shuffle: true) })
+                    } else {
+                        AppleMusicPlayButton(play: { model.play(collection) })
+                    }
                 }
                 if let songs {
                     if byArtist { artistRows(songs) } else { songRows(songs) }
@@ -112,7 +116,7 @@ struct AppleMusicArtistView: View {
             List {
                 // Starting at a song Apple no longer offers would play none of them.
                 if let first = songs.first(where: { $0.track.playParameters != nil }) ?? songs.first {
-                    AppleMusicPlayButton { model.play(songs, from: first) }
+                    AppleMusicPlayButton(play: { model.play(songs, from: first) })
                 }
                 ForEach(songs) { song in
                     AppleMusicSongRow(song: song) { model.play(songs, from: song) }
@@ -129,13 +133,25 @@ struct AppleMusicArtistView: View {
 
 private struct AppleMusicPlayButton: View {
     let play: () -> Void
+    var shuffle: (() -> Void)? = nil
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { buttons }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 8) { buttons }
+        }
+        .listRowBackground(Theme.background)
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder private var buttons: some View {
         Button(action: play) { Label("Play", systemImage: "play.fill") }
             .buttonStyle(.borderedProminent)
             .foregroundStyle(Theme.background)
-            .listRowBackground(Theme.background)
-            .listRowSeparator(.hidden)
+        if let shuffle {
+            Button(action: shuffle) { Label("Shuffle", systemImage: "shuffle") }
+                .buttonStyle(.bordered)
+        }
     }
 }
 

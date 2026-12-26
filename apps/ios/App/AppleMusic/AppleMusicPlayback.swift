@@ -6,6 +6,7 @@ import Observation
 @MainActor
 protocol AppleMusicPlayer: AnyObject {
     var isPlaying: Bool { get }
+    func setShuffle(_ enabled: Bool)
     func play() async throws
     func pause()
 }
@@ -13,6 +14,10 @@ protocol AppleMusicPlayer: AnyObject {
 @MainActor
 final class MusicKitPlayer: AppleMusicPlayer {
     var isPlaying: Bool { ApplicationMusicPlayer.shared.state.playbackStatus == .playing }
+    func setShuffle(_ enabled: Bool) {
+        ApplicationMusicPlayer.shared.state.shuffleMode = enabled ? .songs : .off
+    }
+
     func play() async throws { try await ApplicationMusicPlayer.shared.play() }
     func pause() { ApplicationMusicPlayer.shared.pause() }
 }
@@ -67,9 +72,13 @@ final class AppleMusicPlayback {
         self.explain = explain
     }
 
-    func start(_ title: String, setQueue: @escaping @MainActor () -> Void) {
+    func start(_ title: String, shuffle: Bool = false, setQueue: @escaping @MainActor () -> Void) {
         self.title = title
-        self.setQueue = setQueue
+        // MusicKit remembers shuffle across queues. Apply this tap's mode on every start and retry.
+        self.setQueue = { [player] in
+            setQueue()
+            player.setShuffle(shuffle)
+        }
         retry()
     }
 

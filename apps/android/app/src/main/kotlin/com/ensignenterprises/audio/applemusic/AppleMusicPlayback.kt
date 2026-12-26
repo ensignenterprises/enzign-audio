@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 internal sealed interface AppleMusicPhase {
     data object Starting : AppleMusicPhase
@@ -89,6 +90,15 @@ internal class AppleMusicPlayback(
         val queue = songs.drop(index).filter { it.catalogId != null }.take(AppleMusicSdk.MAX_SONGS)
         start(Tapped(song, queue) { sdk.playSongs(queue.mapNotNull { it.catalogId }) })
         return true
+    }
+
+    /** Shuffle the whole playlist before the SDK limit, and keep that order on retry. */
+    fun shuffle(
+        songs: List<AppleMusicItem>,
+        random: Random = Random.Default,
+    ): Boolean {
+        val order = songs.shuffled(random)
+        return play(order, order.firstPlayable())
     }
 
     private fun start(item: Tapped) {
