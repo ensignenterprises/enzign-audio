@@ -126,7 +126,11 @@ final class LibrarySession {
 
     /** Loads everything the home screen shows. */
     func start() async {
-        async let albumShelf: Void = albums.loadMore()
+        // Establish the engine's pinned loopback connection with one read
+        // before the other shelves compete for a cold TLS handshake.
+        let local = connection.onDevice
+        if local { await albums.loadMore() }
+        async let albumShelf: Void = local ? () : albums.loadMore()
         async let bookShelf: Void = books.loadMore()
         async let listening: Void = refreshListening()
         async let liked: Void = favorites.refresh()

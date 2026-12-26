@@ -51,6 +51,7 @@ public struct RouteTransports: Sendable {
 public final class ServerRoutes: ClientTransport, @unchecked Sendable {
     public let home: PinnedServer?
     private let credential: String?
+    private let embedded: Bool
     private let away: RemoteConnection?
     private let tunnels: Tunnels
     private let transports: RouteTransports
@@ -73,6 +74,7 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
     ) {
         home = record.lan.flatMap { try? PinnedServer(address: $0.address, pin: $0.pin) }
         credential = record.lan?.credential
+        embedded = record.onDevice && home?.host == "127.0.0.1" && record.remote == nil
         away = record.remote
         self.tunnels = tunnels
         self.transports = transports
@@ -96,13 +98,24 @@ public final class ServerRoutes: ClientTransport, @unchecked Sendable {
             if Task.isCancelled || error is CancellationError { throw error }
             if first == .home { failedHome(error) }
             let retry = await selector.select()
-            guard retry != first, request.method == .get || request.method == .head else { throw error }
+            guard request.method == .get || request.method == .head,
+                  retry != first || retryEmbeddedRead(error) else { throw error }
             do {
                 return try await sendVia(retry, request, nil, operationID)
             } catch {
                 if retry == .home, !Task.isCancelled, !(error is CancellationError) { failedHome(error) }
                 throw error
             }
+        }
+    }
+
+    // A cold loopback TLS connection can close before URLSession finishes
+    // the handshake. Retry one read through the same pinned transport.
+    private func retryEmbeddedRead(_ error: Error) -> Bool {
+        guard embedded, let error = error as? URLError else { return false }
+        switch error.code {
+        case .secureConnectionFailed, .networkConnectionLost, .timedOut: return true
+        default: return false
         }
     }
 
