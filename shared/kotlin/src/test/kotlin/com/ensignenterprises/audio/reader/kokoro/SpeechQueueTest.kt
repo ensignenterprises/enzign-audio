@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.reader.kokoro
 import com.ensignenterprises.audio.reader.NarrationBlock
 import com.ensignenterprises.audio.reader.ReaderPosition
 import com.ensignenterprises.audio.reader.narrationPassages
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -27,9 +28,10 @@ class SpeechQueueTest {
     @Test
     fun aSlowDeviceStartsOnceItIsAhead() = runBlocking {
         val pieces = Channel<Unit>(Channel.UNLIMITED)
-        val queue = queue(this, List(6) { ENGLISH }, pieces)
+        val third = CompletableDeferred<Unit>()
+        val queue = queue(this, List(6) { ENGLISH }, pieces) { if (it == 3) third.complete(Unit) }
         repeat(2) { pieces.send(Unit) }
-        delay(100)
+        withTimeout(5_000) { third.await() }
         assertNull(queue.next())
         assertFalse(queue.ended)
         pieces.send(Unit)
@@ -63,11 +65,18 @@ class SpeechQueueTest {
     }
 
     /** Each piece is 2 s of speech that took 1.4 s to make, and arrives with the next of [pieces]. */
-    private fun queue(scope: CoroutineScope, texts: List<String>, pieces: Channel<Unit>): SpeechQueue {
+    private fun queue(
+        scope: CoroutineScope,
+        texts: List<String>,
+        pieces: Channel<Unit>,
+        onRender: (Int) -> Unit = {},
+    ): SpeechQueue {
+        var renders = 0
         val blocks = texts.mapIndexed { index, text -> NarrationBlock(ReaderPosition(item = index + 1), text) }
         val script = SpeechScript(narrationPassages(blocks.asSequence()).iterator(), { true }, { _, _ -> })
         val pronunciation = EnglishPronunciation(EnglishSounds(kokoroTables, SoundTable(emptyMap())))
         return SpeechQueue(scope, script, { Heat.COOL }, { true }, pronunciation::words) {
+            onRender(++renders)
             pieces.receive()
             PacedSpeech(FloatArray(2 * KOKORO_RATE), emptyList(), took = 1.4)
         }

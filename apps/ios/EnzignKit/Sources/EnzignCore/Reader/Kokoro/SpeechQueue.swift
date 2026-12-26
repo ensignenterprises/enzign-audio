@@ -12,12 +12,13 @@ public final class SpeechQueue {
     private var ready: [NarratedSpeech] = []
     private var failure: Error?
     private var last: Item?
+    private var samples = 0
     private var took = 0.0
     private var started = false
     private var task: Task<Void, Never>?
 
     /** Seconds of speech that nobody has asked for yet. */
-    public private(set) var reserve = 0.0
+    public var reserve: Double { Double(samples) / Double(kokoroSampleRate) }
 
     /** - Parameter hasRoom: Whether to prepare more, given the reserve. Asked again until it agrees. */
     public init(prepare: @escaping @Sendable () async throws -> Item, hasRoom: @escaping @MainActor (Double) throws -> Bool) {
@@ -29,7 +30,7 @@ public final class SpeechQueue {
                     guard let self, !Task.isCancelled else { return }
                     if case .speech(let speech) = item {
                         ready.append(speech)
-                        reserve += Double(speech.samples.count) / Double(kokoroSampleRate)
+                        samples += speech.samples.count
                         took += speech.took
                         if !started { started = canStart(ready: reserve, took: took) }
                     } else {
@@ -53,7 +54,7 @@ public final class SpeechQueue {
             return nil
         }
         let speech = ready.removeFirst()
-        reserve -= Double(speech.samples.count) / Double(kokoroSampleRate)
+        samples -= speech.samples.count
         return speech
     }
 

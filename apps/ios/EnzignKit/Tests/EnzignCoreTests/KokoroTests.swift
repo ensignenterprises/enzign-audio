@@ -193,21 +193,50 @@ final class KokoroTests: XCTestCase {
         XCTAssertFalse(canStart(ready: 2, took: 1.4))
         XCTAssertTrue(canStart(ready: 6, took: 9))
         XCTAssertFalse(canStart(ready: 0, took: 0))
-        let (stream, continuation) = AsyncStream<SpeechQueue.Item>.makeStream()
+        // Pieces that make exactly 6 s, which fractions of a second don't add up to.
+        let (queue, pieces) = slowQueue()
+        for count in [39_120, 57_600] { pieces.yield(count) }
+        try await eventually { queue.reserve > 4 }
+        XCTAssertNil(try queue.next())
+        pieces.yield(47_280)
+        try await eventually { queue.reserve == 6 }
+        XCTAssertEqual(try queue.next()?.samples.count, 39_120)
+        XCTAssertNil(queue.ending)
+        queue.cancel()
+    }
+
+    @MainActor
+    func testAShortTextHasNothingToGetAheadOf() async throws {
+        let (queue, pieces) = slowQueue()
+        pieces.yield(2 * kokoroSampleRate)
+        try await eventually { queue.reserve == 2 }
+        XCTAssertNil(try queue.next())
+        pieces.finish()
+        try await eventually { try queue.next() != nil }
+        XCTAssertNotNil(queue.ending)
+    }
+
+    /** Each number is a piece of so many samples, which took 0.7 of its length to make. */
+    @MainActor
+    private func slowQueue() -> (SpeechQueue, AsyncStream<Int>.Continuation) {
+        let (stream, continuation) = AsyncStream<Int>.makeStream()
         let queue = SpeechQueue(prepare: {
-            for await item in stream { return item }
+            for await count in stream {
+                let took = 0.7 * Double(count) / Double(kokoroSampleRate)
+                return .speech(NarratedSpeech(samples: [Float](repeating: 0, count: count), words: [], took: took))
+            }
             return .end
         }, hasRoom: { _ in true })
-        let slow = NarratedSpeech(samples: [Float](repeating: 0, count: 2 * kokoroSampleRate), words: [], took: 1.4)
-        for _ in 0..<2 { continuation.yield(.speech(slow)) }
-        while queue.reserve < 4 { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertNil(try queue.next())
-        // A short text has nothing to get ahead of.
-        continuation.finish()
-        await queue.finish()
-        XCTAssertNotNil(try queue.next())
-        XCTAssertNotNil(try queue.next())
-        XCTAssertNotNil(queue.ending)
+        return (queue, continuation)
+    }
+
+    @MainActor
+    private func eventually(_ holds: () throws -> Bool) async throws {
+        for _ in 0..<1000 {
+            if try holds() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTFail("Nothing happened for 5 s")
     }
 
     func testReserveFillsInBurstsAndRestsWhenWarm() {
