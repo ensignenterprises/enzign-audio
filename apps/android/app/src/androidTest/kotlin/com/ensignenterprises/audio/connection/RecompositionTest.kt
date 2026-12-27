@@ -65,7 +65,7 @@ class RecompositionTest {
         val api = server.createService(EbooksApi::class.java)
         show {
             val storage = LocalReader.current.storage
-            SharedShelf(api, owner = draws < 0, remember { ReaderLibraryState(storage) }, libraryKey = null) {}
+            SharedShelf(api, owner = draws % 2 == 1, remember { ReaderLibraryState(storage) }, libraryKey = null) {}
         }
         val book = rule.onAllNodesWithContentDescription("Synthetic book")
         rule.waitUntil(10_000) { book.fetchSemanticsNodes().isNotEmpty() }
