@@ -23,20 +23,25 @@ struct ReaderChapterView: View {
     let session: ReaderSession
     let narrator: ReaderNarrator
     let request: ReaderScrollRequest
+    let turn: ReaderPageTurn?
     let follow: Bool
     let onUserScroll: () -> Void
     let scrolled: (ReaderPosition) -> Void
+    let edges: (ReaderChapterEdges) -> Void
+    let leave: (Bool) -> Void
     let read: (ReaderPosition) -> Void
     let annotate: (ReaderMark, Bool) -> Void
     @State private var frames: [Int: CGRect] = [:]
     @State private var restore = ReaderScrollRestore()
     @State private var pending: ReaderScrollRequest?
+    @State private var seen: ReaderPosition?
     @State private var lastFollow = Date.distantPast
     @Namespace private var pageSpace
 
     init(document: ReaderDocument, chapter: Int, settings: ReaderSettings, session: ReaderSession, narrator: ReaderNarrator,
-         request: ReaderScrollRequest, follow: Bool, onUserScroll: @escaping () -> Void,
-         scrolled: @escaping (ReaderPosition) -> Void, read: @escaping (ReaderPosition) -> Void,
+         request: ReaderScrollRequest, turn: ReaderPageTurn?, follow: Bool, onUserScroll: @escaping () -> Void,
+         scrolled: @escaping (ReaderPosition) -> Void,
+         edges: @escaping (ReaderChapterEdges) -> Void, leave: @escaping (Bool) -> Void, read: @escaping (ReaderPosition) -> Void,
          annotate: @escaping (ReaderMark, Bool) -> Void) {
         self.document = document
         self.chapter = chapter
@@ -44,9 +49,12 @@ struct ReaderChapterView: View {
         self.session = session
         self.narrator = narrator
         self.request = request
+        self.turn = turn
         self.follow = follow
         self.onUserScroll = onUserScroll
         self.scrolled = scrolled
+        self.edges = edges
+        self.leave = leave
         self.read = read
         self.annotate = annotate
     }
@@ -67,15 +75,18 @@ struct ReaderChapterView: View {
                 }
                 .coordinateSpace(name: pageSpace)
                 .simultaneousGesture(DragGesture(minimumDistance: 5).onChanged { _ in
-                    restore.userDidScroll(canceling: request.id)
-                    pending = nil
-                    onUserScroll()
+                    userDidScroll()
                 })
                 .onPreferenceChange(ReaderBlockFrames.self) { next in
                     frames = next
                     align(proxy, height: geometry.size.height)
                     reportScroll()
+                    edges(ReaderChapterEdges(frames: next, height: geometry.size.height, lastBlock: lastBlock))
                 }
+                .onChange(of: turn) {
+                    if let turn { turnPage(turn, proxy: proxy, height: geometry.size.height) }
+                }
+                .onChange(of: settings.textSize) { keepPlace() }
                 .task(id: request) {
                     await Task.yield()
                     guard !Task.isCancelled else { return }
@@ -96,6 +107,41 @@ struct ReaderChapterView: View {
             }
         }
         .frame(maxWidth: 720)
+    }
+
+    private var speaking: Bool { narrator.isPlaying && narrator.session === session }
+
+    private var lastBlock: Int { document.chapters[chapter].blocks.count - 1 }
+
+    private func userDidScroll() {
+        restore.userDidScroll(canceling: request.id)
+        pending = nil
+        onUserScroll()
+    }
+
+    private func turnPage(_ turn: ReaderPageTurn, proxy: ScrollViewProxy, height: CGFloat) {
+        switch readerPageMove(forward: turn.forward, frames: frames, height: height,
+                              overlap: font(0).lineHeight * 1.5, lastBlock: lastBlock) {
+        case .leaveChapter: leave(turn.forward)
+        case let .scroll(block, top):
+            guard let frame = frames[block] else { return }
+            userDidScroll()
+            proxy.scrollTo(block, anchor: UnitPoint(x: 0.5, y: top / (height - frame.height)))
+        case let .align(block, toTop):
+            userDidScroll()
+            proxy.scrollTo(block, anchor: toTop ? .top : .bottom)
+        case nil: break
+        }
+    }
+
+    /** Larger text moves every line. The next layout puts the same word back at the top. */
+    private func keepPlace() {
+        if speaking && follow { return }
+        // While the voice reads elsewhere, the saved place is the voice's and `seen` is the reader's.
+        let place = speaking ? seen ?? request.position : session.position
+        guard place.chapter == chapter else { return }
+        let target = ReaderScrollRequest(position: place)
+        if restore.begin(target.id) { pending = target }
     }
 
     private func seek(_ target: ReaderScrollRequest, proxy: ScrollViewProxy, height: CGFloat) {
@@ -119,15 +165,17 @@ struct ReaderChapterView: View {
     }
 
     private func reportScroll() {
-        guard restore.acceptsScrollPosition(for: request.id), !narrator.isPlaying || narrator.session !== session,
+        guard restore.acceptsScrollPosition(for: request.id),
               let first = frames.filter({ $0.value.maxY > 0 }).min(by: { $0.value.minY < $1.value.minY })
         else { return }
         let offset = layout(first.key, width: first.value.width).word(y: -first.value.minY)
-        scrolled(document.words.position(chapter: chapter, block: first.key, offset: offset))
+        let top = document.words.position(chapter: chapter, block: first.key, offset: offset)
+        seen = top
+        if !speaking { scrolled(top) }
     }
 
     private func font(_ block: Int) -> UIFont {
-        let size = CGFloat(settings.size.rawValue + (block < 0 ? 8 : 0))
+        let size = CGFloat(settings.textSize + (block < 0 ? 8 : 0))
         let regular = UIFont.systemFont(ofSize: size, weight: block < 0 ? .semibold : .regular)
         if block < 0 || settings.font == .serif, let serif = regular.fontDescriptor.withDesign(.serif) {
             return UIFont(descriptor: serif, size: size)

@@ -2,7 +2,6 @@
 
 package com.ensignenterprises.audio.reader
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -24,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.platform.BackHandler
+import com.ensignenterprises.audio.platform.OnPageKeys
 import com.ensignenterprises.audio.platform.OnStop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -79,6 +79,8 @@ internal fun ReaderPage(
     var follow by remember { mutableStateOf(true) }
     var showContents by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var textSize by remember(settings.size) { mutableIntStateOf(settings.size) }
+    val pager = remember { ReaderPager() }
     val savePosition by rememberUpdatedState(onPosition)
     val belongs = narration.document?.key == document.key
     val playing = belongs && narration.playing
@@ -95,6 +97,20 @@ internal fun ReaderPage(
         }
         tools.jump = target
     }
+
+    val leaveChapter = { forward: Boolean ->
+        val target = document.pastChapter(position.chapter, forward)
+        if (target != null && playing) {
+            // The voice reads on where it is, as when scrolling away from it.
+            follow = false
+            position = target
+            scrollPosition = null
+        } else if (target != null) {
+            goTo(target)
+        }
+        target != null
+    }
+    OnPageKeys(pager::turn)
 
     LaunchedEffect(playing, follow) {
         if (playing && follow) {
@@ -157,8 +173,9 @@ internal fun ReaderPage(
             }) { Text("Back to reading spot", color = ReaderColors.Accent) }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            val shown = settings.copy(size = textSize)
             key(chapter) {
-                ChapterBody(tools, chapter, position, settings, narration, follow, onUserScroll = {
+                ChapterBody(tools, chapter, position, shown, narration, follow, pager, leaveChapter, onUserScroll = {
                     if (playing) follow = false
                 }) {
                     val speaking = narration.playing && narration.document?.key == document.key
@@ -170,7 +187,7 @@ internal fun ReaderPage(
                 }
             }
         }
-        ChapterNavigation(chapter, document.chapters.size) { goTo(document.selectChapter(position, it)) }
+        ReaderPageBar(chapter, document.chapters.size, pager) { goTo(document.selectChapter(position, it)) }
     }
 
     if (showContents) {
@@ -179,7 +196,11 @@ internal fun ReaderPage(
             goTo(document.selectChapter(position, it))
         }
     }
-    if (showSettings) ReaderAppearance(settings, onSettings) { showSettings = false }
+    if (showSettings) {
+        ReaderAppearance(settings, onSettings, {
+            TextSizeSlider(textSize, { textSize = it }) { onSettings(settings.copy(size = textSize)) }
+        }) { showSettings = false }
+    }
 }
 
 @Composable
@@ -237,26 +258,4 @@ internal fun ReaderToolbar(
         actions()
     }
     HorizontalDivider(color = ReaderColors.Line)
-}
-
-@Composable
-private fun ChapterNavigation(
-    chapter: Int,
-    chapterCount: Int,
-    onChapter: (Int) -> Unit,
-) {
-    HorizontalDivider(color = ReaderColors.Line)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = { onChapter(chapter - 1) }, enabled = chapter > 0) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous chapter")
-        }
-        Text("Chapter ${chapter + 1} of $chapterCount", color = ReaderColors.Muted, fontSize = 13.sp)
-        IconButton(onClick = { onChapter(chapter + 1) }, enabled = chapter + 1 < chapterCount) {
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next chapter")
-        }
-    }
 }

@@ -12,6 +12,9 @@ struct ReaderPageView: View {
     @State private var request: ReaderScrollRequest?
     @State private var shownChapter: Int?
     @State private var follow = true
+    @State private var turn: ReaderPageTurn?
+    @State private var edges = ReaderChapterEdges()
+    @State private var textSize: Double?
     @State private var scrollPosition: ReaderPosition?
     @State private var listenOnOpen: Bool
     @State private var showContents = false
@@ -49,10 +52,11 @@ struct ReaderPageView: View {
             }
             if let document = session.document, let chapter = shownChapter, let request {
                 controls
-                ReaderChapterView(document: document, chapter: chapter, settings: model.settings,
-                                  session: session, narrator: narrator, request: request, follow: follow,
+                ReaderChapterView(document: document, chapter: chapter, settings: shownSettings,
+                                  session: session, narrator: narrator, request: request, turn: turn, follow: follow,
                                   onUserScroll: { if speaking { follow = false } },
                                   scrolled: { session.move(to: $0); scrollPosition = $0 },
+                                  edges: { if edges != $0 { edges = $0 } }, leave: leave,
                                   read: read, annotate: { edit = Annotation(mark: $0, existing: $1) })
                     .id(chapter)
                 navigation(document, chapter: chapter)
@@ -74,7 +78,7 @@ struct ReaderPageView: View {
             }
         }
         .sheet(isPresented: $showContents) { contents }
-        .sheet(isPresented: $showAppearance) { appearance }
+        .sheet(isPresented: $showAppearance, onDismiss: saveTextSize) { appearance }
         .sheet(item: $edit) { annotation in
             AnnotationEditor(mark: annotation.mark, existing: annotation.existing, session: session)
         }
@@ -95,6 +99,19 @@ struct ReaderPageView: View {
             session.save()
             model.load()
         }
+    }
+
+    /** The slider changes the page while it moves, and saves when it stops. */
+    private var shownSettings: ReaderSettings {
+        var settings = model.settings
+        if let textSize { settings.textSize = Int(textSize.rounded()) }
+        return settings
+    }
+
+    private func saveTextSize() {
+        guard textSize != nil else { return }
+        model.save(shownSettings)
+        textSize = nil
     }
 
     private var speaking: Bool { narrator.session === session && narrator.isPlaying }
@@ -137,23 +154,40 @@ struct ReaderPageView: View {
 
     private func navigation(_ document: ReaderDocument, chapter: Int) -> some View {
         HStack {
-            Button("Previous chapter", systemImage: "chevron.left") { go(chapter - 1) }
-                .labelStyle(.iconOnly).disabled(chapter == 0)
+            Button("Previous chapter", systemImage: "backward.end") { go(chapter - 1) }
+                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).disabled(chapter == 0)
             Spacer()
-            Text("Chapter \(chapter + 1) of \(document.chapters.count)").font(.caption)
+            pageButton("Page up", image: "chevron.up", forward: false).disabled(chapter == 0 && edges.start)
+            Spacer()
+            Text("\(chapter + 1) / \(document.chapters.count)").font(.footnote).monospacedDigit()
+                .accessibilityLabel("Chapter \(chapter + 1) of \(document.chapters.count)")
+            Spacer()
+            pageButton("Page down", image: "chevron.down", forward: true)
+                .disabled(chapter + 1 == document.chapters.count && edges.end)
             Spacer()
             if chapter + 1 < document.chapters.count {
-                Button("Next chapter", systemImage: "chevron.right") { go(chapter + 1) }.labelStyle(.iconOnly)
+                Button("Next chapter", systemImage: "forward.end") { go(chapter + 1) }
+                    .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
             } else {
-                Button("Mark finished") {
+                Button("Mark finished", systemImage: "checkmark.circle") {
                     if narrator.session === session { narrator.pause() }
                     var at = position
                     at.percent = 100
                     session.move(to: at)
                     session.save()
-                }.disabled(session.percent == 100)
+                }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).disabled(session.percent == 100)
             }
-        }.padding()
+        }.padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private func pageButton(_ title: String, image: String, forward: Bool) -> some View {
+        Button { turn = ReaderPageTurn(forward: forward) } label: {
+            Image(systemName: image).font(.title3)
+                .frame(width: 64, height: 48)
+                .contentShape(Rectangle())
+                .overlay { RoundedRectangle(cornerRadius: 8).stroke(Theme.muted.opacity(0.6)) }
+        }
+        .accessibilityLabel(title)
     }
 
     private var contents: some View {
@@ -212,14 +246,19 @@ struct ReaderPageView: View {
                     Text("Sans serif").tag(ReaderFont.sansSerif)
                 }
                 .pickerStyle(.segmented)
-                Picker("Size", selection: Binding(
-                    get: { model.settings.size },
-                    set: { var settings = model.settings; settings.size = $0; model.save(settings) }
-                )) {
-                    Text("Small").tag(ReaderTextSize.small)
-                    Text("Medium").tag(ReaderTextSize.medium)
-                    Text("Large").tag(ReaderTextSize.large)
-                    Text("Extra large").tag(ReaderTextSize.extraLarge)
+                VStack {
+                    Text("\(shownSettings.textSize)").font(.title3).monospacedDigit().accessibilityHidden(true)
+                    Slider(value: Binding(get: { Double(shownSettings.textSize) }, set: { textSize = $0 }),
+                           in: Double(ReaderSettings.textSizes.lowerBound)...Double(ReaderSettings.textSizes.upperBound), step: 1) {
+                        Text("Text size")
+                    } minimumValueLabel: {
+                        Text("A").font(.system(size: 16, design: .serif))
+                    } maximumValueLabel: {
+                        Text("A").font(.system(size: 34, design: .serif))
+                    } onEditingChanged: { editing in
+                        if !editing { saveTextSize() }
+                    }
+                    .accessibilityValue("\(shownSettings.textSize)")
                 }
                 Toggle("Dim words already read", isOn: Binding(
                     get: { model.settings.dimRead },
@@ -245,6 +284,8 @@ struct ReaderPageView: View {
             .onAppear { narrator.prepareVoices() }
         }
         .presentationDetents([.medium, .large])
+        // The page behind stays bright, to show each size while the slider moves.
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
     }
 
     private func open() async {
@@ -283,11 +324,22 @@ struct ReaderPageView: View {
         request = ReaderScrollRequest(position: at, centered: centered)
     }
 
+    /** Past the edge of a chapter. The voice reads on where it is, as when scrolling away from it. */
+    private func leave(forward: Bool) {
+        guard let chapter = shownChapter, let at = session.document?.pastChapter(chapter, forward: forward) else { return }
+        guard speaking else { return go(at) }
+        reveal(at, centered: !forward)
+        follow = false
+    }
+
     private func go(_ chapter: Int, block: Int = -1) {
         guard let document = session.document else { return }
-        let at = document.words.position(chapter: chapter, block: block)
+        go(document.words.position(chapter: chapter, block: block))
+    }
+
+    private func go(_ at: ReaderPosition) {
         let keepReading = speaking
-        reveal(at, centered: false)
+        reveal(at, centered: at.offset > 0)
         session.move(to: at)
         if narrator.session === session { narrator.seek(at, play: keepReading) }
         showContents = false

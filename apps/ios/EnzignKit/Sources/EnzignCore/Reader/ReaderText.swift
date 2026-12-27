@@ -96,16 +96,22 @@ public enum ReaderFont: String, Codable, CaseIterable, Sendable {
     case sansSerif
 }
 
-public enum ReaderTextSize: Int, Codable, CaseIterable, Sendable {
+/** The four sizes older versions know. The nearest one is still written, so going back to such a version works. */
+enum ReaderTextSize: Int, Codable, CaseIterable, Sendable {
     case small = 16
     case medium = 20
     case large = 24
     case extraLarge = 30
+
+    static func nearest(_ points: Int) -> ReaderTextSize {
+        allCases.min { abs($0.rawValue - points) < abs($1.rawValue - points) } ?? .medium
+    }
 }
 
 public struct ReaderSettings: Codable, Equatable, Sendable {
     public var font: ReaderFont
-    public var size: ReaderTextSize
+    private var size: ReaderTextSize
+    private var points: Int?
     private var dimPreviouslyRead: Bool?
 
     public var dimRead: Bool {
@@ -113,9 +119,20 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
         set { dimPreviouslyRead = newValue ? nil : false }
     }
 
-    public init(font: ReaderFont = .serif, size: ReaderTextSize = .medium) {
+    public static let textSizes = 14...48
+
+    public var textSize: Int {
+        get { points ?? size.rawValue }
+        set {
+            points = newValue
+            size = .nearest(newValue)
+        }
+    }
+
+    public init(font: ReaderFont = .serif, textSize: Int = 20) {
         self.font = font
-        self.size = size
+        size = .nearest(textSize)
+        points = textSize
     }
 }
 

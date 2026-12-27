@@ -986,7 +986,10 @@ saved since, only what each device changed is merged: the furthest place wins
 if both moved, and a note edited on both keeps both texts. PDF text extraction
 can split paragraphs differently on different devices.
 
-The reader renders blocks lazily and restores the saved word. Initial layout
+The reader renders blocks lazily and restores the saved word. Page buttons, and
+Page Up and Page Down on desktop, move one screen, keep a line in view and carry
+on into the next chapter without moving the narration. Text size runs from 14 to
+48. Initial layout
 reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
 highlight or note. Narration follows the spoken word until the reader
 scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned

@@ -38,6 +38,24 @@ internal class DesktopBack {
         }
     }
 
+    private var pages: ((Boolean) -> Unit)? = null
+
+    @Composable
+    fun PageKeys(turn: (Boolean) -> Unit) {
+        val current = rememberUpdatedState(turn)
+        DisposableEffect(Unit) {
+            val handler = { forward: Boolean -> current.value(forward) }
+            pages = handler
+            onDispose { if (pages === handler) pages = null }
+        }
+    }
+
+    fun turnPage(forward: Boolean): Boolean {
+        val turn = pages ?: return false
+        turn(forward)
+        return true
+    }
+
     fun dispatch(): Boolean {
         val handler = handlers.values.lastOrNull() ?: return false
         handler()
@@ -86,6 +104,7 @@ internal fun DesktopScreenEffects(
     CompositionLocalProvider(
         LocalPreferences provides preferences,
         LocalBackHandler provides { enabled, handler -> back.Handler(enabled, handler) },
+        LocalPageKeys provides { turn -> back.PageKeys(turn) },
         LocalOnStop provides { stop -> OnWindowStop(frame, stop) },
         LocalOpenUri provides { uri ->
             try {

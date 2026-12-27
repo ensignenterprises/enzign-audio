@@ -16,7 +16,7 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
     private val mutex = Mutex()
     private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
     private val bookAdapter = moshi.adapter(ReaderBook::class.java)
-    private val settingsAdapter = moshi.adapter(ReaderSettings::class.java)
+    private val settingsAdapter = moshi.adapter(StoredSettings::class.java)
     private var lastId = 0L
     private val settingsFile get() = directory.resolve("settings.json")
 
@@ -60,12 +60,13 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
     }
 
     override suspend fun settings(): ReaderSettings = readWrite {
-        if (Files.exists(settingsFile)) settingsAdapter.fromJson(Files.readString(settingsFile)) ?: ReaderSettings()
-        else ReaderSettings()
+        val stored = if (Files.exists(settingsFile)) settingsAdapter.fromJson(Files.readString(settingsFile)) else null
+        stored?.let { ReaderSettings(it.font, it.points ?: it.size.points, it.dimRead) } ?: ReaderSettings()
     }
 
     override suspend fun saveSettings(settings: ReaderSettings) = readWrite {
-        writePrivateFile(settingsFile) { Files.writeString(it, settingsAdapter.toJson(settings)) }
+        val stored = StoredSettings(settings.font, ReaderTextSize.nearest(settings.size), settings.dimRead, settings.size)
+        writePrivateFile(settingsFile) { Files.writeString(it, settingsAdapter.toJson(stored)) }
     }
 
     private fun metadata(id: Long) = directory.resolve("book-$id.json")
@@ -89,3 +90,11 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
         }
     }
 }
+
+/** Files from before the size slider have no [points]. */
+private data class StoredSettings(
+    val font: ReaderFont,
+    val size: ReaderTextSize,
+    val dimRead: Boolean = true,
+    val points: Int? = null,
+)

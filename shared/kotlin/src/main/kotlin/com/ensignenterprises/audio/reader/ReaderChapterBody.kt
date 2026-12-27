@@ -20,15 +20,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -71,6 +75,8 @@ internal fun ChapterBody(
     settings: ReaderSettings,
     narration: ReaderNarration,
     follow: Boolean,
+    pager: ReaderPager,
+    onLeave: (Boolean) -> Boolean,
     onUserScroll: () -> Unit,
     onLocation: (ReaderPosition) -> Unit,
 ) {
@@ -82,6 +88,16 @@ internal fun ChapterBody(
     val report by rememberUpdatedState(onLocation)
     val userScroll by rememberUpdatedState(onUserScroll)
     val interacted = remember { androidx.compose.runtime.mutableStateOf<ReaderScrollInteraction?>(null) }
+    var restored by remember { mutableStateOf(false) }
+    // While the voice reads elsewhere, the saved place is the voice's and this is the reader's.
+    var seen by remember { mutableStateOf<ReaderPosition?>(null) }
+    val leave by rememberUpdatedState(onLeave)
+    val place by rememberUpdatedState(position)
+    val lineHeight by rememberUpdatedState(with(LocalDensity.current) { lineHeight(settings.size).toPx() })
+    val userScrolled = {
+        interacted.value = ReaderScrollInteraction(narration.latestSeek)
+        userScroll()
+    }
     val connection =
         remember {
             object : NestedScrollConnection {
@@ -90,8 +106,7 @@ internal fun ChapterBody(
                     source: NestedScrollSource,
                 ): Offset {
                     if (source == NestedScrollSource.UserInput && available.y != 0f) {
-                        interacted.value = ReaderScrollInteraction(narration.latestSeek)
-                        userScroll()
+                        userScrolled()
                     }
                     return Offset.Zero
                 }
@@ -119,10 +134,13 @@ internal fun ChapterBody(
         snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
         if (initial.offset > 0) snapshotFlow { layouts[initial.item] }.first { it != null }
         scroll(initial, center = false)
+        restored = true
         // Layout can clamp the scroll near the chapter end. Only a user scroll can supersede the restored word.
         snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { (item, y) ->
             if (interacted.value?.let { it.seek === narration.latestSeek } == true) {
-                report(document.words.position(chapter, item, layouts[item]?.wordAtHeight(y) ?: 0))
+                val top = document.words.position(chapter, item, layouts[item]?.wordAtHeight(y) ?: 0)
+                seen = top
+                report(top)
             }
         }
     }
@@ -132,6 +150,36 @@ internal fun ChapterBody(
             interacted.value = null
             scroll(it, center = true)
             tools.jump = null
+        }
+    }
+    LaunchedEffect(list) { pager.watchEdges(list) }
+    LaunchedEffect(list) {
+        snapshotFlow { restored && tools.jump == null }.first { it }
+        pager.turnPages(list, { lineHeight }, userScrolled) { leave(it) }
+    }
+    val shownSize = remember { mutableStateOf(settings.size) }
+    LaunchedEffect(settings.size) {
+        if (shownSize.value == settings.size) return@LaunchedEffect
+        shownSize.value = settings.size
+        // Larger text moves every line. Keep the same word at the top, and don't report the move as reading.
+        val speaking = narration.playing && narration.document?.key == document.key
+        if (!speaking || !follow) {
+            interacted.value = null
+            val anchor = seen?.takeIf { speaking } ?: place
+            val item = anchor.item
+            if (list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.requestScrollToItem(item)
+            val fontSize = passageSize(settings, item).sp
+            val text =
+                snapshotFlow { layouts[item] }.first {
+                    it
+                        ?.layout
+                        ?.layoutInput
+                        ?.style
+                        ?.fontSize == fontSize
+                }
+            // The text reports from inside the layout, which would overwrite a request made before it ends.
+            withFrameNanos {}
+            list.requestScrollToItem(item, text?.lineTop(anchor.offset) ?: 0)
         }
     }
     LaunchedEffect(narration, follow) {
@@ -159,7 +207,7 @@ internal fun ChapterBody(
         }
         itemsIndexed(content.blocks) { index, block ->
             if (block.isBlank()) {
-                Spacer(Modifier.height((settings.size.points / 2).dp))
+                Spacer(Modifier.height((settings.size / 2).dp))
             } else {
                 Passage(tools, chapter, index + 1, block, settings, narration, layouts)
             }
@@ -196,7 +244,7 @@ private fun Passage(
     }
     val edit = { tools.editing = mark ?: EbookMark(chapter, item, "") }
     val heading = item == 0
-    val fontSize = settings.size.points + if (heading) 8 else 0
+    val fontSize = passageSize(settings, item)
     Text(
         text,
         Modifier
@@ -222,10 +270,17 @@ private fun Passage(
         color = ReaderColors.Ivory,
         fontFamily = if (heading || settings.font == ReaderFont.SERIF) FontFamily.Serif else FontFamily.SansSerif,
         fontSize = fontSize.sp,
-        lineHeight = (fontSize * 1.48f).sp,
+        lineHeight = lineHeight(fontSize),
         onTextLayout = { layouts[item] = PositionedText(it, words) },
     )
 }
+
+private fun passageSize(
+    settings: ReaderSettings,
+    item: Int,
+) = settings.size + if (item == 0) 8 else 0
+
+private fun lineHeight(fontSize: Int) = (fontSize * 1.48f).sp
 
 private fun styledPassage(
     block: String,
