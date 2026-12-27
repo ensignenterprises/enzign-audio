@@ -169,13 +169,13 @@ internal class PairingRepository(
                 // An unreachable server can't confirm a member, so ask for the screen lock instead.
                 val profile =
                     if (expired(record)) {
-                        val approved = attempt { readProfile(target) }.getOrNull()
-                        if (approved == null) {
+                        val answer = attempt { readProfile(target) }
+                        if (answer.refused()) {
                             removeLocked(id, LostConnection.NOT_APPROVED)
                             return@serialized
                         }
-                        markApproved(id, target)
-                        approved
+                        // Without an answer it opens as still waiting, like any pending profile.
+                        answer.getOrNull()?.also { markApproved(id, target) }
                     } else if (unlock != null && !unlocked) {
                         readOrNull(target)
                     } else {
@@ -280,6 +280,12 @@ internal class PairingRepository(
         return PairingRecord(lan = local.open(), onDeviceId = id)
     }
 
+    /** The server said no. A failure proves nothing yet: it may be restarting, or the phone offline. */
+    private fun Result<Profile?>.refused(): Boolean {
+        val error = exceptionOrNull() ?: return getOrNull() == null
+        return error is HttpException && (error.code() == 401 || error.code() == 403)
+    }
+
     private fun expired(record: PairingRecord) = record.pending?.let { now() - it.sinceMillis >= PENDING_TTL_MILLIS } == true
 
     private fun stateFor(connection: DeviceConnection): PairingState =
@@ -303,14 +309,17 @@ internal class PairingRepository(
 
     private suspend fun awaitApproval(connection: DeviceConnection) {
         var pause = approvalPollMillis
+        var unanswered = 0
         while ((state.value as? PairingState.AwaitingApproval)?.connection === connection) {
             // The server may have approved this device while the app was closed.
-            val profile = attempt { readProfile(connection) }.getOrNull()
+            val answer = attempt { readProfile(connection) }
+            val profile = answer.getOrNull()
             if (profile != null) {
                 approve(connection, profile)
                 return
             }
-            if (expired(connection.record)) {
+            unanswered = if (answer.refused()) 0 else unanswered + 1
+            if (expired(connection.record) && (answer.refused() || unanswered >= MAX_UNANSWERED)) {
                 serialized {
                     if (current === connection) {
                         saved.value.activeId?.let { removeLocked(it, LostConnection.NOT_APPROVED) }
@@ -457,5 +466,11 @@ internal class PairingRepository(
 
     private companion object {
         const val PENDING_TTL_MILLIS = 24 * 60 * 60 * 1000L
+
+        /**
+         * About four minutes of checks. A server drops a dismissed device's key, so over a tunnel
+         * that looks the same as a server that is away.
+         */
+        const val MAX_UNANSWERED = 8
     }
 }

@@ -37,6 +37,8 @@ public final class PairingModel {
     private var storageLoaded = false
 
     static let pendingLifetime: TimeInterval = 24 * 60 * 60
+    /** About four minutes of checks. A dismissed device's key is dropped, so over a tunnel it looks like a server that is away. */
+    static let maxUnanswered = 8
 
     public init(
         credentials: CredentialStore,
@@ -324,6 +326,7 @@ public final class PairingModel {
 
     private func awaitApproval(_ connection: DeviceConnection, id: UUID, since: Date) async {
         var pause = approvalPoll
+        var unanswered = 0
         while current === connection, !Task.isCancelled {
             // Check first: a device approved while the app was closed can still connect.
             do {
@@ -339,7 +342,10 @@ public final class PairingModel {
                     lose(id, reason: .revoked)
                     return
                 }
-                if now().timeIntervalSince(since) >= Self.pendingLifetime {
+                // One failure proves nothing: the server may be restarting, or the phone offline.
+                let refused = error.serverStatus == 403
+                unanswered = refused ? 0 : unanswered + 1
+                if refused || unanswered >= Self.maxUnanswered, now().timeIntervalSince(since) >= Self.pendingLifetime {
                     lose(id, reason: .notApproved)
                     return
                 }

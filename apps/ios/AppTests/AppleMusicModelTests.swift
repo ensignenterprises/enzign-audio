@@ -72,6 +72,8 @@ final class AppleMusicModelTests: XCTestCase {
         try await search(model, "  Test song\n")
         XCTAssertEqual(account.terms, ["Test song"])
         XCTAssertEqual(results(model), ["Test song", "Unavailable"])
+        model.editQuery(model.query)
+        XCTAssertEqual(results(model), ["Test song", "Unavailable"])
         model.playCatalogSong(id: "Unavailable")
         XCTAssertEqual(takeovers, 0)
         model.playCatalogSong(id: "Test song")
@@ -112,7 +114,7 @@ final class AppleMusicModelTests: XCTestCase {
         XCTAssertEqual(model.playback.state, .idle)
     }
 
-    func testLiveSubscriptionLossOrFailedRefreshClearsCatalogRetriesAndResumes() async throws {
+    func testOnlyALostSubscriptionStopsACatalogSong() async throws {
         let account = MusicAccount()
         var changed: (@MainActor (Bool) -> Void)?
         var offline = false
@@ -135,12 +137,19 @@ final class AppleMusicModelTests: XCTestCase {
         XCTAssertEqual(account.queued, ["One"])
 
         update(true)
+        account.player.answers = [{ account.player.isPlaying = true }]
         model.playCatalogSong(id: "One")
+        try await eventually("playing") { model.playback.state == .started }
+        let stops = account.player.stops
         offline = true
         await model.load(force: true)
         XCTAssertEqual(model.subscriptionProblem, .failed)
-        model.playback.retry()
-        model.playback.togglePlay()
+        XCTAssertTrue(account.player.isPlaying)
+        XCTAssertEqual(account.player.stops, stops)
+        XCTAssertEqual(model.playback.state, .started)
+        XCTAssertEqual(model.playback.title, "One")
+        update(false)
+        XCTAssertFalse(account.player.isPlaying)
         XCTAssertEqual(model.playback.state, .idle)
         XCTAssertEqual(account.queued, ["One", "One"])
         model.disconnect()

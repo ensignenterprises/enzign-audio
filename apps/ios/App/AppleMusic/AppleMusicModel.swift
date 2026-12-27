@@ -191,9 +191,9 @@ final class AppleMusicModel {
                 applySubscription(allowed)
             } catch {
                 guard let problem = requestProblem(for: error) else { return }
+                // No answer isn't a lost subscription, so what is playing goes on.
                 canPlay = nil
                 subscriptionProblem = problem
-                if playback.requiresSubscription { playback.reset() }
             }
         }
     }
@@ -263,6 +263,8 @@ final class AppleMusicModel {
     var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func editQuery(_ text: String) {
+        // SwiftUI can set the same text again, which must not drop the results.
+        guard text != query else { return }
         searchTask?.cancel()
         searchTask = nil
         query = authorized ? text : ""

@@ -853,19 +853,23 @@ tile when art is missing. On iOS the lock screen shows the same artwork.
 The apps remember up to 512 missing covers for a minute. Connection failures can
 retry on the next load.
 
-The expanded music player on all three apps shows measured levels from
-`GET /api/v1/library/tracks/{trackId}/waveform`. The server checks the
-indexed file and uses one separate FFmpeg slot for up to 12 seconds.
-Each request covers a minute with two seconds of overlap on either side.
-The display interpolates 50 ms mono RMS levels against playback time.
-Unavailable analysis leaves playback alone. Streaming services never feed
-this display. The response is private and uncached.
+The expanded music player on all three apps seeks on a wave of the whole song.
+Tap or drag anywhere on it. The bar being heard moves with the music. The apps
+build it from `GET /api/v1/library/tracks/{trackId}/waveform`, one minute at a
+time, starting with the minute being heard. They keep the last 12 songs in
+memory only. The server checks the indexed file and uses one separate FFmpeg
+slot for up to 12 seconds. Each request covers a minute of 50 ms mono RMS
+levels with two seconds of overlap on either side. Without analysis, in the
+on-device library and for songs over 20 minutes the plain seek bar shows
+instead, and playback is unaffected. Streaming services never feed this
+display. The response is private and uncached.
 
 Selecting an album track queues its album in order at that track.
 Selecting an audiobook part queues the book. The full player offers a queue,
 chapter seeks, spoken playback speed and skip controls. Music can repeat one
 track or the whole queue. Use + on an album track or long-press it on iOS
-to play it next or append it to a music queue. The queue menu moves or
+to play it next or append it to a music queue. The full player can add the
+song being played to a playlist. The queue menu moves or
 removes tracks. Android and desktop require shuffle off for reordering.
 On iOS an edit keeps the displayed order and turns shuffle off. The engine can pause after 5, 10, 15, 30, 45 or 60
 minutes or at the end of the current chapter or track. The app saves the
@@ -1366,8 +1370,10 @@ approving twice succeeds. Revoking a pending device dismisses it. A pending
 device not approved within 24 hours is ignored everywhere and deleted when
 the next device pairs, which also frees its key. Home-only redemptions are
 approved at once. When a saved invitation still looks pending after 24 hours,
-the apps check the server before discarding it. A device already approved
-while the app was closed can still connect. Switching to a pending profile
+the apps check the server before discarding it. A refusal discards it at once,
+and so do eight checks in a row without an answer, about four minutes, because
+a tunnel can't tell a dismissed device from a server that is away. A device
+already approved while the app was closed can still connect. Switching to a pending profile
 still requires the same device verification.
 
 **Pairing.** An admin creates a code for a profile. Codes are 128 random

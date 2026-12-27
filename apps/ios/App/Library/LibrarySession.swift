@@ -30,6 +30,7 @@ extension PagedItems where Item == ShelfEntry {
 @Observable
 final class LibrarySession {
     let connection: DeviceConnection
+    let waves = SongWaves()
     let albums: Shelf
     let books: Shelf
     let favorites: FavoritesModel

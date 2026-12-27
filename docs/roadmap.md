@@ -130,11 +130,13 @@ Before the switch:
 - [x] Show story folders like albums, with ordered stories, individual listening positions and continuous playback on Android, desktop and iOS
 - [x] Search the tracks or parts in album, artist and story details on Android, desktop and iOS
 - [x] Open album, artist, story and author details from Now Playing on Android, desktop and iOS
+- [x] Add the song being played to a playlist from Now Playing on Android, desktop and iOS
 - [x] Browse, play and shuffle music and story folders on Android, desktop and iOS
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
 - [x] Sort dated story titles and filenames chronologically on the shelf and in playback
 - [x] Songs tab, library shuffle and Shuffle this artist from the player and artist page on all apps
 - [x] Display measured audio levels in the expanded music player on Android, desktop and iOS
+- [x] Seek on a wave of the whole song in the expanded music player on Android, desktop and iOS
 - [x] iOS: repeat, queue editing, sleep timer and saved queue handoff
 - [x] Desktop: repeat, queue editing, sleep timer and saved queue handoff
 - [x] Road-trip playback on all apps: buffer ahead, recover after short interruptions, resume music and spoken queues separately, keep shuffle order and rewind after long spoken breaks

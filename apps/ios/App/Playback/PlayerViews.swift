@@ -48,10 +48,11 @@ struct NowPlayingBar: View {
 struct FullPlayerView: View {
     @Environment(PlaybackModel.self) private var playback
     @Environment(\.dismiss) private var dismiss
-    @State private var scrubbing: Double?
     @State private var showQueue = false
     @State private var driving = false
     @State private var bookmarksBook: BookmarkBook?
+    /** The song the playlist picker was opened for, even if the next one has started. */
+    @State private var adding: TrackRef?
     let open: (LibraryRoute) -> Void
 
     private static let rates: [Float] = [0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -74,6 +75,10 @@ struct FullPlayerView: View {
                                 } label: {
                                     Image(systemName: "bookmark").accessibilityLabel("Bookmarks")
                                 }
+                            } else {
+                                Button { adding = TrackRef(id: queue.item.id) } label: {
+                                    Image(systemName: "text.badge.plus").accessibilityLabel("Add to playlist")
+                                }
                             }
                             Button { showQueue.toggle() } label: {
                                 Image(systemName: playback.isBook ? "list.bullet.rectangle" : "list.bullet")
@@ -89,6 +94,7 @@ struct FullPlayerView: View {
         .presentationDragIndicator(.visible)
         .fullScreenCover(isPresented: $driving) { DrivingPlayerView() }
         .sheet(item: $bookmarksBook) { book in SpokenBookmarksView(bookId: book.id) }
+        .sheet(item: $adding) { song in AddToPlaylistSheet(trackId: song.id) }
     }
 
     @ViewBuilder
@@ -107,13 +113,10 @@ struct FullPlayerView: View {
                             playerCredits(queue.item)
                             if playback.failed { Text("Couldn’t play this track.").foregroundStyle(Theme.error) }
                         }
-                        if !playback.isBook {
-                            TrackVisualizer(track: queue.item.id).id(queue.item.id)
-                            if let artist = queue.item.artistId {
-                                ArtistShuffle(artistID: artist, currentID: queue.item.id).id(queue.item.id)
-                            }
+                        PlayerSeekBar(track: queue.item.id).id(queue.item.id)
+                        if !playback.isBook, let artist = queue.item.artistId {
+                            ArtistShuffle(artistID: artist, currentID: queue.item.id).id(queue.item.id)
                         }
-                        seekBar
                         controls(queue)
                         if let voice = playback.voice, let book = queue.item.bookId {
                             VoiceCleanupControl(voice: voice, book: book, isPlaying: playback.isPlaying)
@@ -167,37 +170,6 @@ struct FullPlayerView: View {
         return playback.cues[index].title
     }
 
-    private var seekBar: some View {
-        VStack(spacing: 4) {
-            Slider(
-                value: Binding(
-                    get: { scrubbing ?? Double(playback.positionMs) },
-                    set: { scrubbing = $0 }
-                ),
-                in: 0...Double(max(playback.durationMs, 1)),
-                onEditingChanged: { editing in
-                    if !editing, let target = scrubbing {
-                        playback.seek(to: Int64(target))
-                        scrubbing = nil
-                    }
-                }
-            )
-            .tint(Theme.gold)
-            HStack {
-                Text(elapsedTime(Int64(scrubbing ?? Double(playback.positionMs))))
-                Spacer()
-                Text("-" + elapsedTime(max(0, playback.durationMs - Int64(scrubbing ?? Double(playback.positionMs)))))
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(Theme.muted)
-            if scrubbing == nil, playback.remainingTimeMs > 0 {
-                Text("\(elapsedTime(playback.remainingTimeMs)) left in queue at \(Self.label(playback.rate))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(Theme.muted)
-            }
-        }
-    }
-
     private func controls(_ queue: PlaybackQueue) -> some View {
         HStack(spacing: 10) {
             if playback.isBook {
@@ -240,7 +212,7 @@ struct FullPlayerView: View {
         }
     }
 
-    private static func label(_ rate: Float) -> String {
+    static func label(_ rate: Float) -> String {
         rate == rate.rounded() ? "\(Int(rate))×" : String(format: "%g×", rate)
     }
 }
