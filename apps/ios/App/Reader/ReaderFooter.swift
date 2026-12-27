@@ -124,7 +124,7 @@ private func ribbon(_ frame: CGRect) -> Path {
 }
 
 /** Hangs from the top of a page that has a bookmark. */
-struct ReaderRibbon: View {
+struct ReaderPageRibbon: View {
     var body: some View {
         ribbon(CGRect(x: 0, y: 0, width: 14, height: 30)).fill(Theme.ivory)
             .frame(width: 14, height: 30)

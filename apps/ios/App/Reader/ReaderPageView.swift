@@ -85,7 +85,7 @@ struct ReaderPageView: View {
                             Color.clear.onAppear { area = geometry.size }.onChange(of: geometry.size) { area = geometry.size }
                         }
                     }
-                    .overlay(alignment: .topTrailing) { if bookmarked { ReaderRibbon().padding(.trailing, 6) } }
+                    .overlay(alignment: .topTrailing) { if bookmarked { ReaderPageRibbon().padding(.trailing, 6) } }
                 if !full { Divider().overlay(Theme.surfaceVariant) }
                 ReaderFooter(document: document, session: session, narrator: narrator,
                              screen: screen, chapter: chapter,
