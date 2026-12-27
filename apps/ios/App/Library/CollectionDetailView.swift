@@ -211,10 +211,6 @@ struct CollectionDetailView: View {
     }
 }
 
-private struct TrackRef: Identifiable {
-    let id: String
-}
-
 /** A heart that adds or removes a favorite on the server. */
 struct FavoriteButton: View {
     @Environment(LibrarySession.self) private var session

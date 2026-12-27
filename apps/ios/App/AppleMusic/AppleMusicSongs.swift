@@ -21,6 +21,7 @@ enum AppleMusicCollection: Hashable {
         }
         var tracks: [MusicKit.Track] = []
         while let current = batch, !current.isEmpty {
+            try Task.checkCancellation()
             tracks += Array(current)
             batch = current.hasNextBatch ? try await current.nextBatch() : nil
         }
@@ -54,6 +55,7 @@ extension AppleMusicModel {
      * Songs Apple no longer offers are left out, so they can't stop the others.
      */
     func play(_ songs: [AppleMusicSong], from song: AppleMusicSong) {
+        guard checkAccess() else { return }
         let queue = songs.drop { $0 != song }.filter { $0 == song || $0.track.playParameters != nil }.map(\.track)
         playback.start(song.track.title) { ApplicationMusicPlayer.shared.queue = ApplicationMusicPlayer.Queue(for: queue) }
     }

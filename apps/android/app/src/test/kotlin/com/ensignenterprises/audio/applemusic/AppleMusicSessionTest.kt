@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.applemusic
 
+import com.ensignenterprises.audio.playback.AudibleOwner
 import com.ensignenterprises.audio.streaming.SealedFile
 import com.ensignenterprises.audio.streaming.SignInProblem
 import com.ensignenterprises.audio.streaming.SoftwareKey
@@ -66,6 +67,22 @@ class AppleMusicSessionTest {
             assertNull(session.userToken())
             assertFalse(file.exists())
             assertEquals(1, key.destroyed)
+        }
+
+    @Test
+    fun signOutRemovesBothCopiesEvenIfThePlayerIsUnavailable() =
+        runBlocking {
+            val session = session()
+            session.beginSignIn()
+            session.complete(AppleMusicGrant.Token("synthetic"))
+            musicKitCopy = "synthetic"
+            session.stopPlayback = { error("player closed") }
+            musicKit.onTokensChanged = { error("controller closed") }
+            session.signOut()
+            assertEquals(StreamingAccount.SignedOut, session.account.value)
+            assertNull(session.userToken())
+            assertNull(musicKitCopy)
+            assertFalse(file.exists())
         }
 
     @Test
@@ -153,15 +170,43 @@ class AppleMusicSessionTest {
     @Test
     fun aRejectedTokenSignsOutButAnOlderRejectionDoesNot() {
         val session = session()
+        var stops = 0
+        session.stopPlayback = { stops++ }
         session.beginSignIn()
         session.complete(AppleMusicGrant.Token("current"))
         session.tokenRejected("older")
+        assertEquals(0, stops)
         assertEquals(StreamingAccount.SignedIn, session.account.value)
         session.tokenRejected("current")
+        assertEquals(1, stops)
         assertEquals(StreamingAccount.Failed(SignInProblem.EXPIRED), session.account.value)
         assertNull(session.userToken())
         assertFalse(file.exists())
     }
+
+    @Test
+    fun playbackRejectionRemovesOnlyTheTokenThatStartedTheQueue() =
+        runBlocking {
+            val session = session()
+            val playback = AppleMusicPlayback(musicKit, AudibleOwner(), scope, account = session)
+            val song = AppleMusicItem("1", AppleMusicKind.SONG, "Test", "", null, "1")
+            val rejected = AppleMusicEvent.Failed(AppleMusicPlayProblem.SIGN_IN)
+            session.beginSignIn()
+            session.complete(AppleMusicGrant.Token("previous"))
+            playback.play(song)
+            session.signOut()
+            session.beginSignIn()
+            session.complete(AppleMusicGrant.Token("fresh"))
+            musicKit.onEvent(rejected)
+            assertEquals("fresh", session.userToken())
+
+            session.stopPlayback = playback::stop
+            playback.play(song)
+            musicKit.onEvent(rejected)
+            assertEquals(StreamingAccount.Failed(SignInProblem.EXPIRED), session.account.value)
+            assertNull(playback.nowPlaying.value)
+            assertFalse(file.exists())
+        }
 
     @Test
     fun anUnreadableSignInIsWiped() {

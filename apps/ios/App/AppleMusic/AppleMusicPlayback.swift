@@ -9,6 +9,7 @@ protocol AppleMusicPlayer: AnyObject {
     func setShuffle(_ enabled: Bool)
     func play() async throws
     func pause()
+    func stopAndClearQueue()
 }
 
 @MainActor
@@ -20,6 +21,10 @@ final class MusicKitPlayer: AppleMusicPlayer {
 
     func play() async throws { try await ApplicationMusicPlayer.shared.play() }
     func pause() { ApplicationMusicPlayer.shared.pause() }
+    func stopAndClearQueue() {
+        ApplicationMusicPlayer.shared.stop()
+        ApplicationMusicPlayer.shared.queue = []
+    }
 }
 
 /**
@@ -46,6 +51,7 @@ final class AppleMusicPlayback {
     private(set) var state: State = .idle
     /** What the user tapped last. */
     private(set) var title = ""
+    private(set) var requiresSubscription = false
     /** Grows with every start, so a late answer to an older tap is ignored. */
     private(set) var attempt = 0
 
@@ -56,10 +62,13 @@ final class AppleMusicPlayback {
     @ObservationIgnored private let explain: @MainActor (Error?) -> Failure
     @ObservationIgnored private var setQueue: @MainActor () -> Void = {}
     @ObservationIgnored private var timeout: Task<Void, Never>?
+    @ObservationIgnored private var endYield: Task<Void, Never>?
+    /** After disconnect even a delayed lock-screen event must wait for a fresh tap. */
+    @ObservationIgnored private var cleared = false
     /** MusicKit answered the current start, so a playing state belongs to it. */
     @ObservationIgnored private var answered = false
     /** play() calls MusicKit hasn't answered. Any of them can still start making sound. */
-    @ObservationIgnored private var unanswered = 0
+    @ObservationIgnored private var starts: [Int: Task<Void, Never>] = [:]
     /** Another player took over before Apple Music started, so a late start must stay silent. */
     @ObservationIgnored private var yielded = false
     /** How far MusicKit's playing state can lag behind its answer. */
@@ -72,7 +81,9 @@ final class AppleMusicPlayback {
         self.explain = explain
     }
 
-    func start(_ title: String, shuffle: Bool = false, setQueue: @escaping @MainActor () -> Void) {
+    func start(_ title: String, shuffle: Bool = false, requiresSubscription: Bool = false, setQueue: @escaping @MainActor () -> Void) {
+        cleared = false
+        self.requiresSubscription = requiresSubscription
         self.title = title
         // MusicKit remembers shuffle across queues. Apply this tap's mode on every start and retry.
         self.setQueue = { [player] in
@@ -84,12 +95,14 @@ final class AppleMusicPlayback {
 
     /** Starts the last tapped item from its beginning. */
     func retry() {
+        guard !cleared else { return }
         // Whatever still plays would otherwise look like the new item starting.
         if player.isPlaying { player.pause() }
         begin(setQueue)
     }
 
     func togglePlay() {
+        guard !cleared else { return }
         if player.isPlaying {
             player.pause()
         } else {
@@ -97,9 +110,25 @@ final class AppleMusicPlayback {
         }
     }
 
+    /** Forget the old queue, including its retry closure. MusicKit may still answer a cancelled play. */
+    func reset() {
+        attempt += 1
+        cleared = true
+        yielded = false
+        timeout?.cancel()
+        endYield?.cancel()
+        for task in starts.values { task.cancel() }
+        starts.removeAll()
+        title = ""
+        requiresSubscription = false
+        setQueue = {}
+        state = .idle
+        player.stopAndClearQueue()
+    }
+
     /** Called before another player in the app starts. */
     func yield() {
-        if state != .idle, state != .started || unanswered > 0 {
+        if state != .idle, state != .started || !starts.isEmpty {
             attempt += 1
             timeout?.cancel()
             yielded = true
@@ -113,11 +142,12 @@ final class AppleMusicPlayback {
 
     /** Lets the lock screen start Apple Music again once no earlier start can still turn audible. */
     private func endYieldAfterLag() {
-        guard unanswered == 0 else { return }
+        guard starts.isEmpty else { return }
         let current = attempt
-        Task { [weak self, lag] in
+        endYield?.cancel()
+        endYield = Task { [weak self, lag] in
             try? await Task.sleep(for: lag)
-            guard let self, attempt == current else { return }
+            guard !Task.isCancelled, let self, attempt == current else { return }
             yielded = false
         }
     }
@@ -125,7 +155,7 @@ final class AppleMusicPlayback {
     /** MusicKit's state changed, from here, the lock screen or Control Center. */
     func playerChanged() {
         guard player.isPlaying else { return }
-        if yielded {
+        if cleared || yielded {
             player.pause()
             return
         }
@@ -147,20 +177,21 @@ final class AppleMusicPlayback {
             guard !Task.isCancelled else { return }
             self?.timedOut(current)
         }
-        unanswered += 1
-        Task {
+        starts[current] = Task { [weak self, player] in
+            guard !Task.isCancelled else { return }
             do {
                 try await player.play()
-                finished(current, nil)
+                self?.finished(current, nil)
             } catch {
-                finished(current, error)
+                self?.finished(current, error)
             }
         }
     }
 
     private func finished(_ current: Int, _ error: Error?) {
-        unanswered -= 1
+        starts[current] = nil
         guard current == attempt else {
+            if cleared, player.isPlaying { player.stopAndClearQueue() }
             if yielded {
                 if player.isPlaying { player.pause() }
                 endYieldAfterLag()
@@ -170,7 +201,9 @@ final class AppleMusicPlayback {
         answered = true
         if let error {
             timeout?.cancel()
-            state = .failed(explain(error))
+            let failure = explain(error)
+            // A revoked token can reset the entire session while handling this error.
+            if current == attempt { state = .failed(failure) }
         } else if player.isPlaying {
             started()
         }

@@ -45,6 +45,7 @@ internal class AppleMusicSession(
 
     @Volatile private var userToken: String? = null
     private var launcher: ActivityResultLauncher<Intent>? = null
+    var stopPlayback: () -> Unit = { sdk?.pause() }
 
     init {
         if (configured) scope.launch { restore() }
@@ -135,6 +136,7 @@ internal class AppleMusicSession(
             mutableAccount.value =
                 try {
                     withContext(io) { store.write(token) }
+                    if (account.value != StreamingAccount.SigningIn) return
                     userToken = token
                     StreamingAccount.SignedIn
                 } catch (_: IOException) {
@@ -152,8 +154,7 @@ internal class AppleMusicSession(
             lock.withLock {
                 if (userToken != rejected || account.value != StreamingAccount.SignedIn) return@withLock
                 userToken = null
-                sdk?.pause()
-                sdk?.tokensChanged()
+                disconnectPlayer()
                 clearQuietly()
                 mutableAccount.value = StreamingAccount.Failed(SignInProblem.EXPIRED)
             }
@@ -170,8 +171,7 @@ internal class AppleMusicSession(
         mutableAccount.value = StreamingAccount.SigningOut
         lock.withLock {
             userToken = null
-            sdk?.pause()
-            sdk?.tokensChanged()
+            disconnectPlayer()
             mutableAccount.value =
                 try {
                     withContext(io) { store.clear() }
@@ -179,6 +179,21 @@ internal class AppleMusicSession(
                 } catch (_: IOException) {
                     StreamingAccount.Failed(SignInProblem.STORAGE)
                 }
+        }
+    }
+
+    /** Even an unavailable SDK must not prevent removal of either saved token. */
+    @Suppress("TooGenericExceptionCaught")
+    private fun disconnectPlayer() {
+        try {
+            stopPlayback()
+        } catch (_: RuntimeException) {
+            // Continue with token removal even if the controller is no longer usable.
+        }
+        try {
+            sdk?.tokensChanged()
+        } catch (_: RuntimeException) {
+            // The store also removes the SDK's own persisted credentials.
         }
     }
 

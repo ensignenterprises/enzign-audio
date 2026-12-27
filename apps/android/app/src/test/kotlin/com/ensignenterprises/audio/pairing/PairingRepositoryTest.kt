@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import retrofit2.HttpException
+import retrofit2.Response
 import java.time.OffsetDateTime
 import java.util.Base64
 
@@ -124,6 +126,133 @@ class PairingRepositoryTest {
         }
 
     @Test
+    fun approvalWhileClosedSurvivesAnOldLocalTimestampOnRestore() = checkLateApproval(active = true)
+
+    @Test
+    fun switchingToAnOldPendingProfileStillRequiresUnlockAndApproval() = checkLateApproval(active = false)
+
+    private fun checkLateApproval(active: Boolean) =
+        runBlocking {
+            FakeTunnels().use { tunnels ->
+                val store = MemoryCredentials()
+                val record =
+                    PairingRecord(
+                        remote = RemoteConnection("tcMAIN", "privkey:fixture"),
+                        pending = PendingApproval("ABCD-EFGH-IJKL-MNOP", 0L),
+                    )
+                val entry = record.savedPairing()
+                store.write(entry.id, record)
+                store.writeIndex(PairingIndex(listOf(entry), entry.id.takeIf { active }))
+                var polls = 0
+                val repository =
+                    PairingRepository(
+                        store,
+                        this,
+                        tunnels,
+                        now = { 3 * 24 * 60 * 60 * 1000L },
+                        readProfile = {
+                            polls++
+                            val createdAt = OffsetDateTime.parse("2026-01-01T00:00:00Z")
+                            Profile("test", "Test Admin", ProfileRole.admin, createdAt)
+                        },
+                    )
+                if (!active) {
+                    await(repository) { it is PairingState.Unpaired }
+                    repository.switchTo(entry.id) { false }
+                    assertEquals(0, polls)
+                    assertEquals(record, store.read(entry.id))
+                    assertNull(repository.connection)
+                    repository.switchTo(entry.id) { true }
+                }
+                await(repository) {
+                    it is PairingState.Connected || it == PairingState.Unpaired(LostConnection.NOT_APPROVED)
+                }
+                assertEquals(1, polls)
+                assertEquals(record.copy(pending = null), store.read(entry.id))
+                assertEquals(true, repository.connection?.record?.approved)
+                val activeProfile = repository.saved.value.active
+                assertEquals(ProfileRole.admin, activeProfile?.role)
+                repository.remove(entry.id)
+            }
+        }
+
+    @Test
+    fun aLateApprovalSurvivesAnUnreachableServerOnRestore() = checkLateApprovalAfterFailures(active = true)
+
+    @Test
+    fun aLateApprovalSurvivesAnUnreachableServerWhenSwitching() = checkLateApprovalAfterFailures(active = false)
+
+    /** Offline first, then a failing server, then the approval that was there all along. */
+    private fun checkLateApprovalAfterFailures(active: Boolean) =
+        runBlocking {
+            FakeTunnels().use { tunnels ->
+                val store = MemoryCredentials()
+                val pending =
+                    PairingRecord(
+                        remote = RemoteConnection("tcMAIN", "privkey:fixture"),
+                        pending = PendingApproval("ABCD-EFGH-IJKL-MNOP", 0L),
+                    )
+                val entry = pending.savedPairing()
+                store.write(entry.id, pending)
+                store.writeIndex(PairingIndex(listOf(entry), entry.id.takeIf { active }))
+                var polls = 0
+                val repository =
+                    PairingRepository(
+                        store,
+                        this,
+                        tunnels,
+                        approvalPollMillis = 10,
+                        now = { 3 * 24 * 60 * 60 * 1000L },
+                        readProfile = {
+                            assertEquals(pending, store.read(entry.id))
+                            val joined = OffsetDateTime.parse("2026-01-01T00:00:00Z")
+                            when (++polls) {
+                                1, 2 -> throw java.io.IOException("offline")
+                                3 -> throw httpError(503)
+                                else -> Profile("test", "Test", ProfileRole.member, joined)
+                            }
+                        },
+                    )
+                if (!active) {
+                    await(repository) { it is PairingState.Unpaired }
+                    repository.switchTo(entry.id) { true }
+                    assertNull(repository.connection)
+                }
+                await(repository) { it is PairingState.Connected }
+                assertEquals(4, polls)
+                assertEquals(pending.copy(pending = null), store.read(entry.id))
+                repository.remove(entry.id)
+            }
+        }
+
+    @Test
+    fun aRefusalEndsAnOldRequestAtOnce() =
+        runBlocking {
+            FakeTunnels().use { tunnels ->
+                val store = MemoryCredentials()
+                val pending =
+                    PairingRecord(
+                        remote = RemoteConnection("tcMAIN", "privkey:fixture"),
+                        pending = PendingApproval("ABCD-EFGH-IJKL-MNOP", 0L),
+                    )
+                val entry = pending.savedPairing()
+                store.write(entry.id, pending)
+                store.writeIndex(PairingIndex(listOf(entry), entry.id))
+                var polls = 0
+                val repository =
+                    PairingRepository(store, this, tunnels, now = { 3 * 24 * 60 * 60 * 1000L }, readProfile = {
+                        polls++
+                        throw httpError(403)
+                    })
+                await(repository) { it == PairingState.Unpaired(LostConnection.NOT_APPROVED) }
+                assertEquals(1, polls)
+                assertNull(store.read(entry.id))
+            }
+        }
+
+    private fun httpError(code: Int) = HttpException(Response.error<Profile>(code, "{}".toResponseBody()))
+
+    @Test
     fun onlyTheActivePendingRecordCanPollOrExpire() =
         runBlocking {
             SyntheticHttpsServer().use { server ->
@@ -166,7 +295,7 @@ class PairingRepositoryTest {
                     clock += 24 * 60 * 60 * 1000L
                     assertEquals(pending, store.read(entry.id))
                     repository.switchTo(entry.id)
-                    assertEquals(1, polls)
+                    assertEquals(2, polls)
                     assertNull(store.read(entry.id))
                     assertEquals(other.id, repository.saved.value.activeId)
                 }

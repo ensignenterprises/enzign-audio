@@ -26,6 +26,8 @@ final class PlaybackEngine {
     private var itemObserver: NSKeyValueObservation?
     private var notifications: [NSObjectProtocol] = []
     private var source: QueueItem?
+    /** A failed clean stream falls back only for this selection, leaving the saved choice intact. */
+    private var originalVoicePath: String?
     private var next: QueueItem?
     private var prepared: (source: QueueItem, item: AVPlayerItem)?
     private var desiredRate: Float?
@@ -85,6 +87,7 @@ final class PlaybackEngine {
         pendingSeek = positionMs > 0 ? positionMs : nil
         seeking = false
         source = newSource
+        originalVoicePath = nil
         next = nil
         downloadAhead(nil)
         if let prepared, prepared.source == newSource, prepared.item.status != .failed {
@@ -153,7 +156,11 @@ final class PlaybackEngine {
     }
 
     private func path(_ source: QueueItem) -> String {
-        MediaFormats.path(source.mediaPath, converted: converted.contains(source.mediaPath), cleanVoice: cleansVoice(source))
+        let converted = self.converted.contains(source.mediaPath)
+        if let originalVoicePath, source == self.source {
+            return converted ? MediaFormats.path(originalVoicePath, converted: true) : originalVoicePath
+        }
+        return MediaFormats.path(source.mediaPath, converted: converted, cleanVoice: cleansVoice(source))
     }
 
     private func cleansVoice(_ source: QueueItem) -> Bool { source.bookId.map { cleanVoices?.contains($0) == true } ?? false }
@@ -316,7 +323,7 @@ final class PlaybackEngine {
     private func ended() {
         guard desiredRate != nil else { return }
         // AVPlayer ends some files at once, such as 32-bit FLAC or an MP3 with other data in front.
-        if loadFailure == nil, endedAtOnce, playConverted(from: startMs) { return }
+        if loadFailure == nil, endedAtOnce, playDownloadedOriginal(from: startMs) || playConverted(from: startMs) { return }
         tick()
         guard desiredRate != nil else { return }
         // AVPlayer also reports an end where an interrupted download stopped. Reconnect there instead of skipping.
@@ -339,9 +346,21 @@ final class PlaybackEngine {
         (player.currentItem?.asset as? AVURLAsset).flatMap { loader?.failures.error(for: $0.resourceLoader) }
     }
 
+    private func playDownloadedOriginal(from position: Int64) -> Bool {
+        guard let source, let original = downloads?.originalForCleanVoice(path(source)) else { return false }
+        originalVoicePath = original
+        reopen(source, from: position)
+        return true
+    }
+
     /** Reopens the current track as the server's conversion, once per track. */
     private func playConverted(from position: Int64) -> Bool {
         guard let source, converted.insert(source.mediaPath).inserted else { return false }
+        reopen(source, from: position)
+        return true
+    }
+
+    private func reopen(_ source: QueueItem, from position: Int64) {
         positionMs = position
         pendingSeek = position > 0 ? position : nil
         // AVPlayer may already have reported a position or length that the original doesn't have.
@@ -349,11 +368,11 @@ final class PlaybackEngine {
         startWatchdog()
         openItem()
         reportBuffering()
-        return true
     }
 
     private func recoverIfPlaying(error: Error? = nil) {
         guard desiredRate != nil, retryTask == nil else { return }
+        if playDownloadedOriginal(from: max(positionMs, startMs)) { return }
         if let error, loadFailure == nil, Self.isUndecodable(error), playConverted(from: max(positionMs, startMs)) { return }
         watchdog?.cancel()
         watchdog = nil

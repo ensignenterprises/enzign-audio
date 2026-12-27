@@ -72,6 +72,8 @@ internal fun NowPlayingBar(
     val activeCue = cues.currentCueIndex(progress.itemIndex, progress.positionMs)
     MiniPlayer(player, progress, cues.getOrNull(activeCue + 1), cleanup?.preparing != null) { expanded = true }
 
+    // The library inside this app has nothing to measure songs with.
+    val waves = remember(connection) { if (connection.onDevice) null else SongWaves() }
     if (expanded) {
         FullPlayer(
             player,
@@ -85,6 +87,8 @@ internal fun NowPlayingBar(
                 open(key, label)
             },
             alternateQueue = kind.other.takeIf { it in available },
+            playlists = connection.playlists,
+            waves = waves,
             extras = {
                 if (progress.isBook) {
                     cleanup?.let { VoiceCleanupControl(it, preferences, progress) }

@@ -1,11 +1,13 @@
 package com.ensignenterprises.audio.downloads
 
 import com.ensignenterprises.audio.connection.PairedOrigin
+import com.ensignenterprises.audio.playback.CleanVoices
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -89,6 +91,25 @@ class DownloadedAnswersTest {
         )) {
             assertThrows(path, IOException::class.java) { ask(null, path).close() }
         }
+    }
+
+    @Test
+    fun aFailedCleanVoiceCanReopenOnlyACompleteOriginal() {
+        val answers = DownloadedAnswers(folder)
+
+        fun fallback(path: String) = CleanVoices.downloadedOriginal(PairedOrigin.mediaUrl(path), answers::plays)
+
+        val path = "/api/v1/media/tracks/t?formats=mp4:aac"
+        val clean = "$path&voice=clean"
+        assertThrows(IOException::class.java) { ask(null, clean).close() }
+        val original = checkNotNull(fallback(clean))
+        assertEquals(PairedOrigin.mediaUrl(path), original)
+        val request = Request.Builder().url(original).build()
+        client.newCall(request).execute().use { assertEquals("0123456789", it.body?.string()) }
+        assertNull(fallback(path))
+        assertNull(fallback("/api/v1/media/tracks/w?voice=clean"))
+        folder.audio("t").writeText("short")
+        assertNull(fallback(clean))
     }
 
     @Test

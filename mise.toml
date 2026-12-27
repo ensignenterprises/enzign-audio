@@ -91,7 +91,7 @@ run = "tools/go-licenses.py"
 description = "Lint and unit-test the Android app, then build a release bundle"
 dir = "apps/android"
 depends = ["fixtures"]
-run = "./gradlew --no-daemon checkAndroidApi ktlintCheck detekt :app:testDebugUnitTest :app:bundleRelease :app:assembleDebugAndroidTest"
+run = "./gradlew --no-daemon checkAndroidApi ktlintCheck detekt :app:testDebugUnitTest :app:lintDebug :app:bundleRelease :app:assembleDebugAndroidTest"
 
 [tasks."android:quick"]
 description = "Lint and unit-test the Android app without release or instrumented-test builds"

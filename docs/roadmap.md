@@ -130,11 +130,13 @@ Before the switch:
 - [x] Show story folders like albums, with ordered stories, individual listening positions and continuous playback on Android, desktop and iOS
 - [x] Search the tracks or parts in album, artist and story details on Android, desktop and iOS
 - [x] Open album, artist, story and author details from Now Playing on Android, desktop and iOS
+- [x] Add the song being played to a playlist from Now Playing on Android, desktop and iOS
 - [x] Browse, play and shuffle music and story folders on Android, desktop and iOS
 - [x] Android player: repeat, music queue editing, sleep timer and explicit queue handoff between devices
 - [x] Sort dated story titles and filenames chronologically on the shelf and in playback
 - [x] Songs tab, library shuffle and Shuffle this artist from the player and artist page on all apps
 - [x] Display measured audio levels in the expanded music player on Android, desktop and iOS
+- [x] Seek on a wave of the whole song in the expanded music player on Android, desktop and iOS
 - [x] iOS: repeat, queue editing, sleep timer and saved queue handoff
 - [x] Desktop: repeat, queue editing, sleep timer and saved queue handoff
 - [x] Road-trip playback on all apps: buffer ahead, recover after short interruptions, resume music and spoken queues separately, keep shuffle order and rewind after long spoken breaks
@@ -187,6 +189,8 @@ After the switch:
 - [x] Clean up voice cuts into words less and leaves pauses quieter, after a first listen to family recordings ([ADR 0023](decisions/0023-gentler-voice-cleanup.md))
 - [x] Move songs and albums to Stories, and stories to Music, on Android, iOS and desktop
 - [ ] Judge the gentler voice cleanup by ear on family recordings, and measure it on the NAS
+- [x] Fall back to the downloaded original on Android and iOS when a cleaned story cannot stream. Let listeners switch cleanup off while offline.
+- [ ] Add the same automatic fallback to desktop playback
 - [ ] Sync the voice cleanup choice between a profile's devices
 - [x] Bundled offline Kokoro narration and word timing on arm64 and x86-64 Android, iOS and desktop ([ADR 0021](decisions/0021-on-device-ebook-narration.md))
 - [x] Narration without halts inside sentences, whole paragraphs from printed lines, and everyday pronunciation, on Android, iOS and desktop ([ADR 0028](decisions/0028-natural-pacing-for-narration.md))
@@ -202,6 +206,7 @@ After the switch:
 - [ ] Public releases leave out Spotify and Apple Music until Spotify allows more than its tester list. Publisher keys for test builds, then a real sign-in and playback check on each platform: the Spotify developer app, its client ID and testers. The MusicKit App Service, key and Android SDK are set up. Apple Music plays on the owner's iPhone (build 17); Android is still to be checked on a phone
 - [x] Pick a song or an artist inside an Apple Music playlist or album, on Android and iOS
 - [x] Shuffle an Apple Music playlist from its songs page on iOS and Android
+- [ ] Verify Apple Music catalog search from an empty library, subscription loss, disconnect and reconnect on both stores’ signed builds. Check the Android developer-token update reminder.
 - [ ] Playlist import from Spotify and Apple Music, matched to owned files
 - [x] Apple Music playback on iOS (MusicKit)
 - [ ] Send-to-Kindle; Project Gutenberg, LibriVox and podcasts

@@ -137,11 +137,11 @@ class ReaderPlaybackService : Service() {
             PREVIOUS -> reader.skip(false)
             NEXT -> reader.skip(true)
         }
-        publish(track)
+        publish(track, refresh = false)
         return START_NOT_STICKY
     }
 
-    private fun publish(track: SpeechMedia) {
+    private fun publish(track: SpeechMedia, refresh: Boolean = true) {
         session.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, track.chapter).build())
@@ -161,7 +161,8 @@ class ReaderPlaybackService : Service() {
             if (interrupted == null) audio.abandonAudioFocusRequest(focus)
         }
         if (track.playing && wakeLock.isHeld) app.readerAudioReady?.complete(true)
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(track))
+        // Refresh the existing foreground media session without a notification permission prompt.
+        if (refresh) startForeground(NOTIFICATION_ID, notification(track))
     }
 
     private fun notification(track: SpeechMedia): Notification = Notification.Builder(this, CHANNEL)
