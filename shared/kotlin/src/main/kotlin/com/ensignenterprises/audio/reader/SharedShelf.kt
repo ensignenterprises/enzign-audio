@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.api.models.Ebook
 import com.ensignenterprises.audio.api.models.EbookReading
+import com.ensignenterprises.audio.connection.apiKey
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.ShelfPreferences
@@ -46,7 +47,7 @@ internal fun SharedShelf(
     val narration = LocalReader.current.narration
     val preferences = LocalPreferences.current
     val shelf =
-        remember(api, state, libraryKey) {
+        remember(apiKey(api), state, libraryKey) {
             SharedShelfState(api, state, narration, libraryKey?.let { preferences("shelf-$it") })
         }
     LaunchedEffect(shelf) { shelf.browse(0) }

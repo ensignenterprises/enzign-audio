@@ -40,7 +40,8 @@ Connect.** Nothing here is built into the app, and no workflow uploads it.
   server the user runs or was invited to, never to Enzign. Away from home, a
   relay can carry the encrypted traffic and see connection metadata; Tailscale
   operates the default relays. Check Apple's definition of data collected by
-  third-party partners against that relay before answering.
+  third-party partners against that relay before answering. If the user allows
+  Apple Music, their library requests and searches go straight to Apple.
 - **Encryption:** exempt; `ITSAppUsesNonExemptEncryption` in `Info.plist` says why.
 - **Review notes:** No sign-in is needed. Play music on this device adds and
   plays the reviewer's own files, and Read on this device opens a book. Pairing with a
