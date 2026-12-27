@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import EnzignCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -13,7 +14,9 @@ struct VoiceLibrary: View {
     var body: some View {
         List {
             Section {
-                Button("Add custom voice", systemImage: "mic.badge.plus") { adding = true }
+                if KokoroResources.canAddVoices {
+                    Button("Add custom voice", systemImage: "mic.badge.plus") { adding = true }
+                }
                 ForEach(narrator.voices.filter { $0.identifier.hasPrefix(prefix) }, id: \.identifier) { voice in
                     choice(voice).swipeActions {
                         Button("Delete", role: .destructive) { removing = voice }
@@ -68,6 +71,10 @@ private struct AddVoiceView: View {
     @State private var editor: VoiceEditor
     @State private var importing = false
     private var busy: Bool { editor.activity != nil }
+    private var ready: Bool {
+        !busy && editor.clip != nil && editor.allowed &&
+            !editor.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     init(narrator: ReaderNarrator) {
         _editor = State(initialValue: VoiceEditor(narrator))
@@ -108,6 +115,7 @@ private struct AddVoiceView: View {
                         Button("Preview narration", systemImage: "play.fill", action: editor.preview)
                         Text("“The last train pulled away just as the station clock struck nine.”")
                             .font(.footnote).foregroundStyle(.secondary)
+                        Toggle("This is my voice, or I have this person’s permission.", isOn: $editor.allowed)
                     }.disabled(busy)
                 }
             }
@@ -117,22 +125,45 @@ private struct AddVoiceView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save and use") { editor.save { dismiss() } }
-                        .disabled(busy || editor.clip == nil || editor.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(!ready)
                 }
             }
         }
         .presentationDetents([.large])
         .onAppear { editor.attach() }
         .onDisappear { editor.close() }
-        .onChange(of: phase) { if phase == .background { editor.cancel() } }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
-            editor.cancel()
-        }
+        .onChange(of: phase) { if phase == .background { editor.interrupt() } }
+        .modifier(SoundChanges(editor: editor))
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
             switch result {
             case .success(let url): editor.open(url)
             case .failure: editor.notice = "Couldn’t open this file. Try another recording."
             }
         }
+    }
+}
+
+/** Calls, unplugged headphones and other output changes while a voice is recorded or played. */
+private struct SoundChanges: ViewModifier {
+    let editor: VoiceEditor
+
+    // Route and engine changes arrive on audio threads.
+    private func on(_ name: Notification.Name) -> some Publisher<Notification, Never> {
+        NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main)
+    }
+
+    private func value(_ note: Notification, _ key: String) -> UInt? { note.userInfo?[key] as? UInt }
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(on(AVAudioSession.interruptionNotification)) { note in
+                let began = AVAudioSession.InterruptionType.began.rawValue
+                if value(note, AVAudioSessionInterruptionTypeKey) == began { editor.interrupt() }
+            }
+            .onReceive(on(AVAudioSession.routeChangeNotification)) { note in
+                let unplugged = AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+                if value(note, AVAudioSessionRouteChangeReasonKey) == unplugged { editor.outputLost() }
+            }
+            .onReceive(on(.AVAudioEngineConfigurationChange)) { editor.outputChanged($0.object as? AVAudioEngine) }
     }
 }

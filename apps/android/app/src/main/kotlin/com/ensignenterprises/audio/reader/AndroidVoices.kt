@@ -5,6 +5,11 @@ package com.ensignenterprises.audio.reader
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -12,9 +17,11 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import com.ensignenterprises.audio.AudioApplication
 import com.ensignenterprises.audio.playback.AudibleSource
@@ -34,6 +41,17 @@ internal class AndroidVoices(
 ) : VoicePlatform {
     override val studio get() = application.voiceStudio
     override val importLabel = "Import audio"
+
+    /** Turning the phone would close the dialog. Large screens on newer Android versions may ignore this. */
+    @Composable
+    override fun KeepRecording() {
+        val activity = LocalActivity.current ?: return
+        DisposableEffect(activity) {
+            val before = activity.requestedOrientation
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            onDispose { activity.requestedOrientation = before }
+        }
+    }
 
     @Composable
     override fun rememberMicrophone(
@@ -90,11 +108,20 @@ internal suspend fun holdSpeaker(
             )
             .setOnAudioFocusChangeListener { change -> if (change < 0) work.cancel() }
             .build()
+    // Unplugged headphones: a private recording must not carry on through the speaker.
+    val unplugged =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) work.cancel()
+            }
+        }
+    application.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
     try {
         check(audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio is in use" }
         work.join()
     } finally {
         work.cancel()
+        application.unregisterReceiver(unplugged)
         audio.abandonAudioFocusRequest(focus)
     }
 }

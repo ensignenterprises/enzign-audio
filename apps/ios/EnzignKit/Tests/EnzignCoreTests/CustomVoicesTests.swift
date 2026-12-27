@@ -21,6 +21,30 @@ final class CustomVoicesTests: XCTestCase {
         XCTAssertThrowsError(try store.pack(voice.id))
     }
 
+    func testLaunchDiscardsWhatACrashLeftBehindAndNothingElse() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: base) }
+        let root = base.appendingPathComponent("voices"), temporary = base.appendingPathComponent("tmp")
+        try fm.createDirectory(at: temporary, withIntermediateDirectories: true)
+        let store = CustomVoices(root: root)
+        store.discardLeftovers(recordings: temporary)
+        let voice = try store.save(name: "Nana", pack: Data(repeating: 1, count: CustomVoices.bytes))
+
+        let recording = CustomVoices.newRecording(in: temporary)
+        let other = temporary.appendingPathComponent("import.caf")
+        for url in [recording, other] { try Data([1]).write(to: url) }
+        let draft = root.appendingPathComponent(".\(UUID().uuidString)")
+        try fm.createDirectory(at: draft, withIntermediateDirectories: false)
+        try Data("Nana".utf8).write(to: draft.appendingPathComponent("name"))
+
+        store.discardLeftovers(recordings: temporary)
+        XCTAssertFalse(fm.fileExists(atPath: recording.path))
+        XCTAssertFalse(fm.fileExists(atPath: draft.path))
+        XCTAssertTrue(fm.fileExists(atPath: other.path))
+        XCTAssertEqual(try store.list(), [voice])
+    }
+
     func testRejectsBadPacks() {
         XCTAssertThrowsError(try CustomVoices.validate(Data(count: 256)))
         XCTAssertThrowsError(try CustomVoices.validate(Data(repeating: 255, count: CustomVoices.bytes)))

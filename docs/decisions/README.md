@@ -42,6 +42,7 @@ what follows from it. Format: [Michael Nygard's ADRs](https://cognitect.com/blog
 | [0026](0026-smaller-copies-away-from-home.md) | Smaller copies of lossless music away from home | Accepted |
 | [0027](0027-updater-for-docker-installs.md) | The updater for Docker installs, and updating the apps | Accepted |
 | [0028](0028-natural-pacing-for-narration.md) | Read books aloud without halts | Accepted |
+| [0029](0029-custom-narration-voices.md) | Custom narration voices made on the device | Proposed |
 
 ## Template
 

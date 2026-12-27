@@ -15,6 +15,8 @@ final class VoiceEditor {
     }
 
     var name = ""
+    /** The person said they may use this voice. Every new recording asks again. */
+    var allowed = false
     var notice: String?
     private(set) var clip: VoiceClip?
     private(set) var activity: Activity?
@@ -30,7 +32,7 @@ final class VoiceEditor {
     init(_ narrator: ReaderNarrator) { self.narrator = narrator }
 
     func attach() {
-        narrator.interruptVoiceSetup = { [weak self] in self?.cancel() }
+        narrator.interruptVoiceSetup = { [weak self] in self?.interrupt() }
     }
 
     func close() {
@@ -68,8 +70,7 @@ final class VoiceEditor {
             try session.setCategory(.record, mode: .measurement)
             ownsAudio = true
             try session.setActive(true)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("reader-\(UUID()).caf")
-            let recorder = try AVAudioRecorder(url: url, settings: [
+            let recorder = try AVAudioRecorder(url: CustomVoices.newRecording(), settings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000.0,
                 AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16
             ])
@@ -111,6 +112,7 @@ final class VoiceEditor {
         try Task.checkCancellation()
         clip = decoded
         pack = nil
+        allowed = false
         if decoded.shortened { notice = "Using the first 30 seconds." }
         activity = nil
     }
@@ -195,6 +197,23 @@ final class VoiceEditor {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             try? session.setCategory(.playback, mode: .spokenAudio)
         }
+    }
+
+    /** A call, other sound or leaving the app. Say so if it cost a recording. */
+    func interrupt() {
+        let lost = activity == .recording
+        cancel()
+        if lost { notice = "Recording was interrupted. Try again." }
+    }
+
+    /** Headphones were unplugged: a private recording must not carry on through the speaker. */
+    func outputLost() {
+        if activity == .listening || activity == .previewing { cancel() }
+    }
+
+    /** iOS stops an engine whose output changed. Without this the screen would still say it is playing. */
+    func outputChanged(_ changed: AVAudioEngine?) {
+        if let engine, engine === changed, !engine.isRunning { cancel() }
     }
 
     func cancel() {

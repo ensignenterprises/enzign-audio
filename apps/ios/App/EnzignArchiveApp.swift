@@ -5,6 +5,8 @@ import SwiftUI
 struct EnzignArchiveApp: App {
     @State private var app = AppModel()
 
+    init() { KokoroResources.custom.discardLeftovers() }
+
     var body: some Scene {
         WindowGroup {
             RootView()

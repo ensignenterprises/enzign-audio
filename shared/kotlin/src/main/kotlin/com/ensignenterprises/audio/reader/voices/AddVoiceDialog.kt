@@ -5,11 +5,14 @@ package com.ensignenterprises.audio.reader.voices
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,8 +24,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -43,6 +48,7 @@ internal fun AddVoiceDialog(
     val draft = remember(platform) { VoiceDraft(scope, platform.studio, solo) { saved(it) } }
     DisposableEffect(draft) { onDispose(draft::close) }
     OnStop(draft::interrupt)
+    platform.KeepRecording()
     AlertDialog(
         onDismissRequest = close,
         // A stray tap must not throw away a recording.
@@ -57,7 +63,7 @@ internal fun AddVoiceDialog(
         confirmButton = {
             TextButton(
                 onClick = draft::save,
-                enabled = draft.task == null && draft.clip != null && voiceName(draft.name).isNotEmpty(),
+                enabled = draft.canSave,
             ) { Text("Save and use") }
         },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
@@ -114,6 +120,14 @@ private fun VoiceSteps(
         )
         Text("“$VOICE_PREVIEW”")
         TextButton(onClick = draft::preview, enabled = idle) { Text("Hear a preview") }
+        Row(
+            Modifier.fillMaxWidth().toggleable(draft.allowed, role = Role.Checkbox) { draft.allowed = it },
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(draft.allowed, onCheckedChange = null)
+            Text(VOICE_PERMISSION)
+        }
     }
 }
 

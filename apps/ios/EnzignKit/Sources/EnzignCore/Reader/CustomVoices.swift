@@ -10,10 +10,31 @@ public struct CustomVoices: Sendable {
 
     public static let bytes = 510 * 256 * MemoryLayout<Float>.size
     public static let prefix = "custom-"
+    private static let recordingPrefix = "voice-recording-"
     private let root: URL
 
     public init(root: URL) {
         self.root = root
+    }
+
+    /** A raw recording, kept only until it is decoded. */
+    public static func newRecording(in folder: URL = FileManager.default.temporaryDirectory) -> URL {
+        folder.appendingPathComponent("\(recordingPrefix)\(UUID().uuidString).caf")
+    }
+
+    /**
+     Deletes recordings and unfinished voices left behind when the app died. Nothing shows them, so nobody
+     could delete them. Call it at launch, before anything records or saves.
+     */
+    public func discardLeftovers(recordings: URL = FileManager.default.temporaryDirectory) {
+        let fm = FileManager.default
+        func discard(in folder: URL, where matches: (String) -> Bool) {
+            for name in ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []) where matches(name) {
+                try? fm.removeItem(at: folder.appendingPathComponent(name))
+            }
+        }
+        discard(in: recordings) { $0.hasPrefix(Self.recordingPrefix) }
+        discard(in: root) { $0.hasPrefix(".") && UUID(uuidString: String($0.dropFirst())) != nil }
     }
 
     private func directory(_ id: String) throws -> URL {

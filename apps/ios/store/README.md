@@ -41,6 +41,8 @@ Connect.** Nothing here is built into the app, and no workflow uploads it.
   relay can carry the encrypted traffic and see connection metadata; Tailscale
   operates the default relays. Check Apple's definition of data collected by
   third-party partners against that relay before answering.
+- **Microphone:** used only to record a custom narration voice, which stays on
+  the device.
 - **Encryption:** exempt; `ITSAppUsesNonExemptEncryption` in `Info.plist` says why.
 - **Review notes:** No sign-in is needed. Play music on this device adds and
   plays the reviewer's own files, and Read on this device opens a book. Pairing with a

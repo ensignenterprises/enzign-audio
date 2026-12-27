@@ -44,8 +44,15 @@ internal class VoiceDraft(
     var name by mutableStateOf("")
         private set
 
+    /** The person said they may use this voice. Every new recording asks again. */
+    var allowed by mutableStateOf(false)
+
+    val canSave get() = task == null && clip != null && allowed && voiceName(name).isNotEmpty()
+
     private var pack: ByteArray? = null
     private var job: Job? = null
+
+    private var saving = false
 
     @Volatile
     private var stopping = false
@@ -99,7 +106,9 @@ internal class VoiceDraft(
 
     fun save() =
         run(VoiceTask.MATCHING) {
+            saving = true
             if (voiceName(name).isEmpty()) throw VoiceProblem("Give this voice a name.")
+            if (!allowed) throw VoiceProblem("Confirm that you may use this voice.")
             val ready = matched()
             task = VoiceTask.SAVING
             val voice = studio.save(name, ready)
@@ -112,13 +121,16 @@ internal class VoiceDraft(
         if (task == VoiceTask.RECORDING) stopping = true else job?.cancel()
     }
 
-    /** The app went to the background: never keep listening there. */
+    /** The app went to the background: never listen or start playing there. A save may finish. */
     fun interrupt() {
-        if (task == VoiceTask.RECORDING) {
-            job?.cancel()
-            message = "Recording was interrupted. Try again."
-        } else if (task == VoiceTask.LISTENING || task == VoiceTask.PREVIEWING) {
-            job?.cancel()
+        when (task) {
+            VoiceTask.RECORDING -> {
+                job?.cancel()
+                message = "Recording was interrupted. Try again."
+            }
+            VoiceTask.LISTENING, VoiceTask.PREVIEWING -> job?.cancel()
+            VoiceTask.MATCHING -> if (!saving) job?.cancel()
+            VoiceTask.IMPORTING, VoiceTask.SAVING, null -> Unit
         }
     }
 
@@ -130,6 +142,7 @@ internal class VoiceDraft(
     private fun replace(next: VoiceClip?) {
         clip = next
         pack = null
+        allowed = false
     }
 
     private suspend fun matched(): ByteArray {
@@ -159,6 +172,7 @@ internal class VoiceDraft(
                     message = "Custom voices aren’t available on this device."
                 } finally {
                     task = null
+                    saving = false
                 }
             }
     }

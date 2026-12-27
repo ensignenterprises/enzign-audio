@@ -27,6 +27,7 @@ internal const val VOICE_SCRIPT =
     "By the time we reached the lake, the morning fog had lifted. A small blue boat rocked gently by the dock. " +
         "“Can you hear that?” I asked. Somewhere across the water, a bird called twice, " +
         "and the whole valley went quiet."
+internal const val VOICE_PERMISSION = "This is my voice, or I have this person’s permission."
 internal const val VOICE_PREVIEW = "The last train pulled away just as the station clock struck nine."
 
 /** Records mono speech at [VOICE_RATE], until [MAX_CLIP_SECONDS] or until onElapsed returns false. */
@@ -39,6 +40,10 @@ internal interface VoicePlatform {
 
     /** The import button's label, naming the formats this platform reads. */
     val importLabel: String
+
+    /** Keeps the screen from being rebuilt, which would lose a recording that is only in memory. */
+    @Composable
+    fun KeepRecording() = Unit
 
     /** Returns an action that asks for the microphone if needed, then calls exactly one of these. */
     @Composable

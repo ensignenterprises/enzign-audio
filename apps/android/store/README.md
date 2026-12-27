@@ -62,6 +62,9 @@ same ground.
   Public releases (`v*` tags) include neither Spotify nor Apple Music. A test
   build with their keys also sends the user's sign-in and library requests to
   that service once they sign in (ADR 0017).
+- **Microphone:** used only to record a custom narration voice. The recording is
+  dropped once the voice is made, and the voice stays on the phone, so neither
+  is collected or shared.
 - **Foreground service:** `mediaPlayback`, for audio that keeps playing with
   the screen off.
 - **App access:** reviewers can use the app without a server: Play music on

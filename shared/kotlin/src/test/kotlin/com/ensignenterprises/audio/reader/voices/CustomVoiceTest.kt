@@ -15,6 +15,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -118,6 +119,7 @@ class CustomVoiceTest {
         draft.idle()
         assertEquals(4f, model.style)
         assertEquals(emptyList<CustomVoice>(), store.list())
+        draft.allowed = true
         draft.save()
         draft.idle()
         assertNull(draft.message)
@@ -139,6 +141,7 @@ class CustomVoiceTest {
         draft.import { draft.consume { readWav(wav(tone(VOICE_RATE, 6)).inputStream()) } }
         draft.idle()
         draft.rename("Nana")
+        draft.allowed = true
         draft.save()
         draft.idle()
         assertEquals("Too noisy.", draft.message)
@@ -169,6 +172,62 @@ class CustomVoiceTest {
         draft.idle()
         assertNull(draft.clip)
         assertTrue(draft.message.orEmpty().contains("interrupted"))
+    }
+
+    @Test
+    fun everyRecordingNeedsItsOwnPermissionBeforeItIsSaved() = runBlocking {
+        val draft = draft(studio(FakeModel()))
+        val add = suspend { draft.consume { readWav(wav(tone(VOICE_RATE, 6)).inputStream()) } }
+        draft.import(add)
+        draft.idle()
+        draft.rename("Nana")
+        draft.save()
+        draft.idle()
+        assertEquals("Confirm that you may use this voice.", draft.message)
+        assertEquals(emptyList<CustomVoice>(), store.list())
+        assertFalse(draft.canSave)
+        draft.allowed = true
+        assertTrue(draft.canSave)
+        draft.import(add)
+        draft.idle()
+        assertFalse(draft.allowed)
+        draft.allowed = true
+        draft.save()
+        draft.idle()
+        assertEquals(listOf("Nana"), store.list().map { it.name })
+    }
+
+    @Test
+    fun leavingTheAppStopsAPreviewBeforeItPlaysButLetsASaveFinish() = runBlocking {
+        var played = 0
+        var matching = CompletableDeferred<Unit>()
+        var release = CountDownLatch(1)
+        val studio = studio(FakeModel(), playback = { _, _ -> played++ }, encoder = {
+            matching.complete(Unit)
+            release.await()
+            pack(1f)
+        })
+        val draft = draft(studio)
+        draft.import { draft.consume { readWav(wav(tone(VOICE_RATE, 6)).inputStream()) } }
+        draft.idle()
+        draft.preview()
+        withTimeout(5_000) { matching.await() }
+        draft.interrupt()
+        release.countDown()
+        draft.idle()
+        assertEquals(0, played)
+        assertEquals(6, draft.clip?.seconds)
+
+        matching = CompletableDeferred()
+        release = CountDownLatch(1)
+        draft.rename("Nana")
+        draft.allowed = true
+        draft.save()
+        withTimeout(5_000) { matching.await() }
+        draft.interrupt()
+        release.countDown()
+        draft.idle()
+        assertEquals(listOf("Nana"), store.list().map { it.name })
     }
 
     @Test
@@ -206,6 +265,8 @@ class CustomVoiceTest {
         val stuck = launch { collectSpeech(VOICE_RATE, { true }) { 0 } }
         yield()
         withTimeout(1_000) { stuck.cancelAndJoin() }
+        val gaveUp = runCatching { withTimeout(20_000) { collectSpeech(VOICE_RATE, { true }) { 0 } } }
+        assertEquals("Microphone stopped", gaveUp.exceptionOrNull()?.message)
     }
 
     private fun CoroutineScope.draft(studio: VoiceStudio, onSaved: (CustomVoice) -> Unit = {}): VoiceDraft {

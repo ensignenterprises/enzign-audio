@@ -66,13 +66,20 @@ struct VoiceClip: Sendable {
         return VoiceClip(samples: samples, shortened: shortened)
     }
 
-    func encode() async throws -> Data {
+    func encode() async throws -> Data { try await VoiceMatcher.shared.pack(self) }
+}
+
+/** Matching can't be interrupted and needs a lot of memory, so a second one waits for the first. */
+private actor VoiceMatcher {
+    static let shared = VoiceMatcher()
+
+    func pack(_ clip: VoiceClip) throws -> Data {
         try Task.checkCancellation()
         var invalid: Int32 = 0
         let model = try KokoroResources.file("voice.onnx")
         guard let session = model.path.withCString({ kokoro_open($0, &invalid) }) else { throw VoiceError.unavailable }
         defer { kokoro_close(session) }
-        var pcm = samples
+        var pcm = clip.samples
         var output = [Float](repeating: 0, count: CustomVoices.bytes / 4)
         let result = pcm.withUnsafeMutableBufferPointer { input in
             output.withUnsafeMutableBufferPointer { rows in

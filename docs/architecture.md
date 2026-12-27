@@ -999,6 +999,9 @@ Android and iOS can import a Voice Memos M4A or WAV. Desktop accepts PCM WAV.
 The editor lets the reader listen, try again, and hear a different sentence
 before saving. One speaker in a quiet room works best. English narration
 approximates the speaker's tone and pitch, with the reader controlling pace.
+Saving needs the reader to confirm that the voice is theirs or used with
+permission ([ADR 0029](decisions/0029-custom-narration-voices.md)). Voices
+belong to the device, so every profile on it can use them.
 
 The build verifies the two pinned Inno-Kokoro inputs. `tools/kokoro_voice.py`
 adds 16 kHz feature extraction, pitch and spectral measurements and assembly
@@ -1007,7 +1010,8 @@ creating a voice. Playback reuses the bundled Kokoro model, timing and
 streaming pipeline. Each device stores the name and generated table under a
 random ID. Neither the sample nor the table is sent to the library server.
 Recordings stay in memory on Android and desktop. iOS removes its temporary
-recording after decoding or cancellation. On iOS, Core Audio decodes the
+recording after decoding or cancellation, and at the next launch if the app
+died first. On iOS, Core Audio decodes the
 recording in small blocks of 16 kHz mono audio. Imported originals stay untouched.
 Removing a voice deletes the saved profile. Android and iOS exclude profiles
 from app backups. Treat the profile like a recording because it can generate

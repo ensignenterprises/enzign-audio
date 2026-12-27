@@ -32,6 +32,11 @@ enum KokoroResources {
         CustomVoices(root: URL.applicationSupportDirectory.appendingPathComponent("ReaderVoices", isDirectory: true))
     }
 
+    /** False in a build without the voice encoder. */
+    static var canAddVoices: Bool {
+        (try? file("voice.onnx")).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    }
+
     static func customVoices() -> [ReaderVoice] {
         ((try? custom.list()) ?? []).map { ReaderVoice(identifier: "kokoro:\($0.id)", label: $0.name) }
     }
