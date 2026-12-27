@@ -4,6 +4,7 @@ package com.ensignenterprises.audio.reader
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,20 +31,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.api.models.EbookMark
@@ -48,23 +56,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 private class ReaderScrollInteraction(
     val seek: ReaderSeek?,
 )
-
-private data class PositionedText(
-    val layout: TextLayoutResult,
-    val words: List<IntRange>,
-) {
-    fun lineTop(word: Int): Int =
-        words.getOrNull(word)?.let {
-            layout.getLineTop(layout.getLineForOffset(it.first)).roundToInt()
-        } ?: 0
-
-    fun wordAtHeight(y: Int): Int = words.wordAt(layout.getLineStart(layout.getLineForVerticalPosition(y.toFloat())))
-}
 
 @Composable
 @Suppress("LongMethod", "CyclomaticComplexMethod")
@@ -76,6 +71,9 @@ internal fun ChapterBody(
     narration: ReaderNarration,
     follow: Boolean,
     pager: ReaderPager,
+    screen: ReaderScreen,
+    stopped: ReaderPosition?,
+    onTap: () -> Unit,
     onLeave: (Boolean) -> Boolean,
     onUserScroll: () -> Unit,
     onLocation: (ReaderPosition) -> Unit,
@@ -92,8 +90,13 @@ internal fun ChapterBody(
     // While the voice reads elsewhere, the saved place is the voice's and this is the reader's.
     var seen by remember { mutableStateOf<ReaderPosition?>(null) }
     val leave by rememberUpdatedState(onLeave)
+    val tap by rememberUpdatedState(onTap)
     val place by rememberUpdatedState(position)
     val lineHeight by rememberUpdatedState(with(LocalDensity.current) { lineHeight(settings.size).toPx() })
+    // The spoken word shows the line by itself.
+    val guided by rememberUpdatedState(
+        settings.lineGuide && !(follow && narration.playing && narration.document?.key == document.key),
+    )
     val userScrolled = {
         interacted.value = ReaderScrollInteraction(narration.latestSeek)
         userScroll()
@@ -145,18 +148,34 @@ internal fun ChapterBody(
         }
     }
     LaunchedEffect(tools.jump) {
-        tools.jump?.takeIf { it.chapter == chapter }?.let {
+        tools.jump?.takeIf { it.position.chapter == chapter }?.let {
             snapshotFlow { list.layoutInfo.totalItemsCount }.first { count -> count > 0 }
             interacted.value = null
-            scroll(it, center = true)
+            scroll(it.position, center = it.centered)
             tools.jump = null
         }
     }
-    LaunchedEffect(list) { pager.watchEdges(list) }
+    val nextGuide = { forward: Boolean ->
+        if (guided) list.wholeLines(layouts).nextGuideTop(screen.guideTop, forward) else null
+    }
+    LaunchedEffect(list) { pager.watchEdges(list) { nextGuide(it) != null } }
     LaunchedEffect(list) {
         snapshotFlow { restored && tools.jump == null }.first { it }
-        pager.turnPages(list, { lineHeight }, userScrolled) { leave(it) }
+        pager.turnPages(list, { lineHeight }, { forward ->
+            userScrolled()
+            screen.guideTop = if (forward) 0f else Float.MAX_VALUE
+        }, {
+            val left = leave(it)
+            // At the edge of the book the guide stays where it is.
+            if (left) screen.guideTop = if (it) 0f else Float.MAX_VALUE
+            left
+        }) { forward ->
+            val next = nextGuide(forward)
+            if (next != null) screen.guideTop = next
+            next != null
+        }
     }
+    LaunchedEffect(list) { snapshotFlow { list.span(chapter, layouts, lineHeight) }.collect { screen.span = it } }
     val shownSize = remember { mutableStateOf(settings.size) }
     LaunchedEffect(settings.size) {
         if (shownSize.value == settings.size) return@LaunchedEffect
@@ -198,24 +217,34 @@ internal fun ChapterBody(
         }
     }
     LazyColumn(
-        Modifier.widthIn(max = 680.dp).fillMaxSize().nestedScroll(connection),
+        Modifier
+            .widthIn(max = 680.dp)
+            .fillMaxSize()
+            .nestedScroll(connection)
+            .pointerInput(Unit) { detectTapGestures { tap() } }
+            .drawWithContent {
+                drawContent()
+                if (guided) drawGuide(list.wholeLines(layouts), screen.guideTop)
+            },
         state = list,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
     ) {
         item {
-            Passage(tools, chapter, 0, content.title, settings, narration, layouts)
+            Passage(tools, chapter, 0, content.title, settings, narration, layouts, stopped?.item == 0) { tap() }
         }
         itemsIndexed(content.blocks) { index, block ->
             if (block.isBlank()) {
                 Spacer(Modifier.height((settings.size / 2).dp))
             } else {
-                Passage(tools, chapter, index + 1, block, settings, narration, layouts)
+                val here = stopped?.item == index + 1
+                Passage(tools, chapter, index + 1, block, settings, narration, layouts, here) { tap() }
             }
         }
     }
 }
 
 @Composable
+@Suppress("LongMethod")
 private fun Passage(
     tools: ReadingTools,
     chapter: Int,
@@ -224,6 +253,8 @@ private fun Passage(
     settings: ReaderSettings,
     narration: ReaderNarration,
     layouts: MutableMap<Int, PositionedText>,
+    stoppedHere: Boolean,
+    onTap: () -> Unit,
 ) {
     val words = remember(block) { readerWords(block) }
     val mark = tools.marks.find { it.chapter == chapter && it.item == item }
@@ -238,49 +269,92 @@ private fun Passage(
             styledPassage(block, words, highlight, settings.dimRead)
         }
     DisposableEffect(item) { onDispose { layouts.remove(item) } }
-    val pick = { offset: Int ->
-        val at = tools.document.words.position(chapter, item, offset)
-        tools.picked = at
-    }
+    val read = { word: Int -> tools.picked = tools.document.words.position(chapter, item, word) }
     val edit = { tools.editing = mark ?: EbookMark(chapter, item, "") }
     val heading = item == 0
     val fontSize = passageSize(settings, item)
-    Text(
-        text,
-        Modifier
-            .background(ReaderColors.Accent.copy(alpha = if (mark != null) 0.22f else 0f))
-            .semantics {
-                if (heading) heading()
-                onClick("Read from here") {
-                    pick(0)
-                    true
+    var held by remember { mutableStateOf<HeldText?>(null) }
+    Box {
+        Text(
+            text,
+            Modifier
+                .background(ReaderColors.Accent.copy(alpha = if (mark != null) 0.22f else 0f))
+                .drawBehind {
+                    if (stoppedHere) {
+                        val x = -12.dp.toPx()
+                        drawLine(ReaderColors.Ivory, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+                    }
+                }.semantics {
+                    if (heading) heading()
+                    if (stoppedHere) stateDescription = "You stopped here"
+                    customActions =
+                        listOf(
+                            CustomAccessibilityAction("Read from here") {
+                                read(0)
+                                true
+                            },
+                            CustomAccessibilityAction("Highlight") {
+                                edit()
+                                true
+                            },
+                        )
+                }.pointerInput(block) {
+                    detectTapGestures(
+                        onTap = { onTap() },
+                        onLongPress = { point ->
+                            val character = layouts[item]?.layout?.getOffsetForPosition(point) ?: 0
+                            held = HeldText(DpOffset(point.x.toDp(), point.y.toDp()), words.wordAt(character))
+                        },
+                    )
+                }.padding(bottom = if (heading) 20.dp else 0.dp),
+            color = ReaderColors.Ivory,
+            fontFamily = if (heading || settings.font == ReaderFont.SERIF) FontFamily.Serif else FontFamily.SansSerif,
+            fontSize = fontSize.sp,
+            lineHeight = lineHeight(fontSize),
+            onTextLayout = { layouts[item] = PositionedText(it, words) },
+        )
+        held?.let { at ->
+            val close = { held = null }
+            // From the top left corner of the paragraph, where a zero-sized anchor stays put as the menu opens.
+            Box {
+                DropdownMenu(expanded = true, onDismissRequest = close, offset = at.point) {
+                    HeldAction("Read from here", ReaderIcons.Speak) {
+                        close()
+                        read(at.word)
+                    }
+                    HeldAction("Highlight", ReaderIcons.Highlight) {
+                        close()
+                        edit()
+                    }
                 }
-                onLongClick("Highlight paragraph") {
-                    edit()
-                    true
-                }
-            }.pointerInput(block, mark) {
-                detectTapGestures(
-                    onTap = { point ->
-                        layouts[item]?.layout?.getOffsetForPosition(point)?.let { pick(words.wordAt(it)) }
-                    },
-                    onLongPress = { edit() },
-                )
-            }.padding(bottom = if (heading) 20.dp else 0.dp),
-        color = ReaderColors.Ivory,
-        fontFamily = if (heading || settings.font == ReaderFont.SERIF) FontFamily.Serif else FontFamily.SansSerif,
-        fontSize = fontSize.sp,
-        lineHeight = lineHeight(fontSize),
-        onTextLayout = { layouts[item] = PositionedText(it, words) },
-    )
+            }
+        }
+    }
 }
+
+/** What a finger is held on. */
+private class HeldText(
+    val point: DpOffset,
+    val word: Int,
+)
+
+@Composable
+private fun HeldAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) = DropdownMenuItem(
+    text = { Text(label) },
+    onClick = onClick,
+    leadingIcon = { Icon(icon, contentDescription = null) },
+)
 
 private fun passageSize(
     settings: ReaderSettings,
     item: Int,
 ) = settings.size + if (item == 0) 8 else 0
 
-private fun lineHeight(fontSize: Int) = (fontSize * 1.48f).sp
+internal fun lineHeight(fontSize: Int) = (fontSize * 1.48f).sp
 
 private fun styledPassage(
     block: String,

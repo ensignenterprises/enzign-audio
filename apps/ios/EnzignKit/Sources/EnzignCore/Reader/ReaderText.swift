@@ -41,6 +41,7 @@ public struct ReaderBook: Codable, Equatable, Sendable, Identifiable {
     public var position: ReaderPosition
     public var lastOpened: Date
     public var marks: [ReaderMark]?
+    public var bookmarks: [ReaderBookmark]?
     public var sizeBytes: Int64?
 
     public init(id: UUID, title: String, position: ReaderPosition, lastOpened: Date,
@@ -113,6 +114,13 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
     private var size: ReaderTextSize
     private var points: Int?
     private var dimPreviouslyRead: Bool?
+    private var guide: Bool?
+
+    /** Dims everything but the lines being read. */
+    public var lineGuide: Bool {
+        get { guide ?? false }
+        set { guide = newValue ? true : nil }
+    }
 
     public var dimRead: Bool {
         get { dimPreviouslyRead ?? true }

@@ -88,6 +88,7 @@ private fun SharedBookPage(
         onMarks = { marks ->
             shelf.save(opened) { it.copy(marks = marks) }
         },
+        onBookmarks = { bookmarks -> shelf.save(opened) { opened.bookmark(it, bookmarks) } },
         onClose = shelf::dismiss,
         shared = opened,
         listenOnOpen = shelf.listen,

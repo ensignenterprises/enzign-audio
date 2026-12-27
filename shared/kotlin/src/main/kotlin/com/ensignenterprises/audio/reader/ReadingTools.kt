@@ -5,7 +5,6 @@ package com.ensignenterprises.audio.reader
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,14 +23,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ensignenterprises.audio.api.models.EbookBookmark
 import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.platform.LocalPreferences
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** A place to scroll to: in the middle to follow the voice, or at the top to read on from. */
+internal data class ReaderJump(
+    val position: ReaderPosition,
+    val centered: Boolean = false,
+)
+
 internal class ReadingTools(
     val document: ReaderDocument,
     private val shared: SharedReading? = null,
+    private val device: DeviceBookmarks? = null,
 ) {
     private var localMarks by mutableStateOf(document.book.marks)
     var marks: List<EbookMark>
@@ -39,8 +46,19 @@ internal class ReadingTools(
         set(value) {
             if (shared == null) localMarks = value else shared.marks = value
         }
+    private var ownBookmarks by mutableStateOf(device?.get(document.key).orEmpty())
+    val bookmarks: List<EbookBookmark> get() = shared?.bookmarks ?: ownBookmarks
+
+    /** Keeps the bookmarks of a book on this device. Those of a shared book go through its place. */
+    fun keepBookmarks(next: List<EbookBookmark>) {
+        ownBookmarks = next
+        device?.set(document.key, next)
+    }
+
+    /** The narration dialog that is open. */
+    var choice by mutableStateOf<String?>(null)
     var editing by mutableStateOf<EbookMark?>(null)
-    var jump by mutableStateOf<ReaderPosition?>(null)
+    var jump by mutableStateOf<ReaderJump?>(null)
     var picked by mutableStateOf<ReaderPosition?>(null)
 }
 
@@ -53,14 +71,14 @@ internal fun ReadingActions(
     onMarks: (List<EbookMark>) -> Unit,
     onPosition: suspend (ReaderPosition) -> Unit,
     shared: SharedReading?,
-    onNavigate: (ReaderPosition) -> Unit,
     onStarted: (ReaderPosition) -> Unit,
+    bar: @Composable (playing: Boolean, toggle: () -> Unit) -> Unit,
 ) {
     val preferencesFor = LocalPreferences.current
     val narratorChoice = remember(preferencesFor) { NarratorChoice(preferencesFor("reader-listening")) }
-    var choice by remember { mutableStateOf<String?>(null) }
     var voices by remember { mutableStateOf<List<String>?>(null) }
     var pending by remember { mutableStateOf<ReaderPosition?>(null) }
+    var choice by tools::choice
     val active = narration.document?.key == tools.document.key
     val playing = active && narration.playing
 
@@ -102,21 +120,7 @@ internal fun ReadingActions(
             choice = null
         }) { Text("Preparing narration… Cancel", color = ReaderColors.Accent) }
     }
-    FlowRow {
-        TextButton(onClick = {
-            if (playing) narration.pause() else read(narration.position?.takeIf { active } ?: position)
-        }) {
-            Text(if (playing) "Pause" else "Read aloud", color = ReaderColors.Accent)
-        }
-        listOf("Voice", "Speed", "Sleep", "Highlights").forEach { label ->
-            TextButton(onClick = { choice = label }) {
-                Text(
-                    if (label == "Speed") "${narration.speed}×" else label,
-                    color = ReaderColors.Accent,
-                )
-            }
-        }
-    }
+    bar(playing) { if (playing) narration.pause() else read(position) }
     if (active) {
         val failure = "Narration stopped. Check the installed voice.".takeIf { narration.failed }
         val notice = narration.fallbackNotice ?: failure
@@ -137,7 +141,6 @@ internal fun ReadingActions(
             }
         "Speed" -> NarrationSpeed(narration, close)
         "Sleep" -> NarrationSleep(narration, close)
-        "Highlights" -> HighlightList(tools, close, onNavigate)
     }
     tools.editing?.let { mark -> EditMark(mark, tools, onMarks) }
 }
@@ -231,34 +234,6 @@ private fun EditMark(
             }
         },
     )
-}
-
-@Composable
-private fun HighlightList(
-    tools: ReadingTools,
-    close: () -> Unit,
-    navigate: (ReaderPosition) -> Unit,
-) {
-    ReaderChoices("Highlights", { close() }) {
-        if (tools.marks.isEmpty()) Text("Touch and hold a paragraph to highlight it or add a note.")
-        LazyColumn {
-            items(tools.marks) { mark ->
-                val chapter = tools.document.chapters.getOrNull(mark.chapter)
-                val passage = chapter?.blocks?.getOrNull(mark.item - 1)
-                ListItem(
-                    modifier =
-                        Modifier.clickable {
-                            if (chapter != null) {
-                                navigate(tools.document.words.position(mark.chapter, mark.item))
-                            }
-                            close()
-                            tools.editing = mark
-                        },
-                    supportingContent = { Text(mark.note) },
-                ) { Text(passage?.take(100) ?: "Passage unavailable") }
-            }
-        }
-    }
 }
 
 @Composable

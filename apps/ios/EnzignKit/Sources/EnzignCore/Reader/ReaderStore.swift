@@ -52,13 +52,15 @@ public final class ReaderStore: @unchecked Sendable {
         }
     }
 
-    public func savePosition(_ position: ReaderPosition, book id: UUID, marks: [ReaderMark]? = nil) throws {
+    public func savePosition(_ position: ReaderPosition, book id: UUID, marks: [ReaderMark]? = nil,
+                             bookmarks: [ReaderBookmark]? = nil) throws {
         try lock.withLock {
             var index = try read()
             guard let at = index.books.firstIndex(where: { $0.id == id }) else { return }
             index.books[at].position = position
             index.books[at].lastOpened = now()
             if let marks { index.books[at].marks = marks }
+            if let bookmarks { index.books[at].bookmarks = bookmarks }
             try write(index)
         }
     }

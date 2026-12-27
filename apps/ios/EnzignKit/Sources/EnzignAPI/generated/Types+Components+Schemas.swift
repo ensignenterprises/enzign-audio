@@ -279,6 +279,13 @@ extension Components {
             public var percent: Swift.Int
             /// - Remark: Generated from `#/components/schemas/EbookReading/marks`.
             public var marks: [Components.Schemas.EbookMark]
+            /// Places kept with the bookmark button, without duplicates. Servers
+            /// always send it; older servers omit it and drop it from a save. A
+            /// save without it keeps the stored bookmarks.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/EbookReading/bookmarks`.
+            public var bookmarks: [Components.Schemas.EbookBookmark]?
             /// Creates a new `EbookReading`.
             ///
             /// - Parameters:
@@ -288,13 +295,15 @@ extension Components {
             ///   - offset: Zero-based word index within the block identified by item.
             ///   - percent: Percentage of book words before this position rounded down.
             ///   - marks:
+            ///   - bookmarks: Places kept with the bookmark button, without duplicates. Servers
             public init(
                 revision: Swift.Int,
                 chapter: Swift.Int,
                 item: Swift.Int,
                 offset: Swift.Int,
                 percent: Swift.Int,
-                marks: [Components.Schemas.EbookMark]
+                marks: [Components.Schemas.EbookMark],
+                bookmarks: [Components.Schemas.EbookBookmark]? = nil
             ) {
                 self.revision = revision
                 self.chapter = chapter
@@ -302,6 +311,7 @@ extension Components {
                 self.offset = offset
                 self.percent = percent
                 self.marks = marks
+                self.bookmarks = bookmarks
             }
             public enum CodingKeys: String, CodingKey {
                 case revision
@@ -310,6 +320,40 @@ extension Components {
                 case offset
                 case percent
                 case marks
+                case bookmarks
+            }
+        }
+        /// A bookmarked word.
+        ///
+        /// - Remark: Generated from `#/components/schemas/EbookBookmark`.
+        public struct EbookBookmark: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EbookBookmark/chapter`.
+            public var chapter: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/EbookBookmark/item`.
+            public var item: Swift.Int
+            /// Zero-based word index within the block identified by item.
+            ///
+            /// - Remark: Generated from `#/components/schemas/EbookBookmark/offset`.
+            public var offset: Swift.Int
+            /// Creates a new `EbookBookmark`.
+            ///
+            /// - Parameters:
+            ///   - chapter:
+            ///   - item:
+            ///   - offset: Zero-based word index within the block identified by item.
+            public init(
+                chapter: Swift.Int,
+                item: Swift.Int,
+                offset: Swift.Int
+            ) {
+                self.chapter = chapter
+                self.item = item
+                self.offset = offset
+            }
+            public enum CodingKeys: String, CodingKey {
+                case chapter
+                case item
+                case offset
             }
         }
         /// A highlighted block, optionally annotated.

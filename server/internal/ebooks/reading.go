@@ -38,11 +38,19 @@ func (s *Service) save(ctx context.Context, profile, id string, state apigen.Ebo
 	if err != nil {
 		return state, err
 	}
+	if state.Bookmarks == nil {
+		// An app from before bookmarks saved the place. If the stored ones
+		// change after this, so does the revision, and the write conflicts.
+		stored, err := s.reading(ctx, profile, id, filename)
+		if err != nil {
+			return state, err
+		}
+		state.Bookmarks = stored.Bookmarks
+	}
 	return s.writeReading(ctx, profile, id, filename, state)
 }
 
 func validReading(state apigen.EbookReading) bool {
-	validIndex := func(i int) bool { return i >= 0 && i <= 1<<30 }
 	if !validIndex(state.Chapter) || !validIndex(state.Item) || !validIndex(state.Offset) ||
 		!validIndex(state.Revision) || state.Percent < 0 || state.Percent > 100 || state.Marks == nil || len(state.Marks) > 100 {
 		return false
@@ -55,5 +63,21 @@ func validReading(state apigen.EbookReading) bool {
 		}
 		seen[key] = true
 	}
+	return state.Bookmarks == nil || validBookmarks(*state.Bookmarks)
+}
+
+func validBookmarks(bookmarks []apigen.EbookBookmark) bool {
+	if bookmarks == nil || len(bookmarks) > 100 {
+		return false
+	}
+	seen := map[apigen.EbookBookmark]bool{}
+	for _, at := range bookmarks {
+		if seen[at] || !validIndex(at.Chapter) || !validIndex(at.Item) || !validIndex(at.Offset) {
+			return false
+		}
+		seen[at] = true
+	}
 	return true
 }
+
+func validIndex(i int) bool { return i >= 0 && i <= 1<<30 }

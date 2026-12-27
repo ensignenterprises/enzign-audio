@@ -157,6 +157,7 @@ internal class ReaderStore(
                         ReaderFont.valueOf(cursor.getString(0)),
                         appearance.textSize(ReaderTextSize.valueOf(cursor.getString(1))),
                         appearance.getBoolean("dimRead", true),
+                        appearance.getBoolean("lineGuide", false),
                     )
                 } else {
                     ReaderSettings()
@@ -169,6 +170,7 @@ internal class ReaderStore(
             .edit()
             .putBoolean("dimRead", settings.dimRead)
             .putInt("textSize", settings.size)
+            .putBoolean("lineGuide", settings.lineGuide)
             .apply()
         withDatabase { database ->
             database.replaceOrThrow(

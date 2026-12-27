@@ -393,6 +393,15 @@ type Ebook struct {
 // EbookFormat defines model for Ebook.Format.
 type EbookFormat string
 
+// EbookBookmark A bookmarked word.
+type EbookBookmark struct {
+	Chapter int `json:"chapter"`
+	Item    int `json:"item"`
+
+	// Offset Zero-based word index within the block identified by item.
+	Offset int `json:"offset"`
+}
+
 // EbookMark A highlighted block, optionally annotated.
 type EbookMark struct {
 	Chapter int    `json:"chapter"`
@@ -408,9 +417,13 @@ type EbookPage struct {
 
 // EbookReading defines model for EbookReading.
 type EbookReading struct {
-	Chapter int         `json:"chapter"`
-	Item    int         `json:"item"`
-	Marks   []EbookMark `json:"marks"`
+	// Bookmarks Places kept with the bookmark button, without duplicates. Servers
+	// always send it; older servers omit it and drop it from a save. A
+	// save without it keeps the stored bookmarks.
+	Bookmarks *[]EbookBookmark `json:"bookmarks,omitempty"`
+	Chapter   int              `json:"chapter"`
+	Item      int              `json:"item"`
+	Marks     []EbookMark      `json:"marks"`
 
 	// Offset Zero-based word index within the block identified by item.
 	Offset int `json:"offset"`

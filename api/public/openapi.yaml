@@ -1790,6 +1790,22 @@ components:
         offset: {type: integer, minimum: 0, description: Zero-based word index within the block identified by item.}
         percent: {type: integer, minimum: 0, maximum: 100, description: Percentage of book words before this position rounded down.}
         marks: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/EbookMark"}}
+        bookmarks:
+          type: array
+          maxItems: 100
+          items: {$ref: "#/components/schemas/EbookBookmark"}
+          description: |
+            Places kept with the bookmark button, without duplicates. Servers
+            always send it; older servers omit it and drop it from a save. A
+            save without it keeps the stored bookmarks.
+    EbookBookmark:
+      type: object
+      description: A bookmarked word.
+      required: [chapter, item, offset]
+      properties:
+        chapter: {type: integer, minimum: 0}
+        item: {type: integer, minimum: 0}
+        offset: {type: integer, minimum: 0, description: Zero-based word index within the block identified by item.}
     EbookMark:
       type: object
       description: A highlighted block, optionally annotated.

@@ -25,10 +25,17 @@ struct ReaderChapterView: View {
     let request: ReaderScrollRequest
     let turn: ReaderPageTurn?
     let follow: Bool
+    /** The place on screen, which isn't the saved one while looking around. */
+    let place: () -> ReaderPosition
+    let stopped: ReaderPosition?
+    @Binding var guideTop: CGFloat
     let onUserScroll: () -> Void
     let scrolled: (ReaderPosition) -> Void
     let edges: (ReaderChapterEdges) -> Void
+    let shows: (ReaderSpan) -> Void
     let leave: (Bool) -> Void
+    let tap: () -> Void
+    let hold: (ReaderPosition) -> Void
     let read: (ReaderPosition) -> Void
     let annotate: (ReaderMark, Bool) -> Void
     @State private var frames: [Int: CGRect] = [:]
@@ -36,12 +43,18 @@ struct ReaderChapterView: View {
     @State private var pending: ReaderScrollRequest?
     @State private var seen: ReaderPosition?
     @State private var lastFollow = Date.distantPast
+    @State private var lines: [ClosedRange<CGFloat>] = []
+    @State private var span: ReaderSpan?
+    @State private var layouts = ReaderLayouts()
     @Namespace private var pageSpace
 
     init(document: ReaderDocument, chapter: Int, settings: ReaderSettings, session: ReaderSession, narrator: ReaderNarrator,
-         request: ReaderScrollRequest, turn: ReaderPageTurn?, follow: Bool, onUserScroll: @escaping () -> Void,
+         request: ReaderScrollRequest, turn: ReaderPageTurn?, follow: Bool, place: @escaping () -> ReaderPosition, stopped: ReaderPosition?,
+         guideTop: Binding<CGFloat>, onUserScroll: @escaping () -> Void,
          scrolled: @escaping (ReaderPosition) -> Void,
-         edges: @escaping (ReaderChapterEdges) -> Void, leave: @escaping (Bool) -> Void, read: @escaping (ReaderPosition) -> Void,
+         edges: @escaping (ReaderChapterEdges) -> Void, shows: @escaping (ReaderSpan) -> Void,
+         leave: @escaping (Bool) -> Void, tap: @escaping () -> Void,
+         hold: @escaping (ReaderPosition) -> Void, read: @escaping (ReaderPosition) -> Void,
          annotate: @escaping (ReaderMark, Bool) -> Void) {
         self.document = document
         self.chapter = chapter
@@ -51,10 +64,16 @@ struct ReaderChapterView: View {
         self.request = request
         self.turn = turn
         self.follow = follow
+        self.place = place
+        self.stopped = stopped
+        _guideTop = guideTop
         self.onUserScroll = onUserScroll
         self.scrolled = scrolled
         self.edges = edges
+        self.shows = shows
         self.leave = leave
+        self.tap = tap
+        self.hold = hold
         self.read = read
         self.annotate = annotate
     }
@@ -81,11 +100,19 @@ struct ReaderChapterView: View {
                     frames = next
                     align(proxy, height: geometry.size.height)
                     reportScroll()
-                    edges(ReaderChapterEdges(frames: next, height: geometry.size.height, lastBlock: lastBlock))
+                    measure(height: geometry.size.height)
+                    reportEdges(height: geometry.size.height)
                 }
                 .onChange(of: turn) {
-                    if let turn { turnPage(turn, proxy: proxy, height: geometry.size.height) }
+                    if let turn { advance(turn, proxy: proxy, height: geometry.size.height) }
                 }
+                .onChange(of: guided) {
+                    measure(height: geometry.size.height)
+                    reportEdges(height: geometry.size.height)
+                }
+                .onChange(of: lines) { reportEdges(height: geometry.size.height) }
+                .onChange(of: guideTop) { reportEdges(height: geometry.size.height) }
+                .overlay { if guided { ReaderGuideShade(band: ReaderGuide.band(lines, top: guideTop)) } }
                 .onChange(of: settings.textSize) { keepPlace() }
                 .task(id: request) {
                     await Task.yield()
@@ -119,6 +146,52 @@ struct ReaderChapterView: View {
         onUserScroll()
     }
 
+    /** The spoken word shows the line by itself. */
+    private var guided: Bool { settings.lineGuide && !(speaking && follow) }
+
+    private func advance(_ turn: ReaderPageTurn, proxy: ScrollViewProxy, height: CGFloat) {
+        if guided, let next = ReaderGuide.next(lines, top: guideTop, forward: turn.forward) {
+            guideTop = next
+        } else {
+            guideTop = turn.forward ? 0 : .greatestFiniteMagnitude
+            turnPage(turn, proxy: proxy, height: height)
+        }
+    }
+
+    /** The page buttons go on past an edge while the line guide has more lines on the page. */
+    private func reportEdges(height: CGFloat) {
+        var next = ReaderChapterEdges(frames: frames, height: height, lastBlock: lastBlock)
+        if guided {
+            if ReaderGuide.next(lines, top: guideTop, forward: false) != nil { next.start = false }
+            if ReaderGuide.next(lines, top: guideTop, forward: true) != nil { next.end = false }
+        }
+        edges(next)
+    }
+
+    /** Which words, and for the guide which whole lines, are on screen. */
+    private func measure(height: CGFloat) {
+        layouts.keep(Set(frames.keys))
+        let end = height - font(0).lineHeight
+        let shown = frames.filter { $0.value.maxY > 0 && $0.value.minY < height }
+        guard let first = shown.min(by: { $0.value.minY < $1.value.minY }) else { return }
+        let last = shown.filter { $0.value.minY < end }.max { $0.value.minY < $1.value.minY } ?? first
+        let next = ReaderSpan(
+            top: document.words.position(chapter: chapter, block: first.key,
+                                         offset: layout(first.key, width: first.value.width).word(y: -first.value.minY)),
+            bottom: document.words.position(chapter: chapter, block: last.key,
+                                            offset: layout(last.key, width: last.value.width).lastWord(y: end - last.value.minY)))
+        if span != next {
+            span = next
+            shows(next)
+        }
+        guard guided else { return }
+        let whole = shown.sorted { $0.key < $1.key }.flatMap { block, frame -> [ClosedRange<CGFloat>] in
+            guard !document.words.text(chapter: chapter, block: block).allSatisfy(\.isWhitespace) else { return [] }
+            return layout(block, width: frame.width).lines.map { frame.minY + $0.lowerBound...frame.minY + $0.upperBound }
+        }.filter { $0.lowerBound >= 0 && $0.upperBound <= height }
+        if lines != whole { lines = whole }
+    }
+
     private func turnPage(_ turn: ReaderPageTurn, proxy: ScrollViewProxy, height: CGFloat) {
         switch readerPageMove(forward: turn.forward, frames: frames, height: height,
                               overlap: font(0).lineHeight * 1.5, lastBlock: lastBlock) {
@@ -138,7 +211,7 @@ struct ReaderChapterView: View {
     private func keepPlace() {
         if speaking && follow { return }
         // While the voice reads elsewhere, the saved place is the voice's and `seen` is the reader's.
-        let place = speaking ? seen ?? request.position : session.position
+        let place = speaking ? seen ?? request.position : place()
         guard place.chapter == chapter else { return }
         let target = ReaderScrollRequest(position: place)
         if restore.begin(target.id) { pending = target }
@@ -184,19 +257,67 @@ struct ReaderChapterView: View {
     }
 
     private func layout(_ block: Int, width: CGFloat) -> ReaderLineLayout {
-        ReaderLineLayout(text: document.words.text(chapter: chapter, block: block), width: width, font: font(block))
+        layouts.layout(block, width: width, font: font(block)) { document.words.text(chapter: chapter, block: block) }
     }
 
     private func block(_ index: Int, text: String) -> some View {
         ReaderPassageRow(text: text, font: font(index), chapter: chapter, index: index, settings: settings,
-                         session: session, narrator: narrator, read: { word in
+                         session: session, narrator: narrator, tap: tap, hold: { word in
+            hold(document.words.position(chapter: chapter, block: index, offset: word))
+        }, read: { word in
             read(document.words.position(chapter: chapter, block: index, offset: word))
         }, annotate: annotate)
+        .overlay(alignment: .leading) {
+            if stopped?.block == index {
+                Rectangle().fill(Theme.ivory).frame(width: 2).offset(x: -12)
+                    .accessibilityElement().accessibilityLabel("You stopped here")
+            }
+        }
         .id(index)
         .background {
             GeometryReader { dimensions in
                 Color.clear.preference(key: ReaderBlockFrames.self, value: [index: dimensions.frame(in: .named(pageSpace))])
             }
+        }
+    }
+}
+
+/** Line layouts of the paragraphs near the screen, so scrolling doesn't set the same text again. */
+@MainActor
+private final class ReaderLayouts {
+    private struct Kept {
+        let width: CGFloat
+        let font: UIFont
+        let layout: ReaderLineLayout
+    }
+
+    private var kept: [Int: Kept] = [:]
+
+    func layout(_ block: Int, width: CGFloat, font: UIFont, text: () -> String) -> ReaderLineLayout {
+        if let known = kept[block], known.width == width, known.font == font { return known.layout }
+        let layout = ReaderLineLayout(text: text(), width: width, font: font)
+        kept[block] = Kept(width: width, font: font, layout: layout)
+        return layout
+    }
+
+    func keep(_ blocks: Set<Int>) {
+        if kept.count > blocks.count + 20 { kept = kept.filter { blocks.contains($0.key) } }
+    }
+}
+
+/** Dims everything outside `band`. */
+private struct ReaderGuideShade: View {
+    let band: ClosedRange<CGFloat>?
+
+    var body: some View {
+        if let band {
+            VStack(spacing: 0) {
+                Theme.background.opacity(0.78).frame(height: max(0, band.lowerBound))
+                Color.clear.frame(height: band.upperBound - band.lowerBound)
+                Theme.background.opacity(0.78)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }
@@ -218,6 +339,8 @@ private struct ReaderPassageRow: View {
     let settings: ReaderSettings
     let session: ReaderSession
     let narrator: ReaderNarrator
+    let tap: () -> Void
+    let hold: (Int) -> Void
     let read: (Int) -> Void
     let annotate: (ReaderMark, Bool) -> Void
     @State private var words: [NSRange] = []
@@ -228,7 +351,7 @@ private struct ReaderPassageRow: View {
             Color.clear.frame(height: font.pointSize / 2)
         } else {
             ReaderPassage(text: text, words: words, font: font, active: activeWord, dimRead: settings.dimRead,
-                          marked: mark != nil, read: read, annotate: {
+                          marked: mark != nil, tap: tap, hold: hold, read: read, annotate: {
                 annotate(mark ?? ReaderMark(chapter: chapter, item: index + 1, note: ""), mark != nil)
             })
             .frame(maxWidth: .infinity, alignment: .leading)

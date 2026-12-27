@@ -1,0 +1,45 @@
+@file:Suppress("MagicNumber")
+
+package com.ensignenterprises.audio.reader
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/** Line icons that Material's core set doesn't have. */
+internal object ReaderIcons {
+    private const val RIBBON = "M7 4H17V20L12 16L7 20Z"
+
+    val Bookmark = icon("Bookmark", RIBBON)
+    val BookmarkOn = icon("BookmarkOn", RIBBON, filled = true)
+    val Highlight = icon("Highlight", "M4 20H11 M13 5L19 11L12 18H8L6 16V12Z")
+    val Chapters = icon("Chapters", "M4 6H20 M4 12H20 M4 18H14")
+    val Clock = icon("Clock", "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0 -18Z M12 7V12L15 14")
+    val Guide = icon("Guide", "M4 5H20 M4 19H20 M3 9H21V15H3Z")
+    val Pause = icon("Pause", "M9 5V19 M15 5V19")
+    val Return = icon("Return", "M9 6L4 11L9 16 M4 11H14a5 5 0 0 1 0 9H11")
+    val Sleep = icon("Sleep", "M20 14A8 8 0 1 1 10 4A6.5 6.5 0 0 0 20 14Z")
+    val Speak = icon("Speak", "M4 9H8L13 5V19L8 15H4Z M17 9a4 4 0 0 1 0 6")
+    val PreviousChapter = icon("PreviousChapter", "M6 5V19 M18 6L10 12L18 18")
+    val NextChapter = icon("NextChapter", "M18 5V19 M6 6L14 12L6 18")
+
+    private fun icon(
+        name: String,
+        path: String,
+        filled: Boolean = false,
+    ): ImageVector =
+        ImageVector
+            .Builder(name, 24.dp, 24.dp, 24f, 24f)
+            .addPath(
+                addPathNodes(path),
+                fill = if (filled) SolidColor(Color.Black) else null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ).build()
+}
