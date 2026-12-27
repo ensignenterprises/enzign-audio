@@ -73,12 +73,16 @@ internal data class ReaderSpan(
     }
 }
 
-/** The bookmark button: takes the page's bookmarks away, or adds one at [at] if it has none. */
+/**
+ * The bookmark button: takes the page's bookmarks away, or adds one at [at] if
+ * it has none. [placeOf] tells where a bookmark shows in this copy of the book.
+ */
 internal fun List<EbookBookmark>.toggled(
     page: ReaderSpan,
     at: ReaderPosition,
+    placeOf: (EbookBookmark) -> ReaderPosition = { it.position },
 ): List<EbookBookmark> {
-    val others = filterNot { it.position in page }
+    val others = filterNot { placeOf(it) in page }
     return when {
         others.size < size -> others
         size < MAX_BOOKMARKS -> (this + at.bookmark).sortedWith(compareBy(readingOrder) { it.position })

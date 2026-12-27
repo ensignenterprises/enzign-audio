@@ -24,15 +24,19 @@ final class ReaderPlaceTests: XCTestCase {
     }
 
     func testTheButtonAddsOneBookmarkAndRemovesThoseOnThePage() {
-        let page = ReaderSpan(top: at(0, 2, 4), bottom: at(0, 5, 1))
-        let before = [ReaderBookmark(at(0, 1)), ReaderBookmark(at(1, 0))]
-        let added = before.toggled(on: page, at: page.top)
-        XCTAssertEqual(added.map(\.position), [at(0, 1), at(0, 2, 4), at(1, 0)])
-        XCTAssertEqual(added.toggled(on: page, at: page.top), before)
+        let words = document.words
+        let page = ReaderSpan(top: at(0, 0, 1), bottom: at(0, 2, 0))
+        let before = [ReaderBookmark(at(0, -1)), ReaderBookmark(at(1, 0))]
+        let added = before.toggled(on: page, at: page.top, in: words)
+        XCTAssertEqual(added.map(\.position), [at(0, -1), at(0, 0, 1), at(1, 0)])
+        XCTAssertEqual(added.toggled(on: page, at: page.top, in: words), before)
         XCTAssertTrue(page.contains(page.bottom))
-        XCTAssertFalse(page.contains(at(0, 5, 2)))
-        let full = (0..<maxReaderBookmarks).map { ReaderBookmark(at(7, $0)) }
-        XCTAssertEqual(full.toggled(on: page, at: page.top), full)
+        XCTAssertFalse(page.contains(at(0, 2, 1)))
+        // One from a longer copy shows at the end of this one, and goes away there.
+        let end = ReaderSpan(top: at(1, 0, 0), bottom: at(1, 0, 2))
+        XCTAssertEqual([ReaderBookmark(at(40, 7, 3))].toggled(on: end, at: end.top, in: words), [])
+        let full = (0..<maxReaderBookmarks).map { ReaderBookmark(at(0, -1, $0)) }
+        XCTAssertEqual(full.toggled(on: end, at: end.top, in: words), full)
     }
 
     func testBookmarksOfTwoDevicesAreMerged() {

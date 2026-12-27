@@ -106,6 +106,7 @@ internal class SharedReading(
                 val stored = if (error.code() == HTTP_CONFLICT) api.getEbookReading(id) else null
                 if (stored == null || !KeptPlace(current, place, sent).isOwn(stored)) throw error
                 // The conflict was with this device's own save, whose answer was lost.
+                book?.let { unsent?.keepUntaken(it, stored, place, gone) }
                 confirm(stored)
                 if (place.samePlace(stored)) {
                     stored.revision

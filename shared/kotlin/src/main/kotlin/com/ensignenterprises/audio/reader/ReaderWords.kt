@@ -1,5 +1,7 @@
 package com.ensignenterprises.audio.reader
 
+import com.ensignenterprises.audio.api.models.EbookBookmark
+
 // Word offsets are shared with Swift. The expressions use the same Unicode categories.
 private const val COMPLETE_PERCENT = 100
 
@@ -82,6 +84,9 @@ internal class ReaderWordIndex(
         val item = (starts[chapter].indexOfFirst { it > within } - 1).coerceAtLeast(0)
         return position(chapter, item, within - starts[chapter][item])
     }
+
+    /** Where a bookmark shows. One from another copy of the book can be past the end of this one. */
+    fun position(bookmark: EbookBookmark): ReaderPosition = position(bookmark.chapter, bookmark.item, bookmark.offset)
 
     fun position(saved: ReaderPosition): ReaderPosition =
         position(saved.chapter, saved.item, saved.offset).let {

@@ -147,9 +147,7 @@ private fun BookScrubber(
                 drawLine(ReaderColors.Muted, Offset(x, size.height * 0.62f), Offset(x, size.height * 0.8f), 1.dp.toPx())
             }
             bookmarks.forEach {
-                // A bookmark from another copy of the book can be past the end of this one.
-                val at = words.position(it.chapter, it.item, it.offset)
-                drawRibbon(size.width * words.wordNumber(at) / last)
+                drawRibbon(size.width * words.wordNumber(words.position(it)) / last)
             }
         }
     }

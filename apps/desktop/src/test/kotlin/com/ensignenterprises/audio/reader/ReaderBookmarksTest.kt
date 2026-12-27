@@ -202,6 +202,35 @@ class ReaderBookmarksTest {
     }
 
     @Test
+    fun aBookmarkPastTheEndOfThisCopyCanBeRemoved() {
+        val words = ReaderWordIndex(readerChapters("Chapter 1\nOne two three."))
+        val end = ReaderSpan(ReaderPosition(0, 1, 0), ReaderPosition(0, 1, 2))
+        val longer = listOf(EbookBookmark(40, 8, 3))
+        assertEquals(emptyList<EbookBookmark>(), longer.toggled(end, end.top, words::position))
+    }
+
+    @Test
+    fun aRemovalFoundAfterALostAnswerReachesTheDeviceCopy() = runBlocking {
+        SyntheticHttpsServer().use { server ->
+            DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
+                server.enqueue(answer(2, """[{"chapter":1,"item":1,"offset":2}]"""))
+                server.enqueue(MockResponse().setBody("Book"))
+                val reading = connection.ebooks.openShared(book, unsent)
+                // The server went back a version, which copies the bookmarks to the device.
+                server.enqueue(answer(3, null))
+                reading.save { it.copy(offset = 1) }
+                assertEquals(listOf(mark(1)), device[book.bookmarksKey])
+                server.enqueue(MockResponse().setResponseCode(504))
+                runCatching { reading.save { reading.bookmark(it, emptyList()).copy(offset = 0) } }
+                server.enqueue(MockResponse().setResponseCode(409))
+                server.enqueue(answer(4, null))
+                reading.send()
+                assertTrue(device[book.bookmarksKey].isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun lookingAroundEndsOnlyOnceItIsReading() {
         val home = ReaderPosition(0, 1, 2, 3)
 

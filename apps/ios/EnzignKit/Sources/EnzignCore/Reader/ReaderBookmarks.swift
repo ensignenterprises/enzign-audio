@@ -33,8 +33,8 @@ public struct ReaderSpan: Equatable, Sendable {
 
 extension [ReaderBookmark] {
     /** The bookmark button: takes the page's bookmarks away, or adds one at `at` if it has none. */
-    public func toggled(on page: ReaderSpan, at: ReaderPosition) -> [ReaderBookmark] {
-        let others = filter { !page.contains($0.position) }
+    public func toggled(on page: ReaderSpan, at: ReaderPosition, in words: ReaderWordIndex) -> [ReaderBookmark] {
+        let others = filter { !page.contains(words.position($0)) }
         if others.count < count { return others }
         guard count < maxReaderBookmarks else { return self }
         return (self + [ReaderBookmark(at)]).sorted { $0.position.isBefore($1.position) }

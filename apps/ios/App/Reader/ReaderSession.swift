@@ -96,8 +96,9 @@ final class ReaderSession {
     }
 
     func toggleBookmark(on page: ReaderSpan, at: ReaderPosition) {
+        guard let document else { return }
         let before = bookmarks
-        bookmarks = bookmarks.toggled(on: page, at: at)
+        bookmarks = bookmarks.toggled(on: page, at: at, in: document.words)
         if case let .shared(book, _, unsent) = origin, !syncsBookmarks {
             unsent.changeOnDevice(bookmarks, gone: before.filter { !bookmarks.contains($0) }, in: book)
             return

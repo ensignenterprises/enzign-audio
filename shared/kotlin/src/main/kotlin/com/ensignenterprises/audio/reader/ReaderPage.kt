@@ -197,10 +197,10 @@ internal fun ReaderPage(
 
     val spoken = narration.position?.takeIf { playing && follow }
     val span = screen.span?.takeIf { it.top.chapter == chapter }
-    val bookmarked = span != null && tools.bookmarks.any { it.position in span }
+    val bookmarked = span != null && tools.bookmarks.any { document.words.position(it) in span }
     val toggleBookmark = {
         if (span != null) {
-            val next = tools.bookmarks.toggled(span, spoken ?: span.top)
+            val next = tools.bookmarks.toggled(span, spoken ?: span.top, document.words::position)
             if (shared == null) tools.keepBookmarks(next) else onBookmarks(next)
         }
     }

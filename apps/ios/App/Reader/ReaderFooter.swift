@@ -86,9 +86,8 @@ struct ReaderFooter: View {
                     context.fill(Path(CGRect(x: x(words.chapterStart(chapter)), y: middle + 5, width: 1, height: 6)), with: .color(Theme.muted))
                 }
                 for bookmark in session.bookmarks {
-                    // A bookmark from another copy of the book can be past the end of this one.
-                    let place = words.position(chapter: bookmark.chapter, block: bookmark.item - 1, offset: bookmark.offset)
-                    context.fill(ribbon(CGRect(x: x(words.wordNumber(place)) - 3.5, y: middle - 18, width: 7, height: 11)), with: .color(Theme.ivory))
+                    let word = words.wordNumber(words.position(bookmark))
+                    context.fill(ribbon(CGRect(x: x(word) - 3.5, y: middle - 18, width: 7, height: 11)), with: .color(Theme.ivory))
                 }
                 context.fill(Path(ellipseIn: CGRect(x: knob - 7, y: middle - 7, width: 14, height: 14)),
                              with: .color(Theme.ivory))

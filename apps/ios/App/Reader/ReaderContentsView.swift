@@ -75,8 +75,7 @@ struct ReaderContentsView: View {
                 switch tab {
                 case .bookmarks:
                     ForEach(session.bookmarks, id: \.self) { bookmark in
-                        // A bookmark from another copy of the book can be past the end of this one.
-                        let at = document.words.position(chapter: bookmark.chapter, block: bookmark.item - 1, offset: bookmark.offset)
+                        let at = document.words.position(bookmark)
                         row(document.words.preview(at), detail: document.chapters[at.chapter].title,
                             figure: "\(at.percent)%", image: "bookmark.fill") { jump(at) }
                     }

@@ -305,8 +305,8 @@ struct ReaderPageView: View {
     }
 
     private var hasBookmark: Bool {
-        guard let span = screen.span, span.top.chapter == shownChapter else { return false }
-        return session.bookmarks.contains { span.contains($0.position) }
+        guard let words = session.document?.words, let span = screen.span, span.top.chapter == shownChapter else { return false }
+        return session.bookmarks.contains { span.contains(words.position($0)) }
     }
 
     private func toggleBookmark() {
@@ -344,9 +344,11 @@ struct ReaderPageView: View {
         }
     }
 
-    private func moved(_ at: ReaderPosition, in document: ReaderDocument) {
+    /** Counts in pages of the chapter that was read, which isn't the one at `at` after its last page. */
+    private func moved(_ at: ReaderPosition, in document: ReaderDocument, from read: Int? = nil) {
         guard look.home != nil else { return }
-        let pageWords = document.words.chapterWords(at.chapter) / pages(in: document, chapter: at.chapter).count
+        let chapter = read ?? at.chapter
+        let pageWords = document.words.chapterWords(chapter) / pages(in: document, chapter: chapter).count
         look.moved(toWord: document.words.wordNumber(at), pageWords: pageWords)
     }
 
@@ -355,7 +357,7 @@ struct ReaderPageView: View {
         guard let chapter = shownChapter, let at = session.document?.pastChapter(chapter, forward: forward) else { return }
         guard speaking else {
             // Short chapters are read by turning, without a scroll.
-            if let document = session.document { moved(at, in: document) }
+            if let document = session.document { moved(at, in: document, from: chapter) }
             return show(at, centered: !forward)
         }
         reveal(at, centered: !forward)

@@ -93,6 +93,11 @@ public struct ReaderWordIndex: Sendable {
         return String(text.substring(from: words[at.offset].location).prefix(120))
     }
 
+    /** Where a bookmark shows. One from another copy of the book can be past the end of this one. */
+    public func position(_ bookmark: ReaderBookmark) -> ReaderPosition {
+        position(chapter: bookmark.chapter, block: bookmark.item - 1, offset: bookmark.offset)
+    }
+
     public func position(_ saved: ReaderPosition) -> ReaderPosition {
         var result = position(chapter: saved.chapter, block: saved.block, offset: saved.offset)
         if saved.percent == 100 { result.percent = 100 }

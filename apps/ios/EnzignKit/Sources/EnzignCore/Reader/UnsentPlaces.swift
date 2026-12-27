@@ -177,6 +177,7 @@ public final class SharedPlaceSaver {
             let stored = try await client.storedPlace(in: book)
             guard KeptPlace(base: current, place: place, sent: sent).isOwn(stored) else { throw error }
             // The conflict was with this device's own save, whose answer was lost.
+            unsent.keepUntaken(stored, place: place, gone: Array(gone), in: book)
             confirm(stored)
             revision = stored.revision
             if !place.isSamePlace(as: stored) {

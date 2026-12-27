@@ -117,8 +117,7 @@ private fun BookmarkList(
     val words = tools.document.words
     LazyColumn {
         items(tools.bookmarks) {
-            // A bookmark from another copy of the book can be past the end of this one.
-            val at = words.position(it.chapter, it.item, it.offset)
+            val at = words.position(it)
             ContentsRow(
                 words.textFrom(at),
                 "${at.percent}%",
