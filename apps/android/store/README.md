@@ -59,9 +59,10 @@ same ground.
   Tailscale operates the default relays. Server owners can configure their own
   relay. Check Play's definitions for the user-run server and for the data
   visible to a relay operator when completing the form.
-  Public releases (`v*` tags) include neither Spotify nor Apple Music. A test
-  build with their keys also sends the user's sign-in and library requests to
-  that service once they sign in (ADR 0017).
+  Public releases (`v*` tags) include Apple Music but not Spotify. If the user
+  signs in to Apple Music, the app sends their sign-in, library requests and
+  searches straight to Apple, never to Enzign (ADR 0017). Test builds do the
+  same with Spotify.
 - **Microphone:** used only to record a custom narration voice. The recording is
   dropped once the voice is made, and the voice stays on the phone, so neither
   is collected or shared.

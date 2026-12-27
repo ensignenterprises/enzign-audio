@@ -2,8 +2,8 @@
 # protected `android-beta` environment and keeps it as a workflow artifact.
 # When the environment also holds PLAY_SERVICE_ACCOUNT_JSON, the bundle is then
 # released to Google Play's internal testing track, never a wider track.
-# Tag builds are the ones offered to the public, so they leave out Spotify and
-# Apple Music: Spotify admits only accounts on the publisher's tester list.
+# Tag builds are the ones offered to the public, so they leave out Spotify, which
+# admits only accounts on the publisher's tester list. They include Apple Music.
 name: android-release
 
 on:
@@ -21,7 +21,7 @@ permissions:
 jobs:
   bundle:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     environment: android-beta
     defaults:
       run:
@@ -66,7 +66,6 @@ jobs:
 
       - name: Prepare Apple Music
         env:
-          REF_TYPE: ${{ github.ref_type }}
           MUSICKIT_SDK_TOKEN: ${{ secrets.MUSICKIT_SDK_TOKEN }}
           MUSICKIT_SDK_REPO: ${{ vars.MUSICKIT_SDK_REPO }}
           MUSICKIT_SDK_SHA256: ${{ vars.MUSICKIT_SDK_SHA256 }}
@@ -78,10 +77,6 @@ jobs:
           # republished, so it comes from the latest release of a private repo, pinned by the
           # SHA-256 of both AARs in MUSICKIT_SDK_SHA256. The app gets a developer token signed
           # here with the MusicKit key; the key never reaches the build.
-          if [ "$REF_TYPE" = tag ]; then
-            echo "::notice::Public releases leave out Apple Music."
-            exit 0
-          fi
           if [ -z "$MUSICKIT_SDK_TOKEN$MUSICKIT_PRIVATE_KEY$MUSICKIT_KEY_ID" ]; then
             echo "::notice::MusicKit secrets are not set in the android-beta environment, so this build leaves out Apple Music."
             exit 0

@@ -1217,9 +1217,9 @@ leaves out the capability and `voice=clean` plays the original.
 to Spotify and Apple Music on the device, with or without a paired server. The
 device talks to the service directly; nothing about the account reaches the
 user's server or us. A build without a service's keys hides it and still
-builds. The release workflows leave both services out of `v*` tag builds, the
-ones offered to the public, because Spotify admits only accounts on the
-publisher's tester list.
+builds. The release workflows leave Spotify out of `v*` tag builds, the ones
+offered to the public, because it admits only accounts on the publisher's
+tester list. Those builds include Apple Music.
 
 ### Spotify
 

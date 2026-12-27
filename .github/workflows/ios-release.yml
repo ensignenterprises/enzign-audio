@@ -73,10 +73,10 @@ jobs:
           # Streaming services (ADR 0017), from ios-beta environment variables. The
           # Spotify client ID is public; empty hides Spotify. Apple Music shows only
           # when APPLE_MUSIC_ENABLED is true and the App ID has the MusicKit service.
-          # Tag builds are the ones offered to the public, so they leave out both:
-          # Spotify admits only accounts on the publisher's tester list.
+          # Tag builds are the ones offered to the public, so they leave out Spotify,
+          # which admits only accounts on the publisher's tester list.
           SPOTIFY_CLIENT_ID: ${{ github.ref_type != 'tag' && vars.SPOTIFY_CLIENT_ID || '' }}
-          APPLE_MUSIC_ENABLED: ${{ github.ref_type != 'tag' && vars.APPLE_MUSIC_ENABLED == 'true' && 'YES' || 'NO' }}
+          APPLE_MUSIC_ENABLED: ${{ vars.APPLE_MUSIC_ENABLED == 'true' && 'YES' || 'NO' }}
         run: |
           set -o pipefail
           if [ -z "$SPOTIFY_CLIENT_ID" ]; then

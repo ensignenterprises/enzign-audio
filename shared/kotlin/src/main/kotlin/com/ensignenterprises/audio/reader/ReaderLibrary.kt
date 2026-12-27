@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.ensignenterprises.audio.api.apis.EbooksApi
+import com.ensignenterprises.audio.connection.apiKey
 import com.ensignenterprises.audio.platform.BackHandler
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -53,7 +54,7 @@ internal fun ReaderLibrary(
         )
 
     LaunchedEffect(state) { state.load() }
-    LaunchedEffect(narration.openRequest, api) {
+    LaunchedEffect(narration.openRequest, apiKey(api)) {
         if (narration.openRequest) {
             val attached = narration.sharedReading
             if (attached != null && attached.api === api) {
