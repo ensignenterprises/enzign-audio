@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /** One press of a page button. The identity tells two presses in a row apart. */
 public struct ReaderPageTurn: Equatable, Sendable {
