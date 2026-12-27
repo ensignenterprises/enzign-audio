@@ -80,7 +80,7 @@ internal fun ReaderPage(
     }
     val look = rememberSaveable(document.key, saver = ReaderLookAround.saver) { ReaderLookAround() }
     val screen = remember { ReaderScreen() }
-    var stopped by remember { mutableStateOf(position.takeIf { it.percent > 0 && !listenOnOpen }) }
+    var stopped by remember { mutableStateOf(position.takeIf { it.percent > 0 && !listenOnOpen && look.home == null }) }
     var full by rememberSaveable { mutableStateOf(false) }
     var scrollPosition by remember { mutableStateOf<ReaderScroll?>(null) }
     LaunchedEffect(document.key) {
