@@ -70,6 +70,27 @@ final class SongWaveTests: XCTestCase {
         XCTAssertNil(mistimed.level(at: 0))
     }
 
+    func testOneDamagedMinuteDoesNotCostTheOthers() async throws {
+        let wave = SongWave(retry: .milliseconds(1))
+        var asked: [Int64] = []
+        await wave.load(durationMs: Self.length, from: 60_000) { start in
+            asked.append(start)
+            return start == 60_000 ? nil : self.answer(start)
+        }
+        XCTAssertEqual(asked, [60_000, 120_000, 0, 60_000, 60_000])
+        XCTAssertFalse(wave.unavailable)
+        XCTAssertEqual(try XCTUnwrap(wave.level(at: 30_000)), 100 / 255, accuracy: 0.001)
+        XCTAssertNil(wave.level(at: 90_000))
+    }
+
+    func testAServerThatCannotMeasureIsNotAskedForEveryMinute() async {
+        let wave = SongWave(retry: .milliseconds(1))
+        var asked = 0
+        await wave.load(durationMs: 15 * 60_000, from: 0) { _ in asked += 1; return nil }
+        XCTAssertEqual(asked, 5)
+        XCTAssertTrue(wave.unavailable)
+    }
+
     func testClosingThePlayerStopsAskingAndIsNotAFailure() async {
         let wave = SongWave()
         var asked = 0

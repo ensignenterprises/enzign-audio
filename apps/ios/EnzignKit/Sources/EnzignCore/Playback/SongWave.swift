@@ -12,39 +12,46 @@ public final class SongWave {
     private static let minuteMs: Int64 = 60_000
     private static let intervalMs: Int64 = 50
     private static let perMinute = 1200
+    /** For one minute, which may be damaged. */
     private static let maxTries = 3
+    /** In a row, from a server that is busy or can't measure. */
+    private static let maxMisses = 5
 
     private var minutes: [Int: [Int]] = [:]
     /** The server can't measure this song. */
     public private(set) var unavailable = false
     @ObservationIgnored private let retry: Duration
 
-    public init(retry: Duration = .seconds(1)) { self.retry = retry }
+    public init(retry: Duration = .milliseconds(500)) { self.retry = retry }
 
-    /** Asks for the minute being heard first, then the rest in order. Minutes it already has are not asked for again. */
+    /**
+     * Asks for the minute being heard first, then the rest in order. Minutes it already has are
+     * not asked for again. The server measures for one device at a time, so a refused minute goes
+     * to the back of the line, and one damaged minute doesn't cost the others.
+     */
     public func load(durationMs: Int64, from position: Int64, read: Reader) async {
         guard !unavailable, durationMs > 0 else { return }
         let last = Int((durationMs - 1) / Self.minuteMs)
         let first = min(last, max(0, Int(position / Self.minuteMs)))
-        for minute in Array(first...last) + Array(0..<first) {
-            var tries = 0
-            while minutes[minute] == nil {
-                if tries > 0 { try? await Task.sleep(for: retry * tries) }
-                guard !Task.isCancelled else { return }
-                let answer = await read(Int64(minute) * Self.minuteMs)
-                guard !Task.isCancelled else { return }
-                if let samples = answer.flatMap({ Self.samples($0, minute: minute) }) {
-                    minutes[minute] = samples
-                    continue
-                }
-                tries += 1
-                if tries == Self.maxTries {
-                    // Another device may be using the server's one analysis slot, or it has none.
-                    unavailable = minutes.isEmpty
-                    return
-                }
+        var waiting = (Array(first...last) + Array(0..<first)).filter { minutes[$0] == nil }
+        var failures: [Int: Int] = [:]
+        var misses = 0
+        while !waiting.isEmpty, misses < Self.maxMisses {
+            if misses > 0 { try? await Task.sleep(for: retry * min(6, 1 << (misses - 1))) }
+            guard !Task.isCancelled else { return }
+            let minute = waiting.removeFirst()
+            let answer = await read(Int64(minute) * Self.minuteMs)
+            guard !Task.isCancelled else { return }
+            if let samples = answer.flatMap({ Self.samples($0, minute: minute) }) {
+                minutes[minute] = samples
+                misses = 0
+            } else {
+                misses += 1
+                failures[minute, default: 0] += 1
+                if failures[minute] != Self.maxTries { waiting.append(minute) }
             }
         }
+        unavailable = minutes.isEmpty
     }
 
     /** The level at a time from 0 to 1, or nil where nothing is measured. */

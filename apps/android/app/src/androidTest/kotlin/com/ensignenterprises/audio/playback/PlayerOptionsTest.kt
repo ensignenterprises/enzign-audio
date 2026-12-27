@@ -77,6 +77,28 @@ class PlayerOptionsTest {
         }
     }
 
+    private fun fixtureUri(): String {
+        val wav =
+            InstrumentationRegistry
+                .getInstrumentation()
+                .context.assets
+                .open("tagged.wav")
+                .use { it.readBytes() }
+        return "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP)
+    }
+
+    /** Compose compares what it remembers, so the fake answers that itself. */
+    private inline fun <reified T> fake(crossinline answer: (String, List<Any?>) -> Any): T {
+        val type = T::class.java
+        return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
+            when (method.name) {
+                "equals" -> proxy === args[0]
+                "hashCode" -> System.identityHashCode(proxy)
+                else -> answer(method.name, args.orEmpty().toList())
+            }
+        } as T
+    }
+
     @Test
     fun editsMusicAndSetsAndCancelsSleep() {
         rule.setContent {
@@ -112,15 +134,14 @@ class PlayerOptionsTest {
         val added = mutableListOf<Any?>()
         val time = OffsetDateTime.parse("2026-01-01T00:00:00Z")
         val playlist = Playlist("mix", "Synthetic mix", 0, time, time)
-        val type = PlaylistsApi::class.java
         val api =
-            Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
-                when (method.name) {
+            fake<PlaylistsApi> { name, args ->
+                when (name) {
                     "listPlaylists" -> PlaylistList(listOf(playlist))
                     "addPlaylistItems" -> PlaylistDetail(playlist, emptyList()).also { added.addAll(args.take(2)) }
-                    else -> error("Unexpected ${method.name}")
+                    else -> error("Unexpected $name")
                 }
-            } as PlaylistsApi
+            }
         rule.setContent {
             MaterialTheme {
                 val engine = rememberMedia3Engine(player)
@@ -140,14 +161,16 @@ class PlayerOptionsTest {
     @Test
     fun seeksOnTheWaveAndKeepsThePlainBarWithoutOne() {
         var measured = true
-        val type = LibraryApi::class.java
         val api =
-            Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
-                check(method.name == "getTrackWaveform") { "Unexpected ${method.name}" }
+            fake<LibraryApi> { name, _ ->
+                check(name == "getTrackWaveform") { "Unexpected $name" }
                 // Levels at an interval the app doesn't know count as none.
                 TrackWaveform(0, if (measured) 50 else 0, List(1240) { it % 256 })
-            } as LibraryApi
-        rule.runOnUiThread { player.prepare() }
+            }
+        rule.runOnUiThread {
+            player.setMediaItem(MediaItem.fromUri(fixtureUri()))
+            player.prepare()
+        }
         rule.waitUntil(5000) { rule.runOnUiThread { player.duration } > 0 }
         val length = rule.runOnUiThread { player.duration }
         var waves by mutableStateOf(SongWaves())
@@ -173,13 +196,7 @@ class PlayerOptionsTest {
 
     @Test
     fun chapterTimerStopsAtAnEmbeddedBoundary() {
-        val wav =
-            InstrumentationRegistry
-                .getInstrumentation()
-                .context.assets
-                .open("tagged.wav")
-                .use { it.readBytes() }
-        val uri = "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP)
+        val uri = fixtureUri()
         rule.runOnUiThread {
             val extras = Bundle().apply { putLongArray(CHAPTER_STARTS, longArrayOf(0, 250, 1000)) }
             val metadata = MediaMetadata.Builder().setExtras(extras).build()

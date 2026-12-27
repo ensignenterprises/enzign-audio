@@ -87,6 +87,34 @@ class SongWaveTest {
         }
 
     @Test
+    fun oneDamagedMinuteDoesNotCostTheOthers() =
+        runBlocking {
+            val asked = mutableListOf<Long>()
+            val wave = SongWave()
+            wave.load(LENGTH, 60_000) { start ->
+                asked += start
+                if (start == 60_000L) null else answer(start)
+            }
+            assertEquals(listOf(60_000L, 120_000L, 0L, 60_000L, 60_000L), asked)
+            assertFalse(wave.unavailable)
+            assertEquals(100 / 255f, requireNotNull(wave.level(30_000)), 0.001f)
+            assertNull(wave.level(90_000))
+        }
+
+    @Test
+    fun aServerThatCannotMeasureIsNotAskedForEveryMinute() =
+        runBlocking {
+            var asked = 0
+            val wave = SongWave()
+            wave.load(15 * 60_000L, 0) {
+                asked++
+                null
+            }
+            assertEquals(5, asked)
+            assertTrue(wave.unavailable)
+        }
+
+    @Test
     fun keepsRecentSongsAndLeavesOutLongMixes() {
         val waves = SongWaves()
         val first = waves.of("0", 1_000)

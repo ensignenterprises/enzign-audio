@@ -1,5 +1,7 @@
+import EnzignAPI
 import EnzignCore
 import SwiftUI
+import UIKit
 
 /** Seeks in what is playing. A song shows its whole wave when the server can measure it, otherwise a slider. */
 struct PlayerSeekBar: View {
@@ -7,8 +9,7 @@ struct PlayerSeekBar: View {
     @Environment(PlaybackModel.self) private var playback
     let track: String
     @State private var sliding: Double?
-    /** Clears itself when the system takes the touch away, so the wave can't get stuck. */
-    @GestureState private var dragged: Double?
+    @State private var dragged: Double?
     @State private var wave: SongWave?
 
     private var length: Double { Double(max(playback.durationMs, 1)) }
@@ -60,33 +61,78 @@ struct PlayerSeekBar: View {
             }
         )
         .tint(Theme.gold)
+        .disabled(playback.durationMs <= 0)
     }
 
     private var waveBar: some View {
-        GeometryReader { area in
-            let width = max(1, area.size.width)
-            SongWaveBars(wave: wave, position: Double(shown) / length, still: moving != nil)
-                .contentShape(Rectangle())
-                .gesture(SpatialTapGesture().onEnded { seek(Self.place($0.location.x, width)) })
-                .gesture(
-                    // A short distance first, so the page still scrolls from here.
-                    DragGesture(minimumDistance: 8)
-                        .updating($dragged) { value, place, _ in place = Self.place(value.location.x, width) }
-                        .onEnded { seek(Self.place($0.location.x, width)) }
-                )
-        }
-        .frame(height: 64)
-        .accessibilityRepresentation {
-            Slider(value: Binding(get: { Double(playback.positionMs) }, set: { playback.seek(to: Int64($0)) }), in: 0...length) {
-                Text("Seek")
+        SongWaveBars(wave: wave, position: Double(shown) / length, still: moving != nil)
+            .frame(height: 64)
+            .overlay(SeekTouches(move: { dragged = $0 }, seek: { playback.seek(to: Int64($0 * length)) }))
+            // Until the song's length is known a touch would restart it.
+            .allowsHitTesting(playback.durationMs > 0)
+            .onDisappear { dragged = nil }
+            .accessibilityRepresentation {
+                Slider(value: Binding(get: { Double(playback.positionMs) }, set: { playback.seek(to: Int64($0)) }), in: 0...length) {
+                    Text("Seek")
+                }
+                .disabled(playback.durationMs <= 0)
             }
-        }
+    }
+}
+
+/** Taps and sideways drags, as places from 0 to 1. Moves up and down stay with the page, which scrolls and closes. */
+private struct SeekTouches: UIViewRepresentable {
+    /** Nil once the finger is gone, also when the system took the touch away. */
+    let move: (Double?) -> Void
+    let seek: (Double) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
+        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:))))
+        return view
     }
 
-    /** How far along the wave a touch is, from 0 to 1. */
-    private static func place(_ x: CGFloat, _ width: CGFloat) -> Double { Double(min(1, max(0, x / width))) }
+    func updateUIView(_ view: UIView, context: Context) { context.coordinator.touches = self }
 
-    private func seek(_ place: Double) { playback.seek(to: Int64(place * length)) }
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var touches: SeekTouches
+
+        init(_ touches: SeekTouches) { self.touches = touches }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let speed = pan.velocity(in: pan.view)
+            return abs(speed.x) > abs(speed.y)
+        }
+
+        @objc func pan(_ recognizer: UIPanGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed:
+                touches.move(place(recognizer))
+            case .ended:
+                touches.seek(place(recognizer))
+                touches.move(nil)
+            default:
+                touches.move(nil)
+            }
+        }
+
+        @objc func tap(_ recognizer: UITapGestureRecognizer) {
+            if recognizer.state == .ended { touches.seek(place(recognizer)) }
+        }
+
+        private func place(_ recognizer: UIGestureRecognizer) -> Double {
+            guard let view = recognizer.view, view.bounds.width > 0 else { return 0 }
+            return Double(min(1, max(0, recognizer.location(in: view).x / view.bounds.width)))
+        }
+    }
 }
 
 /** The whole song as bars. The one being heard moves with the music. */

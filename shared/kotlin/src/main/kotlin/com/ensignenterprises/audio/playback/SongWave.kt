@@ -25,7 +25,8 @@ internal class SongWave {
 
     /**
      * Asks for the minute being heard first, then the rest in order. Minutes it already has are
-     * not asked for again.
+     * not asked for again. The server measures for one device at a time, so a refused minute goes
+     * to the back of the line, and one damaged minute doesn't cost the others.
      */
     suspend fun load(
         durationMs: Long,
@@ -35,20 +36,23 @@ internal class SongWave {
         if (unavailable || durationMs <= 0) return
         val last = ((durationMs - 1) / MINUTE_MS).toInt()
         val first = (fromMs / MINUTE_MS).toInt().coerceIn(0, last)
-        for (minute in (first..last) + (0 until first)) {
-            var tries = 0
-            while (minute !in minutes) {
-                if (tries > 0) delay(RETRY_MS * tries)
-                val samples = read(minute * MINUTE_MS)?.let { minuteOf(it, minute) }
-                if (samples != null) {
-                    minutes[minute] = samples
-                } else if (++tries == MAX_TRIES) {
-                    // Another device may be using the server's one analysis slot, or it has none.
-                    unavailable = minutes.isEmpty()
-                    return
-                }
+        val waiting = ArrayDeque(((first..last) + (0 until first)).filter { it !in minutes })
+        val failures = mutableMapOf<Int, Int>()
+        var misses = 0
+        while (waiting.isNotEmpty() && misses < MAX_MISSES) {
+            if (misses > 0) delay((RETRY_MS shl (misses - 1)).coerceAtMost(LONGEST_RETRY_MS))
+            val minute = waiting.removeFirst()
+            val samples = read(minute * MINUTE_MS)?.let { minuteOf(it, minute) }
+            if (samples != null) {
+                minutes[minute] = samples
+                misses = 0
+            } else {
+                misses++
+                val failed = failures.merge(minute, 1, Int::plus)
+                if (failed != MAX_TRIES) waiting.addLast(minute)
             }
         }
+        unavailable = minutes.isEmpty()
     }
 
     /** The level at a time from 0 to 1, or null where nothing is measured. */
@@ -109,8 +113,14 @@ internal class SongWave {
         private const val INTERVAL_MS = 50L
         private const val PER_MINUTE = 1200
         private const val MAX_SAMPLES = 1280
+
+        /** For one minute, which may be damaged. */
         private const val MAX_TRIES = 3
-        private const val RETRY_MS = 1_000L
+
+        /** In a row, from a server that is busy or can't measure. */
+        private const val MAX_MISSES = 5
+        private const val RETRY_MS = 500L
+        private const val LONGEST_RETRY_MS = 3_000L
     }
 }
 
