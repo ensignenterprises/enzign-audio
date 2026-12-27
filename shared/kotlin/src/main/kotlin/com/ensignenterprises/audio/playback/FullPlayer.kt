@@ -40,7 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.ensignenterprises.audio.api.apis.LibraryApi
+import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.api.apis.ProgressApi
+import com.ensignenterprises.audio.playlists.AddPlayingButton
 import com.ensignenterprises.audio.theme.SystemBarContrast
 
 @Composable
@@ -54,6 +56,8 @@ internal fun FullPlayer(
     library: LibraryApi? = null,
     onOpen: ((String, String) -> Unit)? = null,
     alternateQueue: QueueKind? = null,
+    playlists: PlaylistsApi? = null,
+    waves: SongWaves? = null,
     extras: @Composable () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -74,7 +78,7 @@ internal fun FullPlayer(
         SystemBarContrast()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                PlayerHeader(progress, queueOpen, driving, back, onQueue = { queueOpen = true })
+                PlayerHeader(progress, playlists, queueOpen, driving, back, onQueue = { queueOpen = true })
                 when {
                     queueOpen -> PlayerQueue(player, progress, cues, activeCue)
                     driving -> DrivingPlayback(player, progress, cues, activeCue, alternateQueue, api)
@@ -84,7 +88,7 @@ internal fun FullPlayer(
                             alternateQueue?.let { ResumeQueueButton(player, it) }
                         }
                         if (api != null && progress.isBook) BookmarkButton(api, player, progress, library)
-                        ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen, library, extras)
+                        ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen, library, waves, extras)
                     }
                 }
             }
@@ -93,8 +97,10 @@ internal fun FullPlayer(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun PlayerHeader(
     progress: PlaybackProgress,
+    playlists: PlaylistsApi?,
     queueOpen: Boolean,
     driving: Boolean,
     back: () -> Unit,
@@ -131,6 +137,8 @@ private fun PlayerHeader(
         if (queueOpen || driving) {
             Spacer(Modifier.width(48.dp))
         } else {
+            val song = progress.item?.id
+            if (playlists != null && song != null && !progress.isBook) AddPlayingButton(playlists, song)
             IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Filled.List, queueTitle) }
         }
     }
@@ -146,6 +154,7 @@ private fun ExpandedPlayback(
     timer: SleepControl,
     onOpen: ((String, String) -> Unit)?,
     library: LibraryApi?,
+    waves: SongWaves?,
     extras: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -164,11 +173,10 @@ private fun ExpandedPlayback(
         ) {
             PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect), coverWidth / aspect)
             PlaybackTitle(progress, cues.getOrNull(activeCue), onOpen)
+            PlaybackSeekBar(player, progress, rememberSongWave(waves, library, progress))
             if (library != null && !progress.isBook) {
-                TrackVisualizer(library, progress)
                 progress.item?.artistId?.let { ArtistShuffle(library, player, it, progress.item?.id) }
             }
-            PlaybackSeekBar(player, progress)
             PlaybackTransport(player, progress, cues, activeCue, timer)
             extras()
             PlaybackStatus(progress)

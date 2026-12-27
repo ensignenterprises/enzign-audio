@@ -3,6 +3,43 @@ import Foundation
 import XCTest
 
 final class ServerRoutesTests: XCTestCase {
+    func testEmbeddedReadRecoversFromAColdLoopbackConnection() async throws {
+        for code in [URLError.Code.secureConnectionFailed, .timedOut, .networkConnectionLost] {
+            let networking = FakeNetworking()
+            let record = try PairingRecord(lan: homeLAN("https://127.0.0.1:8443"), onDevice: true)
+            let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
+            networking.home.respond = { [weak home = networking.home] _ in
+                if home?.sent.count == 1 { throw URLError(code) }
+                return (200, #"{"status":"ok"}"#)
+            }
+            _ = try await connection.client.getHealth().ok
+            XCTAssertEqual(networking.home.sent.map(\.authorization), Array(repeating: "Bearer \(testCredential)", count: 2))
+            XCTAssertTrue(networking.loopback.sent.isEmpty)
+            XCTAssertNotNil(connection.routes.status.home.lastWorked)
+        }
+    }
+
+    func testEmbeddedRetriesAreBoundedAndNeverReplayWritesOrTrustRejections() async throws {
+        let networking = FakeNetworking()
+        let record = try PairingRecord(lan: homeLAN("https://127.0.0.1:8443"), onDevice: true)
+        let connection = DeviceConnection(record: record, pairingID: UUID(), networking: networking) {}
+        networking.home.respond = { _ in throw URLError(.timedOut) }
+        _ = try? await connection.client.getHealth()
+        XCTAssertEqual(networking.home.sent.count, 2)
+        _ = try? await connection.client.addFavorite(path: .init(kind: .album, itemId: "a1"))
+        XCTAssertEqual(networking.home.sent.count, 3)
+        for code in [URLError.Code.serverCertificateUntrusted, .cancelled] {
+            networking.home.respond = { _ in throw URLError(code) }
+            _ = try? await connection.client.getHealth()
+        }
+        XCTAssertEqual(networking.home.sent.count, 5)
+        networking.home.respond = { _ in throw URLError(.secureConnectionFailed) }
+        let lan = DeviceConnection(record: try PairingRecord(lan: homeLAN()), pairingID: UUID(), networking: networking) {}
+        _ = try? await lan.client.getHealth()
+        XCTAssertEqual(networking.home.sent.count, 6)
+        XCTAssertTrue(networking.loopback.sent.isEmpty)
+    }
+
     func testHomeOnlySendsCredentialToPinnedServer() async throws {
         let networking = FakeNetworking()
         let connection = DeviceConnection(record: try PairingRecord(lan: homeLAN()), pairingID: UUID(), networking: networking) {}

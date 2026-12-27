@@ -6,6 +6,11 @@ package com.ensignenterprises.audio.applemusic
 internal class PageJson(
     val data: List<ResourceJson?>?,
     val next: String?,
+    val results: SearchResultsJson? = null,
+)
+
+internal class SearchResultsJson(
+    val songs: PageJson?,
 )
 
 internal class ResourceJson(

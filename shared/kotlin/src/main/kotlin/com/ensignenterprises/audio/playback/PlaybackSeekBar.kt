@@ -33,6 +33,7 @@ import com.ensignenterprises.audio.library.LibraryText
 internal fun PlaybackSeekBar(
     player: PlaybackEngine,
     progress: PlaybackProgress,
+    wave: SongWave? = null,
 ) {
     var dragPosition by remember(player, progress.itemIndex, progress.item?.id) { mutableStateOf<Float?>(null) }
     val end = progress.durationMs.coerceAtLeast(1).toFloat()
@@ -51,10 +52,19 @@ internal fun PlaybackSeekBar(
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = seek },
         thumb = {
-            val color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-            Box(Modifier.size(10.dp).background(color, CircleShape))
+            // The wave marks the place itself.
+            if (wave == null) {
+                val color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                Box(Modifier.size(10.dp).background(color, CircleShape))
+            }
         },
-        track = { SeekTicks(it.value / end, enabled) },
+        track = {
+            if (wave == null) {
+                SeekTicks(it.value / end, enabled)
+            } else {
+                SongWaveBars(wave, progress, it.value / end, dragPosition != null)
+            }
+        },
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(playbackTime(dragPosition?.toLong() ?: progress.positionMs), style = MaterialTheme.typography.labelMedium)

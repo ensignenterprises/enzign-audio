@@ -82,6 +82,9 @@ public final class VoiceCleanup {
         return voices.contains(book)
     }
 
+    /** Turning off a saved choice never needs an answer from the server. */
+    public func canToggle(_ book: String) -> Bool { available || isOn(book) }
+
     public func turnOn() {
         guard let player, let book = player.story?.book, preparing != book else { return }
         task?.cancel()

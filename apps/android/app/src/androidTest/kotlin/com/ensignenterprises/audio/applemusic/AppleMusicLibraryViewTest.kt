@@ -10,7 +10,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.ensignenterprises.audio.R
 import com.ensignenterprises.audio.playback.AudibleOwner
+import com.ensignenterprises.audio.streaming.SignInProblem
+import com.ensignenterprises.audio.streaming.StreamingAccount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -33,6 +37,17 @@ class AppleMusicLibraryViewTest {
     @After
     fun close() = scope.cancel()
 
+    @Test
+    fun expiredBuildStillExplainsAndRetriesFailedCredentialDeletion() {
+        var attempts = 0
+        rule.setContent {
+            ExpiredMusicKit(StreamingAccount.Failed(SignInProblem.STORAGE)) { attempts++ }
+        }
+        rule.onNodeWithText(rule.activity.getString(R.string.apple_music_storage)).assertExists()
+        rule.onNodeWithText(rule.activity.getString(R.string.apple_music_sign_out)).performClick()
+        assertEquals(1, attempts)
+    }
+
     private fun page(vararg rows: String) = """{"data":[${rows.joinToString()}]}"""
 
     private fun song(
@@ -50,6 +65,11 @@ class AppleMusicLibraryViewTest {
                 val path = chain.request().url.encodedPath
                 val body =
                     when {
+                        path.endsWith("/storefront") -> page("""{"id":"ca"}""")
+                        path == "/v1/catalog/ca/search" ->
+                            """{"results":{"songs":{"data":[
+                                {"id":"42","type":"songs","attributes":{"name":"Sky"}}
+                            ]}}}"""
                         path.endsWith("/tracks") -> page(song("Lantern", "Ana", "11"), song("Tides", "Ben", "12"))
                         path.endsWith("/albums") -> page(song("Harbour", "Ana", "77"))
                         else -> page("""{"id":"p.1","attributes":{"name":"Road trip"}}""")
@@ -92,6 +112,19 @@ class AppleMusicLibraryViewTest {
 
     private fun await(text: String) {
         rule.waitUntil(WAIT_MILLIS) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun catalogPlaysASongOutsideTheListenersLibrary() {
+        val library = AppleMusicLibrary(apple, "developer", { "user" }, {})
+        val playback = AppleMusicPlayback(musicKit, AudibleOwner(), scope)
+        rule.setContent { MaterialTheme { AppleMusicLibraryView(library, playback, signOut = {}) } }
+        rule.onNodeWithText("Catalog").performClick()
+        rule.onNodeWithText("Song or artist").performTextInput("Artist")
+        rule.onNodeWithText("Search").performClick()
+        await("Sky")
+        rule.onNodeWithText("Sky").performClick()
+        assertEquals(listOf<Any>("42"), asked)
     }
 
     @Test

@@ -100,6 +100,11 @@ struct PlaylistNameSheet: View {
     }
 }
 
+/** The track an add sheet is open for. */
+struct TrackRef: Identifiable {
+    let id: String
+}
+
 /** Adds one track to a playlist, or to a new one. */
 struct AddToPlaylistSheet: View {
     @Environment(LibrarySession.self) private var session

@@ -11,12 +11,13 @@ final class PairingModelTests: XCTestCase {
         settings: MemoryKeyValues = MemoryKeyValues(),
         networking: FakeNetworking = FakeNetworking(),
         auth: Authentication = Authentication(),
+        approvalPoll: TimeInterval = 0.01,
         beforeDisconnect: @escaping () -> Void = {},
         redeem: @escaping @Sendable (PairingCode) async throws -> PairingRecord = { _ in try PairingRecord(lan: homeLAN()) }
     ) -> PairingModel {
         PairingModel(
             credentials: store, settings: settings, redeemer: FakeRedeemer(result: redeem), adminAuthentication: auth,
-            approvalPoll: 0.01, beforeDisconnect: beforeDisconnect
+            approvalPoll: approvalPoll, beforeDisconnect: beforeDisconnect
         ) { record, id, revoked in
             DeviceConnection(record: record, pairingID: id, networking: networking, unauthorized: revoked)
         }
@@ -111,9 +112,48 @@ final class PairingModelTests: XCTestCase {
         XCTAssertEqual(store.records.values.first?.approved, true)
     }
 
+    /** Offline first, then a failing server, then the approval that was there all along. */
+    func testLateApprovalSurvivesAnUnreachableServer() async throws {
+        let networking = FakeNetworking()
+        let polls = LockedCounter()
+        networking.loopback.respond = { _ in
+            switch polls.next() {
+            case 1, 2: throw NetworkDown()
+            case 3: (503, "{}")
+            default: (200, #"{"status":"ok"}"#)
+            }
+        }
+        let store = MemoryStore()
+        store.legacy = try PairingRecord(
+            remote: RemoteConnection(address: "server", deviceKey: "key"),
+            pending: PendingApproval(fingerprint: "AB12", since: Date(timeIntervalSinceNow: -3 * 24 * 60 * 60))
+        )
+        let pairing = model(store: store, networking: networking, approvalPoll: 0.2)
+        pairing.restore()
+        // The tunnel pauses before it reconnects, so checks are slower here than in the other tests.
+        for _ in 0..<1000 where pairing.connection == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(pairing.connection, "\(pairing.state)")
+        XCTAssertEqual(store.records.values.first?.approved, true)
+    }
+
+    func testDismissedDeviceThatNeverGetsAnAnswerStopsWaiting() async throws {
+        let networking = FakeNetworking()
+        networking.loopback.respond = { _ in (502, "{}") }
+        let store = MemoryStore()
+        store.legacy = try PairingRecord(
+            remote: RemoteConnection(address: "server", deviceKey: "key"),
+            pending: PendingApproval(fingerprint: "AB12", since: Date(timeIntervalSinceNow: -3 * 24 * 60 * 60))
+        )
+        let pairing = model(store: store, networking: networking)
+        pairing.restore()
+        for _ in 0..<1000 where !store.records.isEmpty || pairing.activeID != nil { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .unpaired(.notApproved) = pairing.state else { return XCTFail("\(pairing.state)") }
+        XCTAssertTrue(store.records.isEmpty)
+    }
+
     func testExpiryRemovesOnlyThePendingPairing() async throws {
         let networking = FakeNetworking()
-        networking.loopback.respond = { _ in throw NetworkDown() }
+        networking.loopback.respond = { _ in (403, "{}") }
         let store = MemoryStore()
         store.legacy = try PairingRecord(lan: homeLAN())
         let pairing = model(store: store, networking: networking, redeem: { _ in
@@ -408,6 +448,13 @@ final class PairingModelTests: XCTestCase {
         XCTAssertFalse(record.description.contains(testCredential))
         XCTAssertFalse(String(describing: record.remote!).contains("key"))
     }
+}
+
+final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func next() -> Int { lock.withLock { count += 1; return count } }
 }
 
 final class LockedFlag: @unchecked Sendable {

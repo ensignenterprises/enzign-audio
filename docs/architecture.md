@@ -446,7 +446,11 @@ connection, including its tailcat bridge. Switching to an admin profile
 uses the iPhone or iPad screen lock. Only the active pairing polls for
 approval or uploads book progress. Removing a pairing in the picker
 removes it from this device. Reader imports and streaming sign-ins are
-device-wide. Imported books are excluded from backups.
+device-wide. Imported books are excluded from backups. Play history,
+pending reading notes, spoken positions, per-story cleanup choices and the
+last shared book ID use backup-excluded Application Support files. The app
+moves existing preferences on startup and on access and removes the old
+value only after the file is in place.
 
 Admins open More › Household to manage profiles and approve, dismiss or
 revoke devices. An invite can be home-only for five minutes or work at
@@ -849,19 +853,23 @@ tile when art is missing. On iOS the lock screen shows the same artwork.
 The apps remember up to 512 missing covers for a minute. Connection failures can
 retry on the next load.
 
-The expanded music player on all three apps shows measured levels from
-`GET /api/v1/library/tracks/{trackId}/waveform`. The server checks the
-indexed file and uses one separate FFmpeg slot for up to 12 seconds.
-Each request covers a minute with two seconds of overlap on either side.
-The display interpolates 50 ms mono RMS levels against playback time.
-Unavailable analysis leaves playback alone. Streaming services never feed
-this display. The response is private and uncached.
+The expanded music player on all three apps seeks on a wave of the whole song.
+Tap or drag anywhere on it. The bar being heard moves with the music. The apps
+build it from `GET /api/v1/library/tracks/{trackId}/waveform`, one minute at a
+time, starting with the minute being heard. They keep the last 12 songs in
+memory only. The server checks the indexed file and uses one separate FFmpeg
+slot for up to 12 seconds. Each request covers a minute of 50 ms mono RMS
+levels with two seconds of overlap on either side. Without analysis, in the
+on-device library and for songs over 20 minutes the plain seek bar shows
+instead, and playback is unaffected. Streaming services never feed this
+display. The response is private and uncached.
 
 Selecting an album track queues its album in order at that track.
 Selecting an audiobook part queues the book. The full player offers a queue,
 chapter seeks, spoken playback speed and skip controls. Music can repeat one
 track or the whole queue. Use + on an album track or long-press it on iOS
-to play it next or append it to a music queue. The queue menu moves or
+to play it next or append it to a music queue. The full player can add the
+song being played to a playlist. The queue menu moves or
 removes tracks. Android and desktop require shuffle off for reordering.
 On iOS an edit keeps the displayed order and turns shuffle off. The engine can pause after 5, 10, 15, 30, 45 or 60
 minutes or at the end of the current chapter or track. The app saves the
@@ -1167,7 +1175,10 @@ opens the same media URL with `voice=clean` there. Ready covers the start of
 the file as well, which players read before they seek. **Keep listening** plays
 the original until then. Turning it off returns to the original in place. The app
 remembers the choice for each story and pairing on the device. When the server
-can't clean a recording, the original goes on playing.
+can't clean a recording, the original goes on playing. A saved choice can
+be turned off even while offline. On Android and iOS, if the cleaned stream
+fails or stalls, the player reopens a complete local download of that part
+at the same position. The next selection still uses the saved preference.
 
 `voice=clean` returns 16 kHz mono WAV with a fixed length, a strong ETag and
 byte ranges. The server cleans ten-second sections as they are read, up to three
@@ -1304,6 +1315,19 @@ publisher's tester list.
   ("Ana & Ben") is listed as written and also counts for Ana if the playlist
   credits Ana alone.
 
+- **Catalog search** works even with no saved music. Opening Apple Music and
+  submitting a term searches for up to 25 songs. iOS uses MusicKit and checks
+  catalog playback entitlement separately from loading the library.
+  Android asks Apple for the listener's storefront, then searches it with
+  only the developer token. MusicKit reports missing or expired subscriptions
+  at sign-in or playback. A tap plays one result. Search terms stay in memory.
+  No streaming audio enters the app's download, analysis or narration paths.
+- **Disconnect** on iOS clears playback, searches and library state and
+  remembers the choice locally. The listener can separately revoke the
+  system permission in Settings. Android also clears playback when a user
+  token is rejected. It shows an update reminder in the last 30 days of the
+  developer token and still offers sign-out after expiry.
+
 ### One player at a time
 
 On Android, `playback/AudibleOwner.kt` records which component last claimed
@@ -1365,7 +1389,12 @@ that the redemption response also returns. An admin approves with
 approving twice succeeds. Revoking a pending device dismisses it. A pending
 device not approved within 24 hours is ignored everywhere and deleted when
 the next device pairs, which also frees its key. Home-only redemptions are
-approved at once.
+approved at once. When a saved invitation still looks pending after 24 hours,
+the apps check the server before discarding it. A refusal discards it at once,
+and so do eight checks in a row without an answer, about four minutes, because
+a tunnel can't tell a dismissed device from a server that is away. A device
+already approved while the app was closed can still connect. Switching to a pending profile
+still requires the same device verification.
 
 **Pairing.** An admin creates a code for a profile. Codes are 128 random
 bits, expire after five minutes (tailcat codes optionally up to 24 hours)

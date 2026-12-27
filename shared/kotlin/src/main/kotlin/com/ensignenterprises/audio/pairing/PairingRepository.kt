@@ -151,8 +151,8 @@ internal class PairingRepository(
             // The phone's own library has no household admin to protect.
             val unlock = verify.takeUnless { entry.onDevice }
             val record = if (entry.onDevice) onDeviceRecord(id) else storage { store.read(id) }
-            if (record == null || expired(record)) {
-                removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
+            if (record == null) {
+                removeLocked(id, LostConnection.STORAGE)
                 return@serialized
             }
             val unlocked = unlock != null && (entry.role == ProfileRole.admin || record.pending != null)
@@ -167,7 +167,20 @@ internal class PairingRepository(
                 val target = connect(id, record)
                 candidate = target
                 // An unreachable server can't confirm a member, so ask for the screen lock instead.
-                val profile = if (unlock != null && !unlocked) readOrNull(target) else null
+                val profile =
+                    if (expired(record)) {
+                        val answer = attempt { readProfile(target) }
+                        if (answer.refused()) {
+                            removeLocked(id, LostConnection.NOT_APPROVED)
+                            return@serialized
+                        }
+                        // Without an answer it opens as still waiting, like any pending profile.
+                        answer.getOrNull()?.also { markApproved(id, target) }
+                    } else if (unlock != null && !unlocked) {
+                        readOrNull(target)
+                    } else {
+                        null
+                    }
                 val refreshed = if (profile == null) entry else entry.withProfile(profile)
                 if (unlock != null && !unlocked && profile?.role != ProfileRole.member) {
                     if (profile != null) updateProfile(entry, profile)
@@ -257,8 +270,7 @@ internal class PairingRepository(
                 attempt { onDeviceRecord(id) }
                     .onSuccess { publish(stateFor(connect(id, it))) }
                     .onFailure { publish(PairingState.Unpaired(LostConnection.ON_DEVICE)) }
-            record == null || expired(record) ->
-                removeLocked(id, if (record == null) LostConnection.STORAGE else LostConnection.NOT_APPROVED)
+            record == null -> removeLocked(id, LostConnection.STORAGE)
             else -> publish(stateFor(connect(id, record)))
         }
     }
@@ -266,6 +278,12 @@ internal class PairingRepository(
     private fun onDeviceRecord(id: String): PairingRecord {
         val local = engine ?: throw IOException("No library engine")
         return PairingRecord(lan = local.open(), onDeviceId = id)
+    }
+
+    /** The server said no. A failure proves nothing yet: it may be restarting, or the phone offline. */
+    private fun Result<Profile?>.refused(): Boolean {
+        val error = exceptionOrNull() ?: return getOrNull() == null
+        return error is HttpException && (error.code() == 401 || error.code() == 403)
     }
 
     private fun expired(record: PairingRecord) = record.pending?.let { now() - it.sinceMillis >= PENDING_TTL_MILLIS } == true
@@ -291,18 +309,22 @@ internal class PairingRepository(
 
     private suspend fun awaitApproval(connection: DeviceConnection) {
         var pause = approvalPollMillis
+        var unanswered = 0
         while ((state.value as? PairingState.AwaitingApproval)?.connection === connection) {
-            if (expired(connection.record)) {
+            // The server may have approved this device while the app was closed.
+            val answer = attempt { readProfile(connection) }
+            val profile = answer.getOrNull()
+            if (profile != null) {
+                approve(connection, profile)
+                return
+            }
+            unanswered = if (answer.refused()) 0 else unanswered + 1
+            if (expired(connection.record) && (answer.refused() || unanswered >= MAX_UNANSWERED)) {
                 serialized {
                     if (current === connection) {
                         saved.value.activeId?.let { removeLocked(it, LostConnection.NOT_APPROVED) }
                     }
                 }
-                return
-            }
-            val profile = attempt { readProfile(connection) }.getOrNull()
-            if (profile != null) {
-                approve(connection, profile)
                 return
             }
             delay(pause)
@@ -316,13 +338,18 @@ internal class PairingRepository(
     ) = serialized {
         if ((state.value as? PairingState.AwaitingApproval)?.connection !== connection) return@serialized
         val entry = checkNotNull(saved.value.active)
-        val approved = connection.record.copy(pending = null)
-        attempt { store.write(entry.id, approved) }
+        markApproved(entry.id, connection)
         updateProfile(entry, profile)
-        // Keep the open bridge. The record also reflects approval if we restore it
-        // as part of a later cancelled switch.
-        connection.markApproved()
         publish(PairingState.Connected(connection), refresh = false)
+    }
+
+    private fun markApproved(
+        id: String,
+        connection: DeviceConnection,
+    ) {
+        attempt { store.write(id, connection.record.copy(pending = null)) }
+        // A cancelled switch can restore this same open connection.
+        connection.markApproved()
     }
 
     private suspend fun refreshProfile(connection: DeviceConnection) {
@@ -439,5 +466,11 @@ internal class PairingRepository(
 
     private companion object {
         const val PENDING_TTL_MILLIS = 24 * 60 * 60 * 1000L
+
+        /**
+         * About four minutes of checks. A server drops a dismissed device's key, so over a tunnel
+         * that looks the same as a server that is away.
+         */
+        const val MAX_UNANSWERED = 8
     }
 }

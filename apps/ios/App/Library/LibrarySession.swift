@@ -30,6 +30,7 @@ extension PagedItems where Item == ShelfEntry {
 @Observable
 final class LibrarySession {
     let connection: DeviceConnection
+    let waves = SongWaves()
     let albums: Shelf
     let books: Shelf
     let favorites: FavoritesModel
@@ -126,7 +127,11 @@ final class LibrarySession {
 
     /** Loads everything the home screen shows. */
     func start() async {
-        async let albumShelf: Void = albums.loadMore()
+        // Establish the engine's pinned loopback connection with one read
+        // before the other shelves compete for a cold TLS handshake.
+        let local = connection.onDevice
+        if local { await albums.loadMore() }
+        async let albumShelf: Void = local ? () : albums.loadMore()
         async let bookShelf: Void = books.loadMore()
         async let listening: Void = refreshListening()
         async let liked: Void = favorites.refresh()
@@ -205,6 +210,13 @@ final class LibrarySession {
     }
 
     private var setupKey: String { "setup-dismissed-" + connection.storageKey }
+
+    private var lastReadKey: String { "reader.lastShared." + connection.storageKey }
+
+    var lastSharedBook: String? {
+        get { defaults.data(forKey: lastReadKey).map { String(decoding: $0, as: UTF8.self) } }
+        set { defaults.set(newValue.map { Data($0.utf8) }, forKey: lastReadKey) }
+    }
 
     var setupDismissed: Bool { defaults.data(forKey: setupKey) != nil }
 

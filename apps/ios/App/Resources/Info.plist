@@ -63,7 +63,7 @@
 		<true/>
 	</dict>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>Show and play your Apple Music playlists and albums in Enzign Archive.</string>
+	<string>Search for songs on Apple Music and play them alongside your Apple Music playlists and albums.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing QR code your Enzign Archive server shows.</string>
 	<key>NSFaceIDUsageDescription</key>

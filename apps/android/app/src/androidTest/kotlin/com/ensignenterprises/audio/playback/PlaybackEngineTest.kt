@@ -10,10 +10,16 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ensignenterprises.audio.api.models.LANConnection
+import com.ensignenterprises.audio.api.models.LibraryTrack
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.PairingRecord
 import com.ensignenterprises.audio.connection.Tunnel
 import com.ensignenterprises.audio.connection.Tunnels
+import com.ensignenterprises.audio.downloads.DownloadFolder
+import com.ensignenterprises.audio.downloads.DownloadPlace
+import com.ensignenterprises.audio.downloads.SavedLibrary
+import com.ensignenterprises.audio.downloads.SavedState
+import com.ensignenterprises.audio.downloads.SavedTrack
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import okhttp3.mockwebserver.Dispatcher
@@ -27,7 +33,9 @@ import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.net.InetAddress
 import java.security.MessageDigest
 import java.util.Base64
@@ -39,11 +47,64 @@ import java.util.concurrent.atomic.AtomicInteger
 class PlaybackEngineTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
+    @get:Rule
+    val files = TemporaryFolder(instrumentation.targetContext.cacheDir)
+
     @Test
     fun playsPausesAndSeeksAuthenticatedSyntheticAudio() = withFixture(false, exercise = ::exercisePlayer)
 
     @Test
     fun editingQueueDuringNetworkBackoffStillRetries() = withFixture(true, exercise = ::exerciseRetry)
+
+    @Test
+    fun aFailedCleanVoiceResumesTheDownloadWithoutChangingTheSavedQueue() {
+        val path = "/api/v1/media/tracks/part"
+        val folder = DownloadFolder(files.root)
+        val file = folder.audio("part")
+        file.parentFile?.mkdirs()
+        val assets = instrumentation.context.assets
+        assets.open("tagged.wav").use { input -> file.outputStream().use { input.copyTo(it) } }
+        val track = SavedTrack("part", "Part", path, SavedState.DONE, file.length(), "audio/wav")
+        folder.save(SavedLibrary(tracks = mapOf(track.id to track)))
+        val clean = "$path?voice=clean"
+        withFixture(true, downloads = DownloadPlace(files.root), expectedPath = clean) { connection ->
+            val playing = CountDownLatch(1)
+            val scope = MainScope()
+            lateinit var player: ExoPlayer
+            instrumentation.runOnMainSync {
+                player = playbackEngine(instrumentation.targetContext, connection)
+                player.setAudioAttributes(AudioAttributes.DEFAULT, false)
+                player.addListener(Media3Recovery(player, scope, connection::downloaded))
+                player.addListener(
+                    object : Player.Listener {
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            if (isPlaying) playing.countDown()
+                        }
+                    },
+                )
+                val part = LibraryTrack(track.id, path, track.title, 5000, "wav", false, emptyList())
+                val item = part.bookEntry(connection.server, "book", "Book", null).media3Item()
+                player.setMediaItem(item.withMediaUrl(connection.server.mediaUrl(clean)), 1_000)
+                player.prepare()
+                player.play()
+            }
+            try {
+                assertTrue("The download never played", playing.await(10, TimeUnit.SECONDS))
+                instrumentation.runOnMainSync {
+                    val item = checkNotNull(player.currentMediaItem)
+                    assertEquals(connection.server.mediaUrl(path).toString(), item.localConfiguration?.uri.toString())
+                    assertEquals(clean, item.localTrack()?.track?.mediaUrl)
+                    assertEquals("book", item.bookId)
+                    assertTrue(player.currentPosition >= 1_000)
+                }
+            } finally {
+                instrumentation.runOnMainSync {
+                    scope.cancel()
+                    player.release()
+                }
+            }
+        }
+    }
 
     @Test
     fun aDroppedStreamPlaysToItsEndWithoutAnError() =
@@ -87,6 +148,8 @@ class PlaybackEngineTest {
     private fun withFixture(
         failFirst: Boolean,
         dropFirst: Boolean = false,
+        downloads: DownloadPlace? = null,
+        expectedPath: String = "/api/v1/media/fixture-track?fixture=wav",
         exercise: (DeviceConnection) -> Unit,
     ) {
         val wav =
@@ -134,10 +197,11 @@ class PlaybackEngineTest {
             val pin = MessageDigest.getInstance("SHA-256").digest(leaf.certificate.publicKey.encoded).base64()
             val credential = ByteArray(32) { 7 }.base64()
             val record = LANConnection(address = "https://127.0.0.1:${server.port}", pin = pin, credential = credential)
-            val connection = DeviceConnection(PairingRecord(lan = record), HomeOnly) { error("Unexpected revocation") }
+            val connection =
+                DeviceConnection(PairingRecord(lan = record), HomeOnly, downloads) { error("Unexpected revocation") }
             exercise(connection)
             val request = requireNotNull(server.takeRequest(10, TimeUnit.SECONDS))
-            assertEquals("/api/v1/media/fixture-track?fixture=wav", request.path)
+            assertEquals(expectedPath, request.path)
             assertEquals("Bearer $credential", request.getHeader("Authorization"))
         }
     }
