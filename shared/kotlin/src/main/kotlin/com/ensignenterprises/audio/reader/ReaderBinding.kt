@@ -108,7 +108,10 @@ internal fun BookCover(
 }
 
 @Composable
-internal fun BookRibbon(modifier: Modifier = Modifier) {
+internal fun BookRibbon(
+    modifier: Modifier = Modifier,
+    color: Color = ReaderColors.Ribbon,
+) {
     Canvas(modifier.size(12.dp, 27.dp)) {
         drawPath(
             Path().apply {
@@ -119,7 +122,7 @@ internal fun BookRibbon(modifier: Modifier = Modifier) {
                 lineTo(0f, size.height)
                 close()
             },
-            ReaderColors.Ribbon,
+            color,
         )
     }
 }

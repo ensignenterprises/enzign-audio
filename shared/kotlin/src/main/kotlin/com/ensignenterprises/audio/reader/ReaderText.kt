@@ -71,6 +71,7 @@ internal data class ReaderSettings(
     val font: ReaderFont = ReaderFont.SERIF,
     val size: Int = DEFAULT_TEXT_SIZE,
     val dimRead: Boolean = true,
+    val lineGuide: Boolean = false,
 )
 
 internal sealed class ReaderImportException : IOException() {

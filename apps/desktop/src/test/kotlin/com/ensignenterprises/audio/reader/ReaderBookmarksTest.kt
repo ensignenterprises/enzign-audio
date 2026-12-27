@@ -1,0 +1,108 @@
+package com.ensignenterprises.audio.reader
+
+import com.ensignenterprises.audio.api.models.Ebook
+import com.ensignenterprises.audio.api.models.EbookBookmark
+import com.ensignenterprises.audio.api.models.EbookReading
+import com.ensignenterprises.audio.connection.DeviceConnection
+import com.ensignenterprises.audio.connection.NoTunnels
+import com.ensignenterprises.audio.connection.PairingRecord
+import com.ensignenterprises.audio.connection.SyntheticHttpsServer
+import com.ensignenterprises.audio.platform.DesktopPreferences
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ReaderBookmarksTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val preferences by lazy { DesktopPreferences(folder.root.toPath().resolve("preferences.properties")) }
+    private val unsent by lazy { UnsentPlaces(preferences) }
+    private val device by lazy { DeviceBookmarks(preferences) }
+    private val book = Ebook("first-id", "Test Book", Ebook.Format.txt, 4)
+
+    private fun mark(chapter: Int) = EbookBookmark(chapter, 1, 2)
+
+    private fun answer(revision: Int, bookmarks: String?) = MockResponse().setBody(
+        """{"revision":$revision,"chapter":1,"item":1,"offset":0,"percent":10,"marks":[]""" +
+            (bookmarks?.let { ""","bookmarks":$it}""" } ?: "}"),
+    )
+
+    @Test
+    fun bookmarksWaitOnTheDeviceUntilTheServerKnowsThem() = runBlocking {
+        SyntheticHttpsServer().use { server ->
+            DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
+                server.enqueue(answer(2, null))
+                server.enqueue(MockResponse().setBody("Book"))
+                val old = connection.ebooks.openShared(book, unsent, device)
+                old.edit { old.bookmark(it, listOf(mark(1))) }
+                assertEquals(2, old.send().revision)
+                assertNull("nothing to send to an older server", old.place.bookmarks)
+
+                // The file was copied again and the server updated, and another device added one.
+                server.enqueue(answer(4, """[{"chapter":7,"item":1,"offset":2}]"""))
+                server.enqueue(MockResponse().setBody("Book"))
+                val updated = connection.ebooks.openShared(book.copy(id = "second-id"), unsent, device)
+                assertEquals(setOf(mark(1), mark(7)), updated.bookmarks.toSet())
+                assertTrue(device[book.bookmarksKey].isEmpty())
+                assertEquals("kept until the server has them", updated.bookmarks, unsent[book]?.place?.bookmarks)
+                server.enqueue(answer(5, "[]"))
+                updated.send()
+                repeat(4) { server.request() }
+                assertTrue(server.request().body.readUtf8().contains(""""bookmarks":[{"chapter":7"""))
+                assertNull(unsent[book])
+            }
+        }
+    }
+
+    @Test
+    fun onlyWhatEachDeviceChangedIsMerged() {
+        fun place(revision: Int, vararg chapters: Int) =
+            EbookReading(revision, 1, 1, 0, 10, emptyList(), chapters.map(::mark))
+        val kept = KeptPlace(place(2, 1, 2, 3), place(2, 1, 3, 4))
+        assertEquals(setOf(mark(1), mark(4), mark(5)), kept.resolve(place(6, 1, 2, 5)).bookmarks?.toSet())
+        assertNull(kept.resolve(place(6).copy(bookmarks = null)).bookmarks)
+
+        val before = place(2).copy(bookmarks = null)
+        assertEquals(listOf(mark(9)), KeptPlace(before, before).resolve(place(3, 9)).bookmarks)
+        assertTrue(before.samePlace(place(2)))
+        assertEquals(before.fingerprint, place(2).fingerprint)
+        assertFalse(place(2, 1).samePlace(place(2)))
+    }
+
+    @Test
+    fun aFullListTakesNoMore() {
+        val full = List(MAX_BOOKMARKS) { EbookBookmark(7, it, 0) }
+        val page = ReaderSpan(ReaderPosition(1, 1), ReaderPosition(1, 3, 5))
+        assertEquals(full, full.toggled(page, page.top))
+        assertEquals(MAX_BOOKMARKS - 1, full.toggled(ReaderSpan(ReaderPosition(7, 4), ReaderPosition(7, 4, 9)), page.top).size)
+    }
+
+    @Test
+    fun lookingAroundEndsOnlyOnceItIsReading() {
+        val home = ReaderPosition(0, 1, 2, 3)
+
+        fun after(seconds: Int, words: Int) = ReaderLookAround().also {
+            it.jump(home, 500, speaking = false, now = 1_000)
+            it.moved(500 + words, 100, 1_000 + seconds * 1000L)
+        }
+        assertEquals("skimming", home, after(5, 900).home)
+        assertEquals("stayed on the page", home, after(300, 20).home)
+        assertNull("read a few pages", after(40, 280).home)
+        assertNull("read one page slowly", after(90, 90).home)
+    }
+
+    @Test
+    fun everyWordOfTheBookHasItsPlace() {
+        val words = ReaderWordIndex(readerChapters("Chapter 1\nOne two three four.\n\nFive six.\nChapter 2\nSeven eight nine."))
+        (0 until words.total).forEach { assertEquals(it, words.wordNumber(words.positionOf(it))) }
+        assertEquals(words.position(0, 3), words.positionOf(6))
+        assertEquals(words.position(0, 0), words.positionOf(-5))
+        assertEquals(words.position(1, 1, 2), words.positionOf(999))
+    }
+}

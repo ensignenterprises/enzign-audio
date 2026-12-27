@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.api.models.Ebook
+import com.ensignenterprises.audio.api.models.EbookBookmark
 import com.ensignenterprises.audio.api.models.EbookReading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -19,6 +20,7 @@ internal class SharedReading(
     val document: ReaderDocument,
     private val book: Ebook? = null,
     private val unsent: UnsentPlaces? = null,
+    private val device: DeviceBookmarks? = null,
 ) {
     private val sending = Mutex()
     private val kept = book?.let { unsent?.get(it) }
@@ -32,6 +34,35 @@ internal class SharedReading(
     val revision: Int get() = current.revision
     val place: EbookReading get() = pending
     var marks by mutableStateOf(pending.marks)
+    var bookmarks by mutableStateOf(pending.bookmarks.orEmpty())
+        private set
+
+    init {
+        val here = book?.let { device?.get(it.bookmarksKey) }.orEmpty()
+        if (here.isNotEmpty()) {
+            bookmarks = mergeBookmarks(emptyList(), here, bookmarks)
+            if (pending.bookmarks != null) {
+                // The server was updated since. It gets them with the next save.
+                edit { it.copy(bookmarks = bookmarks) }
+                if (unsent != null) keepOnDevice(emptyList())
+            }
+        }
+    }
+
+    /** Changes the bookmarks in [place], or on this device only while the server is too old for them. */
+    fun bookmark(
+        place: EbookReading,
+        next: List<EbookBookmark>,
+    ): EbookReading {
+        bookmarks = next
+        if (place.bookmarks != null) return place.copy(bookmarks = next)
+        keepOnDevice(next)
+        return place
+    }
+
+    private fun keepOnDevice(next: List<EbookBookmark>) {
+        book?.let { device?.set(it.bookmarksKey, next) }
+    }
 
     /** Changes the place and keeps it on the device at once, even while [send] waits for an answer. */
     fun edit(change: (EbookReading) -> EbookReading) {
@@ -126,6 +157,7 @@ private const val MAX_SENT = 200
 internal suspend fun EbooksApi.openShared(
     book: Ebook,
     unsent: UnsentPlaces? = null,
+    device: DeviceBookmarks? = null,
 ): SharedReading =
     withContext(Dispatchers.IO) {
         if (book.sizeBytes > MAX_SOURCE) throw ReaderImportException.TooLarge()
@@ -144,5 +176,6 @@ internal suspend fun EbooksApi.openShared(
             ReaderDocument(metadata.copy(lastOpened = if (state.revision > 0) 1 else 0), readerChapters(text), key),
             book,
             unsent,
+            device,
         )
     }

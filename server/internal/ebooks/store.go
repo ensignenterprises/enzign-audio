@@ -26,7 +26,7 @@ func (s *Service) reading(ctx context.Context, profile, id, filename string) (ap
 	// Read again even if nothing moved: another request may have moved it.
 	state, err = s.stored(ctx, profile, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return apigen.EbookReading{Marks: []apigen.EbookMark{}}, nil
+		return apigen.EbookReading{Marks: []apigen.EbookMark{}, Bookmarks: &[]apigen.EbookBookmark{}}, nil
 	}
 	return state, err
 }
@@ -38,7 +38,11 @@ func (s *Service) stored(ctx context.Context, profile, id string) (apigen.EbookR
 		WHERE profile_id=? AND ebook_id=?`, profile, id).Scan(&raw); err != nil {
 		return state, err
 	}
-	return state, json.Unmarshal([]byte(raw), &state)
+	err := json.Unmarshal([]byte(raw), &state)
+	if state.Bookmarks == nil {
+		state.Bookmarks = &[]apigen.EbookBookmark{}
+	}
+	return state, err
 }
 
 // nameReadings adds the filename to places saved before filenames were kept,

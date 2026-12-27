@@ -23,6 +23,7 @@
 
 package com.ensignenterprises.audio.api.models
 
+import com.ensignenterprises.audio.api.models.EbookBookmark
 import com.ensignenterprises.audio.api.models.EbookMark
 
 import com.squareup.moshi.Json
@@ -35,6 +36,7 @@ import com.squareup.moshi.JsonClass
  * @param offset Zero-based word index within the block identified by item.
  * @param percent Percentage of book words before this position rounded down.
  * @param marks
+ * @param bookmarks Places kept with the bookmark button, without duplicates. Servers always send it; older servers omit it and drop it from a save. A save without it keeps the stored bookmarks.
  */
 
 
@@ -58,7 +60,11 @@ data class EbookReading (
     val percent: kotlin.Int,
 
     @Json(name = "marks")
-    val marks: kotlin.collections.List<EbookMark>
+    val marks: kotlin.collections.List<EbookMark>,
+
+    /* Places kept with the bookmark button, without duplicates. Servers always send it; older servers omit it and drop it from a save. A save without it keeps the stored bookmarks.  */
+    @Json(name = "bookmarks")
+    val bookmarks: kotlin.collections.List<EbookBookmark>? = null
 
 ) {
 

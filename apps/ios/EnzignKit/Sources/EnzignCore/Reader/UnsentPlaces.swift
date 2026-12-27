@@ -9,11 +9,13 @@ import Foundation
 public final class UnsentPlaces: @unchecked Sendable {
     private let store: KeyValueStore
     private let prefix: String
+    private let bookmarksPrefix: String
     private let lock = NSLock()
 
     public init(store: KeyValueStore, pairingKey: String) {
         self.store = store
         prefix = "unsent-place-" + pairingKey + "/"
+        bookmarksPrefix = "bookmarks-" + pairingKey + "/"
     }
 
     public subscript(book: SharedBook) -> KeptPlace? { lock.withLock { read(book) } }
@@ -37,6 +39,17 @@ public final class UnsentPlaces: @unchecked Sendable {
             if read(book)?.place.isSamePlace(as: sent) == true { store.set(nil, forKey: key(book)) }
         }
     }
+
+    /** Bookmarks that stay on this device while the server is too old to take them. */
+    public func deviceBookmarks(in book: SharedBook) -> [ReaderBookmark] {
+        store.data(forKey: bookmarksKey(book)).flatMap { try? JSONDecoder().decode([ReaderBookmark].self, from: $0) } ?? []
+    }
+
+    public func keepOnDevice(_ bookmarks: [ReaderBookmark], in book: SharedBook) {
+        store.set(bookmarks.isEmpty ? nil : try? JSONEncoder().encode(bookmarks), forKey: bookmarksKey(book))
+    }
+
+    private func bookmarksKey(_ book: SharedBook) -> String { "\(bookmarksPrefix)\(book.title).\(book.format.rawValue)" }
 
     private func key(_ book: SharedBook) -> String { "\(prefix)\(book.title).\(book.format.rawValue)" }
 

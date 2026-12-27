@@ -172,6 +172,8 @@ After the switch:
 - [x] Shared server folder for TXT, EPUB and PDF files with paged listing and downloads
 - [x] Native Android and iOS readers for shared files, with per-profile progress, highlights and notes
 - [x] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
+- [x] Reader bookmarks synced per profile, a way back after looking around, page and time left, a book slider and a line guide on Android, iOS and desktop
+- [ ] Judge the new reader on a real iPhone: page turns, line guide and bookmarks
 - [x] Ebook uploads and import from the Local Audio archive
 - [x] Resumable music and audiobook uploads on Android and desktop
 - [x] Music and audiobook upload screen on iOS

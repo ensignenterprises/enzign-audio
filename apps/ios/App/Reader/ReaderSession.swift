@@ -9,10 +9,13 @@ import Observation
 final class ReaderSession {
     private(set) var document: ReaderDocument?
     private(set) var marks: [ReaderMark] = []
+    private(set) var bookmarks: [ReaderBookmark] = []
     private(set) var position = ReaderPosition()
     private(set) var percent = 0
     var failure: String?
     private var saver: SharedPlaceSaver?
+    /** False for a shared book whose server is too old for bookmarks. They stay on this device then. */
+    private var syncsBookmarks = true
     private var saving = false
     private var dirty = false
     private(set) var conflict = false
@@ -27,17 +30,22 @@ final class ReaderSession {
         model.failure = nil
         do {
             let loaded: ReaderDocument
+            var own: [ReaderBookmark] = []
             switch source {
             case let .local(id):
                 let store = model.store
                 guard let local = try await Task.detached(priority: .userInitiated, operation: { try store.document(id) }).value
                 else { throw ReaderImportError.invalidText }
                 loaded = local
+                bookmarks = local.book.bookmarks ?? []
             case let .shared(book, client, unsent):
                 let data = try await client.readerSource(book)
                 let text = try await ReaderSource.extract(data, format: book.format.rawValue)
                 let reading = try await client.settledPlace(in: book, unsent: unsent)
                 saver = SharedPlaceSaver(client: client, book: book, unsent: unsent, opened: reading)
+                syncsBookmarks = reading.bookmarks != nil
+                own = unsent.deviceBookmarks(in: book)
+                bookmarks = mergedBookmarks(base: [], here: own, there: reading.bookmarks ?? [])
                 loaded = try await Task.detached(priority: .userInitiated) {
                     try ReaderDocument(sharedTitle: book.title, data: text, reading: reading)
                 }.value
@@ -46,6 +54,11 @@ final class ReaderSession {
             position = loaded.words.position(loaded.book.position)
             percent = position.percent
             marks = loaded.book.marks ?? []
+            if case let .shared(book, _, unsent) = source, syncsBookmarks, !own.isEmpty {
+                // The server was updated since. It gets them with the next save.
+                saver?.keep(place)
+                unsent.keepOnDevice([], in: book)
+            }
             document = loaded
         } catch {
             failure = error is ReaderImportError ? ReaderModel.message(error) : "Couldn’t open this book. Try again."
@@ -82,9 +95,20 @@ final class ReaderSession {
         save()
     }
 
+    func toggleBookmark(on page: ReaderSpan, at: ReaderPosition) {
+        bookmarks = bookmarks.toggled(on: page, at: at)
+        if case let .shared(book, _, unsent) = origin, !syncsBookmarks {
+            unsent.keepOnDevice(bookmarks, in: book)
+            return
+        }
+        dirty = true
+        save()
+    }
+
     private var place: SharedReading {
         SharedReading(revision: 0, chapter: position.chapter, item: position.block + 1,
-                      offset: position.offset, percent: position.percent, marks: marks)
+                      offset: position.offset, percent: position.percent, marks: marks,
+                      bookmarks: syncsBookmarks ? bookmarks : nil)
     }
 
     func save() {
@@ -92,7 +116,7 @@ final class ReaderSession {
         switch origin {
         case let .local(id):
             do {
-                try shelf.store.savePosition(position, book: id, marks: marks)
+                try shelf.store.savePosition(position, book: id, marks: marks, bookmarks: bookmarks)
                 dirty = false
                 failure = nil
             } catch {

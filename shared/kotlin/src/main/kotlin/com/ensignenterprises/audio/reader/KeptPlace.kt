@@ -20,29 +20,42 @@ internal data class KeptPlace(
      * another device, only what changed on one side is taken from that side.
      */
     fun resolve(stored: EbookReading): EbookReading {
-        if (stored.revision == base.revision || isOwn(stored)) return place.copy(revision = stored.revision)
+        if (stored.revision == base.revision || isOwn(stored)) {
+            // Without bookmarks, one side is from before they existed, and the server's answer holds.
+            val bookmarks = stored.bookmarks?.let { place.bookmarks ?: it }
+            return place.copy(revision = stored.revision, bookmarks = bookmarks)
+        }
         val here =
             when {
                 stored.sameSpot(base) -> place
                 place.sameSpot(base) -> stored
                 else -> maxOf(stored, place, furthest)
             }
-        return here.copy(revision = stored.revision, marks = mergeMarks(base.marks, place.marks, stored.marks))
+        val bookmarks =
+            stored.bookmarks?.let { there ->
+                place.bookmarks?.let { mergeBookmarks(base.bookmarks.orEmpty(), it, there) } ?: there
+            }
+        val marks = mergeMarks(base.marks, place.marks, stored.marks)
+        return here.copy(revision = stored.revision, marks = marks, bookmarks = bookmarks)
     }
 }
 
-internal fun EbookReading.samePlace(other: EbookReading) = copy(revision = other.revision) == other
+internal fun EbookReading.samePlace(other: EbookReading) =
+    copy(revision = other.revision, bookmarks = other.bookmarks) == other &&
+        bookmarks.orEmpty() == other.bookmarks.orEmpty()
 
 internal val EbookReading.fingerprint: String
     get() =
         adapter
-            .toJson(copy(revision = 0))
+            // No bookmarks read the same as from a server or an app that has none.
+            .toJson(copy(revision = 0, bookmarks = bookmarks?.ifEmpty { null }))
             .encodeUtf8()
             .sha256()
             .hex()
             .take(FINGERPRINT)
 
-private fun EbookReading.sameSpot(other: EbookReading) = copy(revision = other.revision, marks = other.marks) == other
+private fun EbookReading.sameSpot(other: EbookReading) = 
+    copy(revision = other.revision, marks = other.marks, bookmarks = other.bookmarks) == other
 
 private fun mergeMarks(
     base: List<EbookMark>,

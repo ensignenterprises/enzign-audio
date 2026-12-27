@@ -986,12 +986,28 @@ saved since, only what each device changed is merged: the furthest place wins
 if both moved, and a note edited on both keeps both texts. PDF text extraction
 can split paragraphs differently on different devices.
 
+The same request carries up to 100 bookmarks, each a chapter, block and word.
+A save without them, from an app that predates them, keeps the stored ones. An
+older server doesn't send the field. The apps then keep a shared book's
+bookmarks on the device and hand them over once the server knows them.
+
 The reader renders blocks lazily and restores the saved word. Page buttons, and
 Page Up and Page Down on desktop, move one screen, keep a line in view and carry
 on into the next chapter without moving the narration. Text size runs from 14 to
 48. Initial layout
-reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
-highlight or note. Narration follows the spoken word until the reader
+reports leave the saved place intact, and on iOS a drag can interrupt
+restoration. Tapping the text shows or hides the controls and never moves the
+place. Holding it offers to read aloud from there or to add a highlight or note.
+
+A jump to a chapter, bookmark, highlight or a place on the book slider leaves
+the saved place behind, with a button that leads back to it. The place moves on
+once the reader has read a few pages there, or starts the narration. While the
+narration plays, a jump moves the narration and with it the place. The page
+count of a chapter and the minutes left are estimates from its text, because
+only the paragraphs near the screen are laid out. The line guide dims all but
+two lines, and the page buttons move it down the page first.
+
+Narration follows the spoken word until the reader
 scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
 Kokoro-82M q8 model and 28 English voices. ONNX Runtime CPU generates
 audio in memory. Synthesis works offline for local and shared books.

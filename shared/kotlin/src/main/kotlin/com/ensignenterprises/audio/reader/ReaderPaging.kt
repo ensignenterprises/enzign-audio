@@ -15,11 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedIconButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,16 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -69,17 +59,20 @@ internal class ReaderPager {
 
     /**
      * Moves one screen at a time and keeps a line of the page before in view. At the edge of the chapter
-     * [leave] opens the next one, or returns false at the edge of the book.
+     * [leave] opens the next one, or returns false at the edge of the book. [moveGuide] returns true when the line
+     * guide had more lines on this page to go to instead.
      */
     suspend fun turnPages(
         list: LazyListState,
         lineHeight: () -> Float,
-        onScroll: () -> Unit,
+        onScroll: (Boolean) -> Unit,
         leave: (Boolean) -> Boolean,
+        moveGuide: (Boolean) -> Boolean,
     ) {
         for (forward in turns) {
+            if (moveGuide(forward)) continue
             if (if (forward) list.canScrollForward else list.canScrollBackward) {
-                onScroll()
+                onScroll(forward)
                 val viewport = list.layoutInfo.viewportSize.height
                 val distance = pageDistance(viewport, lineHeight())
                 try {
@@ -108,29 +101,22 @@ internal fun ReaderPageBar(
     pager: ReaderPager,
     onChapter: (Int) -> Unit,
 ) {
-    HorizontalDivider(color = ReaderColors.Line)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { onChapter(chapter - 1) }, enabled = chapter > 0) {
-            Icon(previousChapter, contentDescription = "Previous chapter")
+            Icon(ReaderIcons.PreviousChapter, contentDescription = "Previous chapter")
         }
         PageButton(Icons.Default.KeyboardArrowUp, "Page up", enabled = chapter > 0 || !pager.atStart) {
             pager.turn(forward = false)
         }
-        Text(
-            "${chapter + 1} / $chapterCount",
-            Modifier.semantics { contentDescription = "Chapter ${chapter + 1} of $chapterCount" },
-            color = ReaderColors.Muted,
-            fontSize = 14.sp,
-        )
         PageButton(Icons.Default.KeyboardArrowDown, "Page down", enabled = chapter + 1 < chapterCount || !pager.atEnd) {
             pager.turn(forward = true)
         }
         IconButton(onClick = { onChapter(chapter + 1) }, enabled = chapter + 1 < chapterCount) {
-            Icon(nextChapter, contentDescription = "Next chapter")
+            Icon(ReaderIcons.NextChapter, contentDescription = "Next chapter")
         }
     }
 }
@@ -152,27 +138,3 @@ private fun PageButton(
         Icon(icon, contentDescription = label, Modifier.size(28.dp))
     }
 }
-
-private val previousChapter = chapterIcon("PreviousChapter", bar = 6f, tail = 18f, tip = 10f)
-private val nextChapter = chapterIcon("NextChapter", bar = 18f, tail = 6f, tip = 14f)
-
-private fun chapterIcon(
-    name: String,
-    bar: Float,
-    tail: Float,
-    tip: Float,
-): ImageVector =
-    ImageVector
-        .Builder(name, 24.dp, 24.dp, 24f, 24f)
-        .path(
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 1.5f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        ) {
-            moveTo(bar, 5f)
-            verticalLineTo(19f)
-            moveTo(tail, 6f)
-            lineTo(tip, 12f)
-            lineTo(tail, 18f)
-        }.build()
