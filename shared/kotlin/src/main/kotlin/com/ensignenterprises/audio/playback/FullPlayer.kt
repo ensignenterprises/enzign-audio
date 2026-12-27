@@ -2,13 +2,14 @@ package com.ensignenterprises.audio.playback
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -33,10 +34,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.ensignenterprises.audio.api.apis.LibraryApi
@@ -44,6 +48,7 @@ import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.playlists.AddPlayingButton
 import com.ensignenterprises.audio.theme.SystemBarContrast
+import kotlin.math.roundToInt
 
 @Composable
 @Suppress("LongParameterList")
@@ -87,7 +92,11 @@ internal fun FullPlayer(
                             TextButton(onClick = { driving = true }) { Text("Driving mode") }
                             alternateQueue?.let { ResumeQueueButton(player, it) }
                         }
-                        if (api != null && progress.isBook) BookmarkButton(api, player, progress, library)
+                        if (api != null && progress.isBook) {
+                            Box(Modifier.align(Alignment.CenterHorizontally)) {
+                                BookmarkButton(api, player, progress, library)
+                            }
+                        }
                         ExpandedPlayback(player, progress, cues, activeCue, timer, onOpen, library, waves, extras)
                     }
                 }
@@ -158,20 +167,17 @@ private fun ExpandedPlayback(
     extras: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val coverHeight = (maxHeight * COVER_HEIGHT_FRACTION).coerceIn(140.dp, 420.dp)
-        val aspect = if (progress.isBook) BOOK_COVER_ASPECT else 1f
-        val coverWidth = minOf(coverHeight * aspect, (maxWidth - 48.dp).coerceAtLeast(1.dp))
-        Column(
+        CoverAboveControls(
+            screen = maxHeight - 32.dp,
+            aspect = if (progress.isBook) BOOK_COVER_ASPECT else 1f,
             modifier =
                 Modifier
                     .widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            cover = { PlaybackCover(progress, Modifier, COVER_MAX_HEIGHT) },
         ) {
-            PlaybackCover(progress, Modifier.width(coverWidth).height(coverWidth / aspect), coverWidth / aspect)
             PlaybackTitle(progress, cues.getOrNull(activeCue), onOpen)
             PlaybackSeekBar(player, progress, rememberSongWave(waves, library, progress))
             if (library != null && !progress.isBook) {
@@ -179,7 +185,39 @@ private fun ExpandedPlayback(
             }
             PlaybackTransport(player, progress, cues, activeCue, timer)
             extras()
-            PlaybackStatus(progress)
+        }
+    }
+}
+
+/** The cover takes the height the controls leave of [screen], so Play shows without scrolling. */
+@Composable
+private fun CoverAboveControls(
+    screen: Dp,
+    aspect: Float,
+    modifier: Modifier,
+    cover: @Composable () -> Unit,
+    controls: @Composable ColumnScope.() -> Unit,
+) {
+    Layout(
+        content = {
+            Box(propagateMinConstraints = true) { cover() }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(PLAYER_GAP),
+                content = controls,
+            )
+        },
+        modifier = modifier,
+    ) { (image, rest), constraints ->
+        val below = rest.measure(constraints.copy(minHeight = 0))
+        val gap = PLAYER_GAP.roundToPx()
+        val left = screen.roundToPx() - below.height - gap
+        val height = left.coerceIn(COVER_MIN_HEIGHT.roundToPx(), COVER_MAX_HEIGHT.roundToPx())
+        val width = minOf((height * aspect).roundToInt(), constraints.maxWidth)
+        val above = image.measure(Constraints.fixed(width, (width / aspect).roundToInt()))
+        layout(constraints.maxWidth, above.height + gap + below.height) {
+            above.place((constraints.maxWidth - above.width) / 2, 0)
+            below.place((constraints.maxWidth - below.width) / 2, above.height + gap)
         }
     }
 }
@@ -294,5 +332,7 @@ private fun PlaybackTransport(
     }
 }
 
-private const val COVER_HEIGHT_FRACTION = 0.52f
+private val PLAYER_GAP = 14.dp
+private val COVER_MIN_HEIGHT = 140.dp
+private val COVER_MAX_HEIGHT = 420.dp
 private const val BOOK_COVER_ASPECT = 0.7f

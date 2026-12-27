@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
@@ -73,8 +74,21 @@ internal fun PlaybackSeekBar(
             style = MaterialTheme.typography.labelMedium,
         )
     }
-    if (dragPosition == null && progress.queueRemainingMs > 0) {
-        Text("${playbackTime(progress.queueRemainingMs)} left in queue", style = MaterialTheme.typography.labelMedium)
+    PlaybackNote(progress, dragging = dragPosition != null)
+}
+
+/** Always one line, even when empty: the full player sizes its cover by what is below, and must not jump. */
+@Composable
+private fun PlaybackNote(
+    progress: PlaybackProgress,
+    dragging: Boolean,
+) {
+    val left = progress.queueRemainingMs
+    when {
+        progress.failed || progress.buffering -> PlaybackStatus(progress)
+        dragging || left <= 0 ->
+            Text("", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium)
+        else -> Text("${playbackTime(left)} left in queue", style = MaterialTheme.typography.labelMedium)
     }
 }
 

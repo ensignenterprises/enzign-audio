@@ -5,12 +5,16 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -37,6 +42,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -127,6 +133,65 @@ class PlayerOptionsTest {
         rule.onNodeWithContentDescription("Edit Second").performClick()
         rule.onNodeWithText("Remove from queue").performClick()
         rule.runOnIdle { assertEquals(1, player.mediaItemCount) }
+    }
+
+    @Test
+    fun aLongTitleShrinksTheCoverInsteadOfHidingTheControls() {
+        val title = List(5) { "A synthetic concerto" }.joinToString()
+        val metadata = MediaMetadata.Builder().setTitle(title).build()
+        val item = MediaItem.Builder().setUri("asset:///tagged.wav").setMediaMetadata(metadata)
+        rule.runOnUiThread { player.setMediaItem(item.build()) }
+        rule.setContent {
+            // The app's own full-screen player; a default dialog is narrower than the phone.
+            val fullScreen = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+            CompositionLocalProvider(LocalPlayerDialog provides fullScreen) {
+                MaterialTheme {
+                    val engine = rememberMedia3Engine(player)
+                    val progress by engine.progress.collectAsState()
+                    FullPlayer(engine, progress, emptyList(), timer) {}
+                }
+            }
+        }
+        rule.onNodeWithText(title).assertIsDisplayed()
+        val screen = rule.onNode(isDialog()).getUnclippedBoundsInRoot()
+        for (control in listOf(rule.onNodeWithContentDescription("Play"), rule.onNodeWithText("Sleep timer"))) {
+            val bounds = control.getUnclippedBoundsInRoot()
+            assertTrue("$bounds is outside $screen", bounds.bottom <= screen.bottom)
+        }
+    }
+
+    @Test
+    fun theControlsStayPutWhileSeekingAndBuffering() {
+        var buffering by mutableStateOf(false)
+        rule.setContent {
+            MaterialTheme {
+                val engine = rememberMedia3Engine(player)
+                val progress by engine.progress.collectAsState()
+                val playing =
+                    progress.copy(
+                        positionMs = 10_000,
+                        durationMs = 60_000,
+                        seekable = true,
+                        commands = PlaybackCommand.entries.toSet(),
+                        buffering = buffering,
+                    )
+                FullPlayer(engine, playing, emptyList(), timer) {}
+            }
+        }
+        val seek = rule.onNodeWithContentDescription(LibraryText.SEEK)
+        val places = { listOf(seek, rule.onNodeWithText("Sleep timer")).map { it.getUnclippedBoundsInRoot() } }
+        val still = places()
+        rule.onNodeWithText("left in queue", substring = true).assertIsDisplayed()
+        seek.performTouchInput {
+            down(center)
+            moveBy(Offset(width * 0.2f, 0f))
+        }
+        rule.onNodeWithText("left in queue", substring = true).assertDoesNotExist()
+        assertEquals(still, places())
+        seek.performTouchInput { up() }
+        buffering = true
+        rule.onNodeWithText("Buffering…").assertIsDisplayed()
+        assertEquals(still, places())
     }
 
     @Test
