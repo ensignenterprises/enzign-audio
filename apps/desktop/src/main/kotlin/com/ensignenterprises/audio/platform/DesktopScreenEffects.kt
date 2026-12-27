@@ -8,6 +8,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.DialogProperties
@@ -17,6 +19,7 @@ import com.ensignenterprises.audio.profile.LocalProfileRemovalMenu
 import com.ensignenterprises.audio.reader.DesktopKokoroAssets
 import com.ensignenterprises.audio.reader.DesktopReader
 import com.ensignenterprises.audio.reader.LocalReader
+import org.jetbrains.skia.Image
 import java.awt.Frame
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
@@ -114,6 +117,7 @@ internal fun DesktopScreenEffects(
             }
         },
         LocalAppFiles provides ::openAppFile,
+        LocalDecodeImage provides ::decodeImage,
         LocalNotice provides notice,
         LocalReader provides reader,
         LocalProfileRemovalMenu provides { label, remove, row ->
@@ -123,6 +127,9 @@ internal fun DesktopScreenEffects(
         content = content,
     )
 }
+
+internal fun decodeImage(bytes: ByteArray): ImageBitmap? =
+    runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
 
 /** Licenses are in the app's own jar; the narration files beside it bring theirs. */
 internal fun openAppFile(path: String): InputStream =

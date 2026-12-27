@@ -15,9 +15,16 @@ struct SharedShelfView: View {
 
     @State private var selected: UUID?
     @State private var listen = false
+    @State private var pull = BookPull()
     @State private var lastRead: String?
     @State private var ids: [String: UUID] = [:]
     @State private var progress: [String: SharedReading] = [:]
+
+    private var held: (entry: ReaderBook, book: SharedBook)? {
+        guard !listen, let entry = metadata.first(where: { $0.id == selected }),
+              let book = books.first(where: { ids[$0.id] == entry.id }) else { return nil }
+        return (entry, book)
+    }
 
     private var metadata: [ReaderBook] {
         books.compactMap { book in
@@ -35,39 +42,43 @@ struct SharedShelfView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
-                if let error { Text(error).foregroundStyle(Theme.error).padding(.horizontal, 24) }
-                if let failure = model.failure { Text(failure).foregroundStyle(Theme.error).padding(.horizontal, 24) }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let error { Text(error).foregroundStyle(Theme.error).padding(.horizontal, 24).padding(.bottom, 16) }
+                if let failure = model.failure { Text(failure).foregroundStyle(Theme.error).padding(.horizontal, 24).padding(.bottom, 16) }
                 if books.isEmpty && !loading && error == nil {
                     Text("No shared books yet").padding(.horizontal, 24)
                 }
-                ReaderBookshelves(books: metadata, listen: { listen = true; selected = $0.id }) {
+                ReaderBookshelves(books: metadata, pull: pull, listen: { listen = true; selected = $0.id }) {
                     listen = false
                     selected = $0.id
                 }
                 if loading {
-                    ProgressView().padding(.horizontal, 24)
+                    ProgressView().padding(24)
                 } else if next != nil {
-                    Button("Load more") { Task { await load() } }.padding(.horizontal, 24)
+                    Button("Load more") { Task { await load() } }.padding(24)
                 }
             }.padding(.vertical, 16)
         }
-        .background(Theme.background)
-        .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
-            if let entry = metadata.first(where: { $0.id == selected }),
-               let book = books.first(where: { ids[$0.id] == entry.id }) {
-                if listen {
-                    ReaderPageView(model: model, source: .shared(book, session.client, session.unsentPlaces), listenOnOpen: true)
-                } else {
-                    ReaderBookPreview(book: entry, source: .shared(book, session.client, session.unsentPlaces), model: model, close: {
-                        selected = nil
-                    })
-                }
+        .modifier(BookcaseScreen(pull: pull, bookIsOut: held != nil))
+        .overlay {
+            if let held {
+                ReaderBookPreview(book: held.entry, source: .shared(held.book, session.client, session.unsentPlaces),
+                                  model: model, pull: pull, close: {
+                    pull.release()
+                    selected = nil
+                }).id(held.entry.id)
             }
         }
-        .navigationTitle("Shared books")
+        .navigationDestination(isPresented: Binding(get: { listen && selected != nil }, set: { if !$0 { selected = nil } })) {
+            if let entry = metadata.first(where: { $0.id == selected }),
+               let book = books.first(where: { ids[$0.id] == entry.id }) {
+                ReaderPageView(model: model, source: .shared(book, session.client, session.unsentPlaces), listenOnOpen: true)
+            }
+        }
+        .navigationTitle(held == nil ? "Shared books" : "")
+        .navigationBarBackButtonHidden(held != nil)
         .toolbar {
-            if session.folders.access.isOwner {
+            if session.folders.access.isOwner, held == nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Upload", systemImage: "square.and.arrow.up") { uploading = true }.disabled(loading)
                 }

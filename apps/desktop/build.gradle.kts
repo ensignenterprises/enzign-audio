@@ -34,6 +34,7 @@ kotlin {
 // The texts behind More > Open-source licenses.
 tasks.processResources {
     from(files("../../LICENSE", "../../NOTICE", "../../shared/licenses/go-modules.txt")) { into("licenses") }
+    from("../../shared/assets")
 }
 
 val kokoroRoot = rootProject.file("../../out/kokoro")

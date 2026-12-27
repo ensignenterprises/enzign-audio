@@ -2,6 +2,7 @@ package com.ensignenterprises.audio.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.ImageBitmap
 import java.io.FileNotFoundException
 import java.io.InputStream
 
@@ -15,6 +16,9 @@ internal val LocalNotice = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /** Opens a file the app ships with, by its path among them. Throws an IOException when it's missing. */
 internal val LocalAppFiles = staticCompositionLocalOf<(String) -> InputStream> { { throw FileNotFoundException(it) } }
+
+/** Reads a picture file. Null when it isn't one. */
+internal val LocalDecodeImage = staticCompositionLocalOf<(ByteArray) -> ImageBitmap?> { { null } }
 internal val LocalSystemBars = staticCompositionLocalOf<@Composable (Boolean) -> Unit> { {} }
 
 @Composable

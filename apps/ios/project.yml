@@ -36,6 +36,10 @@ targets:
       - path: ../../out/kokoro/resources/kokoro
         type: folder
         buildPhase: resources
+      # Photographs for the Reader's bookcase.
+      - path: ../../shared/assets/bookshelf
+        type: folder
+        buildPhase: resources
       # The texts behind More > Open-source licenses.
       - path: ../../LICENSE
         buildPhase: resources

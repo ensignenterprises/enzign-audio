@@ -1,0 +1,70 @@
+@testable import EnzignArchive
+import EnzignCore
+import SwiftUI
+import XCTest
+
+/** Draws the real shelves. CI keeps the pictures, since most contributors have no Mac to look at them on. */
+@MainActor
+final class BookshelfTests: XCTestCase {
+    private func book(_ title: String, percent: Int = 0, bytes: Int = 400_000) -> ReaderBook {
+        ReaderBook(id: UUID(), title: title, position: ReaderPosition(chapter: 0, block: 0, offset: 0, percent: percent),
+                   lastOpened: percent > 0 ? Date(timeIntervalSince1970: Double(percent)) : .distantPast, sizeBytes: bytes)
+    }
+
+    func testThePicturesShipWithTheApp() {
+        for picture in ShelfPicture.allCases {
+            XCTAssertNotNil(picture.image, picture.rawValue)
+        }
+    }
+
+    func testDrawsTheShelvesAndABookBeingOpened() throws {
+        let books = [book("Book of Mormon", percent: 62), book("Walden", percent: 8), book("Moby-Dick"),
+                     book("Pilgrim’s Progress"), book("Treasure Island"),
+                     book("Vol. 07 — Journal of Discourses - Part 1 of 2", percent: 31),
+                     book("Vol. 07 — Journal of Discourses - Part 2 of 2")]
+            + (1...6).map { book("Vol. 0\($0) — Journal of Discourses") }
+        try draw("shelf") {
+            ScrollView { ReaderBookshelves(books: books, pull: BookPull(), listen: { _ in }, open: { _ in }) }
+                .background { BookcaseBackdrop() }
+        }
+        let spot = ShelfSpot(frame: CGRect(x: 100, y: 400, width: 38, height: 178), faceOut: false)
+        let stage = BookStage(size: CGSize(width: 393, height: 760), spot: spot)
+        for (name, title) in [("journal", books[5]), ("plain", books[3])] {
+            for (step, time) in [("1-pulled", 0.2), ("2-turned", 0.55), ("3-opening", 0.7), ("4-open", 1)] {
+                try draw("\(name)-\(step)") {
+                    HeldBook(entry: ReaderSpine(title), session: ReaderSession(), stage: stage, pose: stage.pose(time))
+                        .background { BookcaseBackdrop() }
+                }
+            }
+        }
+    }
+
+    func testAnInterruptedBookGoesBackFromWhereItIs() {
+        var clock = BookClock()
+        let start = Date(timeIntervalSince1970: 0)
+        clock.move(to: 1, fullDuration: 2, at: start)
+        XCTAssertEqual(clock.time(at: start.addingTimeInterval(1)), 0.5, accuracy: 0.001)
+        clock.move(to: 0, fullDuration: 1, at: start.addingTimeInterval(1))
+        XCTAssertEqual(clock.duration, 0.5, accuracy: 0.001)
+        XCTAssertEqual(clock.time(at: start.addingTimeInterval(1)), 0.5, accuracy: 0.001)
+        XCTAssertEqual(clock.time(at: start.addingTimeInterval(1.5)), 0, accuracy: 0.001)
+        clock.rest()
+        XCTAssertEqual(clock.time(at: start), 0)
+    }
+
+    private func draw(_ name: String, @ViewBuilder _ view: () -> some View) throws {
+        let size = CGSize(width: 393, height: 760)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.rootViewController = UIHostingController(rootView: view().preferredColorScheme(.dark))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        }
+        window.isHidden = true
+        guard let folder = ProcessInfo.processInfo.environment["ENZIGN_SCENES"] else { return }
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try XCTUnwrap(image.pngData()).write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+    }
+}
