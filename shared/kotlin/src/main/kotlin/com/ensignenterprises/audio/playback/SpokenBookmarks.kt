@@ -23,6 +23,7 @@ import com.ensignenterprises.audio.api.apis.ProgressApi
 import com.ensignenterprises.audio.api.models.SpokenBookmark
 import com.ensignenterprises.audio.api.models.SpokenPosition
 import com.ensignenterprises.audio.connection.PairedOrigin
+import com.ensignenterprises.audio.connection.apiKey
 import com.ensignenterprises.audio.library.loadLibrary
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -35,7 +36,7 @@ internal fun BookmarkButton(
     library: LibraryApi?,
 ) {
     val book = progress.item?.bookId ?: return
-    var showing by remember(System.identityHashCode(api), book) { mutableStateOf(false) }
+    var showing by remember(apiKey(api), book) { mutableStateOf(false) }
     Row {
         TextButton(onClick = { showing = true }) { Text("Bookmarks") }
         QuickBookmarkButton(api, player, book)
@@ -59,8 +60,8 @@ internal fun BookmarkDialog(
     var edit by remember { mutableStateOf<SpokenBookmark?>(null) }
     var deleting by remember { mutableStateOf<SpokenBookmark?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    // Retrofit proxies can compare unequal to themselves. Recomposition must not reload stale rows.
-    LaunchedEffect(System.identityHashCode(api), book) {
+    // Recomposition must not reload stale rows.
+    LaunchedEffect(apiKey(api), book) {
         entries = loadLibrary { api.listSpokenBookmarks(book).items }
         if (entries == null) error = "Couldn’t load bookmarks. Check your connection."
     }

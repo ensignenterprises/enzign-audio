@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.ensignenterprises.audio.api.apis.LibraryApi
+import com.ensignenterprises.audio.connection.apiKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -29,7 +30,7 @@ internal fun WithLibraryArtwork(
     decode: (ByteArray) -> ImageBitmap?,
     content: @Composable () -> Unit,
 ) {
-    val artwork = remember(api, decode) { LibraryArtwork(api, decode) }
+    val artwork = remember(apiKey(api), decode) { LibraryArtwork(api, decode) }
     CompositionLocalProvider(LocalArtwork provides artwork, content = content)
 }
 

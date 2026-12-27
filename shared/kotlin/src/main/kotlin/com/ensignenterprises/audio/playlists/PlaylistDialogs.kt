@@ -26,6 +26,7 @@ import com.ensignenterprises.audio.api.apis.PlaylistsApi
 import com.ensignenterprises.audio.api.models.Playlist
 import com.ensignenterprises.audio.api.models.PlaylistAdd
 import com.ensignenterprises.audio.api.models.PlaylistCreate
+import com.ensignenterprises.audio.connection.apiKey
 import com.ensignenterprises.audio.library.LibraryText
 import com.ensignenterprises.audio.library.loadLibrary
 import kotlinx.coroutines.launch
@@ -63,7 +64,7 @@ internal fun AddToPlaylistDialog(
     var playlists by remember { mutableStateOf<List<Playlist>?>(null) }
     var naming by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(api) { playlists = loadLibrary { api.listPlaylists() }?.items ?: emptyList() }
+    LaunchedEffect(apiKey(api)) { playlists = loadLibrary { api.listPlaylists() }?.items ?: emptyList() }
     val finish: (Boolean) -> Unit = { done -> if (done) dismiss() else failed = true }
     if (naming) {
         PlaylistNameDialog(LibraryText.NEW_PLAYLIST, "", { name ->
