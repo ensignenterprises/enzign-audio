@@ -17,9 +17,11 @@ internal data class PositionedText(
     val layout: TextLayoutResult,
     val words: List<IntRange>,
 ) {
+    /** Zero on the first line. Some fonts start it a little lower, and a chapter would open scrolled down by that. */
     fun lineTop(word: Int): Int =
         words.getOrNull(word)?.let {
-            layout.getLineTop(layout.getLineForOffset(it.first)).roundToInt()
+            val line = layout.getLineForOffset(it.first)
+            if (line == 0) 0 else layout.getLineTop(line).roundToInt()
         } ?: 0
 
     fun wordAtHeight(y: Int): Int = words.wordAt(layout.getLineStart(line(y)))
