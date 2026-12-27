@@ -114,7 +114,7 @@ Then:
 - [ ] Desktop app updates, which need signed feeds (see store pipelines below)
 - [ ] First update from the app on a real NAS, and Google Play's in-app update on a real phone
 - [ ] Store pipelines: App Store submission from the TestFlight pipeline, Play internal, beta and production tracks, desktop feeds
-- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009, screenshots generated in CI (drafts of the text and Play artwork are in `apps/android/store/` and `apps/ios/store/`)
+- [ ] Store listings: privacy labels and Data safety forms matching ADR 0009 (the `store-screenshots` workflow takes the screenshots; drafts of the text and Play artwork are in `apps/android/store/` and `apps/ios/store/`)
 
 ## M5: Port Local Audio features
 Reach parity with Local Audio, then move the owner's household over. The

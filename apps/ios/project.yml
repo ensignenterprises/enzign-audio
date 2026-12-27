@@ -90,7 +90,29 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/EnzignArchive.app/EnzignArchive"
         BUNDLE_LOADER: "$(TEST_HOST)"
+  # Takes the App Store pictures (store-screenshots.yml). Only its own scheme runs it.
+  EnzignArchiveScreenshots:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ScreenshotTests
+    dependencies:
+      - target: EnzignArchive
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ensignenterprises.audio.screenshots
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: EnzignArchive
 schemes:
+  StoreScreenshots:
+    build:
+      targets:
+        EnzignArchive: [test]
+        EnzignArchiveScreenshots: [test]
+    test:
+      config: Debug
+      targets:
+        - EnzignArchiveScreenshots
   EnzignArchive:
     build:
       targets:

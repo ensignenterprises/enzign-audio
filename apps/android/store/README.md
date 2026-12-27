@@ -1,9 +1,10 @@
 # Google Play listing assets
 
 **Everything under `draft/` is a draft for the owner to approve or replace before
-it is uploaded to Play Console.** Phone screenshots are not kept in the repo;
-take them from an emulator or phone and upload them in Play Console. Nothing in this folder is built into the app,
-and no workflow uploads it.
+it is uploaded to Play Console.** Phone screenshots are not kept in the repo.
+Run the `store-screenshots` workflow, or `tools/store-screenshots/android.py`
+with your own emulator, and upload the 1080 x 1920 pictures in Play Console.
+Nothing in this folder is built into the app, and no workflow uploads it.
 
 | File | Play Console field | Spec |
 | --- | --- | --- |

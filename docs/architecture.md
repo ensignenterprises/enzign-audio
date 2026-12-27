@@ -489,6 +489,12 @@ uploads it to TestFlight, when run by hand from `main` or on a `v*` tag
 ([0018](decisions/0018-ios-beta-releases.md)). Its build number is the run
 number.
 
+`store-screenshots`, also run by hand, takes the store pictures without
+signing. `tools/store-screenshots/library.py` makes synthetic media and runs a
+throwaway server with it. The `EnzignArchiveScreenshots` UI test target then
+walks the app on iPhone and iPad simulators, and `android.py` does the same on
+an Android emulator. The pictures are kept as artifacts for three days.
+
 `App/Resources/PrivacyInfo.xcprivacy` declares no tracking and no collected
 data, and the reasons for the system APIs that the app and its Go and ONNX
 libraries call. After archiving, CI runs `tools/ios-privacy-check.sh`, which
