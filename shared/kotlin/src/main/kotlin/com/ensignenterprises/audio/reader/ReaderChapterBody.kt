@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -88,6 +89,8 @@ internal fun ChapterBody(
     val userScroll by rememberUpdatedState(onUserScroll)
     val interacted = remember { androidx.compose.runtime.mutableStateOf<ReaderScrollInteraction?>(null) }
     var restored by remember { mutableStateOf(false) }
+    // While the voice reads elsewhere, the saved place is the voice's and this is the reader's.
+    var seen by remember { mutableStateOf<ReaderPosition?>(null) }
     val leave by rememberUpdatedState(onLeave)
     val place by rememberUpdatedState(position)
     val lineHeight by rememberUpdatedState(with(LocalDensity.current) { lineHeight(settings.size).toPx() })
@@ -135,7 +138,9 @@ internal fun ChapterBody(
         // Layout can clamp the scroll near the chapter end. Only a user scroll can supersede the restored word.
         snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { (item, y) ->
             if (interacted.value?.let { it.seek === narration.latestSeek } == true) {
-                report(document.words.position(chapter, item, layouts[item]?.wordAtHeight(y) ?: 0))
+                val top = document.words.position(chapter, item, layouts[item]?.wordAtHeight(y) ?: 0)
+                seen = top
+                report(top)
             }
         }
     }
@@ -156,10 +161,12 @@ internal fun ChapterBody(
     LaunchedEffect(settings.size) {
         if (shownSize.value == settings.size) return@LaunchedEffect
         shownSize.value = settings.size
-        // Larger text moves every line. Keep the saved word at the top, and don't report the move as reading.
-        if (!(narration.playing && narration.document?.key == document.key)) {
+        // Larger text moves every line. Keep the same word at the top, and don't report the move as reading.
+        val speaking = narration.playing && narration.document?.key == document.key
+        if (!speaking || !follow) {
             interacted.value = null
-            val item = place.item
+            val anchor = seen?.takeIf { speaking } ?: place
+            val item = anchor.item
             if (list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.requestScrollToItem(item)
             val fontSize = passageSize(settings, item).sp
             val text =
@@ -170,8 +177,9 @@ internal fun ChapterBody(
                         ?.style
                         ?.fontSize == fontSize
                 }
-            // Requested for the next layout. Scrolling right away would measure in the middle of this one and crash.
-            list.requestScrollToItem(item, text?.lineTop(place.offset) ?: 0)
+            // The text reports from inside the layout, which would overwrite a request made before it ends.
+            withFrameNanos {}
+            list.requestScrollToItem(item, text?.lineTop(anchor.offset) ?: 0)
         }
     }
     LaunchedEffect(narration, follow) {

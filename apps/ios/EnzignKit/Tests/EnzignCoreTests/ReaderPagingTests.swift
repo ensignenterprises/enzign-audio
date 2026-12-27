@@ -42,6 +42,12 @@ final class ReaderPagingTests: XCTestCase {
         XCTAssertEqual(move(true, rows([50, 600, 400], scrolled: 100), last: 1), .scroll(block: 1, top: 550 - 570))
     }
 
+    func testABlockThatFillsTheScreenGivesWayToItsNeighbor() {
+        let frames = rows([50, 600, 400], scrolled: 50)
+        XCTAssertEqual(move(true, frames, last: 1), .align(block: 1, toTop: true))
+        XCTAssertEqual(move(false, frames, last: 1), .align(block: -1, toTop: false))
+    }
+
     func testPastTheChapterIsTheNextStartOrThePreviousEnd() {
         let book = ReaderBook(id: UUID(), title: "Synthetic", position: ReaderPosition(), lastOpened: .distantPast, sizeBytes: 0)
         let document = ReaderDocument(book: book, chapters: readerChapters("Chapter 1\nOnce upon a time.\nChapter 2\nThe end."))

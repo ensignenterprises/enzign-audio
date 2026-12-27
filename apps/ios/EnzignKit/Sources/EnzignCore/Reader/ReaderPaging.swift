@@ -13,6 +13,8 @@ public enum ReaderPageMove: Equatable, Sendable {
     case leaveChapter
     /** Scroll until the top of this block is at `top`, measured from the top of the screen. */
     case scroll(block: Int, top: CGFloat)
+    /** Line this block up with the top or the bottom of the screen. */
+    case align(block: Int, toTop: Bool)
 }
 
 /** Which edges of the chapter are on screen. */
@@ -42,9 +44,14 @@ public func readerPageMove(forward: Bool, frames: [Int: CGRect], height: CGFloat
     if forward ? edges.end : edges.start { return .leaveChapter }
     let distance = max(height - overlap, height / 2)
     // A block exactly as tall as the screen can't be placed with a scroll anchor.
-    let visible = frames.filter { $0.value.maxY > 0 && $0.value.minY < height && abs($0.value.height - height) >= 1 }
+    let onScreen = frames.filter { $0.value.maxY > 0 && $0.value.minY < height }
+    let visible = onScreen.filter { abs($0.value.height - height) >= 1 }
     let block = forward ? visible.max { $0.value.minY < $1.value.minY } : visible.min { $0.value.minY < $1.value.minY }
-    guard let block else { return nil }
+    guard let block else {
+        // It fills the screen by itself, so its neighbor is the whole next page.
+        guard let only = onScreen.keys.first else { return nil }
+        return .align(block: forward ? only + 1 : only - 1, toTop: forward)
+    }
     return .scroll(block: block.key, top: block.value.minY + (forward ? -distance : distance))
 }
 

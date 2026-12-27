@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.reader
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.content.SharedPreferences
 import android.database.Cursor
 import android.database.DatabaseUtils
 import android.database.SQLException
@@ -154,7 +155,7 @@ internal class ReaderStore(
                 if (cursor.moveToFirst()) {
                     ReaderSettings(
                         ReaderFont.valueOf(cursor.getString(0)),
-                        appearance.getInt("textSize", ReaderTextSize.valueOf(cursor.getString(1)).points),
+                        appearance.textSize(ReaderTextSize.valueOf(cursor.getString(1))),
                         appearance.getBoolean("dimRead", true),
                     )
                 } else {
@@ -193,6 +194,10 @@ internal class ReaderStore(
             }
         }
 }
+
+/** An older version of the app changes only the database, and then its choice is the newer one. */
+private fun SharedPreferences.textSize(stored: ReaderTextSize): Int =
+    getInt("textSize", stored.points).takeIf { ReaderTextSize.nearest(it) == stored } ?: stored.points
 
 private val bookColumns =
     arrayOf("id", "title", "chapter", "item", "offset", "percent", "last_opened", "length(body) AS body_bytes")

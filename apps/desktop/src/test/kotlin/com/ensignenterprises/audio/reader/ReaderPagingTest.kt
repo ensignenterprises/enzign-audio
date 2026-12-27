@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.ensignenterprises.audio.platform.LocalPageKeys
@@ -143,6 +144,37 @@ class ReaderPagingTest {
     }
 
     @Test
+    fun changingTheTextSizeShowsTheSamePageAgain() {
+        settle()
+        repeat(3) { page(forward = true) }
+        assertResizingComesBack()
+    }
+
+    @Test
+    fun changingTheTextSizeWhileTheVoiceReadsElsewhereKeepsThePage() {
+        settle()
+        onUi {
+            narration.voice = "Offline"
+            narration.start(book, book.words.position(0, 1), persist = {})
+        }
+        settle()
+        repeat(2) { page(forward = true) }
+        assertResizingComesBack()
+    }
+
+    private fun assertResizingComesBack() {
+        fun resize(size: Int) {
+            onUi { settings.value = settings.value.copy(size = size) }
+            settle()
+        }
+        // The first change lines the top word up with the top of the screen.
+        listOf(21, 20).forEach(::resize)
+        val before = pixels()
+        listOf(48, 14, 20).forEach(::resize)
+        assertTrue("shows the same text", before.contentEquals(pixels()))
+    }
+
+    @Test
     fun theSliderSavesTheSizeItShows() {
         settle()
         click(368f, 26f)
@@ -158,6 +190,12 @@ class ReaderPagingTest {
         assertNull(book.pastChapter(2, forward = true))
         assertEquals(book.words.position(2, 0), book.pastChapter(1, forward = true))
         assertEquals(12, book.pastChapter(1, forward = false)?.item)
+    }
+
+    /** The text on screen, without the controls around it. */
+    private fun pixels(): IntArray = onUi {
+        val image = scene.render(frame++ * 16_000_000L).use { it.toComposeImageBitmap() }
+        IntArray(400 * 400).also { image.readPixels(it, startY = 200, width = 400, height = 400) }
     }
 
     private fun click(x: Float, y: Float) {

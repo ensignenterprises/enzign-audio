@@ -1,5 +1,6 @@
 package com.ensignenterprises.audio.reader
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ensignenterprises.audio.api.models.EbookMark
 import kotlinx.coroutines.runBlocking
@@ -8,6 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class ReaderStoreTest {
     @get:Rule
@@ -43,6 +45,20 @@ class ReaderStoreTest {
             assertNull(reopened.document(id))
             assertEquals(emptyList<ReaderBook>(), reopened.books())
             assertEquals("Chapter 1\nMorning.\nChapter 2\nNight.", source.decodeToString())
+        }
+
+    @Test
+    fun aSizeChosenInAnOlderVersionWinsOverTheSlider() =
+        runBlocking {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val store = ReaderStore(context, directory.root)
+            store.saveSettings(ReaderSettings(size = 48))
+            assertEquals(48, store.settings().size)
+            val file = File(directory.root, "reader.db").path
+            SQLiteDatabase.openDatabase(file, null, SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("UPDATE settings SET text_size = 'SMALL'")
+            }
+            assertEquals(16, store.settings().size)
         }
 
     @Test

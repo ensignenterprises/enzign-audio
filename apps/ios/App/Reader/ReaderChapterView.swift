@@ -34,6 +34,7 @@ struct ReaderChapterView: View {
     @State private var frames: [Int: CGRect] = [:]
     @State private var restore = ReaderScrollRestore()
     @State private var pending: ReaderScrollRequest?
+    @State private var seen: ReaderPosition?
     @State private var lastFollow = Date.distantPast
     @Namespace private var pageSpace
 
@@ -108,6 +109,8 @@ struct ReaderChapterView: View {
         .frame(maxWidth: 720)
     }
 
+    private var speaking: Bool { narrator.isPlaying && narrator.session === session }
+
     private var lastBlock: Int { document.chapters[chapter].blocks.count - 1 }
 
     private func userDidScroll() {
@@ -124,14 +127,20 @@ struct ReaderChapterView: View {
             guard let frame = frames[block] else { return }
             userDidScroll()
             proxy.scrollTo(block, anchor: UnitPoint(x: 0.5, y: top / (height - frame.height)))
+        case let .align(block, toTop):
+            userDidScroll()
+            proxy.scrollTo(block, anchor: toTop ? .top : .bottom)
         case nil: break
         }
     }
 
-    /** Larger text moves every line. The next layout puts the saved word back at the top. */
+    /** Larger text moves every line. The next layout puts the same word back at the top. */
     private func keepPlace() {
-        guard !narrator.isPlaying || narrator.session !== session, session.position.chapter == chapter else { return }
-        let target = ReaderScrollRequest(position: session.position)
+        if speaking && follow { return }
+        // While the voice reads elsewhere, the saved place is the voice's and `seen` is the reader's.
+        let place = speaking ? seen ?? request.position : session.position
+        guard place.chapter == chapter else { return }
+        let target = ReaderScrollRequest(position: place)
         if restore.begin(target.id) { pending = target }
     }
 
@@ -156,11 +165,13 @@ struct ReaderChapterView: View {
     }
 
     private func reportScroll() {
-        guard restore.acceptsScrollPosition(for: request.id), !narrator.isPlaying || narrator.session !== session,
+        guard restore.acceptsScrollPosition(for: request.id),
               let first = frames.filter({ $0.value.maxY > 0 }).min(by: { $0.value.minY < $1.value.minY })
         else { return }
         let offset = layout(first.key, width: first.value.width).word(y: -first.value.minY)
-        scrolled(document.words.position(chapter: chapter, block: first.key, offset: offset))
+        let top = document.words.position(chapter: chapter, block: first.key, offset: offset)
+        seen = top
+        if !speaking { scrolled(top) }
     }
 
     private func font(_ block: Int) -> UIFont {
