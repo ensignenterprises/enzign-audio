@@ -115,9 +115,11 @@ internal fun ReaderPage(
         tools.jump = ReaderJump(target)
     }
     val jumpTo = { target: ReaderPosition ->
-        val from = narration.position?.takeIf { playing } ?: position
+        val scroll = scrollPosition.takeIf { !playing }
+        // Without a scroll, the place is the voice's, also after it paused away from the page on screen.
+        val from = scroll?.position ?: narration.position?.takeIf { belongs } ?: position
         // A scroll just before this may not be saved yet.
-        if (!playing && !look.holds) narration.persist(from, savePosition)
+        scroll?.let { narration.persistScroll(document, it, savePosition) }
         look.jump(from, document.words.wordNumber(target), playing, now())
         stopped = null
         show(target)
@@ -131,18 +133,6 @@ internal fun ReaderPage(
         Unit
     }
 
-    val leaveChapter = { forward: Boolean ->
-        val target = document.pastChapter(position.chapter, forward)
-        if (target != null && playing) {
-            // The voice reads on where it is, as when scrolling away from it.
-            follow = false
-            position = target
-            scrollPosition = null
-        } else if (target != null) {
-            show(target)
-        }
-        target != null
-    }
     OnPageKeys(pager::turn)
 
     LaunchedEffect(playing, follow) {
@@ -176,6 +166,20 @@ internal fun ReaderPage(
             scrollPosition = ReaderScroll(at, narration.latestSeek)
             narration.updateWhenPaused(document, at)
         }
+    }
+    val leaveChapter = { forward: Boolean ->
+        val target = document.pastChapter(position.chapter, forward)
+        if (target != null && playing) {
+            // The voice reads on where it is, as when scrolling away from it.
+            follow = false
+            position = target
+            scrollPosition = null
+        } else if (target != null) {
+            // Chapters of a page or less are read by turning, without a scroll.
+            look.moved(document.words.wordNumber(target), pageWords, now())
+            show(target)
+        }
+        target != null
     }
     LaunchedEffect(playing, look.home) {
         // A voice that has read on for a while isn't just looking around either.

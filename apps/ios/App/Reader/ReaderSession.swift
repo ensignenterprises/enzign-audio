@@ -45,7 +45,7 @@ final class ReaderSession {
                 saver = SharedPlaceSaver(client: client, book: book, unsent: unsent, opened: reading)
                 syncsBookmarks = reading.bookmarks != nil
                 own = unsent.deviceBookmarks(in: book)
-                bookmarks = mergedBookmarks(base: [], here: own, there: reading.bookmarks ?? [])
+                bookmarks = Array(mergedBookmarks(base: [], here: own, there: reading.bookmarks ?? []).prefix(maxReaderBookmarks))
                 loaded = try await Task.detached(priority: .userInitiated) {
                     try ReaderDocument(sharedTitle: book.title, data: text, reading: reading)
                 }.value
@@ -57,7 +57,7 @@ final class ReaderSession {
             if case let .shared(book, _, unsent) = source, syncsBookmarks, !own.isEmpty {
                 // The server was updated since. It gets them with the next save, and any that don’t fit wait here.
                 saver?.keep(place)
-                unsent.keepOnDevice(own.filter { !bookmarks.contains($0) }, in: book)
+                unsent.changeOnDevice([], gone: bookmarks, in: book)
             }
             document = loaded
         } catch {
@@ -96,9 +96,10 @@ final class ReaderSession {
     }
 
     func toggleBookmark(on page: ReaderSpan, at: ReaderPosition) {
+        let before = bookmarks
         bookmarks = bookmarks.toggled(on: page, at: at)
         if case let .shared(book, _, unsent) = origin, !syncsBookmarks {
-            unsent.keepOnDevice(bookmarks, in: book)
+            unsent.changeOnDevice(bookmarks, gone: before.filter { !bookmarks.contains($0) }, in: book)
             return
         }
         dirty = true

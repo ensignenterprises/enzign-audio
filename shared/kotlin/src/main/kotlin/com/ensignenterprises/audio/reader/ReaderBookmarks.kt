@@ -34,6 +34,15 @@ internal class DeviceBookmarks(
         bookmarks: List<EbookBookmark>,
     ) = preferences.update(PREFIX + key to bookmarks.ifEmpty { null }?.let(adapter::toJson))
 
+    /** Adds [bookmarks] and takes [gone] away. Others that wait here stay. */
+    fun change(
+        key: String,
+        bookmarks: List<EbookBookmark>,
+        gone: Collection<EbookBookmark>,
+    ) {
+        this[key] = (get(key) - gone.toSet() + bookmarks).distinct()
+    }
+
     private companion object {
         const val PREFIX = "bookmarks/"
         val adapter =
@@ -77,7 +86,10 @@ internal fun List<EbookBookmark>.toggled(
     }
 }
 
-/** Keeps what was added on either side since [base], and leaves out what was removed on either. */
+/**
+ * Keeps what was added on either side since [base], and leaves out what was
+ * removed on either. Can be over the limit.
+ */
 internal fun mergeBookmarks(
     base: List<EbookBookmark>,
     here: List<EbookBookmark>,
@@ -86,4 +98,3 @@ internal fun mergeBookmarks(
     (there + here)
         .distinct()
         .filter { (it in here && it in there) || it !in base }
-        .take(MAX_BOOKMARKS)

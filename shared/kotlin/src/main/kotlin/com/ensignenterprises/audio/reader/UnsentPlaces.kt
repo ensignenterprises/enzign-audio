@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.reader
 import com.ensignenterprises.audio.api.apis.EbooksApi
 import com.ensignenterprises.audio.api.infrastructure.Serializer
 import com.ensignenterprises.audio.api.models.Ebook
+import com.ensignenterprises.audio.api.models.EbookBookmark
 import com.ensignenterprises.audio.api.models.EbookReading
 import com.ensignenterprises.audio.platform.ShelfPreferences
 import com.squareup.moshi.JsonDataException
@@ -46,6 +47,17 @@ internal class UnsentPlaces(
             unchanged
         }
 
+    /** Keeps the bookmarks of [place] here if the server that gave [answer] went back to a version without them. */
+    fun keepUntaken(
+        book: Ebook,
+        answer: EbookReading,
+        place: EbookReading,
+        gone: Collection<EbookBookmark>,
+    ) {
+        val bookmarks = place.bookmarks
+        if (answer.bookmarks == null && bookmarks != null) device.change(book.bookmarksKey, bookmarks, gone)
+    }
+
     /** Drops [sent], unless the reader has moved on since. */
     fun forget(
         book: Ebook,
@@ -74,9 +86,8 @@ internal suspend fun EbooksApi.settledPlace(
         val kept = unsent?.get(book) ?: return stored
         // The open book saved while this answer was on its way.
         if (stored.revision < kept.base.revision) stored = getEbookReading(book.id)
-        val bookmarks = kept.place.bookmarks.orEmpty()
-        // The server went back to a version without them.
-        if (stored.bookmarks == null && bookmarks.isNotEmpty()) unsent.device[book.bookmarksKey] = bookmarks
+        unsent.keepUntaken(book, stored, kept.place, kept.gone)
+        unsent.device.change(book.bookmarksKey, kept.overflow(stored), emptyList())
         val place = kept.resolve(stored)
         if (place == stored) {
             unsent.forget(book, kept.place)
@@ -85,10 +96,16 @@ internal suspend fun EbooksApi.settledPlace(
         // Nothing sent for an earlier revision can still be taken.
         val same = stored.revision == kept.base.revision
         val sent = (if (same) kept.sent else emptyList()) + place.fingerprint
-        val next = KeptPlace(stored, place, sent.distinct(), if (same) kept.gone else emptyList())
+        val next =
+            if (same) {
+                KeptPlace(stored, place, sent.distinct(), kept.gone, kept.added)
+            } else {
+                KeptPlace(stored, place, sent)
+            }
         if (unsent.replace(book, kept, next)) {
             try {
                 val saved = saveEbookReading(book.id, place)
+                unsent.keepUntaken(book, saved, place, kept.gone)
                 unsent.forget(book, place)
                 return saved
             } catch (error: HttpException) {

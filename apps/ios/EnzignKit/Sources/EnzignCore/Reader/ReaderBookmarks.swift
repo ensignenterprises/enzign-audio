@@ -41,10 +41,9 @@ extension [ReaderBookmark] {
     }
 }
 
-/** Keeps what was added on either side since `base`, and leaves out what was removed on either. */
+/** Keeps what was added on either side since `base`, and leaves out what was removed on either. Can be over the limit. */
 public func mergedBookmarks(base: [ReaderBookmark], here: [ReaderBookmark], there: [ReaderBookmark]) -> [ReaderBookmark] {
     let old = Set(base), ours = Set(here), theirs = Set(there)
     var seen = Set<ReaderBookmark>()
-    let merged = (there + here).filter { seen.insert($0).inserted && (ours.contains($0) && theirs.contains($0) || !old.contains($0)) }
-    return Array(merged.prefix(maxReaderBookmarks))
+    return (there + here).filter { seen.insert($0).inserted && (ours.contains($0) && theirs.contains($0) || !old.contains($0)) }
 }

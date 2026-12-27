@@ -10,6 +10,8 @@ public struct KeptPlace: Codable, Equatable, Sendable {
     var sent: [String] = []
     /** Bookmarks removed since. One may have reached the server and come back with another device's save. */
     var gone: [ReaderBookmark]?
+    /** Bookmarks added since, also those that `base` had and that were removed in between. */
+    var added: [ReaderBookmark]?
 
     func isOwn(_ stored: SharedReading) -> Bool {
         stored.isSamePlace(as: base) || sent.contains(stored.fingerprint)
@@ -35,10 +37,22 @@ public struct KeptPlace: Codable, Equatable, Sendable {
             result = place.spot > stored.spot ? place : stored
         }
         result.marks = mergedMarks(base: base.marks, here: place.marks, there: stored.marks)
-        result.bookmarks = stored.bookmarks.map { there in
-            place.bookmarks.map { mergedBookmarks(base: (base.bookmarks ?? []) + (gone ?? []), here: $0, there: there) } ?? there
-        }
+        result.bookmarks = merged(stored).map { Array($0.prefix(maxReaderBookmarks)) }
         return result.with(revision: stored.revision)
+    }
+
+    /** What didn't fit when `resolve` took in the bookmarks of another device. */
+    func overflow(_ stored: SharedReading) -> [ReaderBookmark] {
+        if stored.revision == base.revision || isOwn(stored) { return [] }
+        return Array((merged(stored) ?? []).dropFirst(maxReaderBookmarks))
+    }
+
+    private func merged(_ stored: SharedReading) -> [ReaderBookmark]? {
+        guard let there = stored.bookmarks else { return nil }
+        guard let here = place.bookmarks else { return there }
+        let new = Set(added ?? [])
+        let old = ((base.bookmarks ?? []) + (gone ?? [])).filter { !new.contains($0) }
+        return mergedBookmarks(base: old, here: here, there: there)
     }
 }
 

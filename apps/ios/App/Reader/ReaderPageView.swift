@@ -353,7 +353,11 @@ struct ReaderPageView: View {
     /** Past the edge of a chapter. The voice reads on where it is, as when scrolling away from it. */
     private func leave(forward: Bool) {
         guard let chapter = shownChapter, let at = session.document?.pastChapter(chapter, forward: forward) else { return }
-        guard speaking else { return show(at, centered: !forward) }
+        guard speaking else {
+            // Short chapters are read by turning, without a scroll.
+            if let document = session.document { moved(at, in: document) }
+            return show(at, centered: !forward)
+        }
         reveal(at, centered: !forward)
         follow = false
     }

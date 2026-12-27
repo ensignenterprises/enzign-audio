@@ -96,6 +96,61 @@ class ReaderBookmarksTest {
     }
 
     @Test
+    fun aBookmarkAddedAgainStays() = runBlocking {
+        SyntheticHttpsServer().use { server ->
+            DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
+                server.enqueue(answer(2, """[{"chapter":1,"item":1,"offset":2}]"""))
+                server.enqueue(MockResponse().setBody("Book"))
+                val reading = connection.ebooks.openShared(book, unsent)
+                // The server took the removal, but the answer was lost.
+                repeat(2) { server.enqueue(MockResponse().setResponseCode(504)) }
+                runCatching { reading.save { reading.bookmark(it, emptyList()) } }
+                runCatching { reading.save { reading.bookmark(it, listOf(mark(1))) } }
+                val there = EbookReading(4, 5, 1, 0, 50, emptyList(), emptyList())
+                assertEquals(listOf(mark(1)), unsent[book]!!.resolve(there).bookmarks)
+            }
+        }
+    }
+
+    @Test
+    fun aRemovalReachesTheDeviceCopyOfAServerThatWentBack() = runBlocking {
+        SyntheticHttpsServer().use { server ->
+            DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
+                device[book.bookmarksKey] = listOf(mark(9))
+                val place = EbookReading(2, 1, 1, 0, 10, emptyList(), emptyList())
+                unsent.keep(book, KeptPlace(place, place.copy(bookmarks = listOf(mark(1)))))
+                // It still had bookmarks for the question, and no more for the save.
+                server.enqueue(answer(2, "[]"))
+                server.enqueue(answer(3, null))
+                connection.ebooks.settledPlace(book, unsent)
+                assertEquals(listOf(mark(9), mark(1)), device[book.bookmarksKey])
+
+                unsent.keep(book, KeptPlace(place.copy(bookmarks = listOf(mark(1))), place, gone = listOf(mark(1))))
+                server.enqueue(answer(2, null))
+                server.enqueue(answer(3, null))
+                connection.ebooks.settledPlace(book, unsent)
+                assertEquals(listOf(mark(9)), device[book.bookmarksKey])
+            }
+        }
+    }
+
+    @Test
+    fun whatTwoDevicesAddOverTheLimitWaitsOnTheDevice() = runBlocking {
+        SyntheticHttpsServer().use { server ->
+            DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
+                val old = List(MAX_BOOKMARKS - 1, ::mark)
+                val base = EbookReading(2, 1, 1, 0, 10, emptyList(), old)
+                unsent.keep(book, KeptPlace(base, base.copy(bookmarks = old + mark(500)), added = listOf(mark(500))))
+                val there = (old + mark(600)).map { """{"chapter":${it.chapter},"item":1,"offset":2}""" }.toString()
+                repeat(2) { server.enqueue(answer(3 + it, there)) }
+                val settled = connection.ebooks.settledPlace(book, unsent)
+                assertTrue(mark(600) in settled.bookmarks!!)
+                assertEquals(listOf(mark(500)), device[book.bookmarksKey])
+            }
+        }
+    }
+
+    @Test
     fun bookmarksThatDoNotFitWaitOnTheDevice() = runBlocking {
         SyntheticHttpsServer().use { server ->
             DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->

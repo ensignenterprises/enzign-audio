@@ -81,6 +81,25 @@ class ReaderPlaceTest : ReaderSceneTest() {
     }
 
     @Test
+    fun lookingAwayFromAPausedVoiceKeepsItsPlace() {
+        settle()
+        onUi {
+            narration.voice = "Offline"
+            narration.start(book, book.words.position(0, 2, 1), persist = { place = it })
+        }
+        settle()
+        repeat(14) { page(forward = true) }
+        onUi { narration.pause() }
+        settle()
+        val spoken = place
+        assertEquals("the voice is still in the first chapter", 0, spoken.chapter)
+        nextChapter()
+        assertEquals(spoken, place)
+        back()
+        assertEquals(spoken, place)
+    }
+
+    @Test
     fun aTapOnTheBookSliderJumpsAtOnce() {
         settle()
         click(300f, 601f)

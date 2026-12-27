@@ -89,13 +89,28 @@ final class ReaderPlaceTests: XCTestCase {
         let there = SharedReading(revision: 4, chapter: 5, item: 1, offset: 0, percent: 50, marks: [], bookmarks: [mark, other])
         XCTAssertEqual(unsent[book]?.resolve(there).bookmarks, [other])
 
+        // Added again, it stays, also when the server had taken the removal.
         place.bookmarks = [mark]
         saver.keep(place)
         try? await saver.send()
+        var without = there
+        without.bookmarks = []
+        let confirmed = SharedReading(revision: 2, chapter: 1, item: 1, offset: 0, percent: 10, marks: [], bookmarks: [mark])
+        XCTAssertEqual(KeptPlace(base: confirmed, place: place, added: [mark]).resolve(without).bookmarks, [mark])
+        XCTAssertEqual(unsent[book]?.added, [mark])
         let old = String(decoding: try JSONEncoder().encode(
             SharedReading(revision: 2, chapter: 1, item: 1, offset: 0, percent: 10, marks: [])), as: UTF8.self)
         _ = try await makeClient(FakeTransport { _ in (200, old) }).settledPlace(in: book, unsent: unsent)
         XCTAssertEqual(unsent.deviceBookmarks(in: book), [mark])
+        unsent.changeOnDevice([other], gone: [mark], in: book)
+        XCTAssertEqual(unsent.deviceBookmarks(in: book), [other])
+
+        let many = (0..<maxReaderBookmarks).map { ReaderBookmark(chapter: $0, item: 9, offset: 0) }
+        var full = there
+        full.bookmarks = many
+        let kept = KeptPlace(base: SharedReading(revision: 2, chapter: 1, item: 1, offset: 0, percent: 10, marks: [], bookmarks: []), place: place)
+        XCTAssertEqual(kept.resolve(full).bookmarks, many)
+        XCTAssertEqual(kept.overflow(full), [mark])
     }
 
     func testPagesCoverTheChapter() {

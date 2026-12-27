@@ -32,6 +32,7 @@ internal class SharedReading(
     /** What was kept to send since. The server may have taken any one, if its answer was lost. */
     private val sent = kept?.sent.orEmpty().toMutableList()
     private val gone = kept?.gone.orEmpty().toMutableSet()
+    private val added = kept?.added.orEmpty().toMutableSet()
     val revision: Int get() = current.revision
     val place: EbookReading get() = pending
     var marks by mutableStateOf(pending.marks)
@@ -41,11 +42,11 @@ internal class SharedReading(
     init {
         val here = book?.let { unsent?.device?.get(it.bookmarksKey) }.orEmpty()
         if (here.isNotEmpty()) {
-            bookmarks = mergeBookmarks(emptyList(), here, bookmarks)
+            bookmarks = mergeBookmarks(emptyList(), here, bookmarks).take(MAX_BOOKMARKS)
             if (pending.bookmarks != null) {
                 // The server was updated since. It gets them with the next save, and any that don't fit wait here.
                 edit { it.copy(bookmarks = bookmarks) }
-                keepOnDevice(here - bookmarks.toSet())
+                book?.let { unsent?.device?.change(it.bookmarksKey, emptyList(), bookmarks) }
             }
         }
     }
@@ -55,23 +56,23 @@ internal class SharedReading(
         place: EbookReading,
         next: List<EbookBookmark>,
     ): EbookReading {
+        val removed = bookmarks - next.toSet()
         bookmarks = next
         if (place.bookmarks != null) return place.copy(bookmarks = next)
-        keepOnDevice(next)
+        book?.let { unsent?.device?.change(it.bookmarksKey, next, removed) }
         return place
-    }
-
-    private fun keepOnDevice(next: List<EbookBookmark>) {
-        book?.let { unsent?.device?.set(it.bookmarksKey, next) }
     }
 
     /** Changes the place and keeps it on the device at once, even while [send] waits for an answer. */
     fun edit(change: (EbookReading) -> EbookReading) {
         val next = change(pending).copy(revision = current.revision)
         if (next == pending) return
-        val bookmarks = next.bookmarks.orEmpty().toSet()
-        gone += pending.bookmarks.orEmpty() - bookmarks
-        gone -= bookmarks
+        val removed = pending.bookmarks.orEmpty() - next.bookmarks.orEmpty().toSet()
+        val new = next.bookmarks.orEmpty() - pending.bookmarks.orEmpty().toSet()
+        gone += removed
+        gone -= new.toSet()
+        added += new
+        added -= removed.toSet()
         pending = next
         keep()
     }
@@ -117,6 +118,7 @@ internal class SharedReading(
         sent.removeAll(prints)
         if (pending == current && sent.isEmpty()) {
             gone.clear()
+            added.clear()
             book?.let { unsent?.forget(it, pending) }
         } else {
             keepAgain()
@@ -125,8 +127,7 @@ internal class SharedReading(
 
     private suspend fun store(place: EbookReading): Int {
         val saved = api.saveEbookReading(id, place)
-        // The server went back to a version without bookmarks while the book was open.
-        if (saved.bookmarks == null && place.bookmarks != null) keepOnDevice(place.bookmarks)
+        book?.let { unsent?.keepUntaken(it, saved, place, gone) }
         return saved.revision
     }
 
@@ -144,7 +145,8 @@ internal class SharedReading(
 
     private fun keep() {
         remember()
-        book?.let { unsent?.keep(it, KeptPlace(current, pending, sent.toList(), gone.toList())) }
+        val kept = KeptPlace(current, pending, sent.toList(), gone.toList(), added.toList())
+        book?.let { unsent?.keep(it, kept) }
     }
 
     /**

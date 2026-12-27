@@ -15,6 +15,8 @@ internal data class KeptPlace(
     val sent: List<String> = emptyList(),
     /** Bookmarks removed since. One may have reached the server and come back with another device's save. */
     val gone: List<EbookBookmark> = emptyList(),
+    /** Bookmarks added since, also those that [base] had and that were removed in between. */
+    val added: List<EbookBookmark> = emptyList(),
 ) {
     fun isOwn(stored: EbookReading) = stored.samePlace(base) || stored.fingerprint in sent
 
@@ -34,12 +36,24 @@ internal data class KeptPlace(
                 place.sameSpot(base) -> stored
                 else -> maxOf(stored, place, furthest)
             }
-        val bookmarks =
-            stored.bookmarks?.let { there ->
-                place.bookmarks?.let { mergeBookmarks(base.bookmarks.orEmpty() + gone, it, there) } ?: there
-            }
+        val bookmarks = mergedBookmarks(stored)?.take(MAX_BOOKMARKS)
         val marks = mergeMarks(base.marks, place.marks, stored.marks)
         return here.copy(revision = stored.revision, marks = marks, bookmarks = bookmarks)
+    }
+
+    /** What didn't fit when [resolve] took in the bookmarks of another device. */
+    fun overflow(stored: EbookReading): List<EbookBookmark> =
+        if (stored.revision == base.revision || isOwn(stored)) {
+            emptyList()
+        } else {
+            mergedBookmarks(stored).orEmpty().drop(MAX_BOOKMARKS)
+        }
+
+    private fun mergedBookmarks(stored: EbookReading): List<EbookBookmark>? {
+        val there = stored.bookmarks
+        val here = place.bookmarks
+        if (there == null || here == null) return there
+        return mergeBookmarks(base.bookmarks.orEmpty() + gone - added.toSet(), here, there)
     }
 }
 
