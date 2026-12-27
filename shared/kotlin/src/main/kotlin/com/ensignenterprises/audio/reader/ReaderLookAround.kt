@@ -31,7 +31,8 @@ internal class ReaderLookAround(
         speaking: Boolean,
         now: Long,
     ) {
-        if (home == null) home = from
+        // After a voice jumped along and stopped there, its place is the saved one.
+        if (home == null || !holds && !speaking) home = from
         holds = !speaking
         landed = word
         since = now
@@ -72,7 +73,8 @@ internal class ReaderLookAround(
         val saver =
             listSaver<ReaderLookAround, Int>(
                 save = { look ->
-                    look.home?.let { listOf(it.chapter, it.item, it.offset, it.percent, if (look.holds) 1 else 0) }.orEmpty()
+                    val holds = if (look.holds) 1 else 0
+                    look.home?.let { listOf(it.chapter, it.item, it.offset, it.percent, holds) }.orEmpty()
                 },
                 restore = {
                     if (it.isEmpty()) {

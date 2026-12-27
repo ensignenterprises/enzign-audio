@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.ensignenterprises.audio.platform.LocalPageKeys
@@ -78,6 +79,13 @@ abstract class ReaderSceneTest {
 
     private fun ReaderDocument.at(place: ReaderPosition) = copy(book = book.copy(position = place))
 
+    /** What is on screen from [startY] down, without the controls around the text. */
+    internal fun pixels(startY: Int = 200): IntArray = onUi {
+        val image = scene.render(frame++ * 16_000_000L).use { it.toComposeImageBitmap() }
+        val height = minOf(400, 700 - startY)
+        IntArray(400 * height).also { image.readPixels(it, startY = startY, width = 400, height = height) }
+    }
+
     internal fun click(x: Float, y: Float) {
         onUi {
             scene.sendPointerEvent(PointerEventType.Press, Offset(x, y))
@@ -86,9 +94,9 @@ abstract class ReaderSceneTest {
         settle()
     }
 
-    internal fun page(forward: Boolean) {
+    internal fun page(forward: Boolean, frames: Int = 60) {
         onUi { turn(forward) }
-        settle()
+        settle(frames)
     }
 
     /** Runs long enough for the scroll and the delayed save of the place. */

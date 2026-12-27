@@ -46,10 +46,16 @@ internal class ReaderPager {
         turns.trySend(forward)
     }
 
-    suspend fun watchEdges(list: LazyListState) {
+    /** [guideMoves] tells whether the line guide has more lines on this page to go to. */
+    suspend fun watchEdges(
+        list: LazyListState,
+        guideMoves: (Boolean) -> Boolean,
+    ) {
         snapshotFlow { list.layoutInfo.totalItemsCount > 0 }.collect { ready ->
             if (ready) {
-                snapshotFlow { list.canScrollBackward to list.canScrollForward }.collect { (back, forward) ->
+                snapshotFlow {
+                    (list.canScrollBackward || guideMoves(false)) to (list.canScrollForward || guideMoves(true))
+                }.collect { (back, forward) ->
                     atStart = !back
                     atEnd = !forward
                 }

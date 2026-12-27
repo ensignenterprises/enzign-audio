@@ -15,7 +15,8 @@ public struct ReaderLookAround: Equatable, Sendable {
     public init() {}
 
     public mutating func jump(from: ReaderPosition, toWord word: Int, speaking: Bool, now: Date = Date()) {
-        if home == nil { home = from }
+        // After a voice jumped along and stopped there, its place is the saved one.
+        if home == nil || !holds && !speaking { home = from }
         holds = !speaking
         landed = word
         since = now

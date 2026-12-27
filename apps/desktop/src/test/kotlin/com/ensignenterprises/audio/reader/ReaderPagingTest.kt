@@ -1,6 +1,5 @@
 package com.ensignenterprises.audio.reader
 
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -30,8 +29,9 @@ class ReaderPagingTest : ReaderSceneTest() {
     fun pageUpFromAChapterStartShowsTheEndOfTheOneBefore() {
         settle()
         while (place.chapter == 0) page(forward = true)
+        val start = place
         page(forward = false)
-        assertEquals(0, place.chapter)
+        assertEquals("from $start to $place", 0, place.chapter)
         assertTrue("lands near the end, not at the start", place.item > 8)
     }
 
@@ -126,11 +126,5 @@ class ReaderPagingTest : ReaderSceneTest() {
         assertNull(book.pastChapter(2, forward = true))
         assertEquals(book.words.position(2, 0), book.pastChapter(1, forward = true))
         assertEquals(12, book.pastChapter(1, forward = false)?.item)
-    }
-
-    /** The text on screen, without the controls around it. */
-    private fun pixels(): IntArray = onUi {
-        val image = scene.render(frame++ * 16_000_000L).use { it.toComposeImageBitmap() }
-        IntArray(400 * 400).also { image.readPixels(it, startY = 200, width = 400, height = 400) }
     }
 }

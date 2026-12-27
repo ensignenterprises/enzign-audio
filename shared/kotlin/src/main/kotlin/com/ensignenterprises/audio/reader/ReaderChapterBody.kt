@@ -155,17 +155,22 @@ internal fun ChapterBody(
             tools.jump = null
         }
     }
-    LaunchedEffect(list) { pager.watchEdges(list) }
+    val nextGuide = { forward: Boolean ->
+        if (guided) list.wholeLines(layouts).nextGuideTop(screen.guideTop, forward) else null
+    }
+    LaunchedEffect(list) { pager.watchEdges(list) { nextGuide(it) != null } }
     LaunchedEffect(list) {
         snapshotFlow { restored && tools.jump == null }.first { it }
         pager.turnPages(list, { lineHeight }, { forward ->
             userScrolled()
             screen.guideTop = if (forward) 0f else Float.MAX_VALUE
         }, {
-            screen.guideTop = if (it) 0f else Float.MAX_VALUE
-            leave(it)
+            val left = leave(it)
+            // At the edge of the book the guide stays where it is.
+            if (left) screen.guideTop = if (it) 0f else Float.MAX_VALUE
+            left
         }) { forward ->
-            val next = if (guided) list.wholeLines(layouts).nextGuideTop(screen.guideTop, forward) else null
+            val next = nextGuide(forward)
             if (next != null) screen.guideTop = next
             next != null
         }
@@ -239,6 +244,7 @@ internal fun ChapterBody(
 }
 
 @Composable
+@Suppress("LongMethod")
 private fun Passage(
     tools: ReadingTools,
     chapter: Int,

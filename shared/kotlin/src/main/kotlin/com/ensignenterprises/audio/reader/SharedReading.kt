@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.net.HttpURLConnection.HTTP_CONFLICT
 
+@Suppress("TooManyFunctions")
 internal class SharedReading(
     val api: EbooksApi,
     val id: String,
@@ -20,7 +21,6 @@ internal class SharedReading(
     val document: ReaderDocument,
     private val book: Ebook? = null,
     private val unsent: UnsentPlaces? = null,
-    private val device: DeviceBookmarks? = null,
 ) {
     private val sending = Mutex()
     private val kept = book?.let { unsent?.get(it) }
@@ -31,6 +31,7 @@ internal class SharedReading(
 
     /** What was kept to send since. The server may have taken any one, if its answer was lost. */
     private val sent = kept?.sent.orEmpty().toMutableList()
+    private val gone = kept?.gone.orEmpty().toMutableSet()
     val revision: Int get() = current.revision
     val place: EbookReading get() = pending
     var marks by mutableStateOf(pending.marks)
@@ -38,13 +39,13 @@ internal class SharedReading(
         private set
 
     init {
-        val here = book?.let { device?.get(it.bookmarksKey) }.orEmpty()
+        val here = book?.let { unsent?.device?.get(it.bookmarksKey) }.orEmpty()
         if (here.isNotEmpty()) {
             bookmarks = mergeBookmarks(emptyList(), here, bookmarks)
             if (pending.bookmarks != null) {
-                // The server was updated since. It gets them with the next save.
+                // The server was updated since. It gets them with the next save, and any that don't fit wait here.
                 edit { it.copy(bookmarks = bookmarks) }
-                if (unsent != null) keepOnDevice(emptyList())
+                keepOnDevice(here - bookmarks.toSet())
             }
         }
     }
@@ -61,13 +62,16 @@ internal class SharedReading(
     }
 
     private fun keepOnDevice(next: List<EbookBookmark>) {
-        book?.let { device?.set(it.bookmarksKey, next) }
+        book?.let { unsent?.device?.set(it.bookmarksKey, next) }
     }
 
     /** Changes the place and keeps it on the device at once, even while [send] waits for an answer. */
     fun edit(change: (EbookReading) -> EbookReading) {
         val next = change(pending).copy(revision = current.revision)
         if (next == pending) return
+        val bookmarks = next.bookmarks.orEmpty().toSet()
+        gone += pending.bookmarks.orEmpty() - bookmarks
+        gone -= bookmarks
         pending = next
         keep()
     }
@@ -96,7 +100,7 @@ internal class SharedReading(
         val prints = sent.toSet()
         val revision =
             try {
-                api.saveEbookReading(id, place).revision
+                store(place)
             } catch (error: HttpException) {
                 val stored = if (error.code() == HTTP_CONFLICT) api.getEbookReading(id) else null
                 if (stored == null || !KeptPlace(current, place, sent).isOwn(stored)) throw error
@@ -105,17 +109,25 @@ internal class SharedReading(
                 if (place.samePlace(stored)) {
                     stored.revision
                 } else {
-                    api.saveEbookReading(id, place.copy(revision = stored.revision)).revision
+                    store(place.copy(revision = stored.revision))
                 }
             }
         confirm(place.copy(revision = revision))
         // The reader may have moved on in the meantime. Those places still have to go.
         sent.removeAll(prints)
         if (pending == current && sent.isEmpty()) {
+            gone.clear()
             book?.let { unsent?.forget(it, pending) }
         } else {
             keepAgain()
         }
+    }
+
+    private suspend fun store(place: EbookReading): Int {
+        val saved = api.saveEbookReading(id, place)
+        // The server went back to a version without bookmarks while the book was open.
+        if (saved.bookmarks == null && place.bookmarks != null) keepOnDevice(place.bookmarks)
+        return saved.revision
     }
 
     private fun confirm(stored: EbookReading) {
@@ -132,7 +144,7 @@ internal class SharedReading(
 
     private fun keep() {
         remember()
-        book?.let { unsent?.keep(it, KeptPlace(current, pending, sent.toList())) }
+        book?.let { unsent?.keep(it, KeptPlace(current, pending, sent.toList(), gone.toList())) }
     }
 
     /**
@@ -157,7 +169,6 @@ private const val MAX_SENT = 200
 internal suspend fun EbooksApi.openShared(
     book: Ebook,
     unsent: UnsentPlaces? = null,
-    device: DeviceBookmarks? = null,
 ): SharedReading =
     withContext(Dispatchers.IO) {
         if (book.sizeBytes > MAX_SOURCE) throw ReaderImportException.TooLarge()
@@ -176,6 +187,5 @@ internal suspend fun EbooksApi.openShared(
             ReaderDocument(metadata.copy(lastOpened = if (state.revision > 0) 1 else 0), readerChapters(text), key),
             book,
             unsent,
-            device,
         )
     }

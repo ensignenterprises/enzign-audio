@@ -55,9 +55,9 @@ final class ReaderSession {
             percent = position.percent
             marks = loaded.book.marks ?? []
             if case let .shared(book, _, unsent) = source, syncsBookmarks, !own.isEmpty {
-                // The server was updated since. It gets them with the next save.
+                // The server was updated since. It gets them with the next save, and any that don’t fit wait here.
                 saver?.keep(place)
-                unsent.keepOnDevice([], in: book)
+                unsent.keepOnDevice(own.filter { !bookmarks.contains($0) }, in: book)
             }
             document = loaded
         } catch {

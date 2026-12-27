@@ -79,7 +79,9 @@ internal fun ReaderAppearance(
                         ),
                 )
             }
-            TextButton(onClick = onVoice, contentPadding = PaddingValues(0.dp)) { Text("Voice", color = ReaderColors.Ivory) }
+            TextButton(onClick = onVoice, contentPadding = PaddingValues(0.dp)) {
+                Text("Voice", color = ReaderColors.Ivory)
+            }
         }
     }
 }

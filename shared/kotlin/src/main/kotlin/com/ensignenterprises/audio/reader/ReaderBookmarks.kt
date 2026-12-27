@@ -58,8 +58,10 @@ internal data class ReaderSpan(
     val top: ReaderPosition,
     val bottom: ReaderPosition,
 ) {
-    operator fun contains(at: ReaderPosition): Boolean =
-        readingOrder.compare(at, top) >= 0 && readingOrder.compare(at, bottom) <= 0
+    operator fun contains(at: ReaderPosition): Boolean {
+        val started = readingOrder.compare(at, top) >= 0
+        return started && readingOrder.compare(at, bottom) <= 0
+    }
 }
 
 /** The bookmark button: takes the page's bookmarks away, or adds one at [at] if it has none. */

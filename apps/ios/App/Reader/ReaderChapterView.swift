@@ -101,12 +101,17 @@ struct ReaderChapterView: View {
                     align(proxy, height: geometry.size.height)
                     reportScroll()
                     measure(height: geometry.size.height)
-                    edges(ReaderChapterEdges(frames: next, height: geometry.size.height, lastBlock: lastBlock))
+                    reportEdges(height: geometry.size.height)
                 }
                 .onChange(of: turn) {
                     if let turn { advance(turn, proxy: proxy, height: geometry.size.height) }
                 }
-                .onChange(of: guided) { measure(height: geometry.size.height) }
+                .onChange(of: guided) {
+                    measure(height: geometry.size.height)
+                    reportEdges(height: geometry.size.height)
+                }
+                .onChange(of: lines) { reportEdges(height: geometry.size.height) }
+                .onChange(of: guideTop) { reportEdges(height: geometry.size.height) }
                 .overlay { if guided { ReaderGuideShade(band: ReaderGuide.band(lines, top: guideTop)) } }
                 .onChange(of: settings.textSize) { keepPlace() }
                 .task(id: request) {
@@ -151,6 +156,16 @@ struct ReaderChapterView: View {
             guideTop = turn.forward ? 0 : .greatestFiniteMagnitude
             turnPage(turn, proxy: proxy, height: height)
         }
+    }
+
+    /** The page buttons go on past an edge while the line guide has more lines on the page. */
+    private func reportEdges(height: CGFloat) {
+        var next = ReaderChapterEdges(frames: frames, height: height, lastBlock: lastBlock)
+        if guided {
+            if ReaderGuide.next(lines, top: guideTop, forward: false) != nil { next.start = false }
+            if ReaderGuide.next(lines, top: guideTop, forward: true) != nil { next.end = false }
+        }
+        edges(next)
     }
 
     /** Which words, and for the guide which whole lines, are on screen. */

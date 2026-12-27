@@ -384,7 +384,8 @@ struct ReaderPageView: View {
     private func show(_ at: ReaderPosition, centered: Bool = false) {
         let keepReading = speaking
         reveal(at, centered: centered)
-        guideTop = 0
+        // Back into the chapter before, the guide goes on from the last lines.
+        guideTop = centered ? .greatestFiniteMagnitude : 0
         showContents = false
         if look.holds { looking = at } else { save(at, playing: keepReading) }
     }

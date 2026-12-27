@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber")
+@file:Suppress("MagicNumber", "MatchingDeclarationName")
 
 package com.ensignenterprises.audio.reader
 
@@ -64,8 +64,10 @@ internal fun ReaderFooter(
     Column(Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
         if (scrubber) {
             HorizontalDivider(color = ReaderColors.Line)
-            BookScrubber(document, dragged ?: words.wordNumber(progress.at).toFloat(), bookmarks, { dragged = it }) {
-                target?.let(onJump)
+            val word = dragged ?: words.wordNumber(progress.at).toFloat()
+            BookScrubber(document, word, bookmarks, { dragged = it }) {
+                // The finger can lift before the last move is drawn.
+                dragged?.let { onJump(words.positionOf(it.toInt())) }
                 dragged = null
             }
         }
@@ -79,7 +81,10 @@ internal fun ReaderFooter(
                 Figure("${target.percent}%", "Place in book")
             } else {
                 Figure("${progress.page} / ${progress.pages}", "Page in chapter", Modifier.weight(1f))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Icon(ReaderIcons.Clock, contentDescription = null, Modifier.size(16.dp), tint = ReaderColors.Muted)
                     Figure("${progress.minutesLeft} min", "Left in chapter")
                 }
@@ -137,8 +142,8 @@ private fun BookScrubber(
                 },
         )
         Canvas(Modifier.matchParentSize().padding(horizontal = (THUMB / 2).dp).clearAndSetSemantics {}) {
-            (1..document.chapters.lastIndex).forEach {
-                val x = size.width * words.chapterStart(it) / last
+            for (chapter in 1..document.chapters.lastIndex) {
+                val x = size.width * words.chapterStart(chapter) / last
                 drawLine(ReaderColors.Muted, Offset(x, size.height * 0.62f), Offset(x, size.height * 0.8f), 1.dp.toPx())
             }
             bookmarks.forEach {

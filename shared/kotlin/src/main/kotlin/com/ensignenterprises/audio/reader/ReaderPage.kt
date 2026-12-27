@@ -70,7 +70,9 @@ internal fun ReaderPage(
 ) {
     val preferencesFor = LocalPreferences.current
     val tools =
-        remember(document, shared) { ReadingTools(document, shared, DeviceBookmarks(preferencesFor("reader-bookmarks"))) }
+        remember(document, shared) {
+            ReadingTools(document, shared, DeviceBookmarks(preferencesFor("reader-bookmarks")))
+        }
     val narration = LocalReader.current.narration
     var position by rememberSaveable(document.key, stateSaver = positionSaver) {
         val initial = narration.spotFor(document, shared) ?: document.book.position
@@ -114,6 +116,8 @@ internal fun ReaderPage(
     }
     val jumpTo = { target: ReaderPosition ->
         val from = narration.position?.takeIf { playing } ?: position
+        // A scroll just before this may not be saved yet.
+        if (!playing && !look.holds) narration.persist(from, savePosition)
         look.jump(from, document.words.wordNumber(target), playing, now())
         stopped = null
         show(target)
@@ -180,7 +184,8 @@ internal fun ReaderPage(
             narration.position?.let { look.moved(document.words.wordNumber(it), pageWords, now()) }
         }
     }
-    ReaderProgressEffects(document, narration, { look.home.takeIf { look.holds } ?: position }, { scrollPosition }, savePosition)
+    val place = { look.home.takeIf { look.holds } ?: position }
+    ReaderProgressEffects(document, narration, place, { scrollPosition }, savePosition)
     BackHandler(onBack = onClose)
     LaunchedEffect(playing) {
         if (!playing && follow && !look.holds) narration.spotFor(document, shared)?.let { position = it }

@@ -19,6 +19,7 @@ internal fun List<IntRange>.boundaryWord(character: Int): Int? {
 }
 
 /** Only cumulative word counts are retained. Character ranges are computed for visible or spoken blocks. */
+@Suppress("TooManyFunctions")
 internal class ReaderWordIndex(
     private val chapters: List<ReaderChapter>,
 ) {

@@ -144,7 +144,6 @@ private class SharedShelfState(
     private val preferences: ShelfPreferences?,
 ) {
     private val unsent = preferences?.let(::UnsentPlaces)
-    private val device = preferences?.let(::DeviceBookmarks)
     var books by mutableStateOf(emptyList<Ebook>())
         private set
     var progress by mutableStateOf(emptyMap<String, EbookReading>())
@@ -175,7 +174,7 @@ private class SharedShelfState(
     ) = attempt("Couldn’t open this book") {
         val book = books[id.toInt()]
         val attached = narration.sharedReading?.takeIf { it.api === api && it.id == book.id }
-        selected = attached ?: api.openShared(book, unsent, device)
+        selected = attached ?: api.openShared(book, unsent)
         if (listen) read(true)
     }
 

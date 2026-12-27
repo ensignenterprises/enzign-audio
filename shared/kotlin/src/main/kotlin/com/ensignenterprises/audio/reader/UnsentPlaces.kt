@@ -18,6 +18,8 @@ import java.net.HttpURLConnection.HTTP_CONFLICT
 internal class UnsentPlaces(
     private val preferences: ShelfPreferences,
 ) {
+    val device = DeviceBookmarks(preferences)
+
     operator fun get(book: Ebook): KeptPlace? =
         try {
             preferences.getString(book.unsentKey, null)?.let(adapter::fromJson)
@@ -72,14 +74,19 @@ internal suspend fun EbooksApi.settledPlace(
         val kept = unsent?.get(book) ?: return stored
         // The open book saved while this answer was on its way.
         if (stored.revision < kept.base.revision) stored = getEbookReading(book.id)
+        val bookmarks = kept.place.bookmarks.orEmpty()
+        // The server went back to a version without them.
+        if (stored.bookmarks == null && bookmarks.isNotEmpty()) unsent.device[book.bookmarksKey] = bookmarks
         val place = kept.resolve(stored)
         if (place == stored) {
             unsent.forget(book, kept.place)
             return stored
         }
         // Nothing sent for an earlier revision can still be taken.
-        val earlier = if (stored.revision == kept.base.revision) kept.sent else emptyList()
-        if (unsent.replace(book, kept, KeptPlace(stored, place, (earlier + place.fingerprint).distinct()))) {
+        val same = stored.revision == kept.base.revision
+        val sent = (if (same) kept.sent else emptyList()) + place.fingerprint
+        val next = KeptPlace(stored, place, sent.distinct(), if (same) kept.gone else emptyList())
+        if (unsent.replace(book, kept, next)) {
             try {
                 val saved = saveEbookReading(book.id, place)
                 unsent.forget(book, place)

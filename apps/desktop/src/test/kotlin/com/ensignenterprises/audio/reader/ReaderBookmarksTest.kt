@@ -23,7 +23,7 @@ class ReaderBookmarksTest {
     val folder = TemporaryFolder()
     private val preferences by lazy { DesktopPreferences(folder.root.toPath().resolve("preferences.properties")) }
     private val unsent by lazy { UnsentPlaces(preferences) }
-    private val device by lazy { DeviceBookmarks(preferences) }
+    private val device get() = unsent.device
     private val book = Ebook("first-id", "Test Book", Ebook.Format.txt, 4)
 
     private fun mark(chapter: Int) = EbookBookmark(chapter, 1, 2)
@@ -39,7 +39,7 @@ class ReaderBookmarksTest {
             DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
                 server.enqueue(answer(2, null))
                 server.enqueue(MockResponse().setBody("Book"))
-                val old = connection.ebooks.openShared(book, unsent, device)
+                val old = connection.ebooks.openShared(book, unsent)
                 old.edit { old.bookmark(it, listOf(mark(1))) }
                 assertEquals(2, old.send().revision)
                 assertNull("nothing to send to an older server", old.place.bookmarks)
@@ -47,7 +47,7 @@ class ReaderBookmarksTest {
                 // The file was copied again and the server updated, and another device added one.
                 server.enqueue(answer(4, """[{"chapter":7,"item":1,"offset":2}]"""))
                 server.enqueue(MockResponse().setBody("Book"))
-                val updated = connection.ebooks.openShared(book.copy(id = "second-id"), unsent, device)
+                val updated = connection.ebooks.openShared(book.copy(id = "second-id"), unsent)
                 assertEquals(setOf(mark(1), mark(7)), updated.bookmarks.toSet())
                 assertTrue(device[book.bookmarksKey].isEmpty())
                 assertEquals("kept until the server has them", updated.bookmarks, unsent[book]?.place?.bookmarks)
@@ -58,6 +58,69 @@ class ReaderBookmarksTest {
                 assertNull(unsent[book])
             }
         }
+    }
+
+    @Test
+    fun aRemovedBookmarkStaysRemovedAfterALostAnswer() = runBlocking {
+        SyntheticHttpsServer().use { server ->
+            DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
+                server.enqueue(answer(2, "[]"))
+                server.enqueue(MockResponse().setBody("Book"))
+                val reading = connection.ebooks.openShared(book, unsent)
+                // The server took it, but the answer was lost. Then it was removed without a connection.
+                repeat(2) { server.enqueue(MockResponse().setResponseCode(504)) }
+                runCatching { reading.save { reading.bookmark(it, listOf(mark(1))) } }
+                runCatching { reading.save { reading.bookmark(it, emptyList()) } }
+                // Another device read on with it.
+                val there = EbookReading(4, 5, 1, 0, 50, emptyList(), listOf(mark(1), mark(6)))
+                assertEquals(listOf(mark(6)), unsent[book]!!.resolve(there).bookmarks)
+            }
+        }
+    }
+
+    @Test
+    fun aServerThatWentBackLeavesTheBookmarksHere() = runBlocking {
+        SyntheticHttpsServer().use { server ->
+            DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
+                server.enqueue(answer(2, "[]"))
+                server.enqueue(MockResponse().setBody("Book"))
+                val reading = connection.ebooks.openShared(book, unsent)
+                server.enqueue(MockResponse().setResponseCode(503))
+                runCatching { reading.save { reading.bookmark(it, listOf(mark(1))) } }
+                repeat(2) { server.enqueue(answer(2, null)) }
+                server.enqueue(MockResponse().setBody("Book"))
+                assertEquals(listOf(mark(1)), connection.ebooks.openShared(book, unsent).bookmarks)
+                assertEquals(listOf(mark(1)), device[book.bookmarksKey])
+            }
+        }
+    }
+
+    @Test
+    fun bookmarksThatDoNotFitWaitOnTheDevice() = runBlocking {
+        SyntheticHttpsServer().use { server ->
+            DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
+                device[book.bookmarksKey] = listOf(mark(500), mark(501))
+                val full = List(MAX_BOOKMARKS - 1) { """{"chapter":$it,"item":1,"offset":2}""" }
+                server.enqueue(answer(2, full.toString()))
+                server.enqueue(MockResponse().setBody("Book"))
+                val reading = connection.ebooks.openShared(book, unsent)
+                assertTrue(mark(500) in reading.bookmarks)
+                assertEquals(listOf(mark(501)), device[book.bookmarksKey])
+            }
+        }
+    }
+
+    @Test
+    fun afterAVoiceJumpedAlongItsPlaceIsTheOneToKeep() {
+        val look = ReaderLookAround()
+        val first = ReaderPosition(0, 1)
+        val voice = ReaderPosition(4, 2)
+        look.jump(first, 400, speaking = true, now = 0)
+        assertEquals(first, look.home)
+        look.jump(voice, 900, speaking = false, now = 0)
+        assertEquals(voice, look.home)
+        look.jump(ReaderPosition(9, 0), 100, speaking = false, now = 0)
+        assertEquals(voice, look.home)
     }
 
     @Test

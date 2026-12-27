@@ -83,7 +83,11 @@ private fun WayBack(
     onStay: () -> Unit,
 ) {
     Row(
-        Modifier.height(48.dp).padding(vertical = 5.dp).clip(CircleShape).background(ReaderColors.Ivory),
+        Modifier
+            .height(48.dp)
+            .padding(vertical = 5.dp)
+            .clip(CircleShape)
+            .background(ReaderColors.Ivory),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -98,7 +102,8 @@ private fun WayBack(
             Text("Back $percent%", color = ReaderColors.Background, fontSize = 14.sp)
         }
         IconButton(onClick = onStay, Modifier.size(40.dp)) {
-            Icon(Icons.Default.Close, contentDescription = "Stay here", Modifier.size(18.dp), tint = ReaderColors.Background)
+            val size = Modifier.size(18.dp)
+            Icon(Icons.Default.Close, contentDescription = "Stay here", size, tint = ReaderColors.Background)
         }
     }
 }

@@ -62,6 +62,42 @@ final class ReaderPlaceTests: XCTestCase {
         XCTAssertFalse(look.holds, "a voice takes the place along")
     }
 
+    func testAfterAVoiceJumpedAlongItsPlaceIsTheOneToKeep() {
+        var look = ReaderLookAround()
+        look.jump(from: at(0, 1), toWord: 400, speaking: true)
+        look.jump(from: at(4, 2), toWord: 900, speaking: false)
+        XCTAssertEqual(look.home, at(4, 2))
+        look.jump(from: at(9, 0), toWord: 100, speaking: false)
+        XCTAssertEqual(look.home, at(4, 2))
+    }
+
+    @MainActor
+    func testARemovedBookmarkStaysRemovedAndAnOldServerLosesNone() async throws {
+        let mark = ReaderBookmark(chapter: 1, item: 1, offset: 0), other = ReaderBookmark(chapter: 6, item: 1, offset: 0)
+        let book = SharedBook(id: "a", title: "Test Book", format: .txt, sizeBytes: 4)
+        let unsent = UnsentPlaces(store: MemoryKeyValues(), pairingKey: "k")
+        var place = SharedReading(revision: 2, chapter: 1, item: 1, offset: 0, percent: 10, marks: [], bookmarks: [])
+        let client = makeClient(FakeTransport { _ in throw NetworkDown() })
+        let saver = SharedPlaceSaver(client: client, book: book, unsent: unsent, opened: place)
+        // The server took it, but the answer was lost. Another device read on with it.
+        place.bookmarks = [mark]
+        saver.keep(place)
+        try? await saver.send()
+        place.bookmarks = []
+        saver.keep(place)
+        try? await saver.send()
+        let there = SharedReading(revision: 4, chapter: 5, item: 1, offset: 0, percent: 50, marks: [], bookmarks: [mark, other])
+        XCTAssertEqual(unsent[book]?.resolve(there).bookmarks, [other])
+
+        place.bookmarks = [mark]
+        saver.keep(place)
+        try? await saver.send()
+        let old = String(decoding: try JSONEncoder().encode(
+            SharedReading(revision: 2, chapter: 1, item: 1, offset: 0, percent: 10, marks: [])), as: UTF8.self)
+        _ = try await makeClient(FakeTransport { _ in (200, old) }).settledPlace(in: book, unsent: unsent)
+        XCTAssertEqual(unsent.deviceBookmarks(in: book), [mark])
+    }
+
     func testPagesCoverTheChapter() {
         let chapter = ReaderChapter(title: "Chapter", blocks: Array(repeating: String(repeating: "a", count: 400), count: 10))
         let pages = ReaderPages(chapter: chapter, textSize: 20, charactersPerLine: 40, linesPerPage: 20, gap: 0, blank: 0.5)

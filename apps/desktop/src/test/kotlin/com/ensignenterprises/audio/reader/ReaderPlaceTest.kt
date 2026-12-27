@@ -64,6 +64,45 @@ class ReaderPlaceTest : ReaderSceneTest() {
     }
 
     @Test
+    fun lookingAwayRightAfterAScrollKeepsWhatWasRead() {
+        settle()
+        onUi { turn(true) }
+        settle(20)
+        assertEquals("not saved yet", 0, place.item)
+        onUi {
+            scene.sendPointerEvent(PointerEventType.Press, Offset(364f, 672f))
+            scene.sendPointerEvent(PointerEventType.Release, Offset(364f, 672f))
+        }
+        settle(2)
+        onUi { shown.value = false }
+        settle()
+        assertEquals(0, place.chapter)
+        assertTrue("$place", place.item > 0)
+    }
+
+    @Test
+    fun aTapOnTheBookSliderJumpsAtOnce() {
+        settle()
+        click(300f, 601f)
+        click(245f, 77f)
+        assertEquals(2, place.chapter)
+    }
+
+    @Test
+    fun theLineGuideReachesTheEndOfTheBook() {
+        settle()
+        onUi { settings.value = settings.value.copy(lineGuide = true) }
+        click(364f, 672f)
+        click(364f, 672f)
+        repeat(110) { page(forward = true, frames = 25) }
+        picture("guide-end")
+        // The button is off now, and a step back turns it on again.
+        val end = pixels(620)
+        page(forward = false)
+        assertFalse(end.contentEquals(pixels(620)))
+    }
+
+    @Test
     fun stayingMovesThePlace() {
         settle()
         nextChapter()

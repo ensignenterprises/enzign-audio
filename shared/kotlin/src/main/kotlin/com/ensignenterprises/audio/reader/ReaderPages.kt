@@ -80,7 +80,11 @@ internal fun rememberReaderPages(
     return remember(chapter, text, area, density) {
         val family = if (text.font == ReaderFont.SERIF) FontFamily.Serif else FontFamily.SansSerif
         val style = TextStyle(fontFamily = family, fontSize = text.size.sp)
-        val character = measurer.measure(SAMPLE, style, softWrap = false).size.width.toFloat() / SAMPLE.length
+        val character =
+            measurer
+                .measure(SAMPLE, style, softWrap = false)
+                .size.width
+                .toFloat() / SAMPLE.length
         with(density) {
             val width = minOf(area.width.toFloat(), 680.dp.toPx()) - 48.dp.toPx()
             val line = lineHeight(text.size).toPx()

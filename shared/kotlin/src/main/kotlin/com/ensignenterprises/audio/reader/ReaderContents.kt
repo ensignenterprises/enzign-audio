@@ -1,12 +1,12 @@
-@file:Suppress("MagicNumber")
+@file:Suppress("MagicNumber", "LongParameterList")
 
 package com.ensignenterprises.audio.reader
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -138,7 +138,9 @@ private fun ChapterList(
     LazyColumn(state = rememberLazyListState(current)) {
         itemsIndexed(document.chapters) { index, chapter ->
             val minutes = "${readingMinutes(document.words.chapterWords(index))} min"
-            ContentsRow(chapter.title, minutes, chosen = index == current) { onJump(document.words.position(index, 0)) }
+            ContentsRow(chapter.title, minutes, chosen = index == current) {
+                onJump(document.words.position(index, 0))
+            }
         }
     }
 }
@@ -157,7 +159,8 @@ private fun HighlightList(
                     if (place == null) {
                         Text("Passage unavailable", Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
                     } else {
-                        ContentsRow(tools.document.words.textFrom(place), "${place.percent}%", mark.note) { onJump(place) }
+                        val text = tools.document.words.textFrom(place)
+                        ContentsRow(text, "${place.percent}%", mark.note) { onJump(place) }
                     }
                 }
                 TextButton(onClick = { tools.editing = mark }) { Text("Edit", color = ReaderColors.Ivory) }

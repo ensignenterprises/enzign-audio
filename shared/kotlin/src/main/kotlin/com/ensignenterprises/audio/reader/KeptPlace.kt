@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.reader
 
 import com.ensignenterprises.audio.api.infrastructure.Serializer
+import com.ensignenterprises.audio.api.models.EbookBookmark
 import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.api.models.EbookReading
 import okio.ByteString.Companion.encodeUtf8
@@ -12,6 +13,8 @@ internal data class KeptPlace(
     val place: EbookReading,
     /** Fingerprints of what was sent since. The server may have taken any one. */
     val sent: List<String> = emptyList(),
+    /** Bookmarks removed since. One may have reached the server and come back with another device's save. */
+    val gone: List<EbookBookmark> = emptyList(),
 ) {
     fun isOwn(stored: EbookReading) = stored.samePlace(base) || stored.fingerprint in sent
 
@@ -33,7 +36,7 @@ internal data class KeptPlace(
             }
         val bookmarks =
             stored.bookmarks?.let { there ->
-                place.bookmarks?.let { mergeBookmarks(base.bookmarks.orEmpty(), it, there) } ?: there
+                place.bookmarks?.let { mergeBookmarks(base.bookmarks.orEmpty() + gone, it, there) } ?: there
             }
         val marks = mergeMarks(base.marks, place.marks, stored.marks)
         return here.copy(revision = stored.revision, marks = marks, bookmarks = bookmarks)
@@ -54,7 +57,7 @@ internal val EbookReading.fingerprint: String
             .hex()
             .take(FINGERPRINT)
 
-private fun EbookReading.sameSpot(other: EbookReading) = 
+private fun EbookReading.sameSpot(other: EbookReading) =
     copy(revision = other.revision, marks = other.marks, bookmarks = other.bookmarks) == other
 
 private fun mergeMarks(

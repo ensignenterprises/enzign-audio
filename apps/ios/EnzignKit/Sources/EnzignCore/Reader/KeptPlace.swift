@@ -8,6 +8,8 @@ public struct KeptPlace: Codable, Equatable, Sendable {
     public let place: SharedReading
     /** Fingerprints of what was sent since. The server may have taken any one. */
     var sent: [String] = []
+    /** Bookmarks removed since. One may have reached the server and come back with another device's save. */
+    var gone: [ReaderBookmark]?
 
     func isOwn(_ stored: SharedReading) -> Bool {
         stored.isSamePlace(as: base) || sent.contains(stored.fingerprint)
@@ -34,7 +36,7 @@ public struct KeptPlace: Codable, Equatable, Sendable {
         }
         result.marks = mergedMarks(base: base.marks, here: place.marks, there: stored.marks)
         result.bookmarks = stored.bookmarks.map { there in
-            place.bookmarks.map { mergedBookmarks(base: base.bookmarks ?? [], here: $0, there: there) } ?? there
+            place.bookmarks.map { mergedBookmarks(base: (base.bookmarks ?? []) + (gone ?? []), here: $0, there: there) } ?? there
         }
         return result.with(revision: stored.revision)
     }
