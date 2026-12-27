@@ -6,6 +6,9 @@ import java.io.FileNotFoundException
 import java.io.InputStream
 
 internal val LocalBackHandler = staticCompositionLocalOf<@Composable (Boolean, () -> Unit) -> Unit> { { _, _ -> } }
+
+/** Page Up and Page Down on a keyboard. True turns forward. */
+internal val LocalPageKeys = staticCompositionLocalOf<@Composable ((Boolean) -> Unit) -> Unit> { {} }
 internal val LocalOnStop = staticCompositionLocalOf<@Composable (() -> Unit) -> Unit> { {} }
 internal val LocalOpenUri = staticCompositionLocalOf<(String) -> Unit> { {} }
 internal val LocalNotice = staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -25,4 +28,9 @@ internal fun BackHandler(
 @Composable
 internal fun OnStop(action: () -> Unit) {
     LocalOnStop.current(action)
+}
+
+@Composable
+internal fun OnPageKeys(turn: (Boolean) -> Unit) {
+    LocalPageKeys.current(turn)
 }

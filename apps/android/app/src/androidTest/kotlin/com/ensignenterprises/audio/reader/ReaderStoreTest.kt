@@ -22,7 +22,7 @@ class ReaderStoreTest {
             source.inputStream().use { store.import("Story.txt", it) }
             val id = store.books().single().id
             val position = ReaderPosition(chapter = 1, item = 1, offset = 3, percent = 75)
-            val settings = ReaderSettings(ReaderFont.SANS_SERIF, ReaderTextSize.LARGE)
+            val settings = ReaderSettings(ReaderFont.SANS_SERIF, 37)
             store.savePosition(id, position, opened = 1234)
             store.saveSettings(settings)
             val marks = listOf(EbookMark(1, 1, "Synthetic note"))

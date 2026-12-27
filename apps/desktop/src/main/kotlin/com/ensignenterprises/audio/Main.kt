@@ -103,7 +103,13 @@ fun main() = application {
         state = rememberWindowState(width = 960.dp, height = 680.dp),
         onCloseRequest = ::exitApplication,
         onPreviewKeyEvent = { event ->
-            event.type == KeyEventType.KeyUp && if (event.key == Key.Escape) back.dispatch() else back.mediaKey(event.key)
+            when {
+                event.key == Key.PageUp || event.key == Key.PageDown ->
+                    event.type == KeyEventType.KeyDown && back.turnPage(forward = event.key == Key.PageDown)
+                event.type != KeyEventType.KeyUp -> false
+                event.key == Key.Escape -> back.dispatch()
+                else -> back.mediaKey(event.key)
+            }
         },
     ) {
         window.minimumSize = Dimension(740, 530)

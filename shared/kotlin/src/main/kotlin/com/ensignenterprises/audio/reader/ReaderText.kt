@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
+import kotlin.math.abs
 
 internal const val MAX_BOOK_BYTES = 8 * 1024 * 1024
 internal const val MAX_READER_BOOKS = 100
@@ -45,6 +46,12 @@ internal data class ReaderDocument(
 
 internal enum class ReaderFont { SERIF, SANS_SERIF }
 
+internal const val DEFAULT_TEXT_SIZE = 20
+
+@Suppress("MagicNumber")
+internal val readerTextSizes = 14..48
+
+/** The four sizes older versions know. Stores still write the nearest one, so going back to such a version works. */
 @Suppress("MagicNumber")
 internal enum class ReaderTextSize(
     val points: Int,
@@ -53,11 +60,16 @@ internal enum class ReaderTextSize(
     MEDIUM(20),
     LARGE(24),
     EXTRA_LARGE(30),
+    ;
+
+    companion object {
+        fun nearest(points: Int): ReaderTextSize = entries.minBy { abs(it.points - points) }
+    }
 }
 
 internal data class ReaderSettings(
     val font: ReaderFont = ReaderFont.SERIF,
-    val size: ReaderTextSize = ReaderTextSize.MEDIUM,
+    val size: Int = DEFAULT_TEXT_SIZE,
     val dimRead: Boolean = true,
 )
 
@@ -161,6 +173,17 @@ internal fun readerAuthor(opening: List<String>): String? =
         .take(BYLINE_SEARCH_LINES)
         .mapNotNull { byline.matchEntire(it.trim())?.groupValues?.get(1) }
         .firstOrNull()
+
+/** Where a page turn lands past the edge of a chapter: the start of the next or the end of the one before. */
+internal fun ReaderDocument.pastChapter(
+    chapter: Int,
+    forward: Boolean,
+): ReaderPosition? =
+    when {
+        forward -> if (chapter < chapters.lastIndex) words.position(chapter + 1, 0) else null
+        chapter > 0 -> words.position(chapter - 1, chapters[chapter - 1].blocks.size, Int.MAX_VALUE)
+        else -> null
+    }
 
 internal fun ReaderDocument.selectChapter(
     current: ReaderPosition,

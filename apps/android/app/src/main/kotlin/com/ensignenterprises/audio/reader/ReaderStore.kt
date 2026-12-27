@@ -154,7 +154,7 @@ internal class ReaderStore(
                 if (cursor.moveToFirst()) {
                     ReaderSettings(
                         ReaderFont.valueOf(cursor.getString(0)),
-                        ReaderTextSize.valueOf(cursor.getString(1)),
+                        appearance.getInt("textSize", ReaderTextSize.valueOf(cursor.getString(1)).points),
                         appearance.getBoolean("dimRead", true),
                     )
                 } else {
@@ -164,7 +164,11 @@ internal class ReaderStore(
         }
 
     override suspend fun saveSettings(settings: ReaderSettings) {
-        appearance.edit().putBoolean("dimRead", settings.dimRead).apply()
+        appearance
+            .edit()
+            .putBoolean("dimRead", settings.dimRead)
+            .putInt("textSize", settings.size)
+            .apply()
         withDatabase { database ->
             database.replaceOrThrow(
                 "settings",
@@ -172,7 +176,7 @@ internal class ReaderStore(
                 ContentValues().apply {
                     put("id", 1)
                     put("font", settings.font.name)
-                    put("text_size", settings.size.name)
+                    put("text_size", ReaderTextSize.nearest(settings.size).name)
                 },
             )
         }
