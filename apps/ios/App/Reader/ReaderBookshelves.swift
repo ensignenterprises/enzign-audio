@@ -15,6 +15,8 @@ final class BookPull {
     /** The gap in the shelf. */
     private(set) var place: ShelfPlace?
     private(set) var spot: ShelfSpot?
+    /** The room for shelves, measured around everything that scrolls. */
+    var width: CGFloat = 0
     /** The case steps back while this is true. */
     var away = false
 
@@ -41,6 +43,7 @@ struct BookcaseScreen: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pull.width = $0 }
             .scaleEffect(pull.away && !reduceMotion ? 1.07 : 1)
             .blur(radius: pull.away ? 6 : 0)
             .overlay { Color.shade(pull.away ? 0.58 : 0).ignoresSafeArea().allowsHitTesting(false) }
@@ -56,13 +59,13 @@ struct ReaderBookshelves: View {
     let pull: BookPull
     let listen: (ReaderBook) -> Void
     let open: (ReaderBook) -> Void
-    @State private var width: CGFloat = 0
 
-    private var inside: Double { Double(min(width, Bookcase.widest) - 2 * Bookcase.post - 10) }
+    private var inside: Double { Double(min(pull.width, Bookcase.widest) - 2 * Bookcase.post - 10) }
 
+    /** Separate rows, so the lazy stack around them loads only the shelves on screen. */
     var body: some View {
         let started = ReaderListening.recent(books).map { ReaderSpine($0) }
-        VStack(spacing: 0) {
+        Group {
             if let latest = started.first {
                 ListenBar(entry: latest) { listen(latest.book) }
                 BookcaseBoard()
@@ -74,23 +77,34 @@ struct ReaderBookshelves: View {
                 }
                 BookcaseBoard(title: "Continue reading")
             }
-            if width > 0 {
-                LazyVStack(spacing: 0) {
-                    ForEach(readerShelves(books)) { shelf in
-                        let rows = readerShelfRows(shelf.books, available: inside)
-                        ForEach(rows.indices, id: \.self) { index in
-                            BookcaseBay {
-                                spines(rows[index], leans: index == rows.count - 1 && readerLastBookLeans(rows[index], available: inside))
-                            }
-                            BookcaseBoard(title: shelf.title, repeated: index > 0)
-                        }
+            if pull.width > 0 {
+                ForEach(rows) { row in
+                    VStack(spacing: 0) {
+                        BookcaseBay { spines(row.books, leans: row.last && readerLastBookLeans(row.books, available: inside)) }
+                        BookcaseBoard(title: row.title, repeated: row.index > 0)
                     }
                 }
             }
         }
         .frame(maxWidth: Bookcase.widest)
         .frame(maxWidth: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private struct Row: Identifiable {
+        let id: String
+        let title: String
+        let index: Int
+        let last: Bool
+        let books: [ReaderSpine]
+    }
+
+    private var rows: [Row] {
+        readerShelves(books).flatMap { shelf in
+            let rows = readerShelfRows(shelf.books, available: inside)
+            return rows.enumerated().map { index, books in
+                Row(id: "\(shelf.id)-\(index)", title: shelf.title, index: index, last: index == rows.count - 1, books: books)
+            }
+        }
     }
 
     private func faces(_ entries: [ReaderSpine]) -> some View {

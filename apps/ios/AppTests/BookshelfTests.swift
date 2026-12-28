@@ -23,10 +23,15 @@ final class BookshelfTests: XCTestCase {
                      book("Vol. 07 — Journal of Discourses - Part 1 of 2", percent: 31),
                      book("Vol. 07 — Journal of Discourses - Part 2 of 2")]
             + (1...6).map { book("Vol. 0\($0) — Journal of Discourses") }
-        try draw("shelf") {
-            ScrollView { ReaderBookshelves(books: books, pull: BookPull(), listen: { _ in }, open: { _ in }) }
-                .background { BookcaseBackdrop() }
+        let pull = BookPull()
+        let shelf = try draw("shelf", height: 1000) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ReaderBookshelves(books: books, pull: pull, listen: { _ in }, open: { _ in })
+                }
+            }.modifier(BookcaseScreen(pull: pull, bookIsOut: false))
         }
+        XCTAssertEqual(try plates(shelf), 3, "Continue reading, the set, and the other books")
         let spot = ShelfSpot(frame: CGRect(x: 100, y: 400, width: 38, height: 178), faceOut: false)
         let stage = BookStage(size: CGSize(width: 393, height: 760), spot: spot)
         for (name, title) in [("journal", books[5]), ("plain", books[3])] {
@@ -74,6 +79,28 @@ final class BookshelfTests: XCTestCase {
         XCTAssertEqual(clock.time(at: start), 0)
     }
 
+    /** Counts the brass name plates down the middle: several rows of brass above each title. */
+    private func plates(_ image: UIImage) throws -> Int {
+        let picture = try XCTUnwrap(image.cgImage)
+        let (width, height) = (393, Int(image.size.height))
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let brass = (0..<height).map { y in
+            (175..<218).filter { x in
+                let at = (y * width + x) * 4
+                return pixels[at] > 185 && pixels[at + 1] > 145 && Int(pixels[at + 1]) - Int(pixels[at + 2]) > 45
+            }.count > 28
+        }
+        var count = 0, last = -100
+        for y in 0..<(height - 1) where brass[y] && brass[y + 1] {
+            if y - last > 40 { count += 1 }
+            last = y
+        }
+        return count
+    }
+
     private func scene() throws -> UIWindowScene {
         let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
@@ -85,8 +112,8 @@ final class BookshelfTests: XCTestCase {
     }
 
     @discardableResult
-    private func draw(_ name: String, @ViewBuilder _ view: () -> some View) throws -> UIImage {
-        let size = CGSize(width: 393, height: 760)
+    private func draw(_ name: String, height: CGFloat = 760, @ViewBuilder _ view: () -> some View) throws -> UIImage {
+        let size = CGSize(width: 393, height: height)
         // iOS draws only windows that belong to the running app's scene.
         let window = UIWindow(windowScene: try scene())
         window.frame = CGRect(origin: .zero, size: size)

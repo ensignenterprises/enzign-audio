@@ -139,7 +139,7 @@ struct BookBrush {
         var line = set(size)
         var measured = line.measure(in: endless)
         if measured.width > width {
-            line = set(size * max(0.75, width / measured.width))
+            line = set(size * max(0.75, width / measured.width * 0.97))
             measured = line.measure(in: endless)
         }
         let fitted = min(measured.width, width)
