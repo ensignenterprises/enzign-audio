@@ -104,8 +104,7 @@ internal fun ReaderBookPreview(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .onGloballyPositioned { origin = it.positionInRoot() }
-            .pointerInput(Unit) { detectTapGestures { putBack() } },
+            .onGloballyPositioned { origin = it.positionInRoot() },
     ) {
         val density = LocalDensity.current.density
         val width = constraints.maxWidth.toFloat()
@@ -115,15 +114,18 @@ internal fun ReaderBookPreview(
                 val spot = pull.spot?.let { it.copy(left = it.left - origin.x, top = it.top - origin.y) }
                 BookStage(width, height, spot, density)
             }
+        Spacer(
+            Modifier.fillMaxSize().pointerInput(stage) {
+                detectTapGestures { at -> if (!stage.holds(at.x, at.y, stage.pose(pull.time))) putBack() }
+            },
+        )
         HeldBook(entry, document, stage) { stage.pose(pull.time) }
-        // The open book itself doesn't close when tapped.
         val left = width / 2 - stage.coverWidth
         val top = stage.centerY - stage.coverHeight / 2
         Box(
             Modifier
                 .size((stage.coverWidth * 2 / density).dp, (stage.coverHeight / density).dp)
                 .offset((left / density).dp, (top / density).dp)
-                .pointerInput(Unit) { detectTapGestures { } }
                 .semantics { contentDescription = describe(entry, document) },
         )
         Row(
@@ -131,7 +133,9 @@ internal fun ReaderBookPreview(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to shelf", !closing, putBack)
-            if (onRemove != null) RoundButton(Icons.Default.Delete, "Remove book", open) { confirmRemove = true }
+            if (onRemove != null) {
+                RoundButton(Icons.Default.Delete, "Remove book", open && document != null) { confirmRemove = true }
+            }
         }
         PreviewActions(
             book,
@@ -172,7 +176,7 @@ internal fun HeldBook(
     Box(Modifier.fillMaxSize()) {
         Spacer(Modifier.fillMaxSize().drawBehind { shadow(stage, pose()) })
         BookFace.entries.forEach { face ->
-            val size = stage.faceSize(face)
+            val size = Size(stage.pieceWidth(face), stage.pieceHeight(face))
             Face(size, { stage.project(face, pose()) }) {
                 with(art) {
                     when (face) {
@@ -195,13 +199,6 @@ internal fun HeldBook(
         }
     }
 }
-
-private fun BookStage.faceSize(face: BookFace): Size =
-    when (face) {
-        BookFace.TOP, BookFace.BOTTOM -> Size(coverWidth, thickness)
-        BookFace.SPINE -> Size(thickness, coverHeight)
-        else -> Size(coverWidth, coverHeight)
-    }
 
 private fun Projection.shifted(
     u: Float,
@@ -236,8 +233,7 @@ private fun Face(
                 // The projection starts from the stage's corner, whatever the size of the piece.
                 val piece = measurable.measure(Constraints.fixed(size.width.roundToInt(), size.height.roundToInt()))
                 layout(0, 0) { piece.place(0, 0) }
-            }.graphicsLayer()
-            .drawBehind(draw),
+            }.picture(draw),
     )
 }
 

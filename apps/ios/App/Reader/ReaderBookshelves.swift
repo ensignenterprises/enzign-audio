@@ -24,6 +24,8 @@ final class BookPull {
         away = true
     }
 
+    func forgetSpot() { spot = nil }
+
     func release() {
         place = nil
         spot = nil

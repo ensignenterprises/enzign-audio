@@ -69,6 +69,23 @@ internal class Projection(
                 c * (rows[3] * rows[7] - rows[4] * rows[6]) > 0
         }
 
+    /** Whether the screen point ([x], [y]) is on this piece, for a picture of [width] by [height]. */
+    fun covers(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+    ): Boolean {
+        val corners = listOf(map(0f, 0f), map(width, 0f), map(width, height), map(0f, height))
+        // Inside a piece that faces the reader, every edge has the point on the same side.
+        return facesReader &&
+            corners.indices.all { index ->
+                val (fromX, fromY) = corners[index]
+                val (toX, toY) = corners[(index + 1) % corners.size]
+                (toX - fromX) * (y - fromY) - (toY - fromY) * (x - fromX) >= 0
+            }
+    }
+
     fun map(
         u: Float,
         v: Float,
@@ -136,6 +153,17 @@ internal class BookStage(
         val part = (at - STEPS[step]) / (STEPS[step + 1] - STEPS[step])
         return poses[step].toward(poses[step + 1], ease(part))
     }
+
+    fun pieceWidth(face: BookFace) = if (face == BookFace.SPINE) thickness else coverWidth
+
+    fun pieceHeight(face: BookFace) = if (face == BookFace.TOP || face == BookFace.BOTTOM) thickness else coverHeight
+
+    /** Whether the book is under the point ([x], [y]) right now. */
+    fun holds(
+        x: Float,
+        y: Float,
+        pose: BookPose,
+    ): Boolean = BookFace.entries.any { project(it, pose).covers(x, y, pieceWidth(it), pieceHeight(it)) }
 
     /** Where [face] is drawn. Its picture is as large as [coverWidth], [coverHeight] and [thickness] say. */
     @Suppress("LongMethod")

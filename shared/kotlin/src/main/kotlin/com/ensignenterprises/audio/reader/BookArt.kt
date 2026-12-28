@@ -2,12 +2,15 @@
 
 package com.ensignenterprises.audio.reader
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -18,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -111,6 +115,10 @@ internal fun DrawScope.lettering(
     drawText(layout, topLeft = center - Offset(layout.size.width / 2f, layout.size.height / 2f))
     return layout.size.height.toFloat()
 }
+
+/** Draws once and keeps the result, so a moving or blurred shelf doesn't draw every book again. */
+internal fun Modifier.picture(draw: DrawScope.() -> Unit) =
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawBehind(draw)
 
 /** Draws bindings. [measurer] is shared, so a title is measured once. */
 internal class BookArt(
@@ -222,7 +230,8 @@ internal class BookArt(
         unit: Float,
     ) {
         val words = if (look.journal) "Journal\nof\nDiscourses" else "Book\nof\nMormon"
-        lettering(measurer, words, label(look.label, 0.205f, 0.145f), 7.2f * unit, size.width, lines = 3)
+        val textSize = minOf(7.2f * unit, size.width * 0.18f)
+        lettering(measurer, words, label(look.label, 0.205f, 0.145f), textSize, size.width, lines = 3)
         if (entry.volume != null) number(entry, 0.425f, Color(0xFF17100D), unit)
     }
 
@@ -232,7 +241,8 @@ internal class BookArt(
         color: Color,
         unit: Float,
     ) {
-        lettering(measurer, "${entry.volume}", label(color, top, 0.145f), 19 * unit, size.width)
+        val textSize = minOf(19 * unit, size.width * 0.5f)
+        lettering(measurer, "${entry.volume}", label(color, top, 0.145f), textSize, size.width)
         entry.part?.let {
             val under = Offset(size.width / 2, size.height * (top + 0.265f))
             lettering(measurer, romanNumeral(it), under, 11 * unit, size.width)

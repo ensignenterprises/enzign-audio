@@ -136,7 +136,7 @@ internal fun BookcaseBay(
         modifier
             .fillMaxWidth()
             .height(BayHeight)
-            .drawBehind {
+            .picture {
                 wood(pictures, 300f)
                 drawRect(
                     Brush.verticalGradient(
@@ -184,7 +184,7 @@ internal fun BookcaseBoard(
     Box(
         Modifier
             .fillMaxWidth()
-            .drawBehind {
+            .picture {
                 posts(pictures)
                 val left = PostWidth.toPx() - 2.dp.toPx()
                 drawContext.canvas.save()

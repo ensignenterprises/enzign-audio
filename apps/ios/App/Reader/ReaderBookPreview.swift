@@ -51,17 +51,18 @@ struct ReaderBookPreview: View {
             let stage = stage(bounds)
             ZStack(alignment: .topLeading) {
                 Color.clear.contentShape(Rectangle())
-                    .onTapGesture(perform: putBack)
+                    .onTapGesture { point in
+                        if !stage.holds(point, stage.pose(clock.time(at: Date()))) { putBack() }
+                    }
                     .accessibilityHidden(true)
                 TimelineView(.animation(paused: clock.resting)) { tick in
                     HeldBook(entry: entry, session: session, stage: stage, pose: stage.pose(clock.time(at: tick.date)))
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-                // The open book itself doesn't close when tapped.
-                Color.clear.contentShape(Rectangle())
+                Color.clear
                     .frame(width: stage.cover.width * 2, height: stage.cover.height)
-                    .onTapGesture {}
+                    .allowsHitTesting(false)
                     .accessibilityElement()
                     .accessibilityLabel(summary)
                     .position(x: bounds.size.width / 2, y: stage.centerY)
@@ -71,6 +72,10 @@ struct ReaderBookPreview: View {
                     .opacity(opened ? 1 : 0)
                     .animation(.easeOut(duration: 0.3), value: opened)
             }
+        }
+        // After a rotation the gap in the shelf is elsewhere; the book then goes back to the middle.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { old, new in
+            if old > 0, old != new { pull.forgetSpot() }
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

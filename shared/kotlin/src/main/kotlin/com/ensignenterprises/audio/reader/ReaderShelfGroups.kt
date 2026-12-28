@@ -38,7 +38,8 @@ private val romanDigits = mapOf('I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to
 internal fun readerSeries(title: String): ReaderSeries? {
     // "Vol. 7 — Name - Part 1 of 2" is volume 7 of Name, not a series called "Name - Part 1 of 2".
     partLast.matchEntire(title.trim())?.let { split ->
-        numberedSeries(split.groupValues[1])?.let { return it.copy(part = seriesNumber(split.groupValues[2])) }
+        val part = seriesNumber(split.groupValues[2])
+        if (part in 1..99) numberedSeries(split.groupValues[1])?.let { return it.copy(part = part) }
     }
     return numberedSeries(title.trim())
 }

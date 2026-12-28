@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -210,23 +209,21 @@ private fun Modifier.takesOut(
 ): Modifier {
     val seen = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val place = ShelfPlace(entry.book.id, faceOut)
-    return onGloballyPositioned { seen[0] = it }
-        .graphicsLayer {
-            alpha = if (shelf.pull.place == place) 0f else 1f
-            rotationZ = lean
-            transformOrigin = TransformOrigin(0f, 1f)
-        }.clickable(role = Role.Button) {
-            val spot =
-                seen[0]?.takeIf { it.isAttached }?.let {
-                    val at = it.positionInRoot()
-                    ShelfSpot(at.x, at.y, it.size.width.toFloat(), it.size.height.toFloat(), faceOut, lean)
-                }
-            shelf.pull.take(place, spot)
-            shelf.open(entry.book.id)
-        }.semantics {
-            contentDescription =
-                if (faceOut) "${entry.book.title}, ${entry.book.position.percent}% read" else entry.book.title
-        }
+    return onGloballyPositioned {
+        seen[0] = it
+        shelf.pull.laidOut(place) { shelf.pull.find(it, faceOut, lean) }
+    }.graphicsLayer {
+        alpha = if (shelf.pull.place == place) 0f else 1f
+        rotationZ = lean
+        transformOrigin = TransformOrigin(0f, 1f)
+    }.clickable(role = Role.Button) {
+        val spot = seen[0]?.let { shelf.pull.find(it, faceOut, lean) }
+        shelf.pull.take(place, spot)
+        shelf.open(entry.book.id)
+    }.semantics {
+        contentDescription =
+            if (faceOut) "${entry.book.title}, ${entry.book.position.percent}% read" else entry.book.title
+    }
 }
 
 @Composable
@@ -242,8 +239,7 @@ private fun FaceOut(
                 .offset((-14).dp, if (entry.volume == null) (-22).dp else (-34).dp)
                 .size(31.dp, 54.dp)
                 .alpha(if (gone) 0f else 1f)
-                .graphicsLayer()
-                .drawBehind { with(shelf.pages) { slip(entry) } },
+                .picture { with(shelf.pages) { slip(entry) } },
         )
         CastShadow(Modifier.align(Alignment.BottomCenter), 98.dp)
         Spacer(
@@ -251,7 +247,7 @@ private fun FaceOut(
                 .fillMaxSize()
                 .takesOut(entry, shelf, faceOut = true)
                 .clip(RoundedCornerShape(2.dp, 5.dp, 5.dp, 2.dp))
-                .drawBehind { with(shelf.art) { cover(entry) } },
+                .picture { with(shelf.art) { cover(entry) } },
         )
     }
 }
@@ -288,7 +284,7 @@ private fun SpineRow(
                     .size(spineWidth(entry).dp, spineHeight(entry).dp)
                     .takesOut(entry, shelf, faceOut = false, lean = lean)
                     .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 1.dp, bottomEnd = 1.dp))
-                    .drawBehind { with(shelf.art) { spine(entry) } },
+                    .picture { with(shelf.art) { spine(entry) } },
             )
         }
     }

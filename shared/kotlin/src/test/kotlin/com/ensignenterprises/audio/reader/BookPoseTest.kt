@@ -65,6 +65,23 @@ class BookPoseTest {
     }
 
     @Test
+    fun onlyTheBookItselfCatchesATapWhileItMoves() {
+        val stage = BookStage(390f, 800f, spine)
+        assertTrue(stage.holds(59f, 390f, stage.pose(0f)))
+        // Where the open book will lie, but it isn't there yet.
+        assertFalse(stage.holds(280f, stage.centerY, stage.pose(0.1f)))
+        assertTrue(stage.holds(195f, stage.centerY, stage.pose(1f)))
+        assertTrue(stage.holds(60f, stage.centerY, stage.pose(1f)))
+        assertFalse(stage.holds(195f, 700f, stage.pose(1f)))
+    }
+
+    @Test
+    fun anAbsurdPartNumberIsPartOfTheName() {
+        assertEquals(null, readerSeries("Vol. 07 — Saga - Part 2147483647")?.part)
+        assertEquals(null, readerSeries("Vol. 07 — Saga - Part 99999999999999999999")?.part)
+    }
+
+    @Test
     fun bothPartsOfAVolumeStayInTheirSet() {
         val titles =
             listOf(

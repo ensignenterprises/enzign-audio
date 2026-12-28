@@ -213,14 +213,14 @@ private struct SpineDrawing {
         let area = label(look.label, top: 0.205)
         let words = look.original == .journalOfDiscourses ? ["Journal", "of", "Discourses"] : ["Book", "of", "Mormon"]
         for (index, word) in words.enumerated() {
-            brush.letter(word, at: CGPoint(x: middle, y: area.midY + CGFloat(index - 1) * 8 * unit), size: 7.2 * unit, width: size.width)
+            brush.letter(word, at: CGPoint(x: middle, y: area.midY + CGFloat(index - 1) * 8 * unit), size: min(7.2 * unit, size.width * 0.18), width: size.width)
         }
     }
 
     private func number(top: Double, color: Color) {
         let area = label(color, top: top)
         if let volume = entry.volume {
-            brush.letter("\(volume)", at: CGPoint(x: middle, y: area.midY), size: 19 * unit, width: size.width)
+            brush.letter("\(volume)", at: CGPoint(x: middle, y: area.midY), size: min(19 * unit, size.width * 0.5), width: size.width)
         }
         if let part = entry.part {
             brush.letter(readerRomanNumeral(part), at: CGPoint(x: middle, y: size.height * (top + 0.265)), size: 11 * unit, width: size.width)

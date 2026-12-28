@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.ensignenterprises.audio.platform.DesktopPreferences
@@ -27,6 +28,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.awt.Color
 import java.io.File
 import java.io.InputStream
 import javax.imageio.ImageIO
@@ -58,7 +60,7 @@ class BookshelfSceneTest {
             }
         }
         scene = onUi {
-            ImageComposeScene(780, 1600, Density(2f)) {
+            ImageComposeScene(780, 2400, Density(2f)) {
                 CompositionLocalProvider(
                     LocalReader provides Platform(store, ReaderNarration(scope, { Silent })),
                     LocalPreferences provides { DesktopPreferences(folder.root.toPath().resolve("$it.properties")) },
@@ -96,7 +98,7 @@ class BookshelfSceneTest {
         val open = picture("open")
         assertFalse(alike(shelf, open))
 
-        click(Offset(500f, 640f))
+        click(Offset(500f, 960f))
         run(120)
         assertTrue("A tap on the book leaves it open", open.contentEquals(picture("still-open")))
 
@@ -114,6 +116,43 @@ class BookshelfSceneTest {
         click(BESIDE)
         run(120)
         assertTrue(alike(shelf, picture("back-early")))
+    }
+
+    @Test
+    fun everyShelfOfASetHasItsNamePlate() {
+        settlePointer()
+        val shelf = ImageIO.read(picture("plates").inputStream())
+        // Brass is yellower than anything else in the middle of the case.
+        val brass = (0 until shelf.height).map { y ->
+            (300..480).count { x ->
+                val color = Color(shelf.getRGB(x, y))
+                color.red > 190 && color.green > 150 && color.green - color.blue > 50
+            } > 60
+        }
+        val plates = brass.indices.count { y -> brass[y] && (1..12).none { brass.getOrElse(y - it) { false } } }
+        assertEquals("Continue reading, two shelves of the set, and the other books", 4, plates)
+    }
+
+    @Test
+    fun theTitleIsGoneFromTheOpenCover() {
+        // Two books that differ only in the title on the front look the same once that front has turned over.
+        val first = "Tale 1"
+        val twin = (2..400).map { "Tale $it" }.first { bookLook(it) == bookLook(first) }
+        assertFalse(leftHalf(first, 0.55f).contentEquals(leftHalf(twin, 0.55f)))
+        assertTrue(leftHalf(first, 1f).contentEquals(leftHalf(twin, 1f)))
+    }
+
+    private fun leftHalf(title: String, time: Float): IntArray = onUi {
+        val stage = BookStage(400f, 800f, null)
+        val held = ImageComposeScene(400, 800, Density(1f)) {
+            HeldBook(readerSpine(ReaderBook(1, title, ReaderPosition(), 0)), null, stage) { stage.pose(time) }
+        }
+        try {
+            val image = held.render(0).use { it.toComposeImageBitmap() }
+            IntArray(195 * 800).also { image.readPixels(it, width = 195, height = 800) }
+        } finally {
+            held.close()
+        }
     }
 
     @Test
@@ -187,6 +226,6 @@ class BookshelfSceneTest {
     private companion object {
         /** A volume on the first shelf of the set. */
         val BOOK = Offset(200f, 1100f)
-        val BESIDE = Offset(600f, 1500f)
+        val BESIDE = Offset(600f, 2200f)
     }
 }

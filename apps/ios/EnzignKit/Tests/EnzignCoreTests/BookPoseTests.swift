@@ -50,6 +50,22 @@ final class BookPoseTests: XCTestCase {
         }
     }
 
+    func testOnlyTheBookItselfCatchesATapWhileItMoves() {
+        let stage = BookStage(size: phone, spot: spine)
+        let middle = CGPoint(x: 195, y: stage.centerY), onSpine = CGPoint(x: 59, y: 390)
+        XCTAssertTrue(stage.holds(onSpine, stage.pose(0)))
+        // Where the open book will lie, but it isn't there yet.
+        XCTAssertFalse(stage.holds(CGPoint(x: 280, y: stage.centerY), stage.pose(0.1)))
+        XCTAssertTrue(stage.holds(middle, stage.pose(1)))
+        XCTAssertTrue(stage.holds(CGPoint(x: 60, y: stage.centerY), stage.pose(1)))
+        XCTAssertFalse(stage.holds(CGPoint(x: 195, y: 700), stage.pose(1)))
+    }
+
+    func testAnAbsurdPartNumberIsPartOfTheName() {
+        XCTAssertNil(readerSeries("Vol. 07 — Saga - Part 2147483647")?.part)
+        XCTAssertNil(readerSeries("Vol. 07 — Saga - Part 99999999999999999999")?.part)
+    }
+
     func testBothPartsOfAVolumeStayInTheirSet() throws {
         let titles = ["Vol. 07 — Synthetic Lectures - Part 2 of 2", "Vol. 08 — Synthetic Lectures",
                       "Vol. 07 — Synthetic Lectures - Part 1 of 2"]

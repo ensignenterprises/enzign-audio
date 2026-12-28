@@ -48,8 +48,11 @@ public func readerSeries(_ title: String) -> ReaderSeries? {
     // "Vol. 7 — Name - Part 1 of 2" is volume 7 of Name, not a series called "Name - Part 1 of 2".
     if let split = partLast.firstMatch(in: trimmed, range: NSRange(location: 0, length: text.length)),
        var series = numberedSeries(text.substring(with: split.range(at: 1))) {
-        series.part = seriesNumber(text.substring(with: split.range(at: 2)))
-        return series
+        let part = seriesNumber(text.substring(with: split.range(at: 2)))
+        if (1...99).contains(part) {
+            series.part = part
+            return series
+        }
     }
     return numberedSeries(trimmed)
 }

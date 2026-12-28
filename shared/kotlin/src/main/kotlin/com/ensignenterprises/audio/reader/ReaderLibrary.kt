@@ -46,7 +46,7 @@ internal fun ReaderLibrary(
     var isReading by rememberSaveable { mutableStateOf(false) }
     var listen by remember { mutableStateOf(false) }
     var shared by remember { mutableStateOf(false) }
-    val pull = remember { BookPull() }
+    val pull = rememberSaveable(saver = BookPull.saver) { BookPull() }
     val importBook =
         platform.rememberImport(
             consume = platform.storage::import,

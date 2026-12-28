@@ -45,6 +45,21 @@ public struct BookProjection: Equatable, Sendable {
             + rows[2] * (rows[3] * rows[7] - rows[4] * rows[6]) > 0
     }
 
+    /** Whether a point of the screen is on this piece, for a picture of `size`. */
+    public func covers(_ point: CGPoint, size: CGSize) -> Bool {
+        let (width, height) = (Double(size.width), Double(size.height))
+        let corners = [map(0, 0), map(width, 0), map(width, height), map(0, height)]
+        // Inside a piece that faces the reader, every edge has the point on the same side.
+        guard facesReader else { return false }
+        return corners.indices.allSatisfy { (index: Int) -> Bool in
+            let from: CGPoint = corners[index]
+            let to: CGPoint = corners[(index + 1) % corners.count]
+            let across: CGFloat = (to.x - from.x) * (point.y - from.y)
+            let down: CGFloat = (to.y - from.y) * (point.x - from.x)
+            return across >= down
+        }
+    }
+
     public func map(_ u: Double, _ v: Double) -> CGPoint {
         let depth = rows[6] * u + rows[7] * v + rows[8]
         return CGPoint(x: (rows[0] * u + rows[1] * v + rows[2]) / depth, y: (rows[3] * u + rows[4] * v + rows[5]) / depth)
@@ -129,6 +144,11 @@ public struct BookStage: Equatable, Sendable {
         case .spine: CGSize(width: thickness, height: cover.height)
         default: cover
         }
+    }
+
+    /** Whether the book is under `point` right now. */
+    public func holds(_ point: CGPoint, _ pose: BookPose) -> Bool {
+        BookFace.allCases.contains { project($0, pose).covers(point, size: pieceSize($0)) }
     }
 
     /** Where `face` is drawn, for a picture of `pieceSize`. */

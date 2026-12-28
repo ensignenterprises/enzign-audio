@@ -6,7 +6,7 @@ import XCTest
 /** Draws the real shelves. CI keeps the pictures, since most contributors have no Mac to look at them on. */
 @MainActor
 final class BookshelfTests: XCTestCase {
-    private func book(_ title: String, percent: Int = 0, bytes: Int = 400_000) -> ReaderBook {
+    private func book(_ title: String, percent: Int = 0, bytes: Int64 = 400_000) -> ReaderBook {
         ReaderBook(id: UUID(), title: title, position: ReaderPosition(chapter: 0, block: 0, offset: 0, percent: percent),
                    lastOpened: percent > 0 ? Date(timeIntervalSince1970: Double(percent)) : .distantPast, sizeBytes: bytes)
     }
@@ -39,6 +39,28 @@ final class BookshelfTests: XCTestCase {
         }
     }
 
+    /** Two books that differ only in the title on the front look the same once that front has turned over. */
+    func testTheTitleIsGoneFromTheOpenCover() throws {
+        let names = (1...400).map { "Tale \($0)" }
+        func seed(_ name: String) -> UInt32 { readerCoverHash(name.lowercased()) }
+        let first = names[0]
+        let twin = try XCTUnwrap(names.dropFirst().first {
+            seed($0) % 2 == seed(first) % 2 && (seed($0) >> 8) % 7 == (seed(first) >> 8) % 7
+        })
+        let stage = BookStage(size: CGSize(width: 393, height: 760), spot: nil)
+        func leftHalf(_ title: String, _ time: Double) throws -> Data {
+            let image = try draw("title-\(title == first ? "a" : "b")-\(time)") {
+                HeldBook(entry: ReaderSpine(book(title)), session: ReaderSession(), stage: stage, pose: stage.pose(time))
+                    .background(Color.black)
+            }
+            let whole = try XCTUnwrap(image.cgImage)
+            let half = try XCTUnwrap(whole.cropping(to: CGRect(x: 0, y: 0, width: whole.width * 48 / 100, height: whole.height)))
+            return try XCTUnwrap(UIImage(cgImage: half).pngData())
+        }
+        XCTAssertNotEqual(try leftHalf(first, 0.55), try leftHalf(twin, 0.55), "The titles should differ on the front")
+        XCTAssertEqual(try leftHalf(first, 1), try leftHalf(twin, 1), "The title shows through the open cover")
+    }
+
     func testAnInterruptedBookGoesBackFromWhereItIs() {
         var clock = BookClock()
         let start = Date(timeIntervalSince1970: 0)
@@ -52,7 +74,8 @@ final class BookshelfTests: XCTestCase {
         XCTAssertEqual(clock.time(at: start), 0)
     }
 
-    private func draw(_ name: String, @ViewBuilder _ view: () -> some View) throws {
+    @discardableResult
+    private func draw(_ name: String, @ViewBuilder _ view: () -> some View) throws -> UIImage {
         let size = CGSize(width: 393, height: 760)
         let window = UIWindow(frame: CGRect(origin: .zero, size: size))
         window.rootViewController = UIHostingController(rootView: view().preferredColorScheme(.dark))
@@ -63,8 +86,9 @@ final class BookshelfTests: XCTestCase {
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
         }
         window.isHidden = true
-        guard let folder = ProcessInfo.processInfo.environment["ENZIGN_SCENES"] else { return }
+        guard let folder = ProcessInfo.processInfo.environment["ENZIGN_SCENES"] else { return image }
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         try XCTUnwrap(image.pngData()).write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+        return image
     }
 }

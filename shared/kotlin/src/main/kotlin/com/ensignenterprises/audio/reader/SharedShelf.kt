@@ -28,7 +28,9 @@ import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.ShelfPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -132,7 +134,7 @@ private fun SharedShelfBrowse(
         Bookshelves(
             books,
             shelf.pull,
-            onOpen = { id -> if (shelf.hold(books.first { it.id == id })) scope.launch { shelf.open(id) } },
+            onOpen = { id -> shelf.take(books.first { it.id == id }, scope) },
             onListen = { id -> scope.launch { shelf.open(id, listen = true) } },
             footer =
                 shelf.next?.let { offset ->
@@ -185,31 +187,34 @@ private class SharedShelfState(
             next = page.nextOffset
         }
 
-    fun hold(book: ReaderBook): Boolean {
-        if (held != null || busy) {
-            if (held == null) pull.release()
-            return false
+    private var opening: Job? = null
+
+    /** Takes a book off the shelf while its text loads. Putting it back stops the loading. */
+    fun take(
+        book: ReaderBook,
+        scope: CoroutineScope,
+    ) {
+        if (held != null) return
+        if (busy) {
+            pull.release()
+            return
         }
         held = book
-        return true
+        opening =
+            scope.launch {
+                open(book.id)
+                if (selected == null) dismiss()
+            }
     }
 
     suspend fun open(
         id: Long,
         listen: Boolean = false,
-    ) {
-        val holding = held
-        attempt("Couldn’t open this book") {
-            val book = books[id.toInt()]
-            val attached = narration.sharedReading?.takeIf { it.api === api && it.id == book.id }
-            val opened = attached ?: api.openShared(book, unsent)
-            // It may have been put back while it loaded.
-            if (held === holding) {
-                selected = opened
-                if (listen) read(true)
-            }
-        }
-        if (holding != null && held === holding && selected == null) dismiss()
+    ) = attempt("Couldn’t open this book") {
+        val book = books[id.toInt()]
+        val attached = narration.sharedReading?.takeIf { it.api === api && it.id == book.id }
+        selected = attached ?: api.openShared(book, unsent)
+        if (listen) read(true)
     }
 
     fun read(aloud: Boolean) {
@@ -228,6 +233,8 @@ private class SharedShelfState(
     }
 
     fun dismiss() {
+        opening?.cancel()
+        opening = null
         selected = null
         held = null
         pull.release()

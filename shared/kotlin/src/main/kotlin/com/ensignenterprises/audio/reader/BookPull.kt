@@ -6,12 +6,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import kotlin.coroutines.coroutineContext
@@ -31,8 +36,42 @@ internal class BookPull {
     /** The gap in the shelf. */
     var place by mutableStateOf<ShelfPlace?>(null)
         private set
-    var spot: ShelfSpot? = null
+    var spot by mutableStateOf<ShelfSpot?>(null)
         private set
+    private var room: LayoutCoordinates? = null
+    private var case: LayoutCoordinates? = null
+
+    /** Finds the place of a book as if the case hadn't stepped back. */
+    fun find(
+        book: LayoutCoordinates,
+        faceOut: Boolean,
+        lean: Float,
+    ): ShelfSpot? {
+        val room = room
+        val case = case
+        if (room?.isAttached != true || case?.isAttached != true || !book.isAttached) return null
+        val at = room.positionInRoot() + case.localPositionOf(book, Offset.Zero)
+        return ShelfSpot(at.x, at.y, book.size.width.toFloat(), book.size.height.toFloat(), faceOut, lean)
+    }
+
+    private var gap: (() -> ShelfSpot?)? = null
+
+    /** The shelf was laid out, maybe anew in another window size, with the gap of [place] on it. */
+    fun laidOut(
+        place: ShelfPlace,
+        find: () -> ShelfSpot?,
+    ) {
+        if (place == this.place) gap = find
+    }
+
+    /** Where the case stands, outside and inside the layer that scales it. */
+    fun room(at: LayoutCoordinates) {
+        room = at
+    }
+
+    fun case(at: LayoutCoordinates) {
+        case = at
+    }
 
     fun take(
         place: ShelfPlace,
@@ -48,7 +87,10 @@ internal class BookPull {
         move(1f, BookStage.OPEN_MILLIS)
     }
 
-    suspend fun putBack() = move(0f, BookStage.CLOSE_MILLIS)
+    suspend fun putBack() {
+        spot = gap?.invoke() ?: spot
+        move(0f, BookStage.CLOSE_MILLIS)
+    }
 
     /** Goes on from wherever the book is, so it can be put back while it is still opening. */
     private suspend fun move(
@@ -63,6 +105,23 @@ internal class BookPull {
         time = 0f
         place = null
         spot = null
+        gap = null
+    }
+
+    companion object {
+        /** A book that was out when the screen was made anew lies open again. */
+        val saver =
+            listSaver<BookPull, Long>(
+                save = { pull -> pull.place?.let { listOf(it.book, if (it.faceOut) 1L else 0L) }.orEmpty() },
+                restore = { saved ->
+                    BookPull().apply {
+                        if (saved.size == 2) {
+                            place = ShelfPlace(saved[0], saved[1] == 1L)
+                            time = 1f
+                        }
+                    }
+                },
+            )
     }
 }
 
@@ -72,15 +131,16 @@ internal fun Modifier.quietWhile(bookIsOut: Boolean) = if (bookIsOut) clearAndSe
 /** The case steps back, dark and out of focus, while a book is out. */
 @Suppress("MagicNumber")
 internal fun Modifier.behind(pull: BookPull) =
-    graphicsLayer {
-        val away = (pull.time * 3).coerceAtMost(1f)
-        scaleX = 1 + 0.07f * away
-        scaleY = scaleX
-        clip = true
-        val blur = 6.dp.toPx() * away
-        renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
-    }.drawWithContent {
-        drawContent()
-        val away = (pull.time * 3).coerceAtMost(1f)
-        if (away > 0) drawRect(shade(0.58f * away))
-    }
+    onGloballyPositioned(pull::room)
+        .graphicsLayer {
+            val away = (pull.time * 3).coerceAtMost(1f)
+            scaleX = 1 + 0.07f * away
+            scaleY = scaleX
+            clip = true
+            val blur = 6.dp.toPx() * away
+            renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
+        }.drawWithContent {
+            drawContent()
+            val away = (pull.time * 3).coerceAtMost(1f)
+            if (away > 0) drawRect(shade(0.58f * away))
+        }.onGloballyPositioned(pull::case)
