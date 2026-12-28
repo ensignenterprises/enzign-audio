@@ -1,8 +1,11 @@
+@file:Suppress("MagicNumber")
+
 package com.ensignenterprises.audio.reader
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +23,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
 
 /** One place on the shelf. A started book stands there twice: face out, and among the others. */
 internal data class ShelfPlace(
@@ -32,6 +36,10 @@ internal class BookPull {
     /** 0 on the shelf, 1 lying open. */
     var time by mutableFloatStateOf(0f)
         private set
+
+    /** How far the case has stepped back, from 0 to 1. */
+    val away by derivedStateOf { (time * 3).coerceAtMost(1f) }
+    val blur by derivedStateOf { (away * 8).roundToInt() * 0.75f }
 
     /** The gap in the shelf. */
     var place by mutableStateOf<ShelfPlace?>(null)
@@ -128,19 +136,19 @@ internal class BookPull {
 /** While a book is out, a screen reader reads that instead of the shelf. */
 internal fun Modifier.quietWhile(bookIsOut: Boolean) = if (bookIsOut) clearAndSetSemantics { } else this
 
-/** The case steps back, dark and out of focus, while a book is out. */
-@Suppress("MagicNumber")
+/**
+ * The case steps back, dark and out of focus, while a book is out. Blurring is the costly part, so the blur
+ * changes in steps and nothing here changes any more once the case has settled.
+ */
 internal fun Modifier.behind(pull: BookPull) =
-    onGloballyPositioned(pull::room)
+    drawWithContent {
+        drawContent()
+        if (pull.away > 0) drawRect(shade(0.58f * pull.away))
+    }.onGloballyPositioned(pull::room)
         .graphicsLayer {
-            val away = (pull.time * 3).coerceAtMost(1f)
-            scaleX = 1 + 0.07f * away
+            scaleX = 1 + 0.07f * pull.away
             scaleY = scaleX
             clip = true
-            val blur = 6.dp.toPx() * away
-            renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
-        }.drawWithContent {
-            drawContent()
-            val away = (pull.time * 3).coerceAtMost(1f)
-            if (away > 0) drawRect(shade(0.58f * away))
+            val blur = pull.blur.dp.toPx()
+            renderEffect = if (blur > 0) BlurEffect(blur, blur) else null
         }.onGloballyPositioned(pull::case)
