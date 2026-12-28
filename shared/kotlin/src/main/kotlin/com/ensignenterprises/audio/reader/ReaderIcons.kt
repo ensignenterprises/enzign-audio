@@ -15,6 +15,16 @@ internal object ReaderIcons {
     private const val RIBBON = "M7 4H17V20L12 16L7 20Z"
 
     val Bookmark = icon("Bookmark", RIBBON)
+    val Book =
+        icon("Book", "M12 6C10 4.5 7 4 3 4V18C7 18 10 18.5 12 20C14 18.5 17 18 21 18V4C17 4 14 4.5 12 6Z " + "M12 6V20")
+    val People =
+        icon(
+            "People",
+            "M9 11a3.5 3.5 0 1 0 0 -7a3.5 3.5 0 0 0 0 7Z M2.5 20a6.5 6.5 0 0 1 13 0 " +
+                "M16 4.5a3.5 3.5 0 0 1 0 6.5 M18 14.5a6.5 6.5 0 0 1 3.5 5.5",
+        )
+    val Upload = icon("Upload", "M12 16V4 M7 9L12 4L17 9 M4 16V20H20V16")
+    val Refresh = icon("Refresh", "M20 12a8 8 0 1 1 -2.5 -5.800 M20 3V8H15")
     val BookmarkOn = icon("BookmarkOn", RIBBON, filled = true)
     val Highlight = icon("Highlight", "M4 20H11 M13 5L19 11L12 18H8L6 16V12Z")
     val Chapters = icon("Chapters", "M4 6H20 M4 12H20 M4 18H14")

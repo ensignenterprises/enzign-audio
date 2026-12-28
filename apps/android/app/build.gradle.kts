@@ -172,6 +172,7 @@ android {
 
     sourceSets.named("main") {
         assets.directories.add(rootProject.file("../../out/kokoro/resources").absolutePath)
+        assets.directories.add(rootProject.file("../../shared/assets").absolutePath)
         assets.directories.add(licenseAssets.get().asFile.absolutePath)
         jniLibs.directories.add(rootProject.file("../../out/kokoro/ort-native/android-jni").absolutePath)
         kotlin.directories.add("src/generated/kotlin")

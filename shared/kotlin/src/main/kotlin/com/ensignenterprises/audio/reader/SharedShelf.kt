@@ -2,9 +2,12 @@
 
 package com.ensignenterprises.audio.reader
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,7 +28,9 @@ import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.ShelfPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -57,11 +62,15 @@ internal fun SharedShelf(
     }
 
     val opened = shelf.selected
+    val held = shelf.held
     BackHandler { if (opened == null) close() else shelf.dismiss() }
-    when {
-        opened == null -> SharedShelfBrowse(shelf, owner, close)
-        shelf.reading -> SharedBookPage(shelf, opened)
-        else -> ReaderBookPreview(opened.document, shelf::read, shelf::dismiss)
+    if (opened != null && shelf.reading) {
+        SharedBookPage(shelf, opened)
+    } else {
+        Box(Modifier.behind(shelf.pull).quietWhile(held != null)) {
+            SharedShelfBrowse(shelf, owner, close)
+        }
+        if (held != null) ReaderBookPreview(held, opened?.document, shelf.pull, shelf::read, shelf::dismiss)
     }
 }
 
@@ -102,25 +111,30 @@ private fun SharedShelfBrowse(
     close: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
-        ReaderToolbar("Shared books", close) {
-            TextButton(enabled = !shelf.busy, onClick = { scope.launch { shelf.refresh() } }) { Text("Refresh") }
-        }
-        if (owner) {
-            val upload =
-                LocalReader.current.rememberImport(
-                    onImport = { action -> scope.launch { shelf.upload(action) } },
-                    consume = shelf::uploadFile,
-                    onUnavailable = { shelf.library.error = "File picker unavailable" },
-                )
-            TextButton(enabled = !shelf.busy, onClick = upload) { Text("Upload a book for everyone") }
+    val upload =
+        LocalReader.current.rememberImport(
+            onImport = { action -> scope.launch { shelf.upload(action) } },
+            consume = shelf::uploadFile,
+            onUnavailable = { shelf.library.error = "File picker unavailable" },
+        )
+    Column(Modifier.fillMaxSize().bookcase(LocalShelfPictures.current)) {
+        BookcaseCrown("Shared books", close) {
+            IconButton(enabled = !shelf.busy, onClick = { scope.launch { shelf.refresh() } }) {
+                Icon(ReaderIcons.Refresh, "Refresh", tint = Gilt)
+            }
+            if (owner) {
+                IconButton(enabled = !shelf.busy, onClick = upload) {
+                    Icon(ReaderIcons.Upload, "Upload a book for everyone", tint = Gilt)
+                }
+            }
         }
         if (shelf.busy) LinearProgressIndicator()
         if (!shelf.busy && shelf.books.isEmpty()) Text("No books shared yet", Modifier.padding(16.dp))
         val books = remember(shelf.books, shelf.progress, shelf.lastRead) { shelf.metadata() }
         Bookshelves(
             books,
-            onOpen = { id -> scope.launch { shelf.open(id) } },
+            shelf.pull,
+            onOpen = { id -> shelf.take(books.first { it.id == id }, scope) },
             onListen = { id -> scope.launch { shelf.open(id, listen = true) } },
             footer =
                 shelf.next?.let { offset ->
@@ -152,6 +166,11 @@ private class SharedShelfState(
         private set
     var selected by mutableStateOf<SharedReading?>(null)
         private set
+
+    /** The book taken off the shelf. Its text may still be loading. */
+    var held by mutableStateOf<ReaderBook?>(null)
+        private set
+    val pull = BookPull()
     var lastRead by mutableStateOf(preferences?.getString("lastSharedBook", null))
         private set
     var listen by mutableStateOf(false)
@@ -167,6 +186,26 @@ private class SharedShelfState(
             books = if (offset == 0) page.items else books + page.items
             next = page.nextOffset
         }
+
+    private var opening: Job? = null
+
+    /** Takes a book off the shelf while its text loads. Putting it back stops the loading. */
+    fun take(
+        book: ReaderBook,
+        scope: CoroutineScope,
+    ) {
+        if (held != null) return
+        if (busy) {
+            pull.release()
+            return
+        }
+        held = book
+        opening =
+            scope.launch {
+                open(book.id)
+                if (selected == null) dismiss()
+            }
+    }
 
     suspend fun open(
         id: Long,
@@ -194,7 +233,11 @@ private class SharedShelfState(
     }
 
     fun dismiss() {
+        opening?.cancel()
+        opening = null
         selected = null
+        held = null
+        pull.release()
         reading = false
         listen = false
     }

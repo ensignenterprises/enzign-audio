@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.platform
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.WindowManager
 import android.widget.Toast
@@ -13,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogProperties
@@ -56,6 +58,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
             }
         },
         LocalAppFiles provides { context.assets.open(it) },
+        LocalDecodeImage provides { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() },
         LocalNotice provides { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
         LocalReader provides reader,
         LocalAppUpdates provides updates,

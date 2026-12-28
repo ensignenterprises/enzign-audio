@@ -991,6 +991,11 @@ A save without them, from an app that predates them, keeps the stored ones. An
 older server doesn't send the field. The apps then keep a shared book's
 bookmarks on the device and hand them over once the server knows them.
 
+The bookcase is drawn from the photographs in `shared/assets/bookshelf`, which
+all three apps ship. `BookPose` (one in Kotlin, one in Swift) works out where
+each side of a book lies in perspective while it leaves the shelf and opens, and
+which sides face away and aren't drawn.
+
 The reader renders blocks lazily and restores the saved word. Page buttons, and
 Page Up and Page Down on desktop, move one screen, keep a line in view and carry
 on into the next chapter without moving the narration. Text size runs from 14 to
