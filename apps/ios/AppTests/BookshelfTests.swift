@@ -74,12 +74,25 @@ final class BookshelfTests: XCTestCase {
         XCTAssertEqual(clock.time(at: start), 0)
     }
 
+    private func scene() throws -> UIWindowScene {
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) { return active }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        return try XCTUnwrap(nil, "The app has no active scene")
+    }
+
     @discardableResult
     private func draw(_ name: String, @ViewBuilder _ view: () -> some View) throws -> UIImage {
         let size = CGSize(width: 393, height: 760)
-        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        // iOS draws only windows that belong to the running app's scene.
+        let window = UIWindow(windowScene: try scene())
+        window.frame = CGRect(origin: .zero, size: size)
+        window.windowLevel = .alert
         window.rootViewController = UIHostingController(rootView: view().preferredColorScheme(.dark))
-        window.isHidden = false
+        window.makeKeyAndVisible()
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         let image = UIGraphicsImageRenderer(size: size).image { _ in
