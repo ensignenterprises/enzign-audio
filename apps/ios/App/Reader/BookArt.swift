@@ -236,7 +236,7 @@ private struct SpineDrawing {
     }
 }
 
-struct CoverArt: View, Equatable {
+struct FrontCoverArt: View, Equatable {
     let entry: ReaderSpine
 
     var body: some View {

@@ -72,10 +72,8 @@ struct ReaderBookPreview: View {
                     .opacity(opened ? 1 : 0)
                     .animation(.easeOut(duration: 0.3), value: opened)
             }
-        }
-        // After a rotation the gap in the shelf is elsewhere; the book then goes back to the middle.
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { old, new in
-            if old > 0, old != new { pull.forgetSpot() }
+            // After a rotation the gap in the shelf is elsewhere; the book then goes back to the middle.
+            .onChange(of: bounds.size.width) { pull.forgetSpot() }
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -213,7 +211,7 @@ struct HeldBook: View {
             PageArt(entry: entry, author: session.document?.author, chapters: session.document?.chapters.count,
                     percent: entry.book.lastOpened == .distantPast ? nil : session.document == nil ? entry.book.position.percent : session.percent)
                 .equatable()
-        case .cover: CoverArt(entry: entry).equatable()
+        case .cover: FrontCoverArt(entry: entry).equatable()
         case .inside: InsideCoverArt(entry: entry).equatable()
         }
     }

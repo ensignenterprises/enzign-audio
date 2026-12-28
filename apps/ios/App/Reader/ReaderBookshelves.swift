@@ -141,7 +141,7 @@ private struct ShelvedBook: View {
             } label: {
                 Group {
                     if faceOut {
-                        CoverArt(entry: entry).equatable()
+                        FrontCoverArt(entry: entry).equatable()
                             .clipShape(.rect(topLeadingRadius: 2, bottomLeadingRadius: 2, bottomTrailingRadius: 5, topTrailingRadius: 5))
                             .shadow(color: .shade(0.8), radius: 5, x: 3, y: 5)
                     } else {

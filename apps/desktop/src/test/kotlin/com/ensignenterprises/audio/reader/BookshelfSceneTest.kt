@@ -129,7 +129,9 @@ class BookshelfSceneTest {
                 color.red > 190 && color.green > 150 && color.green - color.blue > 50
             } > 60
         }
-        val plates = brass.indices.count { y -> brass[y] && (1..12).none { brass.getOrElse(y - it) { false } } }
+        // A plate starts with several rows of brass above its text; gilt lines on the spines are thinner.
+        val starts = brass.indices.filter { y -> (0..8).all { brass.getOrElse(y + it) { false } } }
+        val plates = starts.count { y -> starts.none { it in y - 40 until y } }
         assertEquals("Continue reading, two shelves of the set, and the other books", 4, plates)
     }
 
