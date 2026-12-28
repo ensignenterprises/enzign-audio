@@ -487,7 +487,9 @@ embeds the runtime as a separate framework.
 through the App Store Connect API key in the `ios-beta` environment and
 uploads it to TestFlight, when run by hand from `main` or on a `v*` tag
 ([0018](decisions/0018-ios-beta-releases.md)). Its build number is the run
-number.
+number. A tag sets the version; builds from `main` use `MARKETING_VERSION` in
+`apps/ios/project.yml`. After tagging a release, raise the version on `main`
+above the tag, or TestFlight hides newer test builds.
 
 `App/Resources/PrivacyInfo.xcprivacy` declares no tracking and no collected
 data, and the reasons for the system APIs that the app and its Go and ONNX
