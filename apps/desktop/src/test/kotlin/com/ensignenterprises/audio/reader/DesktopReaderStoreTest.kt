@@ -48,5 +48,8 @@ class DesktopReaderStoreTest {
         store.saveSettings(ReaderSettings(size = 48))
         assertTrue(file.readText().contains(""""size":"EXTRA_LARGE""""))
         assertEquals(48, store.settings().size)
+        assertNull("left to the device until it is chosen", store.settings().brightness)
+        store.saveSettings(ReaderSettings(brightness = 40))
+        assertEquals(40, store.settings().brightness)
     }
 }

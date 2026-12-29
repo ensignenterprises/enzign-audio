@@ -60,6 +60,7 @@ internal class ReadingTools(
     var editing by mutableStateOf<EbookMark?>(null)
     var jump by mutableStateOf<ReaderJump?>(null)
     var picked by mutableStateOf<ReaderPosition?>(null)
+    val search = ReaderSearching(document)
 }
 
 @Composable

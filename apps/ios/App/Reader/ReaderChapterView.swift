@@ -28,6 +28,7 @@ struct ReaderChapterView: View {
     /** The place on screen, which isn't the saved one while looking around. */
     let place: () -> ReaderPosition
     let stopped: ReaderPosition?
+    let found: ReaderFind?
     @Binding var guideTop: CGFloat
     let onUserScroll: () -> Void
     let scrolled: (ReaderPosition) -> Void
@@ -50,7 +51,7 @@ struct ReaderChapterView: View {
 
     init(document: ReaderDocument, chapter: Int, settings: ReaderSettings, session: ReaderSession, narrator: ReaderNarrator,
          request: ReaderScrollRequest, turn: ReaderPageTurn?, follow: Bool, place: @escaping () -> ReaderPosition, stopped: ReaderPosition?,
-         guideTop: Binding<CGFloat>, onUserScroll: @escaping () -> Void,
+         found: ReaderFind?, guideTop: Binding<CGFloat>, onUserScroll: @escaping () -> Void,
          scrolled: @escaping (ReaderPosition) -> Void,
          edges: @escaping (ReaderChapterEdges) -> Void, shows: @escaping (ReaderSpan) -> Void,
          leave: @escaping (Bool) -> Void, tap: @escaping () -> Void,
@@ -66,6 +67,7 @@ struct ReaderChapterView: View {
         self.follow = follow
         self.place = place
         self.stopped = stopped
+        self.found = found
         _guideTop = guideTop
         self.onUserScroll = onUserScroll
         self.scrolled = scrolled
@@ -262,6 +264,7 @@ struct ReaderChapterView: View {
 
     private func block(_ index: Int, text: String) -> some View {
         ReaderPassageRow(text: text, font: font(index), chapter: chapter, index: index, settings: settings,
+                         found: found.flatMap { document.words.words($0.words, chapter: chapter, block: index) },
                          session: session, narrator: narrator, tap: tap, hold: { word in
             hold(document.words.position(chapter: chapter, block: index, offset: word))
         }, read: { word in
@@ -337,6 +340,7 @@ private struct ReaderPassageRow: View {
     let chapter: Int
     let index: Int
     let settings: ReaderSettings
+    let found: Range<Int>?
     let session: ReaderSession
     let narrator: ReaderNarrator
     let tap: () -> Void
@@ -351,7 +355,7 @@ private struct ReaderPassageRow: View {
             Color.clear.frame(height: font.pointSize / 2)
         } else {
             ReaderPassage(text: text, words: words, font: font, active: activeWord, dimRead: settings.dimRead,
-                          marked: mark != nil, tap: tap, hold: hold, read: read, annotate: {
+                          marked: mark != nil, found: found, tap: tap, hold: hold, read: read, annotate: {
                 annotate(mark ?? ReaderMark(chapter: chapter, item: index + 1, note: ""), mark != nil)
             })
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -75,6 +75,17 @@ internal class ReaderWordIndex(
         return at.offset.toFloat() / (words[at.item + 1] - words[at.item]).coerceAtLeast(1)
     }
 
+    /** Which words of an item are among these [words] of the book. */
+    fun wordsOf(
+        words: IntRange,
+        chapter: Int,
+        item: Int,
+    ): IntRange? {
+        val before = chapterStarts[chapter] + starts[chapter][item]
+        val count = starts[chapter][item + 1] - starts[chapter][item]
+        return (maxOf(0, words.first - before)..minOf(count - 1, words.last - before)).takeUnless(IntRange::isEmpty)
+    }
+
     /** The place of the word with this number in the book. */
     fun positionOf(word: Int): ReaderPosition {
         val at = word.coerceIn(0, (total - 1).coerceAtLeast(0))

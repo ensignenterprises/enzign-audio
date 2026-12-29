@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
 internal fun ReaderAppearance(
     settings: ReaderSettings,
     onSettings: (ReaderSettings) -> Unit,
-    sizeSlider: @Composable () -> Unit,
+    sliders: @Composable () -> Unit,
     onVoice: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -48,7 +48,7 @@ internal fun ReaderAppearance(
         scrimColor = Color.Transparent,
     ) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            sizeSlider()
+            sliders()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReaderFont.entries.forEach { font ->
                     FilterChip(

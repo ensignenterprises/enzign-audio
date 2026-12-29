@@ -4,17 +4,9 @@ package com.ensignenterprises.audio.reader
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,17 +25,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ensignenterprises.audio.api.models.EbookBookmark
 import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.LocalPreferences
+import com.ensignenterprises.audio.platform.OnFindKey
 import com.ensignenterprises.audio.platform.OnPageKeys
 import com.ensignenterprises.audio.platform.OnStop
 import kotlinx.coroutines.delay
@@ -91,8 +79,10 @@ internal fun ReaderPage(
     val initialSeek = remember { narration.latestSeek }
     var follow by remember { mutableStateOf(true) }
     var showContents by rememberSaveable { mutableStateOf(false) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var textSize by remember(settings.size) { mutableIntStateOf(settings.size) }
+    var brightness by remember(settings.brightness) { mutableStateOf(settings.brightness) }
     val pager = remember { ReaderPager() }
     val savePosition by rememberUpdatedState(onPosition)
     val belongs = narration.document?.key == document.key
@@ -122,18 +112,21 @@ internal fun ReaderPage(
         scroll?.let { narration.persistScroll(document, it, savePosition) }
         look.jump(from, document.words.wordNumber(target), playing, now())
         stopped = null
+        tools.search.shown = null
         show(target)
     }
     val goBack = {
         look.home?.let {
             look.clear()
             stopped = it
+            tools.search.shown = null
             show(it)
         }
         Unit
     }
 
     OnPageKeys(pager::turn)
+    OnFindKey { showSearch = true }
 
     LaunchedEffect(playing, follow) {
         if (playing && follow) {
@@ -205,30 +198,18 @@ internal fun ReaderPage(
         }
     }
 
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().readerLight(brightness), horizontalAlignment = Alignment.CenterHorizontally) {
         if (!full) {
-            ReaderToolbar(document.book.title, onClose) {
-                IconButton(onClick = { showContents = true }) {
-                    Icon(ReaderIcons.Chapters, contentDescription = "Bookmarks and chapters")
-                }
-                IconButton(
-                    onClick = { showSettings = true },
-                    modifier = Modifier.semantics { contentDescription = "Reading appearance" },
-                ) {
-                    Text("Aa", fontFamily = FontFamily.Serif, fontSize = 20.sp)
-                }
-                IconToggleButton(
-                    checked = bookmarked,
-                    onCheckedChange = { toggleBookmark() },
-                    enabled = bookmarked || tools.bookmarks.size < MAX_BOOKMARKS,
-                ) {
-                    Icon(
-                        if (bookmarked) ReaderIcons.BookmarkOn else ReaderIcons.Bookmark,
-                        contentDescription = "Bookmark",
-                        tint = ReaderColors.Ivory,
-                    )
-                }
-            }
+            ReaderTopBar(
+                document.book.title,
+                bookmarked,
+                canBookmark = bookmarked || tools.bookmarks.size < MAX_BOOKMARKS,
+                onClose,
+                onSearch = { showSearch = true },
+                onContents = { showContents = true },
+                onAppearance = { showSettings = true },
+                toggleBookmark,
+            )
         }
         ReadingActions(
             tools,
@@ -324,6 +305,16 @@ internal fun ReaderPage(
         }
     }
 
+    if (showSearch) {
+        ReaderSearchSheet(tools.search, { showSearch = false }) {
+            showSearch = false
+            val at = document.words.positionOf(it.word)
+            jumpTo(at)
+            // In the middle, with the text around it.
+            tools.jump = ReaderJump(at, centered = true)
+            tools.search.shown = it
+        }
+    }
     if (showContents) {
         ReaderContents(tools, chapter, { showContents = false }) {
             showContents = false
@@ -333,6 +324,7 @@ internal fun ReaderPage(
     if (showSettings) {
         ReaderAppearance(settings, onSettings, {
             TextSizeSlider(textSize, { textSize = it }) { onSettings(settings.copy(size = textSize)) }
+            BrightnessSlider(brightness, { brightness = it }) { onSettings(settings.copy(brightness = brightness)) }
         }, {
             showSettings = false
             tools.choice = "Voice"
@@ -369,30 +361,4 @@ private fun ReaderProgressEffects(
             if (scrolled() == scroll) narration.persistScroll(document, scroll, savePosition)
         }
     }
-}
-
-@Composable
-internal fun ReaderToolbar(
-    title: String,
-    onClose: () -> Unit,
-    actions: @Composable () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onClose) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to shelf")
-        }
-        Text(
-            title,
-            Modifier.weight(1f).padding(horizontal = 4.dp),
-            fontFamily = FontFamily.Serif,
-            fontSize = 21.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        actions()
-    }
-    HorizontalDivider(color = ReaderColors.Line)
 }

@@ -264,9 +264,13 @@ private fun Passage(
             spokenWord(at, chapter, item, words.size)
         }
     }
+    val found =
+        tools.search.shown?.let {
+            tools.document.words.wordsOf(it.words, chapter, item)
+        }
     val text =
-        remember(block, highlight, settings.dimRead) {
-            styledPassage(block, words, highlight, settings.dimRead)
+        remember(block, highlight, settings.dimRead, found) {
+            styledPassage(block, words, highlight, settings.dimRead, found)
         }
     DisposableEffect(item) { onDispose { layouts.remove(item) } }
     val read = { word: Int -> tools.picked = tools.document.words.position(chapter, item, word) }
@@ -361,15 +365,20 @@ private fun styledPassage(
     words: List<IntRange>,
     highlight: Int,
     dimRead: Boolean,
+    found: IntRange?,
 ) = buildAnnotatedString {
     append(block)
-    words.getOrNull(highlight)?.let {
-        val style = SpanStyle(background = ReaderColors.Accent, color = ReaderColors.Ink)
-        addStyle(style, it.first, it.last + 1)
-    }
     if (dimRead && highlight > 0) {
         val end = words.getOrNull(highlight)?.first ?: block.length
         addStyle(SpanStyle(color = ReaderColors.Muted), 0, end)
+    }
+    found?.let {
+        val style = SpanStyle(background = ReaderColors.Ivory, color = ReaderColors.Background)
+        addStyle(style, words[it.first].first, words[it.last].last + 1)
+    }
+    words.getOrNull(highlight)?.let {
+        val style = SpanStyle(background = ReaderColors.Accent, color = ReaderColors.Ink)
+        addStyle(style, it.first, it.last + 1)
     }
 }
 

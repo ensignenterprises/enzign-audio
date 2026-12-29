@@ -53,6 +53,24 @@ internal class DesktopBack {
         }
     }
 
+    private var find: (() -> Unit)? = null
+
+    @Composable
+    fun FindKey(open: () -> Unit) {
+        val current = rememberUpdatedState(open)
+        DisposableEffect(Unit) {
+            val handler = { current.value() }
+            find = handler
+            onDispose { if (find === handler) find = null }
+        }
+    }
+
+    fun openSearch(): Boolean {
+        val open = find ?: return false
+        open()
+        return true
+    }
+
     fun turnPage(forward: Boolean): Boolean {
         val turn = pages ?: return false
         turn(forward)
@@ -108,6 +126,7 @@ internal fun DesktopScreenEffects(
         LocalPreferences provides preferences,
         LocalBackHandler provides { enabled, handler -> back.Handler(enabled, handler) },
         LocalPageKeys provides { turn -> back.PageKeys(turn) },
+        LocalFindKey provides { open -> back.FindKey(open) },
         LocalOnStop provides { stop -> OnWindowStop(frame, stop) },
         LocalOpenUri provides { uri ->
             try {

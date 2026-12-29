@@ -76,6 +76,14 @@ public struct ReaderWordIndex: Sendable {
         return Double(at.offset) / Double(max(1, words[at.block + 2] - words[at.block + 1]))
     }
 
+    /** Which words of a block are among these `words` of the book. */
+    public func words(_ words: Range<Int>, chapter: Int, block: Int) -> Range<Int>? {
+        let before = chapterStarts[chapter] + starts[chapter][block + 1]
+        let count = starts[chapter][block + 2] - starts[chapter][block + 1]
+        let first = max(0, words.lowerBound - before), end = min(count, words.upperBound - before)
+        return first < end ? first..<end : nil
+    }
+
     /** The place of the word with this number in the book. */
     public func position(ofWord word: Int) -> ReaderPosition {
         let at = min(max(0, word), max(0, total - 1))

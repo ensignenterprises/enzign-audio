@@ -150,9 +150,12 @@ final class ReaderPlaceTests: XCTestCase {
         XCTAssertEqual(try store.document(book.id)?.book.bookmarks, [ReaderBookmark(at(0, 0, 1))])
         var settings = try store.settings()
         XCTAssertFalse(settings.lineGuide)
+        XCTAssertNil(settings.brightness)
         settings.lineGuide = true
+        settings.brightness = 40
         try store.saveSettings(settings)
         XCTAssertTrue(try store.settings().lineGuide)
+        XCTAssertEqual(try store.settings().brightness, 40)
     }
 
     func testAnOlderServerLeavesBookmarksToTheDevice() {

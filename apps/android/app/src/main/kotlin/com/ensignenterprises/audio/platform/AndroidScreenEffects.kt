@@ -41,6 +41,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
     val reader = remember(context) { AndroidReader(context) }
     val activity = LocalActivity.current
     val updates = remember(activity) { activity?.let(::PlayUpdates) }
+    val light = remember(activity) { activity?.let(::AndroidScreenLight) }
     DisposableEffect(updates) { onDispose { updates?.close() } }
     // An update can finish downloading while the app is in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { updates?.check() }
@@ -49,6 +50,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
         LocalPreferences provides preferences,
         LocalBackHandler provides { enabled, back -> BackHandler(enabled, back) },
         LocalOnStop provides { stop -> LifecycleEventEffect(Lifecycle.Event.ON_STOP, onEvent = stop) },
+        LocalScreenLight provides light,
         LocalSystemBars provides { light -> AndroidSystemBars(light) },
         LocalOpenUri provides { uri ->
             try {
