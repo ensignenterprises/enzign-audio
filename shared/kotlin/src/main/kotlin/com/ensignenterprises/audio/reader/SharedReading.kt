@@ -172,14 +172,12 @@ private const val MAX_SENT = 200
 internal suspend fun EbooksApi.openShared(
     book: Ebook,
     unsent: UnsentPlaces? = null,
+    books: SharedBooks? = null,
 ): SharedReading =
     withContext(Dispatchers.IO) {
         if (book.sizeBytes > MAX_SOURCE) throw ReaderImportException.TooLarge()
         val state = settledPlace(book, unsent)
-        val text =
-            getEbookContent(book.id).use { body ->
-                importText("book." + book.format.value, body.byteStream(), ::pdfText)
-            }
+        val text = books?.read(book) ?: download(book)
         val position = ReaderPosition(state.chapter, state.item, state.offset, state.percent)
         val metadata = ReaderBook(-1, book.title, position, 0, state.marks, book.sizeBytes)
         val key = "shared:${System.identityHashCode(this@openShared)}:${book.id}"

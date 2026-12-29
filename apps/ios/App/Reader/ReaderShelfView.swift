@@ -75,6 +75,7 @@ struct ReaderShelfView: View {
 
     @State private var selected: UUID?
     @State private var listen = false
+    @State private var searching = false
     @State private var pull = BookPull()
 
     private var held: ReaderBook? { listen ? nil : model.books.first { $0.id == selected } }
@@ -124,7 +125,12 @@ struct ReaderShelfView: View {
                 ReaderPageView(model: model, source: .local(book.id), listenOnOpen: true)
             }
         }
+        .navigationDestination(isPresented: $searching) { LibrarySearchView(model: model, session: app.session) }
         .toolbar {
+            // Without a server and any book there is nothing to search.
+            if held == nil, app.session != nil || !model.books.isEmpty {
+                ToolbarItem(placement: .primaryAction) { SearchAllButton { searching = true } }
+            }
             if held == nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Import a book", systemImage: "plus") { importing = true }

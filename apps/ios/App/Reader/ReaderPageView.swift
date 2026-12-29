@@ -6,6 +6,8 @@ struct ReaderPageView: View {
     let model: ReaderModel
     let source: ReaderOrigin
     let dismissPlayer: (() -> Void)?
+    /** What a search of all books found in this one. */
+    let sought: Sought?
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var session: ReaderSession
@@ -38,11 +40,12 @@ struct ReaderPageView: View {
     private let ink = Theme.ivory
 
     init(model: ReaderModel, source: ReaderOrigin, session: ReaderSession? = nil,
-         listenOnOpen: Bool = false, dismissPlayer: (() -> Void)? = nil) {
+         listenOnOpen: Bool = false, sought: Sought? = nil, dismissPlayer: (() -> Void)? = nil) {
         _listenOnOpen = State(initialValue: listenOnOpen)
         self.model = model
         self.source = source
         self.dismissPlayer = dismissPlayer
+        self.sought = sought
         _session = State(initialValue: session ?? ReaderSession())
     }
 
@@ -230,6 +233,10 @@ struct ReaderPageView: View {
             if position.percent > 0, !listenOnOpen { stopped = position }
             reveal(position, centered: false)
             session.opened()
+            if let query = sought?.query, let document = session.document {
+                search.query = query
+                if let find = sought?.find { open(find, in: document) } else { showSearch = true }
+            }
         }
         if listenOnOpen {
             listenOnOpen = false

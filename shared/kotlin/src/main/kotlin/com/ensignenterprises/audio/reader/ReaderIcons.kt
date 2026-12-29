@@ -24,6 +24,7 @@ internal object ReaderIcons {
                 "M16 4.5a3.5 3.5 0 0 1 0 6.5 M18 14.5a6.5 6.5 0 0 1 3.5 5.5",
         )
     val Upload = icon("Upload", "M12 16V4 M7 9L12 4L17 9 M4 16V20H20V16")
+    val Download = icon("Download", "M12 4V16 M7 11L12 16L17 11 M4 16V20H20V16")
     val Refresh = icon("Refresh", "M20 12a8 8 0 1 1 -2.5 -5.800 M20 3V8H15")
     val BookmarkOn = icon("BookmarkOn", RIBBON, filled = true)
     val Highlight = icon("Highlight", "M4 20H11 M13 5L19 11L12 18H8L6 16V12Z")

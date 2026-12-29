@@ -54,6 +54,27 @@ final class ReaderLayoutTests: SceneTestCase {
         try draw("reader-search", wait: 1) { ReaderSearchView(search: search, document: document) { _ in } }
     }
 
+    func testDrawsTheSearchOfAllBooks() async throws {
+        let (model, _) = try shelf()
+        try model.store.importBook(named: "Letters from the Coast.txt",
+                                   data: Data("Chapter 1\nParagraph 9 of a letter came late.\nChapter 2\nThe end.".utf8))
+        let search = LibrarySearching(books: SearchableBooks(store: model.store, folder: folder.appending(path: "search"), server: nil))
+        await search.prepare()
+        search.query = "paragraph 9"
+        await search.search()
+        XCTAssertEqual(search.finds?.shown.map(\.hits.count).sorted(), [1, 3])
+        let app = AppModel()
+        try draw("reader-search-all", wait: 2) {
+            NavigationStack { LibrarySearchView(model: model, session: nil, search: search) }.environment(app)
+        }
+        XCTAssertEqual(search.passages.count, 2, "The list loads the passages it shows")
+        try draw("reader-shelf-search", wait: 2) {
+            NavigationStack { ReaderPageView(model: model, source: .local(model.books[0].id),
+                                             sought: Sought(query: "paragraph 9", find: search.finds?.shown.first?.hits.last)) }
+                .environment(app)
+        }
+    }
+
     func testTheScreenGetsItsOwnLightBack() throws {
         let screen = try scene().screen, light = ReaderLight(), before = screen.brightness
         light.show(20)

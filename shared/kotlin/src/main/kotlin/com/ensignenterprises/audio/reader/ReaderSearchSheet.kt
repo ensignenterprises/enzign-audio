@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderSearchSheet(
     search: ReaderSearching,
@@ -59,49 +59,63 @@ internal fun ReaderSearchSheet(
     onFind: (ReaderFind) -> Unit,
 ) {
     LaunchedEffect(search.query) { search.search() }
+    SearchSheet(onClose) {
+        SearchField(search.query, "Search this book") { search.query = it }
+        val finds = search.finds
+        when {
+            finds == null -> if (search.query.isNotBlank()) Searching()
+            finds.finds.isEmpty() -> NothingFound()
+            else -> FindList(search, finds, onFind)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SearchSheet(
+    onClose: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ReaderColors.Surface,
         contentColor = ReaderColors.Ivory,
-    ) {
-        Column(Modifier.fillMaxHeight(0.85f).imePadding()) {
-            SearchField(search)
-            val finds = search.finds
-            when {
-                finds == null -> {
-                    if (search.query.isNotBlank()) {
-                        Middle { CircularProgressIndicator(color = ReaderColors.Muted) }
-                    }
-                }
-                finds.finds.isEmpty() ->
-                    Middle {
-                        Icon(ReaderIcons.Search, "Nothing found", Modifier.size(48.dp), tint = ReaderColors.Line)
-                    }
-                else -> FindList(search, finds, onFind)
-            }
-        }
-    }
+    ) { Column(Modifier.fillMaxHeight(0.85f).imePadding(), content = content) }
 }
 
 @Composable
-private fun SearchField(search: ReaderSearching) {
+internal fun Searching() {
+    Middle { CircularProgressIndicator(color = ReaderColors.Muted) }
+}
+
+@Composable
+internal fun NothingFound() {
+    Middle { Icon(ReaderIcons.Search, "Nothing found", Modifier.size(48.dp), tint = ReaderColors.Line) }
+}
+
+@Composable
+internal fun SearchField(
+    query: String,
+    label: String,
+    onQuery: (String) -> Unit,
+) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { if (search.query.isEmpty()) focus.requestFocus() }
+    LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
     OutlinedTextField(
-        search.query,
-        { search.query = it.take(MAX_QUERY) },
+        query,
+        { onQuery(it.take(MAX_QUERY)) },
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .focusRequester(focus)
-            .semantics { contentDescription = "Search this book" },
+            .semantics { contentDescription = label },
         leadingIcon = { Icon(ReaderIcons.Search, contentDescription = null) },
         trailingIcon = {
-            if (search.query.isNotEmpty()) {
+            if (query.isNotEmpty()) {
                 IconButton(onClick = {
-                    search.query = ""
+                    onQuery("")
                     focus.requestFocus()
                 }) { Icon(Icons.Default.Close, contentDescription = "Clear") }
             }
@@ -140,19 +154,35 @@ private fun FindList(
         color = ReaderColors.Muted,
         fontSize = 14.sp,
     )
-    LazyColumn(state = search.list) { items(finds.finds) { FindRow(search, it) { if (search.current) onFind(it) } } }
+    LazyColumn(state = search.list) {
+        items(finds.finds) {
+            val passage = remember(it) { search.document.passage(it) }
+            PassageRow(passage) { if (search.current) onFind(it) }
+        }
+    }
+}
+
+/** A find with what a list shows of it. */
+internal data class ReaderPassage(
+    val find: ReaderFind,
+    val snippet: ReaderSnippet,
+    val chapter: String,
+    val percent: Int,
+)
+
+internal fun ReaderDocument.passage(find: ReaderFind): ReaderPassage {
+    val at = words.positionOf(find.word)
+    return ReaderPassage(find, words.snippet(find), chapters[at.chapter].title, at.percent)
 }
 
 @Composable
-private fun FindRow(
-    search: ReaderSearching,
-    find: ReaderFind,
+internal fun PassageRow(
+    passage: ReaderPassage,
     onClick: () -> Unit,
 ) {
-    val at = remember(find) { search.document.words.positionOf(find.word) }
     val text =
-        remember(find) {
-            val snippet = search.snippet(find)
+        remember(passage) {
+            val snippet = passage.snippet
             buildAnnotatedString {
                 append(snippet.text)
                 val style = SpanStyle(color = ReaderColors.Ivory, fontWeight = FontWeight.Bold)
@@ -178,14 +208,14 @@ private fun FindRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                search.document.chapters[at.chapter].title,
+                passage.chapter,
                 color = ReaderColors.Muted,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text("${at.percent}%", color = ReaderColors.Muted, fontSize = 14.sp)
+        Text("${passage.percent}%", color = ReaderColors.Muted, fontSize = 14.sp)
     }
 }
 

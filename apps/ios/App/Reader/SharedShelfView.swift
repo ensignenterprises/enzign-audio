@@ -15,6 +15,7 @@ struct SharedShelfView: View {
 
     @State private var selected: UUID?
     @State private var listen = false
+    @State private var searching = false
     @State private var pull = BookPull()
     @State private var lastRead: String?
     @State private var ids: [String: UUID] = [:]
@@ -62,7 +63,7 @@ struct SharedShelfView: View {
         .modifier(BookcaseScreen(pull: pull, bookIsOut: held != nil))
         .overlay {
             if let held {
-                ReaderBookPreview(book: held.entry, source: .shared(held.book, session.client, session.unsentPlaces),
+                ReaderBookPreview(book: held.entry, source: .shared(held.book, session.sharedBooks, session.unsentPlaces),
                                   model: model, pull: pull, close: {
                     pull.release()
                     selected = nil
@@ -72,12 +73,16 @@ struct SharedShelfView: View {
         .navigationDestination(isPresented: Binding(get: { listen && selected != nil }, set: { if !$0 { selected = nil } })) {
             if let entry = metadata.first(where: { $0.id == selected }),
                let book = books.first(where: { ids[$0.id] == entry.id }) {
-                ReaderPageView(model: model, source: .shared(book, session.client, session.unsentPlaces), listenOnOpen: true)
+                ReaderPageView(model: model, source: .shared(book, session.sharedBooks, session.unsentPlaces), listenOnOpen: true)
             }
         }
         .navigationTitle(held == nil ? "Shared books" : "")
         .navigationBarBackButtonHidden(held != nil)
+        .navigationDestination(isPresented: $searching) { LibrarySearchView(model: model, session: session) }
         .toolbar {
+            if held == nil {
+                ToolbarItem(placement: .primaryAction) { SearchAllButton { searching = true } }
+            }
             if session.folders.access.isOwner, held == nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Upload", systemImage: "square.and.arrow.up") { uploading = true }.disabled(loading)
@@ -163,7 +168,7 @@ struct SharedShelfView: View {
 
 enum ReaderOrigin {
     case local(UUID)
-    case shared(SharedBook, Client, UnsentPlaces)
+    case shared(SharedBook, SharedBooks, UnsentPlaces)
 
     func matches(_ other: ReaderOrigin) -> Bool {
         switch (self, other) {

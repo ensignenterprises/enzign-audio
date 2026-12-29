@@ -18,7 +18,7 @@ internal class ReaderSearching(
     shown: ReaderFind? = null,
     row: Int = 0,
 ) {
-    private val index by lazy { ReaderSearch(document.chapters, document.words) }
+    private val index by lazy { readerSearch(document.chapters, document.words) }
     var query by mutableStateOf(query)
     var finds by mutableStateOf<ReaderFinds?>(null)
         private set
@@ -44,8 +44,6 @@ internal class ReaderSearching(
         if (wanted != restored) list.requestScrollToItem(0)
         restored = ""
     }
-
-    fun snippet(find: ReaderFind) = index.snippet(find)
 
     companion object {
         /** Finding again is quick, so only the question and the place in the list are kept. */

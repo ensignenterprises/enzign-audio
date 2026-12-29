@@ -17,6 +17,7 @@ import com.ensignenterprises.audio.downloads.Downloads
 import com.ensignenterprises.audio.library.loadLibrary
 import com.ensignenterprises.audio.playback.saved.SavedAudio
 import com.ensignenterprises.audio.playback.saved.TrackPieces
+import com.ensignenterprises.audio.reader.SharedBooks
 import com.ensignenterprises.audio.updates.ServerUpdates
 import com.ensignenterprises.audio.uploads.Uploads
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +43,7 @@ internal class DeviceConnection(
     record: PairingRecord,
     tunnels: Tunnels,
     downloadPlace: DownloadPlace? = null,
-    cacheFolder: File? = null,
+    private val cacheFolder: File? = null,
     private val quality: AwayQuality? = null,
     unauthorized: (DeviceConnection) -> Unit,
 ) : Closeable {
@@ -93,6 +94,11 @@ internal class DeviceConnection(
         }
     }
     val ebooks: EbooksApi by lazy { server.api(client).createService(EbooksApi::class.java) }
+
+    /** The shared bookshelf with what this device keeps of it. Null for the library inside this app. */
+    val sharedBooks: SharedBooks? by lazy {
+        cacheFolder?.let { folder -> SharedBooks(ebooks, File(folder, "books")) { downloads?.waitsForWifi == true } }
+    }
     val favorites: FavoritesApi by lazy { server.api(client).createService(FavoritesApi::class.java) }
     val playlists: PlaylistsApi by lazy { server.api(client).createService(PlaylistsApi::class.java) }
     val progress: ProgressApi by lazy { server.api(client).createService(ProgressApi::class.java) }

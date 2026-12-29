@@ -18,18 +18,18 @@ final class ReaderSearchTests: XCTestCase {
     }
 
     private func matches(_ query: String) -> [String] {
-        let search = ReaderSearch(document)
-        return search.find(query).finds.map { search.snippet($0).match }
+        let document = document
+        return ReaderSearch(document).find(query).finds.map { document.words.snippet($0).match }
     }
 
     func testAPhraseIsFoundAcrossALineBreakInEveryChapter() {
         let search = ReaderSearch(document), found = search.find("lamp room")
         XCTAssertTrue(found.exact)
         XCTAssertEqual(found.finds.map { document.words.position(ofWord: $0.word).chapter }, [0, 1])
-        XCTAssertEqual(search.snippet(found.finds[0]), ReaderSnippet(
+        XCTAssertEqual(document.words.snippet(found.finds[0]), ReaderSnippet(
             before: "…were ninety-two steps to the ", match: "lamp room",
             after: ", and Mara didn’t count them. “Leave the CAFÉ open,” she said to the keeper."))
-        XCTAssertEqual(search.snippet(found.finds[1]).before, "The ")
+        XCTAssertEqual(document.words.snippet(found.finds[1]).before, "The ")
     }
 
     func testCapitalsAccentsAndPunctuationDoNotMatter() {
@@ -66,6 +66,26 @@ final class ReaderSearchTests: XCTestCase {
         for query in ["", "  ", "?!", "\u{301}"] { XCTAssertEqual(matches(query), [], query) }
         let empty = ReaderDocument(book: document.book, chapters: [])
         XCTAssertEqual(ReaderSearch(empty).find("lamp").finds, [])
+    }
+
+    func testASearchReadBackFromItsFileFindsTheSame() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("deep/book.words"), document = document, search = ReaderSearch(document)
+        try search.write(to: file)
+        XCTAssertEqual(ReaderSearch.wordCount(file), document.words.total)
+        let again = try XCTUnwrap(ReaderSearch(file: file))
+        for query in ["lamp room", "cafe", "an old bell buried in the sand", "purple elephants"] {
+            XCTAssertEqual(search.find(query), again.find(query))
+        }
+        // One that wasn't written to the end is as good as none.
+        try Data(contentsOf: file).dropLast().write(to: file)
+        XCTAssertNil(ReaderSearch(file: file))
+        XCTAssertNil(ReaderSearch.wordCount(folder.appendingPathComponent("missing.words")))
+        let scan = folder.appendingPathComponent("scan.words")
+        try ReaderSearch(ReaderDocument(book: document.book, chapters: [])).write(to: scan)
+        XCTAssertEqual(ReaderSearch.wordCount(scan), 0)
+        XCTAssertEqual(ReaderSearch(file: scan)?.find("lamp").finds, [])
     }
 
     func testTheFoundWordsAreMarkedInEachParagraphTheyTouch() throws {

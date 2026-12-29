@@ -21,6 +21,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.io.InputStream
 import javax.swing.SwingUtilities
 
@@ -122,6 +123,7 @@ abstract class ReaderSceneTest {
 
     private class Platform(override val narration: ReaderNarration) : ReaderPlatform {
         override val storage: ReaderStorage get() = error("Not used")
+        override val cache: File get() = error("Not used")
 
         @Composable
         override fun rememberImport(

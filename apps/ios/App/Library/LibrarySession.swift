@@ -50,6 +50,7 @@ final class LibrarySession {
     /** The server's list, with what this device played since on top. */
     var recent: [ShelfEntry] { recentEntries(listed: listed.entries, listedAt: listed.at, plays: plays) }
     let unsentPlaces: UnsentPlaces
+    let sharedBooks: SharedBooks
     private(set) var continuing: [ShelfEntry] = []
     /** Increases when something moves between music and stories. */
     private(set) var moves = 0
@@ -95,6 +96,9 @@ final class LibrarySession {
         downloads = connection.downloads.map {
             Downloads(folder: $0, client: client, fetcher: AudioFetcher(routes: connection.routes), metered: metered)
         }
+        sharedBooks = SharedBooks(client: client, folder: connection.bookFolder, waitsForWifi: { [downloads] in
+            downloads?.mustWaitForWifi ?? false
+        }, extract: ReaderSource.extract)
     }
 
     /** Whether the library inside this app has loaded and holds nothing yet. */

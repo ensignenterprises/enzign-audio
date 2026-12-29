@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.reader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.ensignenterprises.audio.api.models.EbookMark
+import java.io.File
 import java.io.InputStream
 
 internal interface ReaderStorage {
@@ -37,6 +38,9 @@ internal interface ReaderPlatform {
     val storage: ReaderStorage
 
     val narration: ReaderNarration
+
+    /** For what can be made again from the books. The system may empty it. */
+    val cache: File
 
     @Composable
     fun rememberImport(

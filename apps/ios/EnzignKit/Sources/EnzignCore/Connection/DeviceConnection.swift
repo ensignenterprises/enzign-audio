@@ -30,6 +30,8 @@ public final class DeviceConnection: Sendable {
     public let storageKey: String
     /** What played before, or nil for the library inside this app. */
     public let savedAudio: SavedAudio?
+    /** For the text of shared books, or nil for the library inside this app. */
+    public let bookFolder: URL?
     private let answers: AnswerStore?
     private let change: ChangeMark?
 
@@ -45,6 +47,7 @@ public final class DeviceConnection: Sendable {
         storageKey = pairingID.uuidString
         // The library inside this app is as quick to ask.
         let folder = record.onDevice ? nil : caches?.folder(for: pairingID)
+        bookFolder = folder?.appendingPathComponent("books", isDirectory: true)
         change = folder.map { ChangeMark(file: $0.appendingPathComponent("changed")) }
         answers = folder.map { AnswerStore(folder: $0.appendingPathComponent("answers")) }
         let home = record.lan.flatMap { try? PinnedServer(address: $0.address, pin: $0.pin) }

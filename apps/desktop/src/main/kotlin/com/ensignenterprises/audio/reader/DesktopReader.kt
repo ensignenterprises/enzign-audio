@@ -10,6 +10,7 @@ import java.util.prefs.Preferences
 
 internal class DesktopReader(private val frame: Frame, directory: Path, scope: CoroutineScope) : ReaderPlatform {
     override val storage: ReaderStorage = DesktopReaderStore(directory)
+    override val cache: File = directory.resolve("search").toFile()
     private val preferences = Preferences.userRoot().node("com/ensignenterprises/audio/reader")
     override val narration = ReaderNarration(scope, ::desktopNarration, savedVoice = preferences.get("voice", null)) { voice ->
         if (voice == null) preferences.remove("voice") else preferences.put("voice", voice)

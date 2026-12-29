@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ensignenterprises.audio.platform.OnFindKey
 
 private const val LEAN = -6.5f
 private val CaseWidth = 1000.dp
@@ -72,9 +73,13 @@ internal fun ReaderShelf(
     onRetry: () -> Unit,
     onShared: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    onSearch: () -> Unit = {},
 ) {
+    OnFindKey(onSearch)
     Column(Modifier.fillMaxSize().bookcase(LocalShelfPictures.current)) {
         BookcaseCrown("Reader", onBack) {
+            // Without a server and any book there is nothing to search.
+            if (onShared != null || !books.isNullOrEmpty()) SearchAllButton(onSearch)
             if (onShared != null) {
                 IconButton(onClick = onShared) { Icon(ReaderIcons.People, "Shared books", tint = Gilt) }
             }
@@ -93,6 +98,11 @@ internal fun ReaderShelf(
             else -> Bookshelves(books, pull, onOpen, onListen)
         }
     }
+}
+
+@Composable
+internal fun SearchAllButton(onSearch: () -> Unit) {
+    IconButton(onClick = onSearch) { Icon(ReaderIcons.Search, "Search all books", tint = Gilt) }
 }
 
 @Composable
