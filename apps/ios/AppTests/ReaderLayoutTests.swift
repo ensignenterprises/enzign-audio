@@ -64,11 +64,11 @@ final class ReaderLayoutTests: SceneTestCase {
         await search.search()
         XCTAssertEqual(search.finds?.shown.map(\.hits.count).sorted(), [1, 3])
         let app = AppModel()
-        try draw("reader-search-all", wait: 2) {
+        try await drawLoaded("reader-search-all", wait: .seconds(10), until: { search.passages.count == 2 }) {
             NavigationStack { LibrarySearchView(model: model, session: nil, search: search) }.environment(app)
         }
         XCTAssertEqual(search.passages.count, 2, "The list loads the passages it shows")
-        try draw("reader-shelf-search", wait: 2) {
+        try await drawLoaded("reader-shelf-search", wait: .seconds(3)) {
             NavigationStack { ReaderPageView(model: model, source: .local(model.books[0].id),
                                              sought: Sought(query: "paragraph 9", find: search.finds?.shown.first?.hits.last)) }
                 .environment(app)
