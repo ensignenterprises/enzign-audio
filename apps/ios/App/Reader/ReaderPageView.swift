@@ -70,7 +70,11 @@ struct ReaderPageView: View {
                 if narrator.session === session, let notice = narrator.voiceNotice, !full {
                     Text(notice).font(.footnote)
                 }
-                if !full, layout == .standard { ReaderToolRow(controls: controls) { wayBack } }
+                if !full {
+                    // Something has to be above the page, or its text scrolls on behind the title.
+                    if layout == .standard { ReaderToolRow(controls: controls) { wayBack } }
+                    else { Divider().overlay(Theme.surfaceVariant) }
+                }
                 if !follow && speaking {
                     Button("Back to reading spot") {
                         if let at = narrator.position { reveal(at, centered: true) }

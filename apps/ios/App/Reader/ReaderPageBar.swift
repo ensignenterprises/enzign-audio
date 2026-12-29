@@ -44,7 +44,7 @@ struct ReaderBottomBar: View {
             icon(controls.appearanceButton)
             Spacer(minLength: 0)
             icon(controls.bookmarkButton)
-        }.padding(.horizontal, 12).padding(.vertical, 4)
+        }.padding(.horizontal, 12).padding(.vertical, 4).tint(Theme.ivory)
     }
 
     private func icon(_ button: some View) -> some View {
@@ -80,6 +80,7 @@ struct ReaderRail: View {
                 controls.forwardButton(width: 46, height: 60)
             }
         }
+        .tint(Theme.ivory)
         .padding(.bottom, 6)
         .frame(width: 55)
         .frame(maxHeight: .infinity)
