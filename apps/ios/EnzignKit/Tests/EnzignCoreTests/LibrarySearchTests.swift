@@ -12,12 +12,19 @@ private final class FakeShelf: ClientTransport, @unchecked Sendable {
                           ("garden", "Chapter 1\nThe gardener rang a bell. Nobody came to the garden.")]
     private var _downloads = 0
     private var _away = false
+    private var _metered = false
+    /** Runs when a book was asked for. */
+    var afterDownload: @Sendable () async -> Void = {}
 
     var books: [(String, String)] {
         get { lock.withLock { _books } }
         set { lock.withLock { _books = newValue } }
     }
     var downloads: Int { lock.withLock { _downloads } }
+    var metered: Bool {
+        get { lock.withLock { _metered } }
+        set { lock.withLock { _metered = newValue } }
+    }
     var away: Bool {
         get { lock.withLock { _away } }
         set { lock.withLock { _away = newValue } }
@@ -29,6 +36,7 @@ private final class FakeShelf: ClientTransport, @unchecked Sendable {
         var response = HTTPResponse(status: .ok)
         if path.contains("/content") {
             lock.withLock { _downloads += 1 }
+            await afterDownload()
             let text = books.first { path.contains("/\($0.0)/") }?.1 ?? ""
             response.headerFields[.contentType] = "application/octet-stream"
             return (response, HTTPBody(text))
@@ -48,7 +56,8 @@ private final class FakeShelf: ClientTransport, @unchecked Sendable {
 final class LibrarySearchTests: XCTestCase {
     private var folder = FileManager.default.temporaryDirectory
     private let shelf = FakeShelf()
-    private var metered = false
+    private var damaged = false
+    private lazy var shared = BookFolder(url: folder.appendingPathComponent("shared"))
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -63,8 +72,8 @@ final class LibrarySearchTests: XCTestCase {
     }
 
     private func open() -> LibrarySearching {
-        let shared = SharedBooks(client: makeClient(shelf), folder: folder.appendingPathComponent("shared"),
-                                 waitsForWifi: { [unowned self] in metered }, extract: { data, _ in data })
+        let shared = SharedBooks(client: makeClient(shelf), folder: shared, waitsForWifi: { [shelf] in shelf.metered },
+                                 extract: { [damaged] data, _ in if damaged { throw URLError(.cannotDecodeRawData) } else { data } })
         return LibrarySearching(books: SearchableBooks(store: ReaderStore(directory: folder.appendingPathComponent("reader")),
                                                        folder: folder.appendingPathComponent("cache"), server: shared))
     }
@@ -129,7 +138,7 @@ final class LibrarySearchTests: XCTestCase {
     }
 
     func testMobileDataIsOnlyUsedWhenAllowed() async {
-        metered = true
+        shelf.metered = true
         let search = open()
         await search.prepare()
         XCTAssertEqual(shelf.downloads, 0)
@@ -140,6 +149,59 @@ final class LibrarySearchTests: XCTestCase {
         await search.prepare()
         XCTAssertEqual(shelf.downloads, 2)
         XCTAssertEqual(search.waiting, [])
+    }
+
+    func testLeavingTheWifiStopsTheOtherDownloads() async {
+        shelf.afterDownload = { [shelf] in shelf.metered = true }
+        let search = open()
+        await search.prepare()
+        XCTAssertEqual(shelf.downloads, 1)
+        XCTAssertEqual(search.waiting.map(\.title), ["Shared garden"])
+        let garden = await ask(search, "garden")
+        XCTAssertEqual(garden, ["Shared garden"], "a book that waits is found by its title")
+    }
+
+    func testATextTheSystemDeletedIsNotDownloadedForAList() async throws {
+        await open().prepare()
+        shelf.metered = true
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("shared/lighthouse.txt"))
+        let search = open()
+        await search.prepare()
+        XCTAssertEqual(search.waiting.map(\.title), ["Shared lighthouse"])
+        let found = await ask(search, "lighthouse")
+        XCTAssertEqual(found, ["Shared lighthouse"])
+        await search.load(try XCTUnwrap(search.finds?.shown.first))
+        XCTAssertEqual(shelf.downloads, 2)
+    }
+
+    func testADamagedBookDoesNotKeepTheOthersFromBeingSearched() async {
+        damaged = true
+        let search = open()
+        await search.prepare()
+        XCTAssertFalse(search.unreachable)
+        XCTAssertEqual(shelf.downloads, 2, "both were tried")
+        XCTAssertEqual(search.unreadable, 2)
+        let garden = await ask(search, "garden")
+        XCTAssertEqual(garden, ["Shared garden"], "their titles are still found")
+    }
+
+    func testAWholeWordComesBeforePartOfAnother() async {
+        shelf.books = [("lighthouse", "Chapter 1\nA book of cartography."), ("garden", "Chapter 1\nA book of art.")]
+        let search = open()
+        await search.prepare()
+        let art = await ask(search, "art")
+        XCTAssertEqual(art, ["Shared garden"])
+        let part = await ask(search, "graphy")
+        XCTAssertEqual(part, ["Shared lighthouse"])
+    }
+
+    func testNothingIsKeptOnceTheServerWasRemoved() async {
+        shelf.afterDownload = { [shared, folder] in
+            shared.close()
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent("shared"))
+        }
+        await open().prepare()
+        XCTAssertEqual(kept, [])
     }
 
     func testWithoutTheServerTheDeviceIsSearched() async {

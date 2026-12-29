@@ -140,8 +140,17 @@ internal fun ReaderPage(
     }
     var arrived by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!arrived) sought?.find?.let(open)
+        val find = sought?.find.takeUnless { arrived }
         arrived = true
+        if (find != null && playing) {
+            // The voice reads on where it is and keeps the place, as when scrolling away from it.
+            follow = false
+            position = document.words.positionOf(find.word)
+            tools.jump = ReaderJump(position, centered = true)
+            tools.search.shown = find
+        } else if (find != null) {
+            open(find)
+        }
     }
 
     OnPageKeys(pager::turn)

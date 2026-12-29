@@ -17,6 +17,12 @@ internal data class ShelfBook(
     val key: String get() = shared?.id ?: "book-$local"
 }
 
+internal data class ListedBook(
+    val book: ShelfBook,
+    /** Whether its text can be searched, and not only its title. */
+    val read: Boolean,
+)
+
 /**
  * The books on this device and a server's shared ones, each with its words in a
  * file, so that a search reads a few megabytes instead of every book again.
@@ -42,8 +48,13 @@ internal class SearchableBooks(
     private fun index(book: ShelfBook): File =
         if (book.shared != null) checkNotNull(server).index(book.shared) else File(folder, "${book.key}.words")
 
-    /** Null when the book hasn't been read yet, and 0 when there is no text in it. */
-    fun wordCount(book: ShelfBook): Int? = ReaderSearch.wordCount(index(book))
+    /** Null when the book has to be read first, and 0 when there is no text in it. */
+    fun wordCount(book: ShelfBook): Int? {
+        val count = ReaderSearch.wordCount(index(book))
+        // The system may have deleted the text alone, and showing a passage needs it.
+        val textIsGone = count != 0 && book.shared != null && !checkNotNull(server).has(book.shared)
+        return count.takeUnless { textIsGone }
+    }
 
     fun waitsForWifi(book: ShelfBook): Boolean =
         book.shared != null && checkNotNull(server).let { !it.has(book.shared) && it.waitsForWifi() }
@@ -58,23 +69,27 @@ internal class SearchableBooks(
                 null
             } ?: readerSearch(emptyList(), ReaderWordIndex(emptyList()))
         return withContext(Dispatchers.IO) {
-            search.write(index(book))
-            wordCount(book) ?: 0
+            val file = index(book)
+            val bytes = search.bytes()
+            if (book.shared != null) checkNotNull(server).keep(file, bytes) else file.replaceWith(bytes)
+            search.wordCount
         }
     }
 
+    /** Finds only the title of a book that wasn't read. */
     suspend fun find(
-        book: ShelfBook,
+        listed: ListedBook,
         query: String,
     ): BookFind =
         withContext(Dispatchers.Default) {
-            val finds = ReaderSearch.read(index(book))?.find(query) ?: ReaderFinds(query, emptyList())
-            BookFind(book, titleHas(book.title, query), finds)
+            val search = if (listed.read) ReaderSearch.read(index(listed.book)) else null
+            BookFind(listed, titleHas(listed.book.title, query), search?.find(query) ?: ReaderFinds(query, emptyList()))
         }
 
     /** The first few passages of a book. One book at a time, because a long one takes a lot of memory. */
     suspend fun passages(find: BookFind): List<ReaderPassage> =
         opening.withLock {
+            if (find.hits.isEmpty() || waitsForWifi(find.book)) return emptyList()
             val document = document(find.book) ?: return emptyList()
             withContext(Dispatchers.Default) { find.hits.take(PASSAGES).map(document::passage) }
         }

@@ -21,6 +21,15 @@ public struct ShelfBook: Identifiable, Equatable, Sendable {
     public var isShared: Bool { if case .shared = place { true } else { false } }
 }
 
+struct ListedBook: Identifiable, Equatable, Sendable {
+    let book: ShelfBook
+    /** Whether its text can be searched, and not only its title. */
+    var read: Bool
+
+    /** Different once it was read, so it is searched again. */
+    var id: String { read ? book.id : book.id + " unread" }
+}
+
 /** A find with what a list shows of it. */
 public struct ReaderPassage: Hashable, Sendable {
     public let find: ReaderFind
@@ -43,18 +52,18 @@ public extension ReaderDocument {
 public struct SearchableBooks: Sendable {
     private static let passages = 3
     private let store: ReaderStore
-    private let folder: URL
+    private let folder: BookFolder
     private let server: SharedBooks?
 
     public init(store: ReaderStore, folder: URL, server: SharedBooks?) {
         self.store = store
-        self.folder = folder
+        self.folder = BookFolder(url: folder)
         self.server = server
     }
 
     func onDevice() async throws -> [ShelfBook] {
         let books = try store.books().map { ShelfBook(title: $0.title, sizeBytes: $0.sizeBytes ?? 0, place: .local($0.id)) }
-        folder.keepOnly(books.map(index))
+        folder.keepOnly(Set(books.compactMap { index($0)?.name }))
         return books
     }
 
@@ -62,15 +71,22 @@ public struct SearchableBooks: Sendable {
         try await server?.all().map { ShelfBook(title: $0.title, sizeBytes: $0.sizeBytes, place: .shared($0)) } ?? []
     }
 
-    private func index(_ book: ShelfBook) -> URL? {
+    private func index(_ book: ShelfBook) -> (folder: BookFolder, name: String)? {
         switch book.place {
-        case let .local(id): folder.appendingPathComponent("\(id.uuidString).words")
-        case let .shared(book): server?.index(book)
+        case let .local(id): (folder, "\(id.uuidString).words")
+        case let .shared(book): server.flatMap { server in server.folder.map { ($0, server.index(book)) } }
         }
     }
 
-    /** Nil when the book hasn't been read yet, and 0 when there is no text in it. */
-    func wordCount(_ book: ShelfBook) -> Int? { index(book).flatMap(ReaderSearch.wordCount) }
+    private func file(_ book: ShelfBook) -> URL? { index(book).map { $0.folder.file($0.name) } }
+
+    /** Nil when the book has to be read first, and 0 when there is no text in it. */
+    func wordCount(_ book: ShelfBook) -> Int? {
+        guard let count = file(book).flatMap(ReaderSearch.wordCount) else { return nil }
+        // The system may have deleted the text alone, and showing a passage needs it.
+        if count > 0, case let .shared(book) = book.place, server?.has(book) == false { return nil }
+        return count
+    }
 
     @MainActor
     func waitsForWifi(_ book: ShelfBook) -> Bool {
@@ -85,19 +101,20 @@ public struct SearchableBooks: Sendable {
         do { found = try await document(book) } catch is ReaderImportError {}
         let empty = ReaderBook(id: UUID(), title: book.title, position: ReaderPosition(), lastOpened: .distantPast)
         let document = found ?? ReaderDocument(book: empty, chapters: [])
-        guard let index = index(book) else { return 0 }
-        try ReaderSearch(document).write(to: index)
+        if let index = index(book) { try index.folder.write(ReaderSearch(document).data(), to: index.name) }
         return document.words.total
     }
 
-    func find(_ query: String, in book: ShelfBook) async -> BookFind {
-        let finds = index(book).flatMap(ReaderSearch.init(file:))?.find(query)
-        return BookFind(book: book, titled: titleHas(book.title, query), finds: finds ?? ReaderFinds(query: query, finds: []))
+    /** Finds only the title of a book that wasn't read. */
+    func find(_ query: String, in listed: ListedBook) async -> BookFind {
+        let finds = listed.read ? file(listed.book).flatMap(ReaderSearch.init(file:))?.find(query) : nil
+        return BookFind(listed: listed, titled: titleHas(listed.book.title, query),
+                        finds: finds ?? ReaderFinds(query: query, finds: []))
     }
 
     /** The first few passages of a book, with their text. */
     func passages(_ find: BookFind) async throws -> [ReaderPassage] {
-        guard let document = try await document(find.book) else { return [] }
+        guard !find.hits.isEmpty, await !waitsForWifi(find.book), let document = try await document(find.book) else { return [] }
         return find.hits.prefix(Self.passages).map(document.passage)
     }
 

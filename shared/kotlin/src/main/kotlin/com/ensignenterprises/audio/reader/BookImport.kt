@@ -5,6 +5,7 @@ package com.ensignenterprises.audio.reader
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.util.zip.ZipInputStream
@@ -33,6 +34,9 @@ internal fun importText(
     val text =
         try {
             if (extension == "pdf") pdf(source) else epubText(source)
+        } catch (failure: IOException) {
+            // All of it was read already, so the file is damaged.
+            throw failure as? ReaderImportException ?: ReaderImportException.InvalidText()
         } catch (_: RuntimeException) {
             throw ReaderImportException.InvalidText()
         }

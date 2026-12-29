@@ -1,5 +1,7 @@
 package com.ensignenterprises.audio.reader
 
+import androidx.compose.runtime.saveable.SaverScope
+import com.ensignenterprises.audio.api.models.Ebook
 import com.ensignenterprises.audio.connection.DeviceConnection
 import com.ensignenterprises.audio.connection.NoTunnels
 import com.ensignenterprises.audio.connection.PairingRecord
@@ -29,17 +31,21 @@ class LibrarySearchTest {
         "garden" to "Chapter 1\nThe gardener rang a bell. Nobody came to the garden.",
     )
     private val asked = CopyOnWriteArrayList<String>()
+    private lateinit var shared: SharedBooks
     private var away = false
     private var metered = false
+    private var format = "txt"
+    private var afterDownload = {}
 
     private fun answer(path: String): MockResponse {
         asked += path
         if (away) return MockResponse().setResponseCode(503)
+        if ("/content" in path) afterDownload()
         if ("/content" in path) return MockResponse().setBody(shelf.getValue(path.substringAfter("ebooks/").substringBefore('/')))
         val offset = path.substringAfter("offset=").substringBefore('&').toInt()
         // One on each page, so a list that stops after the first page is noticed.
         val items = shelf.entries.drop(offset).take(1).joinToString {
-            """{"id":"${it.key}","title":"Shared ${it.key}","format":"txt","sizeBytes":${it.value.length}}"""
+            """{"id":"${it.key}","title":"Shared ${it.key}","format":"$format","sizeBytes":${it.value.length}}"""
         }
         val next = if (offset + 1 < shelf.size) ""","nextOffset":${offset + 1}""" else ""
         return MockResponse().setHeader("Content-Type", "application/json").setBody("""{"items":[$items]$next}""")
@@ -55,7 +61,7 @@ class LibrarySearchTest {
                 override fun dispatch(request: RecordedRequest) = answer(request.path!!)
             })
             DeviceConnection(PairingRecord(lan = server.record), NoTunnels) {}.use { connection ->
-                val shared = SharedBooks(connection.ebooks, folder.root.resolve("shared")) { metered }
+                shared = SharedBooks({ connection.ebooks }, folder.root.resolve("shared")) { metered }
                 block { LibrarySearching(SearchableBooks(store, folder.root.resolve("cache"), shared)) }
             }
         }
@@ -136,6 +142,79 @@ class LibrarySearchTest {
         search.prepare()
         assertEquals(2, downloads())
         assertTrue(search.waiting.isEmpty())
+    }
+
+    @Test
+    fun leavingTheWifiStopsTheOtherDownloads() = test { open ->
+        afterDownload = { metered = true }
+        val search = open()
+        search.prepare()
+        assertEquals(1, downloads())
+        assertEquals(listOf("Shared garden"), search.waiting.map { it.title })
+        assertEquals("a book that waits is found by its title", listOf("Shared garden"), search.ask("garden"))
+    }
+
+    @Test
+    fun aTextTheSystemDeletedIsNotDownloadedForAList() = test { open ->
+        open().prepare()
+        metered = true
+        folder.root.resolve("shared/lighthouse.txt").delete()
+        val search = open()
+        search.prepare()
+        assertEquals(listOf("Shared lighthouse"), search.waiting.map { it.title })
+        assertEquals(listOf("Shared lighthouse"), search.ask("lighthouse"))
+        search.load(search.finds!!.shown.single())
+        assertEquals(2, downloads())
+    }
+
+    @Test
+    fun aDamagedBookDoesNotKeepTheOthersFromBeingSearched() = test { open ->
+        format = "epub"
+        val search = open()
+        search.prepare()
+        assertFalse(search.unreachable)
+        assertEquals("both were tried", 2, downloads())
+        assertEquals(2, search.unreadable)
+        assertEquals("their titles are still found", listOf("Shared garden"), search.ask("garden"))
+        format = "pdf"
+        folder.root.resolve("shared").deleteRecursively()
+        search.prepare()
+        assertFalse(search.unreachable)
+        assertEquals(4, downloads())
+    }
+
+    @Test
+    fun aWholeWordComesBeforePartOfAnother() = test { open ->
+        shelf["lighthouse"] = "Chapter 1\nA book of cartography."
+        shelf["garden"] = "Chapter 1\nA book of art."
+        val search = open()
+        search.prepare()
+        assertEquals(listOf("Shared garden"), search.ask("art"))
+        assertEquals(listOf("Shared lighthouse"), search.ask("graphy"))
+    }
+
+    @Test
+    fun nothingIsKeptOnceTheServerWasRemoved() = test { open ->
+        val files = folder.root.resolve("shared")
+        afterDownload = {
+            shared.close()
+            files.deleteRecursively()
+        }
+        open().prepare()
+        assertFalse(files.exists())
+    }
+
+    @Test
+    fun theOpenBookSurvivesARotation() {
+        val book = ShelfBook("Shared garden", 5, shared = Ebook("garden", "Shared garden", Ebook.Format.epub, 5))
+        listOf(
+            book to Sought("bell", ReaderFind(3, 1)),
+            ShelfBook("Mine", 7, local = 4) to Sought(null, null),
+            null,
+        ).forEach { found ->
+            val saved = with(foundSaver) { SaverScope { true }.save(found) }
+            assertEquals(found, saved?.let(foundSaver::restore))
+        }
     }
 
     @Test

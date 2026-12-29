@@ -10,13 +10,13 @@ public final class SharedBooks: Sendable {
 
     public let client: Client
     /** Nil keeps nothing. */
-    private let folder: URL?
+    let folder: BookFolder?
     /** Gets the text out of a file. PDFs need the app for that. */
     private let extract: Extract
     /** Whether this connection costs money and nobody allowed that. */
     let waitsForWifi: @MainActor @Sendable () -> Bool
 
-    public init(client: Client, folder: URL?, waitsForWifi: @escaping @MainActor @Sendable () -> Bool = { false },
+    public init(client: Client, folder: BookFolder?, waitsForWifi: @escaping @MainActor @Sendable () -> Bool = { false },
                 extract: @escaping Extract) {
         self.client = client
         self.folder = folder
@@ -35,43 +35,38 @@ public final class SharedBooks: Sendable {
             books += page.items
             if page.nextOffset == nil || page.items.isEmpty { break }
         }
-        folder?.keepOnly(books.flatMap { [file($0, "txt"), file($0, "words")] })
+        folder?.keepOnly(Set(books.flatMap { [name($0, "txt"), index($0)] }))
         return books
     }
 
     /** The ID comes from the server, so it is made safe for a file name. */
-    private func file(_ book: SharedBook, _ kind: String) -> URL? {
-        let name = book.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-        return folder?.appendingPathComponent("\(name).\(kind)")
+    private func name(_ book: SharedBook, _ kind: String) -> String {
+        "\(book.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "").\(kind)"
     }
 
     /** Where the search of a book is kept. */
-    func index(_ book: SharedBook) -> URL? { file(book, "words") }
+    func index(_ book: SharedBook) -> String { name(book, "words") }
 
     func has(_ book: SharedBook) -> Bool {
-        file(book, "txt").map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        folder.map { FileManager.default.fileExists(atPath: $0.file(name(book, "txt")).path) } ?? false
     }
 
     public func text(_ book: SharedBook) async throws -> Data {
-        let kept = file(book, "txt")
-        if let kept, let text = try? Data(contentsOf: kept) { return text }
-        let text = try await extract(client.readerSource(book), book.format.rawValue)
+        let name = name(book, "txt")
+        if let folder, let text = try? Data(contentsOf: folder.file(name)) { return text }
+        let source = try await client.readerSource(book), text: Data
+        do {
+            text = try await extract(source, book.format.rawValue)
+        } catch let error where error is ReaderImportError || error is CancellationError {
+            throw error
+        } catch {
+            // All of it was downloaded, so the file is damaged.
+            throw ReaderImportError.invalidText
+        }
         // Checked before it is kept, so a broken download isn't there the next time.
         _ = try readBookText(text)
-        if let folder, let kept {
-            // Without room for it the book still opens.
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? text.write(to: kept, options: .atomic)
-        }
+        // Without room for it the book still opens.
+        try? folder?.write(text, to: name)
         return text
-    }
-}
-
-extension URL {
-    func keepOnly(_ files: [URL?]) {
-        let kept = Set(files.compactMap(\.?.lastPathComponent)), manager = FileManager.default
-        for name in (try? manager.contentsOfDirectory(atPath: path)) ?? [] where !kept.contains(name) {
-            try? manager.removeItem(at: appendingPathComponent(name))
-        }
     }
 }

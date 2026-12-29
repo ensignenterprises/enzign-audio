@@ -25,7 +25,7 @@ internal data class ReaderFinds(
     val query: String,
     val finds: List<ReaderFind>,
     val exact: Boolean = true,
-    /** How much of the phrase the best passage has, from 0 to 1. */
+    /** How much of the phrase the best passage has. Less than 1 also when a word is only part of another. */
     val likeness: Double = 1.0,
 )
 
@@ -49,6 +49,8 @@ internal class ReaderSearch(
 ) {
     private val counts by lazy { IntArray(spelled.size).also { counts -> words.forEach { counts[it]++ } } }
 
+    val wordCount get() = words.size
+
     /** One pass over the few thousand different words of a book, so nothing else has to be kept for it. */
     private fun numbers(terms: List<String>): Map<String, Int> {
         val wanted = terms.toSet()
@@ -60,20 +62,21 @@ internal class ReaderSearch(
         val terms = typed.map { searchWord(query.substring(it)) }.filter(String::isNotEmpty)
         // The last word may still be half typed.
         val last = terms.lastOrNull() ?: return ReaderFinds(query, emptyList())
-        val finds =
-            phrase(terms, matching { it.startsWith(last) }).ifEmpty {
-                if (terms.size == 1) phrase(terms, matching { last in it }) else emptyList()
-            }
-        return if (finds.isNotEmpty() || terms.size == 1) ReaderFinds(query, finds) else close(query, terms)
+        val finds = phrase(terms, matching { it.startsWith(last) })
+        return when {
+            finds.isNotEmpty() -> ReaderFinds(query, finds)
+            terms.size == 1 -> ReaderFinds(query, phrase(terms, matching { last in it }), likeness = INSIDE)
+            else -> close(query, terms)
+        }
     }
 
     /** For [read]. Big-endian numbers, then the words with a line for each. */
-    fun write(file: File) {
+    fun bytes(): ByteArray {
         val spelling = spelled.joinToString("\n").toByteArray()
         val sizes = intArrayOf(FORMAT, edges.size, words.size, spelling.size)
         val bytes = ByteBuffer.allocate((sizes.size + edges.size + words.size) * Int.SIZE_BYTES + spelling.size)
         listOf(sizes, edges, words).forEach { numbers -> numbers.forEach(bytes::putInt) }
-        file.replaceWith(bytes.put(spelling).array())
+        return bytes.put(spelling).array()
     }
 
     private fun matching(test: (String) -> Boolean) = BooleanArray(spelled.size) { test(spelled[it]) }
@@ -129,6 +132,7 @@ internal class ReaderSearch(
         private const val MAX_TERMS = 40
         private const val MAX_CLOSE = 50
         private const val ENOUGH = 0.6
+        private const val INSIDE = 0.5
 
         /** Raise it when words are split or spelled differently, so every book is read again. */
         private const val FORMAT = 1
@@ -260,12 +264,13 @@ internal fun searchWord(word: String): String {
 
 /** Writes beside the file first, so an app closed midway never leaves half of one. */
 internal fun File.replaceWith(bytes: ByteArray) {
-    parentFile?.mkdirs()
-    val unfinished = File("$path.new")
+    parentFile.mkdirs()
+    // Other accounts of a computer can't read a file made this way.
+    val unfinished = Files.createTempFile(parentFile.toPath(), name, ".new")
     try {
-        unfinished.writeBytes(bytes)
-        Files.move(unfinished.toPath(), toPath(), REPLACE_EXISTING, ATOMIC_MOVE)
+        Files.write(unfinished, bytes)
+        Files.move(unfinished, toPath(), REPLACE_EXISTING, ATOMIC_MOVE)
     } finally {
-        unfinished.delete()
+        Files.deleteIfExists(unfinished)
     }
 }

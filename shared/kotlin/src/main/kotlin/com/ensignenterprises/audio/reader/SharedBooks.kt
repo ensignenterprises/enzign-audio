@@ -13,11 +13,28 @@ import java.net.URLEncoder
  * needed, in the server's cache [folder], which goes when the server is removed.
  */
 internal class SharedBooks(
-    val api: EbooksApi,
+    connect: () -> EbooksApi,
     private val folder: File,
     /** Whether this connection costs money and nobody allowed that. */
     val waitsForWifi: () -> Boolean = { false },
 ) {
+    val api: EbooksApi by lazy(connect)
+    private var closed = false
+
+    /** Saves a file unless the server was removed meanwhile, when nothing may be left of it. */
+    @Synchronized
+    fun keep(
+        file: File,
+        bytes: ByteArray,
+    ) {
+        if (!closed) file.replaceWith(bytes)
+    }
+
+    @Synchronized
+    fun close() {
+        closed = true
+    }
+
     /** Every book, not only a page of them. What is kept of books that are gone goes too. */
     suspend fun all(): List<Ebook> {
         val books = mutableListOf<Ebook>()
@@ -50,7 +67,7 @@ internal class SharedBooks(
             } catch (_: IOException) {
                 val text = api.download(book)
                 // Without room for it the book still opens.
-                runCatching { kept.replaceWith(text.toByteArray()) }
+                runCatching { keep(kept, text.toByteArray()) }
                 text
             }
         }

@@ -13,7 +13,7 @@ public struct ReaderFinds: Equatable, Sendable {
     public let query: String
     public let finds: [ReaderFind]
     public var exact = true
-    /** How much of the phrase the best passage has, from 0 to 1. */
+    /** How much of the phrase the best passage has, from 0 to 1. Less than 1 also when a word is only part of another. */
     public var likeness = 1.0
 }
 
@@ -79,9 +79,11 @@ public final class ReaderSearch: Sendable {
         let terms = readerWords(query).prefix(Self.maxTerms).map { searchWord(text.substring(with: $0)) }.filter { !$0.isEmpty }
         guard let last = terms.last else { return ReaderFinds(query: query, finds: []) }
         // The last word may still be half typed.
-        var finds = phrase(terms, last: spelled.map { $0.hasPrefix(last) })
-        if finds.isEmpty, terms.count == 1 { finds = phrase(terms, last: spelled.map { $0.contains(last) }) }
-        if !finds.isEmpty || terms.count == 1 { return ReaderFinds(query: query, finds: finds) }
+        let finds = phrase(terms, last: spelled.map { $0.hasPrefix(last) })
+        if !finds.isEmpty { return ReaderFinds(query: query, finds: finds) }
+        if terms.count == 1 {
+            return ReaderFinds(query: query, finds: phrase(terms, last: spelled.map { $0.contains(last) }), likeness: 0.5)
+        }
         let (best, likeness) = close(terms)
         return ReaderFinds(query: query, finds: best, exact: false, likeness: likeness)
     }
@@ -138,14 +140,13 @@ public final class ReaderSearch: Sendable {
     private static let header = 4 * size
 
     /** For `init(file:)`. Numbers, then the words with a line for each. */
-    public func write(to file: URL) throws {
+    func data() -> Data {
         let spelling = Data(spelled.joined(separator: "\n").utf8)
         var data = Data()
         for numbers in [[Self.format, Int32(edges.count), Int32(words.count), Int32(spelling.count)], edges, words] {
             numbers.withUnsafeBytes { data.append(contentsOf: $0) }
         }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try (data + spelling).write(to: file, options: .atomic)
+        return data + spelling
     }
 
     private static func numbers(_ data: Data, at start: Int, count: Int) -> [Int32] {

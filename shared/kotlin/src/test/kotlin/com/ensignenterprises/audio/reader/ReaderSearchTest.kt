@@ -109,7 +109,7 @@ class ReaderSearchTest {
     @Test
     fun aSearchReadBackFromItsFileFindsTheSame() {
         val file = folder.root.resolve("deep/book.words")
-        search.write(file)
+        file.replaceWith(search.bytes())
         assertEquals(words.total, ReaderSearch.wordCount(file))
         val again = ReaderSearch.read(file)!!
         listOf("lamp room", "cafe", "an old bell buried in the sand", "purple elephants").forEach {
@@ -125,7 +125,7 @@ class ReaderSearchTest {
     @Test
     fun aBookWithoutTextIsRememberedAsOne() {
         val file = folder.root.resolve("scan.words")
-        readerSearch(emptyList(), ReaderWordIndex(emptyList())).write(file)
+        file.replaceWith(readerSearch(emptyList(), ReaderWordIndex(emptyList())).bytes())
         assertEquals(0, ReaderSearch.wordCount(file))
         assertTrue(ReaderSearch.read(file)!!.find("lamp").finds.isEmpty())
     }

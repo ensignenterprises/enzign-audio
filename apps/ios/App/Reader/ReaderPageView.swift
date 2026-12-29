@@ -235,7 +235,17 @@ struct ReaderPageView: View {
             session.opened()
             if let query = sought?.query, let document = session.document {
                 search.query = query
-                if let find = sought?.find { open(find, in: document) } else { showSearch = true }
+                if let find = sought?.find, speaking {
+                    // The voice reads on where it is and keeps the place, as when scrolling away from it.
+                    stopped = nil
+                    reveal(document.words.position(ofWord: find.word), centered: true)
+                    follow = false
+                    search.shown = find
+                } else if let find = sought?.find {
+                    open(find, in: document)
+                } else {
+                    showSearch = true
+                }
             }
         }
         if listenOnOpen {

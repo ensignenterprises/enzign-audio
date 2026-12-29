@@ -3,13 +3,15 @@ import Observation
 
 /** What a search found in one book. */
 public struct BookFind: Identifiable, Equatable, Sendable {
-    public let book: ShelfBook
+    let listed: ListedBook
     /** The title has what was typed. */
     public let titled: Bool
     let finds: ReaderFinds
 
+    public var book: ShelfBook { listed.book }
     public var id: String { book.id }
-    var exact: Bool { titled || finds.exact && !finds.finds.isEmpty }
+    /** A word that is only part of another isn't as good as the word itself in another book. */
+    var exact: Bool { titled || finds.exact && finds.likeness == 1 && !finds.finds.isEmpty }
     /** Passages that are only alike say nothing about a book that was found by its title. */
     public var hits: [ReaderFind] { titled && !finds.exact ? [] : finds.finds }
 }
@@ -54,8 +56,8 @@ public final class LibrarySearching {
     public private(set) var passages: [String: [ReaderPassage]] = [:]
     @ObservationIgnored private var loading: Task<Void, Never>?
 
-    /** Books that were read, in the order of the shelves. */
-    private var ready: [ShelfBook] = []
+    /** Every book, in the order of the shelves. */
+    private var listed: [ListedBook] = []
     private var searching = false
     private var listing = false
     /** Books being read for the first time: how many are done, and of how many. */
@@ -76,7 +78,7 @@ public final class LibrarySearching {
     public var isBlank: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /** Whether `finds` belong to what is typed now. Older ones stay in sight, but don't open. */
     public var current: Bool { finds?.query == query }
-    public var work: Work { Work(query: query, books: ready.map(\.id)) }
+    public var work: Work { Work(query: query, books: listed.map(\.id)) }
 
     public func tryAgain() { round += 1 }
 
@@ -101,32 +103,32 @@ public final class LibrarySearching {
         let missing = await sort(all)
         listing = false
         guard !Task.isCancelled else { return }
-        waiting = mobileData ? [] : missing.filter(books.waitsForWifi)
-        await read(missing.filter { !waiting.contains($0) }, of: all)
+        await read(missing)
     }
 
-    /** Offers the books that were read to the search, and returns the others. */
+    /** Offers the books to the search, and returns those that have to be read first. */
     @discardableResult
     private func sort(_ all: [ShelfBook]) async -> [ShelfBook] {
         let books = books
         let counts = await Task.detached { all.map(books.wordCount) }.value
-        ready = zip(all, counts).filter { ($0.1 ?? 0) > 0 }.map(\.0)
+        listed = zip(all, counts).map { ListedBook(book: $0, read: $1 != nil) }
         unreadable = counts.filter { $0 == 0 }.count
         return zip(all, counts).filter { $0.1 == nil }.map(\.0)
     }
 
-    private func read(_ missing: [ShelfBook], of all: [ShelfBook]) async {
+    private func read(_ missing: [ShelfBook]) async {
         let books = books
         for (index, book) in missing.enumerated() {
+            // Asked for each one, because the phone can leave the Wi-Fi at any time.
+            if !mobileData, books.waitsForWifi(book) {
+                waiting.append(book)
+                continue
+            }
             progress = (index, missing.count)
             do {
                 let words = try await apart { try await books.read(book) }
-                if words == 0 {
-                    unreadable += 1
-                } else {
-                    let known = Set(ready.map(\.id) + [book.id])
-                    ready = all.filter { known.contains($0.id) }
-                }
+                if words == 0 { unreadable += 1 }
+                if let at = listed.firstIndex(where: { $0.book.id == book.id }) { listed[at].read = true }
             } catch {
                 if Task.isCancelled { return }
                 // The next one would only wait for the server as long as this one did.
@@ -157,9 +159,9 @@ public final class LibrarySearching {
         }
         searching = true
         defer { searching = false }
-        let books = books, order = ready
+        let books = books, order = listed
         var found: [String: BookFind] = [:]
-        if let finds, finds.query == wanted { for find in finds.searched { found[find.id] = find } }
+        if let finds, finds.query == wanted { for find in finds.searched { found[find.listed.id] = find } }
         for book in order where found[book.id] == nil {
             guard let find = try? await apart({ await books.find(wanted, in: book) }), !Task.isCancelled else { return }
             found[book.id] = find

@@ -72,7 +72,8 @@ final class ReaderSearchTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("deep/book.words"), document = document, search = ReaderSearch(document)
-        try search.write(to: file)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try search.data().write(to: file)
         XCTAssertEqual(ReaderSearch.wordCount(file), document.words.total)
         let again = try XCTUnwrap(ReaderSearch(file: file))
         for query in ["lamp room", "cafe", "an old bell buried in the sand", "purple elephants"] {
@@ -83,7 +84,7 @@ final class ReaderSearchTests: XCTestCase {
         XCTAssertNil(ReaderSearch(file: file))
         XCTAssertNil(ReaderSearch.wordCount(folder.appendingPathComponent("missing.words")))
         let scan = folder.appendingPathComponent("scan.words")
-        try ReaderSearch(ReaderDocument(book: document.book, chapters: [])).write(to: scan)
+        try ReaderSearch(ReaderDocument(book: document.book, chapters: [])).data().write(to: scan)
         XCTAssertEqual(ReaderSearch.wordCount(scan), 0)
         XCTAssertEqual(ReaderSearch(file: scan)?.find("lamp").finds, [])
     }

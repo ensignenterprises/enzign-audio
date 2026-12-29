@@ -46,11 +46,11 @@ internal fun ReaderLibrary(
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isReading by rememberSaveable { mutableStateOf(false) }
     var listen by remember { mutableStateOf(false) }
-    var shared by remember { mutableStateOf(false) }
+    var shared by rememberSaveable { mutableStateOf(false) }
     val searchable = remember(platform, sharedBooks) { SearchableBooks(platform.storage, platform.cache, sharedBooks) }
     val search =
         rememberSaveable(searchable, saver = LibrarySearching.saver(searchable)) { LibrarySearching(searchable) }
-    var found by remember { mutableStateOf<Pair<ShelfBook, Sought>?>(null) }
+    var found by rememberSaveable(libraryKey, stateSaver = foundSaver) { mutableStateOf(null) }
     val pull = rememberSaveable(saver = BookPull.saver) { BookPull() }
     val importBook =
         platform.rememberImport(

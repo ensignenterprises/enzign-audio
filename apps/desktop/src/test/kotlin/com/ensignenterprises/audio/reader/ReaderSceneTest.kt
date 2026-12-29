@@ -38,6 +38,9 @@ abstract class ReaderSceneTest {
     internal val narration = ReaderNarration(scope, { SilentNarrator })
     internal val settings = mutableStateOf(ReaderSettings())
     internal val shown = mutableStateOf(true)
+
+    /** What a search of all books opens the page with. */
+    internal open val sought: Sought? = null
     internal var place = ReaderPosition()
     internal lateinit var turn: (Boolean) -> Unit
     internal var frame = 0L
@@ -58,7 +61,7 @@ abstract class ReaderSceneTest {
             ) {
                 ArchiveTheme {
                     Surface(color = ReaderColors.Background, contentColor = ReaderColors.Ivory) {
-                        if (shown.value) ReaderPage(book.at(place), settings.value, { settings.value = it }, { place = it }, {}, {})
+                        if (shown.value) ReaderPage(book.at(place), settings.value, { settings.value = it }, { place = it }, {}, {}, sought = sought)
                     }
                 }
             }
