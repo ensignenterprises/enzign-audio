@@ -38,9 +38,8 @@ final class ReaderSession {
                 else { throw ReaderImportError.invalidText }
                 loaded = local
                 bookmarks = local.book.bookmarks ?? []
-            case let .shared(book, client, unsent):
-                let data = try await client.readerSource(book)
-                let text = try await ReaderSource.extract(data, format: book.format.rawValue)
+            case let .shared(book, books, unsent):
+                let client = books.client, text = try await books.text(book)
                 let reading = try await client.settledPlace(in: book, unsent: unsent)
                 saver = SharedPlaceSaver(client: client, book: book, unsent: unsent, opened: reading)
                 syncsBookmarks = reading.bookmarks != nil

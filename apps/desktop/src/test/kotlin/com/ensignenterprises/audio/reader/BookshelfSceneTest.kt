@@ -4,8 +4,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.ensignenterprises.audio.platform.DesktopPreferences
@@ -29,9 +33,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.awt.Color
+import java.awt.event.KeyEvent as AwtKey
 import java.io.File
 import java.io.InputStream
 import javax.imageio.ImageIO
+import javax.swing.JPanel
 import javax.swing.SwingUtilities
 import kotlin.math.abs
 
@@ -62,7 +68,7 @@ class BookshelfSceneTest {
         scene = onUi {
             ImageComposeScene(780, 2400, Density(2f)) {
                 CompositionLocalProvider(
-                    LocalReader provides Platform(store, ReaderNarration(scope, { Silent })),
+                    LocalReader provides Platform(store, ReaderNarration(scope, { Silent }), folder.root.resolve("cache")),
                     LocalPreferences provides { DesktopPreferences(folder.root.toPath().resolve("$it.properties")) },
                     LocalAppFiles provides ::openAppFile,
                     LocalDecodeImage provides ::decodeImage,
@@ -105,6 +111,43 @@ class BookshelfSceneTest {
         click(BESIDE)
         run(120)
         assertTrue("The shelf is as it was", alike(shelf, picture("back")))
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    private fun type(text: String) {
+        val source = JPanel()
+        text.forEach { char ->
+            val typed = AwtKey(source, AwtKey.KEY_TYPED, 0, 0, AwtKey.VK_UNDEFINED, char)
+            onUi { scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, codePoint = char.code, nativeEvent = typed)) }
+        }
+    }
+
+    /** Longer than the pause after typing, and time to read the books. */
+    private fun rest() = repeat(30) {
+        run(4)
+        Thread.sleep(50)
+    }
+
+    @Test
+    fun aPhraseInAnyBookOpensItAndGoingBackShowsTheFindsAgain() {
+        settlePointer()
+        val shelf = picture("shelf")
+        click(SEARCH)
+        rest()
+        type("synthetic words")
+        rest()
+        val found = picture("search-all")
+        assertFalse(alike(shelf, found))
+        click(Offset(300f, 900f))
+        rest()
+        val book = picture("search-all-book")
+        assertFalse(alike(found, book))
+        // The back button of the reader.
+        click(Offset(50f, 50f))
+        rest()
+        assertTrue(alike(found, picture("search-all-back"), from = 360))
+        val places = kotlinx.coroutines.runBlocking { store.books() }.first { "Part 1" in it.title }.position
+        assertEquals("looking doesn't move the place", Triple(0, 1, 40), Triple(places.chapter, places.item, places.offset))
     }
 
     @Test
@@ -192,9 +235,9 @@ class BookshelfSceneTest {
     }
 
     /** The book used last keeps a faint focus shade, which is all that may differ. */
-    private fun alike(one: ByteArray, other: ByteArray): Boolean {
+    private fun alike(one: ByteArray, other: ByteArray, from: Int = 0): Boolean {
         val (first, second) = listOf(one, other).map { ImageIO.read(it.inputStream()) }
-        val changed = (0 until first.height).sumOf { y ->
+        val changed = (from until first.height).sumOf { y ->
             (0 until first.width).count { x ->
                 listOf(0, 8, 16).any { abs((first.getRGB(x, y) shr it and 255) - (second.getRGB(x, y) shr it and 255)) > 40 }
             }
@@ -208,7 +251,11 @@ class BookshelfSceneTest {
         return result!!.getOrThrow()
     }
 
-    private class Platform(override val storage: ReaderStorage, override val narration: ReaderNarration) : ReaderPlatform {
+    private class Platform(
+        override val storage: ReaderStorage,
+        override val narration: ReaderNarration,
+        override val cache: File,
+    ) : ReaderPlatform {
         @Composable
         override fun rememberImport(
             onImport: (suspend () -> Unit) -> Unit,
@@ -229,5 +276,6 @@ class BookshelfSceneTest {
         /** A volume on the first shelf of the set. */
         val BOOK = Offset(200f, 1100f)
         val BESIDE = Offset(600f, 2200f)
+        val SEARCH = Offset(616f, 58f)
     }
 }

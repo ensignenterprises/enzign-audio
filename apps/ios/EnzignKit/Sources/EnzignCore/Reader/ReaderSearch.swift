@@ -13,10 +13,12 @@ public struct ReaderFinds: Equatable, Sendable {
     public let query: String
     public let finds: [ReaderFind]
     public var exact = true
+    /** How much of the phrase the best passage has, from 0 to 1. Less than 1 also when a word is only part of another. */
+    public var likeness = 1.0
 }
 
 /** The text around a find, in the parts before, in and after it. */
-public struct ReaderSnippet: Equatable, Sendable {
+public struct ReaderSnippet: Hashable, Sendable {
     public var before = ""
     public var match = ""
     public var after = ""
@@ -27,17 +29,22 @@ public struct ReaderSnippet: Equatable, Sendable {
  line breaks and whatever its capitals, accents and punctuation are. The Compose reader does the same.
  */
 public final class ReaderSearch: Sendable {
-    private static let maxTerms = 40, maxClose = 50, enough = 0.6, wordsBefore = 6, wordsAfter = 14
-    private let index: ReaderWordIndex
-    private let vocabulary: [String: Int]
-    private let spelled: [String]
+    private static let maxTerms = 40, maxClose = 50, enough = 0.6
+    /** Which of the `spelled` words comes at each place in the book. */
     private let words: [Int32]
-    private let counts: [Int]
+    private let spelled: [String]
     /** Where each chapter starts, and the end of the last. */
-    private let edges: [Int]
+    private let edges: [Int32]
 
-    public init(_ document: ReaderDocument) {
-        var vocabulary: [String: Int] = [:], spelled: [String] = [], counts: [Int] = [], words: [Int32] = []
+    private init(words: [Int32], spelled: [String], edges: [Int32]) {
+        self.words = words
+        self.spelled = spelled
+        self.edges = edges
+    }
+
+    /** Reads a whole book, which takes a moment. */
+    public convenience init(_ document: ReaderDocument) {
+        var vocabulary: [String: Int] = [:], spelled: [String] = [], words: [Int32] = []
         words.reserveCapacity(document.words.total)
         for chapter in document.chapters {
             for text in [chapter.title] + chapter.blocks {
@@ -48,36 +55,41 @@ public final class ReaderSearch: Sendable {
                     if id == spelled.count {
                         vocabulary[plain] = id
                         spelled.append(plain)
-                        counts.append(0)
                     }
-                    counts[id] += 1
                     words.append(Int32(id))
                 }
             }
         }
-        index = document.words
-        edges = document.chapters.indices.map(document.words.chapterStart) + [document.words.total]
-        self.vocabulary = vocabulary
-        self.spelled = spelled
-        self.counts = counts
-        self.words = words
+        let edges = document.chapters.indices.map(document.words.chapterStart) + [document.words.total]
+        self.init(words: words, spelled: spelled, edges: edges.map(Int32.init))
     }
 
-    private var chapters: [Range<Int>] { zip(edges, edges.dropFirst()).map { $0..<$1 } }
+    /** One pass over the few thousand different words of a book, so nothing else has to be kept for it. */
+    private func numbers(_ terms: [String]) -> [String: Int] {
+        let wanted = Set(terms)
+        var numbers: [String: Int] = [:]
+        for (number, word) in spelled.enumerated() where wanted.contains(word) { numbers[word] = number }
+        return numbers
+    }
+
+    private var chapters: [Range<Int>] { zip(edges, edges.dropFirst()).map { Int($0)..<Int($1) } }
 
     public func find(_ query: String) -> ReaderFinds {
         let text = query as NSString
         let terms = readerWords(query).prefix(Self.maxTerms).map { searchWord(text.substring(with: $0)) }.filter { !$0.isEmpty }
         guard let last = terms.last else { return ReaderFinds(query: query, finds: []) }
         // The last word may still be half typed.
-        var finds = phrase(terms, last: spelled.map { $0.hasPrefix(last) })
-        if finds.isEmpty, terms.count == 1 { finds = phrase(terms, last: spelled.map { $0.contains(last) }) }
-        if !finds.isEmpty || terms.count == 1 { return ReaderFinds(query: query, finds: finds) }
-        return ReaderFinds(query: query, finds: close(terms), exact: false)
+        let finds = phrase(terms, last: spelled.map { $0.hasPrefix(last) })
+        if !finds.isEmpty { return ReaderFinds(query: query, finds: finds) }
+        if terms.count == 1 {
+            return ReaderFinds(query: query, finds: phrase(terms, last: spelled.map { $0.contains(last) }), likeness: 0.5)
+        }
+        let (best, likeness) = close(terms)
+        return ReaderFinds(query: query, finds: best, exact: false, likeness: likeness)
     }
 
     private func phrase(_ terms: [String], last: [Bool]) -> [ReaderFind] {
-        let first = terms.dropLast().compactMap { vocabulary[$0] }
+        let numbers = numbers(terms), first = terms.dropLast().compactMap { numbers[$0] }
         guard first.count == terms.count - 1 else { return [] }
         var finds: [ReaderFind] = []
         for chapter in chapters where chapter.count >= terms.count {
@@ -90,19 +102,21 @@ public final class ReaderSearch: Sendable {
     }
 
     /** Passages with most of the words close together, for a phrase remembered a little wrong. */
-    private func close(_ phrase: [String]) -> [ReaderFind] {
+    private func close(_ phrase: [String]) -> ([ReaderFind], likeness: Double) {
         var terms: [String] = []
         for word in phrase where !terms.contains(word) { terms.append(word) }
         // The last one typed can also be an earlier word again.
         let typed = phrase[phrase.count - 1], last = terms.firstIndex(of: typed) ?? 0
         var termOf = spelled.map { $0.hasPrefix(typed) ? last : -1 }
-        for (term, word) in terms.enumerated() { if let id = vocabulary[word] { termOf[id] = term } }
+        let numbers = numbers(terms)
+        for (term, word) in terms.enumerated() { if let id = numbers[word] { termOf[id] = term } }
 
-        var found = terms.map { _ in 0 }
+        var counts = spelled.map { _ in 0 }, found = terms.map { _ in 0 }
+        for word in words { counts[Int(word)] += 1 }
         for (word, term) in termOf.enumerated() where term >= 0 { found[term] += counts[word] }
         let weight = { (count: Int) in log(1 + Double(self.words.count) / Double(count)) }
         let known = found.filter { $0 > 0 }.map(weight)
-        guard known.count >= 2 else { return [] }
+        guard known.count >= 2 else { return ([], 0) }
         // Rare words say more than "the". One that isn't in the book counts like the others.
         let average = known.reduce(0, +) / Double(known.count)
         let weights = found.map { $0 > 0 ? weight($0) : average }
@@ -114,27 +128,81 @@ public final class ReaderSearch: Sendable {
         let ranked = window.best.enumerated().sorted {
             $0.element.score == $1.element.score ? $0.offset < $1.offset : $0.element.score > $1.element.score
         }
-        return ranked.prefix(Self.maxClose).map(\.element.find)
+        let likeness = (ranked.first?.element.score ?? 0) / weights.reduce(0, +)
+        return (ranked.prefix(Self.maxClose).map(\.element.find), likeness)
     }
 
-    public func snippet(_ find: ReaderFind) -> ReaderSnippet {
-        let chapter = index.position(ofWord: find.word).chapter
+    // MARK: - Files
+
+    /** Raise it when words are split or spelled differently, so every book is read again. */
+    private static let format: Int32 = 1
+    private static let size = MemoryLayout<Int32>.size
+    private static let header = 4 * size
+
+    /** For `init(file:)`. Numbers, then the words with a line for each. */
+    func data() -> Data {
+        let spelling = Data(spelled.joined(separator: "\n").utf8)
+        var data = Data()
+        for numbers in [[Self.format, Int32(edges.count), Int32(words.count), Int32(spelling.count)], edges, words] {
+            numbers.withUnsafeBytes { data.append(contentsOf: $0) }
+        }
+        return data + spelling
+    }
+
+    private static func numbers(_ data: Data, at start: Int, count: Int) -> [Int32] {
+        [Int32](unsafeUninitializedCapacity: count) { buffer, filled in
+            data.copyBytes(to: UnsafeMutableRawBufferPointer(buffer), from: start..<start + count * size)
+            filled = count
+        }
+    }
+
+    /** How many edges, words and bytes of spelling a file has. Nil when it isn't there or isn't whole. */
+    private static func sizes(_ file: URL) -> (edges: Int, words: Int, spelling: Int)? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        guard let start = try? handle.read(upToCount: header), start.count == header, let end = try? handle.seekToEnd() else { return nil }
+        let sizes = numbers(start, at: 0, count: 4).map(Int.init)
+        guard sizes[0] == format, sizes.allSatisfy({ $0 >= 0 }), Int(end) == header + (sizes[1] + sizes[2]) * size + sizes[3]
+        else { return nil }
+        return (sizes[1], sizes[2], sizes[3])
+    }
+
+    /** How many words the book in a file has, without reading it all. None in a book without text. */
+    public static func wordCount(_ file: URL) -> Int? { sizes(file)?.words }
+
+    public convenience init?(file: URL) {
+        guard let sizes = Self.sizes(file), let data = try? Data(contentsOf: file) else { return nil }
+        let order = Self.header + sizes.edges * Self.size, text = order + sizes.words * Self.size
+        guard data.count == text + sizes.spelling else { return nil }
+        let lines = data[text...].split(separator: 10, omittingEmptySubsequences: false)
+        self.init(words: Self.numbers(data, at: order, count: sizes.words),
+                  spelled: sizes.words == 0 ? [] : lines.map { String(decoding: $0, as: UTF8.self) },
+                  edges: Self.numbers(data, at: Self.header, count: sizes.edges))
+    }
+}
+
+private let wordsBefore = 6, wordsAfter = 14
+
+public extension ReaderWordIndex {
+    /** The text around a find. */
+    func snippet(_ find: ReaderFind) -> ReaderSnippet {
+        let chapter = position(ofWord: find.word).chapter
         // The title is listed on its own, so the text starts after it.
-        let body = index.wordNumber(index.position(chapter: chapter, block: 0))
-        let begin = body <= find.word ? body : edges[chapter]
-        let from = max(begin, find.word - Self.wordsBefore)
-        let to = min(edges[chapter + 1], find.words.upperBound + Self.wordsAfter)
+        let body = wordNumber(position(chapter: chapter, block: 0))
+        let begin = body <= find.word ? body : chapterStart(chapter)
+        let from = max(begin, find.word - wordsBefore)
+        let to = min(chapterStart(chapter + 1), find.words.upperBound + wordsAfter)
         var snippet = ReaderSnippet(before: from > begin ? "…" : "")
-        for block in index.position(ofWord: from).block...index.position(ofWord: to - 1).block {
-            guard let shown = index.words(from..<to, chapter: chapter, block: block) else { continue }
-            let text = index.text(chapter: chapter, block: block) as NSString, ranges = readerWords(text as String)
+        for block in position(ofWord: from).block...position(ofWord: to - 1).block {
+            guard let shown = words(from..<to, chapter: chapter, block: block) else { continue }
+            let text = self.text(chapter: chapter, block: block) as NSString, ranges = readerWords(text as String)
             let filled = CharacterSet.whitespaces.inverted, whole = shown.upperBound == ranges.count
             let start = shown.lowerBound == 0 ? text.rangeOfCharacter(from: filled).location : ranges[shown.lowerBound].location
             let end = whole ? NSMaxRange(text.rangeOfCharacter(from: filled, options: .backwards))
                 : NSMaxRange(ranges[shown.upperBound - 1])
-            let match = index.words(find.words, chapter: chapter, block: block)
+            let match = words(find.words, chapter: chapter, block: block)
             // A block without the match is entirely before or after it.
-            let split = index.wordNumber(index.position(chapter: chapter, block: block)) < find.word ? end : start
+            let split = wordNumber(position(chapter: chapter, block: block)) < find.word ? end : start
             let matchStart = match.map { ranges[$0.lowerBound].location } ?? split
             let matchEnd = match.map { NSMaxRange(ranges[$0.upperBound - 1]) } ?? split
             let part = { (from: Int, to: Int) in text.substring(with: NSRange(location: from, length: to - from)) }

@@ -24,6 +24,7 @@ internal class Downloads(
     private val records = DownloadRecords(folder)
     private val queue = DownloadQueue(records, TrackDownload(folder, source), rules, scope, patience)
     val state: StateFlow<DownloadsState> get() = records.state
+    val waitsForWifi get() = queue.mustWaitForWifi()
     val asksAboutMobileData get() = rules.metered != null
 
     /** Goes on where the last run stopped and picks up what changed on the server. */

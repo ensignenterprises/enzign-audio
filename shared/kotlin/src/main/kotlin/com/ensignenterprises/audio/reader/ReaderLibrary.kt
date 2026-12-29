@@ -28,13 +28,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-@Suppress("LongMethod")
+@Suppress("LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 internal fun ReaderLibrary(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     api: EbooksApi? = null,
     owner: Boolean = false,
     libraryKey: String? = null,
+    sharedBooks: SharedBooks? = null,
 ) {
     val platform = LocalReader.current
     val scope = rememberCoroutineScope()
@@ -45,7 +46,11 @@ internal fun ReaderLibrary(
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isReading by rememberSaveable { mutableStateOf(false) }
     var listen by remember { mutableStateOf(false) }
-    var shared by remember { mutableStateOf(false) }
+    var shared by rememberSaveable { mutableStateOf(false) }
+    val searchable = remember(platform, sharedBooks) { SearchableBooks(platform.storage, platform.cache, sharedBooks) }
+    val search =
+        rememberSaveable(searchable, saver = LibrarySearching.saver(searchable)) { LibrarySearching(searchable) }
+    var found by rememberSaveable(libraryKey, stateSaver = foundSaver) { mutableStateOf(null) }
     val pull = rememberSaveable(saver = BookPull.saver) { BookPull() }
     val importBook =
         platform.rememberImport(
@@ -57,6 +62,8 @@ internal fun ReaderLibrary(
     LaunchedEffect(state) { state.load() }
     LaunchedEffect(narration.openRequest, apiKey(api)) {
         if (narration.openRequest) {
+            search.close()
+            found = null
             val attached = narration.sharedReading
             if (attached != null && attached.api === api) {
                 shared = true
@@ -80,13 +87,17 @@ internal fun ReaderLibrary(
         listen = false
         selectedId = null
         isReading = false
+        found = null
     }
     Surface(modifier.fillMaxSize(), color = ReaderColors.Background, contentColor = ReaderColors.Ivory) {
         WithShelfPictures {
             Box {
                 val selected = selectedId
-                if (shared && api != null) {
-                    SharedShelf(api, owner, state, libraryKey) { shared = false }
+                val foundShared = found?.first?.shared
+                if (foundShared != null && sharedBooks != null) {
+                    SharedFound(foundShared, found!!.second, state, libraryKey, sharedBooks) { found = null }
+                } else if (shared && api != null && found == null) {
+                    SharedShelf(api, owner, state, libraryKey, sharedBooks, { search.open = true }) { shared = false }
                 } else {
                     if (selected == null || !isReading) {
                         shelfState.SaveableStateProvider("shelf") {
@@ -105,6 +116,7 @@ internal fun ReaderLibrary(
                                     onImport = importBook,
                                     onRetry = { scope.launch { state.load() } },
                                     onBack = onBack,
+                                    onSearch = { search.open = true },
                                 )
                             }
                         }
@@ -122,7 +134,18 @@ internal fun ReaderLibrary(
                                     isReading = true
                                 },
                                 onClose = close,
+                                sought = found?.second,
                             )
+                        }
+                    }
+                }
+                // Closing a found book leads back to what was found.
+                if (search.open && selected == null && found == null) {
+                    LibrarySearchSheet(search) { book, sought ->
+                        found = book to sought
+                        if (book.local != null) {
+                            selectedId = book.local
+                            isReading = true
                         }
                     }
                 }
@@ -142,6 +165,7 @@ private fun ReaderSelection(
     listen: Boolean,
     onRead: (Boolean) -> Unit,
     onClose: () -> Unit,
+    sought: Sought? = null,
 ) {
     val scope = rememberCoroutineScope()
     val platformNarration = LocalReader.current.narration
@@ -175,6 +199,7 @@ private fun ReaderSelection(
                 },
                 onPosition = { position -> state.savePosition(openBook.book.id, position, opened) },
                 onClose = onClose,
+                sought = sought,
             )
         }
         else -> {

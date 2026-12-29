@@ -5,9 +5,13 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ReaderSearchTest {
+    @get:Rule
+    val folder = TemporaryFolder()
     private val text =
         """
         Chapter 1
@@ -20,11 +24,11 @@ class ReaderSearchTest {
         """.trimIndent()
     private val chapters = readerChapters(text)
     private val words = ReaderWordIndex(chapters)
-    private val search = ReaderSearch(chapters, words)
+    private val search = readerSearch(chapters, words)
 
     private fun matches(query: String) =
         search.find(query).finds.map {
-            val snippet = search.snippet(it)
+            val snippet = words.snippet(it)
             snippet.text.substring(snippet.match)
         }
 
@@ -36,9 +40,9 @@ class ReaderSearchTest {
         assertEquals(listOf("lamp room", "lamp room"), matches("lamp room"))
         assertEquals(
             "…were ninety-two steps to the lamp room, and Mara didn’t count them. “Leave the CAFÉ open,” she said to the keeper.",
-            search.snippet(found.finds[0]).text,
+            words.snippet(found.finds[0]).text,
         )
-        assertTrue(search.snippet(found.finds[1]).text.startsWith("The lamp room was dark."))
+        assertTrue(words.snippet(found.finds[1]).text.startsWith("The lamp room was dark."))
     }
 
     @Test
@@ -99,7 +103,39 @@ class ReaderSearchTest {
     @Test
     fun emptyAndOddQueriesFindNothing() {
         listOf("", "  ", "?!", "\u0301").forEach { assertTrue(it, search.find(it).finds.isEmpty()) }
-        assertTrue(ReaderSearch(emptyList(), ReaderWordIndex(emptyList())).find("lamp").finds.isEmpty())
+        assertTrue(readerSearch(emptyList(), ReaderWordIndex(emptyList())).find("lamp").finds.isEmpty())
+    }
+
+    @Test
+    fun aSearchReadBackFromItsFileFindsTheSame() {
+        val file = folder.root.resolve("deep/book.words")
+        file.replaceWith(search.bytes())
+        assertEquals(words.total, ReaderSearch.wordCount(file))
+        val again = ReaderSearch.read(file)!!
+        listOf("lamp room", "cafe", "an old bell buried in the sand", "purple elephants").forEach {
+            assertEquals(search.find(it), again.find(it))
+        }
+        assertEquals(listOf("book.words"), file.parentFile.list()!!.toList())
+        // One that wasn't written to the end is as good as none.
+        file.writeBytes(file.readBytes().dropLast(1).toByteArray())
+        assertEquals(null, ReaderSearch.read(file))
+        assertEquals(null, ReaderSearch.wordCount(folder.root.resolve("missing.words")))
+    }
+
+    @Test
+    fun aBookWithoutTextIsRememberedAsOne() {
+        val file = folder.root.resolve("scan.words")
+        file.replaceWith(readerSearch(emptyList(), ReaderWordIndex(emptyList())).bytes())
+        assertEquals(0, ReaderSearch.wordCount(file))
+        assertTrue(ReaderSearch.read(file)!!.find("lamp").finds.isEmpty())
+    }
+
+    @Test
+    fun titlesMatchByWholeWordsUpToTheLast() {
+        assertTrue(titleHas("The Quiet Harbor", "quiet har"))
+        assertTrue(titleHas("Vol. 07 — Café Tales", "cafe tales"))
+        assertFalse(titleHas("The Quiet Harbor", "qui harbor"))
+        assertFalse(titleHas("The Quiet Harbor", " ?"))
     }
 
     @Test

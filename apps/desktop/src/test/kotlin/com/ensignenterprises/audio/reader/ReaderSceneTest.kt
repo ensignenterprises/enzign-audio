@@ -21,6 +21,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.io.InputStream
 import javax.swing.SwingUtilities
 
@@ -37,6 +38,9 @@ abstract class ReaderSceneTest {
     internal val narration = ReaderNarration(scope, { SilentNarrator })
     internal val settings = mutableStateOf(ReaderSettings())
     internal val shown = mutableStateOf(true)
+
+    /** What a search of all books opens the page with. */
+    internal open val sought: Sought? = null
     internal var place = ReaderPosition()
     internal lateinit var turn: (Boolean) -> Unit
     internal var frame = 0L
@@ -57,7 +61,7 @@ abstract class ReaderSceneTest {
             ) {
                 ArchiveTheme {
                     Surface(color = ReaderColors.Background, contentColor = ReaderColors.Ivory) {
-                        if (shown.value) ReaderPage(book.at(place), settings.value, { settings.value = it }, { place = it }, {}, {})
+                        if (shown.value) ReaderPage(book.at(place), settings.value, { settings.value = it }, { place = it }, {}, {}, sought = sought)
                     }
                 }
             }
@@ -122,6 +126,7 @@ abstract class ReaderSceneTest {
 
     private class Platform(override val narration: ReaderNarration) : ReaderPlatform {
         override val storage: ReaderStorage get() = error("Not used")
+        override val cache: File get() = error("Not used")
 
         @Composable
         override fun rememberImport(

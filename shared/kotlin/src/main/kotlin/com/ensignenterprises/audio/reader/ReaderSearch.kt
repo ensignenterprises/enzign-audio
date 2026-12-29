@@ -2,6 +2,13 @@
 
 package com.ensignenterprises.audio.reader
 
+import java.io.DataInputStream
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.text.Normalizer
 import kotlin.math.ln
 
@@ -18,6 +25,8 @@ internal data class ReaderFinds(
     val query: String,
     val finds: List<ReaderFind>,
     val exact: Boolean = true,
+    /** How much of the phrase the best passage has. Less than 1 also when a word is only part of another. */
+    val likeness: Double = 1.0,
 )
 
 /** The text around a find, with the characters that matched. */
@@ -32,28 +41,20 @@ internal data class ReaderSnippet(
  * capitals, accents and punctuation are. The Swift reader does the same.
  */
 internal class ReaderSearch(
-    chapters: List<ReaderChapter>,
-    private val index: ReaderWordIndex,
-) {
-    private val vocabulary = HashMap<String, Int>()
-    private val spelled = ArrayList<String>()
-    private val words = IntArray(index.total)
-    private val counts: IntArray
-
+    /** Which of the [spelled] words comes at each place in the book. */
+    private val words: IntArray,
+    private val spelled: List<String>,
     /** Where each chapter starts, and the end of the last. */
-    private val edges = chapters.indices.map(index::chapterStart) + index.total
+    private val edges: IntArray,
+) {
+    private val counts by lazy { IntArray(spelled.size).also { counts -> words.forEach { counts[it]++ } } }
 
-    init {
-        var next = 0
-        chapters.forEach { chapter ->
-            (sequenceOf(chapter.title) + chapter.blocks).forEach { text ->
-                readerWords(text).forEach { range ->
-                    val plain = searchWord(text.substring(range))
-                    words[next++] = vocabulary.getOrPut(plain) { spelled.size.also { spelled += plain } }
-                }
-            }
-        }
-        counts = IntArray(spelled.size).also { counts -> words.forEach { counts[it]++ } }
+    val wordCount get() = words.size
+
+    /** One pass over the few thousand different words of a book, so nothing else has to be kept for it. */
+    private fun numbers(terms: List<String>): Map<String, Int> {
+        val wanted = terms.toSet()
+        return buildMap { spelled.forEachIndexed { number, word -> if (word in wanted) put(word, number) } }
     }
 
     fun find(query: String): ReaderFinds {
@@ -61,12 +62,21 @@ internal class ReaderSearch(
         val terms = typed.map { searchWord(query.substring(it)) }.filter(String::isNotEmpty)
         // The last word may still be half typed.
         val last = terms.lastOrNull() ?: return ReaderFinds(query, emptyList())
-        val finds =
-            phrase(terms, matching { it.startsWith(last) }).ifEmpty {
-                if (terms.size == 1) phrase(terms, matching { last in it }) else emptyList()
-            }
-        val exact = finds.isNotEmpty() || terms.size == 1
-        return ReaderFinds(query, if (exact) finds else close(terms), exact)
+        val finds = phrase(terms, matching { it.startsWith(last) })
+        return when {
+            finds.isNotEmpty() -> ReaderFinds(query, finds)
+            terms.size == 1 -> ReaderFinds(query, phrase(terms, matching { last in it }), likeness = INSIDE)
+            else -> close(query, terms)
+        }
+    }
+
+    /** For [read]. Big-endian numbers, then the words with a line for each. */
+    fun bytes(): ByteArray {
+        val spelling = spelled.joinToString("\n").toByteArray()
+        val sizes = intArrayOf(FORMAT, edges.size, words.size, spelling.size)
+        val bytes = ByteBuffer.allocate((sizes.size + edges.size + words.size) * Int.SIZE_BYTES + spelling.size)
+        listOf(sizes, edges, words).forEach { numbers -> numbers.forEach(bytes::putInt) }
+        return bytes.put(spelling).array()
     }
 
     private fun matching(test: (String) -> Boolean) = BooleanArray(spelled.size) { test(spelled[it]) }
@@ -75,9 +85,10 @@ internal class ReaderSearch(
         terms: List<String>,
         last: BooleanArray,
     ): List<ReaderFind> {
-        val first = terms.dropLast(1).map { vocabulary[it] ?: return emptyList() }
+        val numbers = numbers(terms)
+        val first = terms.dropLast(1).map { numbers[it] ?: return emptyList() }
         val finds = mutableListOf<ReaderFind>()
-        edges.zipWithNext { start, end ->
+        edges.toList().zipWithNext { start, end ->
             for (at in start..end - terms.size) {
                 if (last[words[at + first.size]] && first.indices.all { words[at + it] == first[it] }) {
                     finds += ReaderFind(at, terms.size)
@@ -88,67 +99,124 @@ internal class ReaderSearch(
     }
 
     /** Passages with most of the words close together, for a phrase remembered a little wrong. */
-    private fun close(phrase: List<String>): List<ReaderFind> {
+    private fun close(
+        query: String,
+        phrase: List<String>,
+    ): ReaderFinds {
         val terms = phrase.distinct()
         // The last one typed can also be an earlier word again.
         val last = terms.indexOf(phrase.last())
         val termOf = IntArray(spelled.size) { if (spelled[it].startsWith(terms[last])) last else -1 }
-        terms.forEachIndexed { term, word -> vocabulary[word]?.let { termOf[it] = term } }
+        val numbers = numbers(terms)
+        terms.forEachIndexed { term, word -> numbers[word]?.let { termOf[it] = term } }
 
         val found = IntArray(terms.size)
         termOf.forEachIndexed { word, term -> if (term >= 0) found[term] += counts[word] }
         val known = found.filter { it > 0 }.map(::weight)
-        if (known.size < 2) return emptyList()
+        if (known.size < 2) return ReaderFinds(query, emptyList(), exact = false)
         // Rare words say more than "the". One that isn't in the book counts like the others.
         val weights = found.map { if (it > 0) weight(it) else known.average() }
         val window = CloseWindow(weights, weights.sum() * ENOUGH, reach = phrase.size * 2 + 4)
-        edges.zipWithNext { start, end ->
+        edges.toList().zipWithNext { start, end ->
             for (at in start until end) termOf[words[at]].takeIf { it >= 0 }?.let { window.add(at, it) }
             window.endChapter()
         }
-        return window.best
-            .sortedByDescending { it.second }
-            .take(MAX_CLOSE)
-            .map { it.first }
+        val best = window.best.sortedByDescending { it.second }.take(MAX_CLOSE)
+        val likeness = best.firstOrNull()?.let { it.second / weights.sum() } ?: 0.0
+        return ReaderFinds(query, best.map { it.first }, exact = false, likeness)
     }
 
     private fun weight(count: Int) = ln(1.0 + words.size.toDouble() / count)
 
-    fun snippet(find: ReaderFind): ReaderSnippet {
-        val chapter = index.positionOf(find.word).chapter
-        // The title is listed on its own, so the text starts after it.
-        val body = index.wordNumber(index.position(chapter, 1))
-        val begin = if (body <= find.word) body else edges[chapter]
-        val from = maxOf(begin, find.word - WORDS_BEFORE)
-        val to = minOf(edges[chapter + 1], find.word + find.length + WORDS_AFTER) - 1
-        val text = StringBuilder(if (from > begin) "…" else "")
-        var start = 0
-        var end = 0
-        for (item in index.positionOf(from).item..index.positionOf(to).item) {
-            val shown = index.wordsOf(from..to, chapter, item) ?: continue
-            val block = index.text(chapter, item)
-            val ranges = readerWords(block)
-            if (text.isNotEmpty() && text.toString() != "…") text.append(' ')
-            val cut = if (shown.first == 0) block.indexOfFirst { !it.isWhitespace() } else ranges[shown.first].first
-            val shift = text.length - cut
-            index.wordsOf(find.words, chapter, item)?.let { match ->
-                if (end == 0) start = ranges[match.first].first + shift
-                end = ranges[match.last].last + 1 + shift
-            }
-            val whole = shown.last == ranges.lastIndex
-            text.append(block.substring(cut, if (whole) block.length else ranges[shown.last].last + 1).trimEnd())
-            if (!whole) text.append('…')
-        }
-        return ReaderSnippet(text.toString(), start until end)
-    }
+    companion object {
+        private const val MAX_TERMS = 40
+        private const val MAX_CLOSE = 50
+        private const val ENOUGH = 0.6
+        private const val INSIDE = 0.5
 
-    private companion object {
-        const val MAX_TERMS = 40
-        const val MAX_CLOSE = 50
-        const val ENOUGH = 0.6
-        const val WORDS_BEFORE = 6
-        const val WORDS_AFTER = 14
+        /** Raise it when words are split or spelled differently, so every book is read again. */
+        private const val FORMAT = 1
+
+        private const val HEADER = 4 * Int.SIZE_BYTES
+
+        /** How many edges, words and bytes of spelling a file has. Null when it isn't there or isn't whole. */
+        private fun sizes(file: File): List<Int>? {
+            val sizes =
+                try {
+                    DataInputStream(file.inputStream()).use { input -> List(4) { input.readInt() } }
+                } catch (_: IOException) {
+                    return null
+                }
+            val (edges, words, spelling) = sizes.drop(1)
+            val whole = HEADER + (edges.toLong() + words) * Int.SIZE_BYTES + spelling
+            return sizes.drop(1).takeIf { sizes[0] == FORMAT && sizes.min() >= 0 && file.length() == whole }
+        }
+
+        /** How many words the book in a file has, without reading it all. None in a book without text. */
+        fun wordCount(file: File): Int? = sizes(file)?.get(1)
+
+        fun read(file: File): ReaderSearch? {
+            val (edges, words, spelling) = sizes(file) ?: return null
+            val bytes = file.readBytes()
+            val numbers = ByteBuffer.wrap(bytes, HEADER, bytes.size - HEADER).asIntBuffer()
+            val from = IntArray(edges).also(numbers::get)
+            val order = IntArray(words).also(numbers::get)
+            val text = String(bytes, bytes.size - spelling, spelling)
+            return ReaderSearch(order, if (words == 0) emptyList() else text.split('\n'), from)
+        }
     }
+}
+
+/** Reads a whole book, which takes a moment. */
+internal fun readerSearch(
+    chapters: List<ReaderChapter>,
+    index: ReaderWordIndex,
+): ReaderSearch {
+    val vocabulary = HashMap<String, Int>()
+    val spelled = ArrayList<String>()
+    val words = IntArray(index.total)
+    var next = 0
+    chapters.forEach { chapter ->
+        (sequenceOf(chapter.title) + chapter.blocks).forEach { text ->
+            readerWords(text).forEach { range ->
+                val plain = searchWord(text.substring(range))
+                words[next++] = vocabulary.getOrPut(plain) { spelled.size.also { spelled += plain } }
+            }
+        }
+    }
+    return ReaderSearch(words, spelled, IntArray(chapters.size + 1, index::chapterStart))
+}
+
+private const val WORDS_BEFORE = 6
+private const val WORDS_AFTER = 14
+
+/** The text around a find. */
+internal fun ReaderWordIndex.snippet(find: ReaderFind): ReaderSnippet {
+    val chapter = positionOf(find.word).chapter
+    // The title is listed on its own, so the text starts after it.
+    val body = wordNumber(position(chapter, 1))
+    val begin = if (body <= find.word) body else chapterStart(chapter)
+    val from = maxOf(begin, find.word - WORDS_BEFORE)
+    val to = minOf(chapterStart(chapter + 1), find.word + find.length + WORDS_AFTER) - 1
+    val shownText = StringBuilder(if (from > begin) "…" else "")
+    var start = 0
+    var end = 0
+    for (item in positionOf(from).item..positionOf(to).item) {
+        val shown = wordsOf(from..to, chapter, item) ?: continue
+        val block = text(chapter, item)
+        val ranges = readerWords(block)
+        if (shownText.isNotEmpty() && shownText.toString() != "…") shownText.append(' ')
+        val cut = if (shown.first == 0) block.indexOfFirst { !it.isWhitespace() } else ranges[shown.first].first
+        val shift = shownText.length - cut
+        wordsOf(find.words, chapter, item)?.let { match ->
+            if (end == 0) start = ranges[match.first].first + shift
+            end = ranges[match.last].last + 1 + shift
+        }
+        val whole = shown.last == ranges.lastIndex
+        shownText.append(block.substring(cut, if (whole) block.length else ranges[shown.last].last + 1).trimEnd())
+        if (!whole) shownText.append('…')
+    }
+    return ReaderSnippet(shownText.toString(), start until end)
 }
 
 /** Slides over the words of a phrase and keeps the best passage wherever enough of them are within [reach] words. */
@@ -192,4 +260,17 @@ internal fun searchWord(word: String): String {
     val ascii = word.all { it.code < 128 }
     val plain = if (ascii) word else Normalizer.normalize(word, Normalizer.Form.NFKD).replace(accents, "")
     return plain.lowercase().filterNot { it == '\'' || it == '’' }
+}
+
+/** Writes beside the file first, so an app closed midway never leaves half of one. */
+internal fun File.replaceWith(bytes: ByteArray) {
+    parentFile.mkdirs()
+    // Other accounts of a computer can't read a file made this way.
+    val unfinished = Files.createTempFile(parentFile.toPath(), name, ".new")
+    try {
+        Files.write(unfinished, bytes)
+        Files.move(unfinished, toPath(), REPLACE_EXISTING, ATOMIC_MOVE)
+    } finally {
+        Files.deleteIfExists(unfinished)
+    }
 }

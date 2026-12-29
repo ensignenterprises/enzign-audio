@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import java.io.File
 
 internal class AndroidReader(
     private val context: Context,
@@ -14,6 +15,7 @@ internal class AndroidReader(
     init { com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context.applicationContext) }
 
     override val storage = ReaderStore(context)
+    override val cache = File(context.cacheDir, "reader")
     override val narration = (context.applicationContext as AudioApplication).narration
 
     @Composable

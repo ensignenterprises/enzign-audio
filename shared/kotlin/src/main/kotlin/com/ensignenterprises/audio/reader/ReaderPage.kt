@@ -56,9 +56,13 @@ internal fun ReaderPage(
     onBookmarks: (List<EbookBookmark>) -> Unit = {},
     shared: SharedReading? = null,
     listenOnOpen: Boolean = false,
+    sought: Sought? = null,
 ) {
     val preferencesFor = LocalPreferences.current
-    val search = rememberSaveable(document.key, saver = ReaderSearching.saver(document)) { ReaderSearching(document) }
+    val search =
+        rememberSaveable(document.key, saver = ReaderSearching.saver(document)) {
+            ReaderSearching(document, sought?.query.orEmpty())
+        }
     val tools =
         remember(document, shared) {
             ReadingTools(document, shared, DeviceBookmarks(preferencesFor("reader-bookmarks")), search)
@@ -81,7 +85,7 @@ internal fun ReaderPage(
     val initialSeek = remember { narration.latestSeek }
     var follow by remember { mutableStateOf(true) }
     var showContents by rememberSaveable { mutableStateOf(false) }
-    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var showSearch by rememberSaveable { mutableStateOf(sought?.query != null && sought.find == null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var textSize by remember(settings.size) { mutableIntStateOf(settings.size) }
     var brightness by remember(settings.brightness) { mutableStateOf(settings.brightness) }
@@ -125,6 +129,28 @@ internal fun ReaderPage(
             show(it)
         }
         Unit
+    }
+
+    /** Shows a find in the middle, with the text around it. */
+    val open = { find: ReaderFind ->
+        val at = document.words.positionOf(find.word)
+        jumpTo(at)
+        tools.jump = ReaderJump(at, centered = true)
+        tools.search.shown = find
+    }
+    var arrived by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val find = sought?.find.takeUnless { arrived }
+        arrived = true
+        if (find != null && playing) {
+            // The voice reads on where it is and keeps the place, as when scrolling away from it.
+            follow = false
+            position = document.words.positionOf(find.word)
+            tools.jump = ReaderJump(position, centered = true)
+            tools.search.shown = find
+        } else if (find != null) {
+            open(find)
+        }
     }
 
     OnPageKeys(pager::turn)
@@ -314,11 +340,7 @@ internal fun ReaderPage(
     if (showSearch) {
         ReaderSearchSheet(tools.search, { showSearch = false }) {
             showSearch = false
-            val at = document.words.positionOf(it.word)
-            jumpTo(at)
-            // In the middle, with the text around it.
-            tools.jump = ReaderJump(at, centered = true)
-            tools.search.shown = it
+            open(it)
         }
     }
     if (showContents) {

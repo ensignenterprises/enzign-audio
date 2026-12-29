@@ -975,7 +975,8 @@ Both shelves render generated covers and spines on wooden shelves, group
 numbered volumes, and show started books in Continue reading. Opening a
 book shows a title page with chapter count and progress.
 
-Paired readers open shared books in memory. GET and PUT on
+A shared book is downloaded once. The app keeps its extracted text in that
+server's cache folder, which goes when the server is removed. GET and PUT on
 `/api/v1/me/ebooks/{ebookId}` load and save chapter, block, word offset,
 percentage and up to 100 annotated highlights per profile and file version.
 The existing offset field holds the zero-based word index within the block.
@@ -1013,6 +1014,14 @@ narration plays, a jump moves the narration and with it the place. The page
 count of a chapter and the minutes left are estimates from its text, because
 only the paragraphs near the screen are laid out. The line guide dims all but
 two lines, and the page buttons move it down the page first.
+
+Search runs on the device. Inside a book it finds words and phrases, and the
+closest passages when nothing matches exactly. The magnifier on either bookshelf
+searches the titles and text of all books, imported and shared, and opens the
+passage without moving the saved place. For that each book's words are kept as
+numbers in a cache file, written the first time the search sees the book. New
+shared books are downloaded for it one after another while the search is open.
+On a metered connection the app asks first, unless downloads may use mobile data.
 
 Narration follows the spoken word until the reader
 scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
