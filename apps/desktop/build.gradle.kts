@@ -284,7 +284,9 @@ val nativePackage = tasks.register<Exec>("nativePackage") {
     )
     if (windows) {
         args("--win-menu", "--win-shortcut", "--win-per-user-install",
-            "--win-upgrade-uuid", "ac95ffae-c0fa-4465-aaf7-95fe91810973")
+            // Not the UUID of the test builds named Enzign Audio. Replacing one runs its
+            // uninstaller, which deletes the folder that holds the app's data.
+            "--win-upgrade-uuid", "3ec855a8-054a-4284-97e3-c9815a6bc131")
     }
 }
 

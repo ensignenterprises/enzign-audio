@@ -56,9 +56,10 @@ needs to be installed on Windows.
   installer isn't signed yet, so Windows may warn about an unknown publisher. If
   a blue window appears, choose **More info**, then **Run anyway**. Close the app
   before installing a newer version. Your library and settings stay when you
-  upgrade or uninstall. **If you have a test build called Enzign Audio,** copy
-  `%LOCALAPPDATA%\Enzign Audio` somewhere else first and put it back afterwards,
-  because removing that build deletes the folder.
+  upgrade or uninstall. A test build called **Enzign Audio** stays installed
+  beside it, and both use the same data. Before you uninstall that one, copy
+  `%LOCALAPPDATA%\Enzign Audio` somewhere else and put it back afterwards,
+  because its uninstaller deletes the folder.
 - **Linux:** allow the AppImage to run as a program (`chmod +x`) and open it. It
   needs an X11 or XWayland session with ALSA, an unlocked Secret Service keyring
   and `secret-tool`. On Arch/Omarchy install any missing packages with

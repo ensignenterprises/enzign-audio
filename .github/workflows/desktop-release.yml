@@ -10,7 +10,7 @@ on:
     tags: ['v*']
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -24,6 +24,9 @@ jobs:
     needs: desktop
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash # with pipefail, which the default shell lacks
     permissions:
       contents: write # create the release
       actions: read # download the packages built above
@@ -45,14 +48,21 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --dir built \
             --name enzign-audio-x86_64-msi --name enzign-audio-x86_64-AppImage
           mkdir files
-          find built -name '*.msi' -exec mv {} files/Enzign-Archive-Windows.msi \;
-          find built -name '*.AppImage' -exec mv {} files/Enzign-Archive-Linux.AppImage \;
+          # Each pattern must match exactly one file, or mv fails.
+          mv built/enzign-audio-x86_64-msi/*.msi files/Enzign-Archive-Windows.msi
+          mv built/enzign-audio-x86_64-AppImage/*.AppImage files/Enzign-Archive-Linux.AppImage
           cd files
           sha256sum Enzign-Archive-Windows.msi Enzign-Archive-Linux.AppImage | tee SHA256SUMS.txt
           cosign sign-blob --yes --bundle SHA256SUMS.txt.sigstore.json SHA256SUMS.txt
-      # A draft until every file is there, so the links never lead nowhere.
+      # A draft until every file is there, so the links never lead nowhere. A
+      # published release is never touched again.
       - name: Publish
         run: |
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = false ]; then
+            echo "::notice::$TAG is already published, so its files stay as they are"
+            exit 0
+          fi
           cat > notes.md <<'NOTES'
           **Windows 10 or 11:** download `Enzign-Archive-Windows.msi` and open it. Windows may say the publisher is unknown. If a blue window appears, choose **More info**, then **Run anyway**.
 
@@ -60,7 +70,11 @@ jobs:
 
           The other files are for checking a download.
           NOTES
-          gh release view "$TAG" >/dev/null 2>&1 ||
+          [ "$draft" = true ] ||
             gh release create "$TAG" --verify-tag --draft --title "Enzign Archive ${TAG#v}" --notes-file notes.md --generate-notes
           gh release upload "$TAG" files/* --clobber
-          gh release edit "$TAG" --draft=false --latest
+          # The links follow the highest version, not the last one published.
+          current=$(gh release list --exclude-drafts --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          newest=$(printf '%s\n%s\n' "$current" "$TAG" | sort -V | tail -n 1)
+          latest=false; [ "$newest" != "$TAG" ] || latest=true
+          gh release edit "$TAG" --draft=false --latest="$latest"
