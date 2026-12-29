@@ -73,7 +73,7 @@ struct ReaderPageView: View {
                 if !full {
                     // Something has to be above the page, or its text scrolls on behind the title.
                     if layout == .standard { ReaderToolRow(controls: controls) { wayBack } }
-                    else { Divider().overlay(Theme.surfaceVariant) }
+                    else { Rectangle().fill(Theme.surfaceVariant).frame(height: 1) }
                 }
                 if !follow && speaking {
                     Button("Back to reading spot") {
