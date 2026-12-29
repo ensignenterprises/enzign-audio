@@ -54,8 +54,8 @@ jobs:
           cd files
           sha256sum Enzign-Archive-Windows.msi Enzign-Archive-Linux.AppImage | tee SHA256SUMS.txt
           cosign sign-blob --yes --bundle SHA256SUMS.txt.sigstore.json SHA256SUMS.txt
-      # A draft until every file is there, so the links never lead nowhere. A
-      # published release is never touched again.
+      # A draft until every file is there, so the links never lead nowhere. The
+      # files of a published release are never touched again.
       - name: Publish
         run: |
           draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
@@ -64,7 +64,7 @@ jobs:
             exit 0
           fi
           cat > notes.md <<'NOTES'
-          **Windows 10 or 11:** download `Enzign-Archive-Windows.msi` and open it. Windows may say the publisher is unknown. If a blue window appears, choose **More info**, then **Run anyway**.
+          **Windows 10 or 11 (64-bit):** download `Enzign-Archive-Windows.msi` and open it. Windows may say the publisher is unknown. If a blue window appears, choose **More info**, then **Run anyway**.
 
           **Linux (64-bit Intel or AMD):** download `Enzign-Archive-Linux.AppImage`, allow it to run as a program in its file properties, and open it.
 
@@ -73,8 +73,12 @@ jobs:
           [ "$draft" = true ] ||
             gh release create "$TAG" --verify-tag --draft --title "Enzign Archive ${TAG#v}" --notes-file notes.md --generate-notes
           gh release upload "$TAG" files/* --clobber
-          # The links follow the highest version, not the last one published.
-          current=$(gh release list --exclude-drafts --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
-          newest=$(printf '%s\n%s\n' "$current" "$TAG" | sort -V | tail -n 1)
-          latest=false; [ "$newest" != "$TAG" ] || latest=true
-          gh release edit "$TAG" --draft=false --latest="$latest"
+          gh release edit "$TAG" --draft=false --latest=false
+      # Chosen after publishing, among everything published, so that of two tags
+      # released together the higher one gets the links.
+      - name: Point the links at the highest version
+        run: |
+          newest=$({ echo "$TAG"; gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName'; } |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          gh release edit "$newest" --latest
+          echo "The download links give out $newest" >>"$GITHUB_STEP_SUMMARY"
