@@ -4,8 +4,9 @@ package com.ensignenterprises.audio.reader
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -198,56 +199,48 @@ internal fun ReaderPage(
         }
     }
 
+    val layout = settings.layout
+    val controls =
+        ReaderControls(
+            bookmarked,
+            canBookmark = bookmarked || tools.bookmarks.size < MAX_BOOKMARKS,
+            playing,
+            narration.speed,
+            settings.lineGuide,
+            canTurnBack = chapter > 0 || !pager.atStart,
+            canTurnOn = chapter < document.chapters.lastIndex || !pager.atEnd,
+            onSearch = { showSearch = true },
+            onContents = { showContents = true },
+            onAppearance = { showSettings = true },
+            onBookmark = toggleBookmark,
+            onSpeak = { if (playing) narration.pause() else tools.picked = position },
+            onGuide = { onSettings(settings.copy(lineGuide = it)) },
+            onSpeed = { tools.choice = "Speed" },
+            onSleep = { tools.choice = "Sleep" },
+            onTurn = pager::turn,
+        )
+    val stay = {
+        val held = look.holds
+        look.clear()
+        if (held) {
+            narration.updateWhenPaused(document, position)
+            narration.persist(position, savePosition)
+        }
+    }
+    val wayBack: (@Composable () -> Unit)? = look.home?.let { { WayBack(it.percent, goBack, stay) } }
+
     Column(Modifier.fillMaxSize().readerLight(brightness), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (!full) {
-            ReaderTopBar(
-                document.book.title,
-                bookmarked,
-                canBookmark = bookmarked || tools.bookmarks.size < MAX_BOOKMARKS,
-                onClose,
-                onSearch = { showSearch = true },
-                onContents = { showContents = true },
-                onAppearance = { showSettings = true },
-                toggleBookmark,
-            )
+        if (!full) ReaderTopBar(document.book.title, onClose, controls.takeIf { layout == ReaderLayout.STANDARD })
+        ReadingActions(tools, narration, onMarks, savePosition, shared) { at ->
+            look.clear()
+            stopped = null
+            position = at
+            scrollPosition = null
+            follow = true
+            tools.jump = ReaderJump(at, centered = true)
+            narration.persist(at, savePosition)
         }
-        ReadingActions(
-            tools,
-            narration,
-            position,
-            onMarks,
-            savePosition,
-            shared,
-            onStarted = { at ->
-                look.clear()
-                stopped = null
-                position = at
-                scrollPosition = null
-                follow = true
-                tools.jump = ReaderJump(at, centered = true)
-                narration.persist(at, savePosition)
-            },
-        ) { speaking, toggle ->
-            if (!full) {
-                ReaderToolRow(
-                    tools,
-                    speaking,
-                    toggle,
-                    narration.speed,
-                    settings.lineGuide,
-                    { onSettings(settings.copy(lineGuide = it)) },
-                    look.home?.percent,
-                    goBack,
-                ) {
-                    val held = look.holds
-                    look.clear()
-                    if (held) {
-                        narration.updateWhenPaused(document, position)
-                        narration.persist(position, savePosition)
-                    }
-                }
-            }
-        }
+        if (!full && layout == ReaderLayout.STANDARD) ReaderToolRow(controls, wayBack)
         if (!follow && playing) {
             TextButton(onClick = {
                 narration.position?.let {
@@ -257,33 +250,40 @@ internal fun ReaderPage(
                 follow = true
             }) { Text("Back to reading spot", color = ReaderColors.Accent) }
         }
-        Box(
-            Modifier.weight(1f).fillMaxWidth().onSizeChanged { area = it },
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            val shown = settings.copy(size = textSize)
-            key(chapter) {
-                ChapterBody(
-                    tools,
-                    chapter,
-                    position,
-                    shown,
-                    narration,
-                    follow,
-                    pager,
-                    screen,
-                    stopped?.takeIf { it.chapter == chapter && !playing },
-                    onTap = { full = !full },
-                    leaveChapter,
-                    onUserScroll = { if (playing) follow = false },
-                ) {
-                    val speaking = narration.playing && narration.document?.key == document.key
-                    if (!speaking && position.chapter == it.chapter) scrolled(it)
+        Row(Modifier.weight(1f)) {
+            if (layout == ReaderLayout.LEFT) ReaderRail(controls, layout, hidden = full)
+            Box(
+                Modifier.weight(1f).fillMaxHeight().onSizeChanged { area = it },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val shown = settings.copy(size = textSize)
+                key(chapter) {
+                    ChapterBody(
+                        tools,
+                        chapter,
+                        position,
+                        shown,
+                        narration,
+                        follow,
+                        pager,
+                        screen,
+                        stopped?.takeIf { it.chapter == chapter && !playing },
+                        onTap = { part -> layout.turnAt(part)?.let(pager::turn) ?: run { full = !full } },
+                        leaveChapter,
+                        onUserScroll = { if (playing) follow = false },
+                    ) {
+                        val speaking = narration.playing && narration.document?.key == document.key
+                        if (!speaking && position.chapter == it.chapter) scrolled(it)
+                    }
+                }
+                if (bookmarked) {
+                    BookRibbon(Modifier.align(Alignment.TopEnd).padding(end = 8.dp), ReaderColors.Ivory)
+                }
+                if (layout.side && !full && wayBack != null) {
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) { wayBack() }
                 }
             }
-            if (bookmarked) {
-                BookRibbon(Modifier.align(Alignment.TopEnd).padding(end = 8.dp), ReaderColors.Ivory)
-            }
+            if (layout == ReaderLayout.RIGHT) ReaderRail(controls, layout, hidden = full)
         }
         val at = spoken ?: span?.top ?: position
         val read = document.words.wordNumber(at) - document.words.chapterStart(chapter)
@@ -298,10 +298,15 @@ internal fun ReaderPage(
             ),
             tools.bookmarks,
             scrubber = !full,
+            room = full || layout.side,
             onJump = jumpTo,
         )
-        if (!full) {
-            ReaderPageBar(chapter, document.chapters.size, pager) { jumpTo(document.words.position(it, 0)) }
+        if (!full && layout == ReaderLayout.STANDARD) {
+            ReaderPageBar(controls, chapter, document.chapters.size) { jumpTo(document.words.position(it, 0)) }
+        }
+        if (!full && layout == ReaderLayout.BOTTOM) {
+            ReaderToolRow(controls, wayBack)
+            ReaderBottomBar(controls)
         }
     }
 

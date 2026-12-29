@@ -8,7 +8,7 @@ final class ReaderPassageTests: XCTestCase {
         let font = UIFont.systemFont(ofSize: 18)
         func passage(_ words: [NSRange], active: Int) -> ReaderPassage {
             ReaderPassage(text: "First second.", words: words, font: font, active: active,
-                          dimRead: true, marked: false, tap: {}, hold: { _ in }, read: { _ in }, annotate: {})
+                          dimRead: true, marked: false, tap: { _ in }, hold: { _ in }, read: { _ in }, annotate: {})
         }
         let view = UITextView(usingTextLayoutManager: false)
         let first = passage([], active: 0)

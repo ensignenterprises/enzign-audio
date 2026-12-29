@@ -3,21 +3,14 @@
 package com.ensignenterprises.audio.reader
 
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
@@ -102,9 +94,9 @@ internal fun pageDistance(
 
 @Composable
 internal fun ReaderPageBar(
+    controls: ReaderControls,
     chapter: Int,
     chapterCount: Int,
-    pager: ReaderPager,
     onChapter: (Int) -> Unit,
 ) {
     Row(
@@ -115,32 +107,10 @@ internal fun ReaderPageBar(
         IconButton(onClick = { onChapter(chapter - 1) }, enabled = chapter > 0) {
             Icon(ReaderIcons.PreviousChapter, contentDescription = "Previous chapter")
         }
-        PageButton(Icons.Default.KeyboardArrowUp, "Page up", enabled = chapter > 0 || !pager.atStart) {
-            pager.turn(forward = false)
-        }
-        PageButton(Icons.Default.KeyboardArrowDown, "Page down", enabled = chapter + 1 < chapterCount || !pager.atEnd) {
-            pager.turn(forward = true)
-        }
+        TurnButton(controls, forward = false)
+        TurnButton(controls, forward = true)
         IconButton(onClick = { onChapter(chapter + 1) }, enabled = chapter + 1 < chapterCount) {
             Icon(ReaderIcons.NextChapter, contentDescription = "Next chapter")
         }
-    }
-}
-
-@Composable
-private fun PageButton(
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    OutlinedIconButton(
-        onClick = onClick,
-        modifier = Modifier.size(width = 64.dp, height = 48.dp),
-        enabled = enabled,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, ReaderColors.Muted.copy(alpha = if (enabled) 0.6f else 0.25f)),
-    ) {
-        Icon(icon, contentDescription = label, Modifier.size(28.dp))
     }
 }

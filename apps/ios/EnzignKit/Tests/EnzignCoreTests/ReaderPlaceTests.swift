@@ -153,9 +153,19 @@ final class ReaderPlaceTests: XCTestCase {
         XCTAssertNil(settings.brightness)
         settings.lineGuide = true
         settings.brightness = 40
+        XCTAssertEqual(settings.layout, .standard)
+        settings.layout = .left
         try store.saveSettings(settings)
         XCTAssertTrue(try store.settings().lineGuide)
         XCTAssertEqual(try store.settings().brightness, 40)
+        XCTAssertEqual(try store.settings().layout, .left)
+    }
+
+    func testTheEdgesOfThePageTurnItOnlyInTheOtherLayouts() {
+        XCTAssertEqual([0.1, 0.5, 0.9].map { ReaderLayout.standard.turn(at: $0) }, [nil, nil, nil])
+        for layout in [ReaderLayout.right, .left, .bottom] {
+            XCTAssertEqual([0.1, 0.5, 0.9].map { layout.turn(at: $0) }, [false, nil, true])
+        }
     }
 
     func testAnOlderServerLeavesBookmarksToTheDevice() {

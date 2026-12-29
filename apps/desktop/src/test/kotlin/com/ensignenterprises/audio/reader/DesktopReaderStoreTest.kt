@@ -51,5 +51,8 @@ class DesktopReaderStoreTest {
         assertNull("left to the device until it is chosen", store.settings().brightness)
         store.saveSettings(ReaderSettings(brightness = 40))
         assertEquals(40, store.settings().brightness)
+        assertEquals(ReaderLayout.STANDARD, store.settings().layout)
+        store.saveSettings(ReaderSettings(layout = ReaderLayout.LEFT))
+        assertEquals(ReaderLayout.LEFT, store.settings().layout)
     }
 }

@@ -68,12 +68,10 @@ internal class ReadingTools(
 internal fun ReadingActions(
     tools: ReadingTools,
     narration: ReaderNarration,
-    position: ReaderPosition,
     onMarks: (List<EbookMark>) -> Unit,
     onPosition: suspend (ReaderPosition) -> Unit,
     shared: SharedReading?,
     onStarted: (ReaderPosition) -> Unit,
-    bar: @Composable (playing: Boolean, toggle: () -> Unit) -> Unit,
 ) {
     val preferencesFor = LocalPreferences.current
     val narratorChoice = remember(preferencesFor) { NarratorChoice(preferencesFor("reader-listening")) }
@@ -121,7 +119,6 @@ internal fun ReadingActions(
             choice = null
         }) { Text("Preparing narration… Cancel", color = ReaderColors.Accent) }
     }
-    bar(playing) { if (playing) narration.pause() else read(position) }
     if (active) {
         val failure = "Narration stopped. Check the installed voice.".takeIf { narration.failed }
         val notice = narration.fallbackNotice ?: failure

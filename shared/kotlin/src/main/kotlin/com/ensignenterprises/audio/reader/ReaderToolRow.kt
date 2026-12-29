@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "LongParameterList")
+@file:Suppress("MagicNumber")
 
 package com.ensignenterprises.audio.reader
 
@@ -16,68 +16,37 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Listening and the line guide, with the way back in the middle while looking around. */
 @Composable
 internal fun ReaderToolRow(
-    tools: ReadingTools,
-    speaking: Boolean,
-    onSpeak: () -> Unit,
-    speed: Float,
-    guide: Boolean,
-    onGuide: (Boolean) -> Unit,
-    homePercent: Int?,
-    onBack: () -> Unit,
-    onStay: () -> Unit,
+    controls: ReaderControls,
+    wayBack: (@Composable () -> Unit)?,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onSpeak) {
-            Icon(
-                if (speaking) ReaderIcons.Pause else ReaderIcons.Speak,
-                contentDescription = if (speaking) "Pause" else "Read aloud",
-                tint = if (speaking) ReaderColors.Accent else ReaderColors.Muted,
-            )
-        }
-        IconToggleButton(
-            checked = guide,
-            onCheckedChange = onGuide,
-            colors =
-                IconButtonDefaults.iconToggleButtonColors(
-                    contentColor = ReaderColors.Muted,
-                    checkedContainerColor = ReaderColors.Line,
-                    checkedContentColor = ReaderColors.Ivory,
-                ),
-        ) { Icon(ReaderIcons.Guide, contentDescription = "Line guide") }
+        SpeakButton(controls)
+        GuideButton(controls)
         Spacer(Modifier.weight(1f))
-        if (homePercent != null) {
-            WayBack(homePercent, onBack, onStay)
+        if (wayBack != null) {
+            wayBack()
             Spacer(Modifier.weight(1f))
         }
-        TextButton(
-            onClick = { tools.choice = "Speed" },
-            modifier = Modifier.semantics { contentDescription = "Narration speed $speed" },
-        ) { Text("${speed.toString().removeSuffix(".0")}×", color = ReaderColors.Muted) }
-        IconButton(onClick = { tools.choice = "Sleep" }) {
-            Icon(ReaderIcons.Sleep, contentDescription = "Sleep timer", tint = ReaderColors.Muted)
-        }
+        SpeedButton(controls)
+        SleepButton(controls)
     }
 }
 
 @Composable
-private fun WayBack(
+internal fun WayBack(
     percent: Int,
     onBack: () -> Unit,
     onStay: () -> Unit,

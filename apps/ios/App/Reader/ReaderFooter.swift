@@ -22,6 +22,8 @@ struct ReaderFooter: View {
     let following: Bool
     let finished: Bool
     let scrubber: Bool
+    /** Keeps it off the edge of the screen when nothing is below. */
+    let room: Bool
     let jump: (ReaderPosition) -> Void
     @State private var dragged: Double?
 
@@ -53,7 +55,7 @@ struct ReaderFooter: View {
         .monospacedDigit()
         .foregroundStyle(Theme.muted)
         .padding(.horizontal, 24)
-        .padding(.bottom, scrubber ? 0 : 10)
+        .padding(.bottom, room ? 10 : 0)
         .frame(maxWidth: 720)
     }
 

@@ -27,6 +27,8 @@ final class ReaderModel {
         store = ReaderStore(directory: directory)
     }
 
+    init(store: ReaderStore) { self.store = store }
+
     func load() {
         books = (try? store.books()) ?? []
         settings = (try? store.settings()) ?? ReaderSettings()

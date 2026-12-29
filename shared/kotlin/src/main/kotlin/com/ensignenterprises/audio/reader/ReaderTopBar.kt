@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "LongParameterList")
+@file:Suppress("MagicNumber")
 
 package com.ensignenterprises.audio.reader
 
@@ -11,28 +11,22 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** Without [controls] the layout has its buttons elsewhere. */
 @Composable
 internal fun ReaderTopBar(
     title: String,
-    bookmarked: Boolean,
-    canBookmark: Boolean,
     onClose: () -> Unit,
-    onSearch: () -> Unit,
-    onContents: () -> Unit,
-    onAppearance: () -> Unit,
-    onBookmark: () -> Unit,
+    controls: ReaderControls?,
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
@@ -49,24 +43,11 @@ internal fun ReaderTopBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        IconButton(onClick = onSearch) {
-            Icon(ReaderIcons.Search, contentDescription = "Search this book")
-        }
-        IconButton(onClick = onContents) {
-            Icon(ReaderIcons.Chapters, contentDescription = "Bookmarks and chapters")
-        }
-        IconButton(
-            onClick = onAppearance,
-            modifier = Modifier.semantics { contentDescription = "Reading appearance" },
-        ) {
-            Text("Aa", fontFamily = FontFamily.Serif, fontSize = 20.sp)
-        }
-        IconToggleButton(checked = bookmarked, onCheckedChange = { onBookmark() }, enabled = canBookmark) {
-            Icon(
-                if (bookmarked) ReaderIcons.BookmarkOn else ReaderIcons.Bookmark,
-                contentDescription = "Bookmark",
-                tint = ReaderColors.Ivory,
-            )
+        if (controls != null) {
+            SearchButton(controls)
+            ContentsButton(controls)
+            AppearanceButton(controls)
+            BookmarkButton(controls)
         }
     }
     HorizontalDivider(color = ReaderColors.Line)

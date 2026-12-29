@@ -159,6 +159,8 @@ internal class ReaderStore(
                         appearance.getBoolean("dimRead", true),
                         appearance.getBoolean("lineGuide", false),
                         appearance.getInt("brightness", 0).takeIf { it > 0 },
+                        ReaderLayout.entries.find { it.name == appearance.getString("layout", null) }
+                            ?: ReaderLayout.STANDARD,
                     )
                 } else {
                     ReaderSettings()
@@ -173,6 +175,7 @@ internal class ReaderStore(
             .putInt("textSize", settings.size)
             .putBoolean("lineGuide", settings.lineGuide)
             .putInt("brightness", settings.brightness ?: 0)
+            .putString("layout", settings.layout.name)
             .apply()
         withDatabase { database ->
             database.replaceOrThrow(

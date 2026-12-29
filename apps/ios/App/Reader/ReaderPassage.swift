@@ -11,7 +11,8 @@ struct ReaderPassage: UIViewRepresentable {
     let marked: Bool
     /** The words of a search result, marked until the next jump. */
     var found: Range<Int>?
-    let tap: () -> Void
+    /** Where in the row, from its left edge. */
+    let tap: (CGFloat) -> Void
     let hold: (Int) -> Void
     let read: (Int) -> Void
     let annotate: () -> Void
@@ -104,7 +105,7 @@ struct ReaderPassage: UIViewRepresentable {
 
         init(_ passage: ReaderPassage) { self.passage = passage }
 
-        @objc func tap(_ gesture: UITapGestureRecognizer) { passage.tap() }
+        @objc func tap(_ gesture: UITapGestureRecognizer) { passage.tap(gesture.location(in: gesture.view).x) }
 
         @objc func longPress(_ gesture: UILongPressGestureRecognizer) {
             guard gesture.state == .began, let view = gesture.view as? UITextView else { return }

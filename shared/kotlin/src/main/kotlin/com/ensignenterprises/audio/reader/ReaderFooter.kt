@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "MatchingDeclarationName")
+@file:Suppress("MagicNumber", "MatchingDeclarationName", "LongParameterList")
 
 package com.ensignenterprises.audio.reader
 
@@ -49,13 +49,17 @@ internal data class ReaderProgress(
     val minutesLeft: Int,
 )
 
-/** The book from end to end with its chapters and bookmarks. [onJump] runs when the finger lifts. */
+/**
+ * The book from end to end with its chapters and bookmarks. [room] keeps it off the edge of the screen when nothing
+ * is below. [onJump] runs when the finger lifts.
+ */
 @Composable
 internal fun ReaderFooter(
     document: ReaderDocument,
     progress: ReaderProgress,
     bookmarks: List<EbookBookmark>,
     scrubber: Boolean,
+    room: Boolean,
     onJump: (ReaderPosition) -> Unit,
 ) {
     var dragged by remember(document.key) { mutableStateOf<Float?>(null) }
@@ -72,7 +76,7 @@ internal fun ReaderFooter(
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = if (scrubber) 0.dp else 12.dp),
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = if (room) 12.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
