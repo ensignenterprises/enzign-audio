@@ -61,12 +61,12 @@ internal class DesktopReaderStore(private val directory: Path) : ReaderStorage {
 
     override suspend fun settings(): ReaderSettings = readWrite {
         val stored = if (Files.exists(settingsFile)) settingsAdapter.fromJson(Files.readString(settingsFile)) else null
-        stored?.let { ReaderSettings(it.font, it.points ?: it.size.points, it.dimRead, it.lineGuide) } ?: ReaderSettings()
+        stored?.let { ReaderSettings(it.font, it.points ?: it.size.points, it.dimRead, it.lineGuide, it.brightness, it.layout) } ?: ReaderSettings()
     }
 
     override suspend fun saveSettings(settings: ReaderSettings) = readWrite {
         val size = ReaderTextSize.nearest(settings.size)
-        val stored = StoredSettings(settings.font, size, settings.dimRead, settings.size, settings.lineGuide)
+        val stored = StoredSettings(settings.font, size, settings.dimRead, settings.size, settings.lineGuide, settings.brightness, settings.layout)
         writePrivateFile(settingsFile) { Files.writeString(it, settingsAdapter.toJson(stored)) }
     }
 
@@ -99,4 +99,6 @@ private data class StoredSettings(
     val dimRead: Boolean = true,
     val points: Int? = null,
     val lineGuide: Boolean = false,
+    val brightness: Int? = null,
+    val layout: ReaderLayout = ReaderLayout.STANDARD,
 )

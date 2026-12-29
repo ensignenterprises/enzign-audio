@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
@@ -106,6 +108,8 @@ fun main() = application {
             when {
                 event.key == Key.PageUp || event.key == Key.PageDown ->
                     event.type == KeyEventType.KeyDown && back.turnPage(forward = event.key == Key.PageDown)
+                event.key == Key.F && (event.isCtrlPressed || event.isMetaPressed) ->
+                    event.type == KeyEventType.KeyDown && back.openSearch()
                 event.type != KeyEventType.KeyUp -> false
                 event.key == Key.Escape -> back.dispatch()
                 else -> back.mediaKey(event.key)

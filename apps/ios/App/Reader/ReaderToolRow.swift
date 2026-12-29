@@ -2,55 +2,31 @@ import EnzignCore
 import SwiftUI
 
 /** Listening and the line guide, with the way back in the middle while looking around. */
-struct ReaderToolRow: View {
-    let narrator: ReaderNarrator
-    let speaking: Bool
-    let guide: Bool
-    let home: ReaderPosition?
-    let speak: () -> Void
-    let toggleGuide: () -> Void
-    let back: () -> Void
-    let stay: () -> Void
-    let customSpeed: () -> Void
+struct ReaderToolRow<WayBack: View>: View {
+    let controls: ReaderControls
+    @ViewBuilder let wayBack: WayBack
 
     var body: some View {
         HStack(spacing: 4) {
-            Button(speaking ? "Pause" : "Read aloud", systemImage: speaking ? "pause.fill" : "speaker.wave.2", action: speak)
-                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-                .foregroundStyle(speaking ? Theme.gold : Theme.muted)
-                .disabled(narrator.voices.isEmpty)
-            Button("Line guide", systemImage: "rectangle.center.inset.filled", action: toggleGuide)
-                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-                .foregroundStyle(guide ? Theme.ivory : Theme.muted)
-                .background(guide ? Theme.surfaceVariant : .clear, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityAddTraits(guide ? .isSelected : [])
+            controls.speakButton
+            controls.guideButton
             Spacer(minLength: 0)
-            if let home { wayBack(home) }
+            wayBack
             Spacer(minLength: 0)
-            Menu("\(narrator.speed.formatted())×") {
-                ForEach([Float(1), 1.25, 1.5, 2], id: \.self) { value in
-                    Button("\(value.formatted())×") { narrator.rate(value) }
-                }
-                Button("Custom speed…", action: customSpeed)
-            }
-            .frame(minWidth: 44, minHeight: 44)
-            Menu {
-                ForEach(ReaderSleep.allCases, id: \.self) { value in
-                    Button {
-                        narrator.setSleep(value)
-                    } label: {
-                        if narrator.sleep == value { Label(value.rawValue, systemImage: "checkmark") }
-                        else { Text(value.rawValue) }
-                    }
-                }
-            } label: { Image(systemName: "moon.zzz").accessibilityLabel("Sleep timer") }
-                .frame(minWidth: 44, minHeight: 44)
+            controls.speedMenu
+            controls.sleepMenu
         }
         .foregroundStyle(Theme.muted)
         .padding(.horizontal, 12)
     }
+}
 
-    private func wayBack(_ home: ReaderPosition) -> some View {
+struct ReaderWayBack: View {
+    let home: ReaderPosition
+    let back: () -> Void
+    let stay: () -> Void
+
+    var body: some View {
         HStack(spacing: 0) {
             Button(action: back) {
                 Label("Back \(home.percent)%", systemImage: "arrow.uturn.backward")

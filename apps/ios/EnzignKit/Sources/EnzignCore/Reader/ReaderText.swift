@@ -116,6 +116,15 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
     private var dimPreviouslyRead: Bool?
     private var guide: Bool?
 
+    /** The screen while a book is open, in percent. Nil leaves it to the device. */
+    public var brightness: Int?
+    private var arrangement: ReaderLayout?
+
+    public var layout: ReaderLayout {
+        get { arrangement ?? .standard }
+        set { arrangement = newValue == .standard ? nil : newValue }
+    }
+
     /** Dims everything but the lines being read. */
     public var lineGuide: Bool {
         get { guide ?? false }

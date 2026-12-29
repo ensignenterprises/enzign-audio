@@ -173,9 +173,12 @@ After the switch:
 - [x] Native Android and iOS readers for shared files, with per-profile progress, highlights and notes
 - [x] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
 - [x] Reader bookmarks synced per profile, a way back after looking around, page and time left, a book slider and a line guide on Android, iOS and desktop
+- [x] Search inside a book for words and phrases on Android, iOS and desktop, with the closest passages for a phrase remembered a little wrong
+- [x] Reader brightness on Android, iOS and desktop, given back to the device when the book closes
+- [x] Reader layouts on Android, iOS and desktop: standard, buttons on the right, on the left or at the bottom, where the last three also turn pages by tapping the sides
 - [x] A realistic bookcase on Android, iOS and desktop: books slide out, turn and open, and a tap beside the book puts it back
 - [ ] Ask the libraries that scanned the two original covers about reuse, or replace the pictures, before the next store release
-- [ ] Judge the new reader on a real iPhone: page turns, line guide and bookmarks
+- [ ] Judge the new reader on a real iPhone: page turns, line guide, bookmarks, search, brightness and layouts
 - [x] Ebook uploads and import from the Local Audio archive
 - [x] Resumable music and audiobook uploads on Android and desktop
 - [x] Music and audiobook upload screen on iOS

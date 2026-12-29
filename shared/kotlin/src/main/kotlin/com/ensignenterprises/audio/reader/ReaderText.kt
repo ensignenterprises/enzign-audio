@@ -72,6 +72,9 @@ internal data class ReaderSettings(
     val size: Int = DEFAULT_TEXT_SIZE,
     val dimRead: Boolean = true,
     val lineGuide: Boolean = false,
+    /** In percent. Null leaves it to the device. */
+    val brightness: Int? = null,
+    val layout: ReaderLayout = ReaderLayout.STANDARD,
 )
 
 internal sealed class ReaderImportException : IOException() {

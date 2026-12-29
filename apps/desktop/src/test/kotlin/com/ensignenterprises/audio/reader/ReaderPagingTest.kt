@@ -114,9 +114,9 @@ class ReaderPagingTest : ReaderSceneTest() {
     fun theSliderSavesTheSizeItShows() {
         settle()
         click(328f, 26f)
-        click(300f, 503f)
+        click(300f, 455f)
         assertTrue("${settings.value.size}", settings.value.size in 40..46)
-        click(60f, 503f)
+        click(60f, 455f)
         assertTrue("${settings.value.size}", settings.value.size in 14..17)
     }
 

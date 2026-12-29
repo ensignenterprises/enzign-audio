@@ -45,8 +45,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -56,6 +54,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
+
+private val PAGE_MARGIN = 24.dp
 
 private class ReaderScrollInteraction(
     val seek: ReaderSeek?,
@@ -73,7 +73,7 @@ internal fun ChapterBody(
     pager: ReaderPager,
     screen: ReaderScreen,
     stopped: ReaderPosition?,
-    onTap: () -> Unit,
+    onTap: (Float) -> Unit,
     onLeave: (Boolean) -> Boolean,
     onUserScroll: () -> Unit,
     onLocation: (ReaderPosition) -> Unit,
@@ -90,7 +90,15 @@ internal fun ChapterBody(
     // While the voice reads elsewhere, the saved place is the voice's and this is the reader's.
     var seen by remember { mutableStateOf<ReaderPosition?>(null) }
     val leave by rememberUpdatedState(onLeave)
-    val tap by rememberUpdatedState(onTap)
+    val tapped by rememberUpdatedState(onTap)
+    val tap = { x: Float ->
+        tapped(
+            x /
+                list.layoutInfo.viewportSize.width
+                    .coerceAtLeast(1),
+        )
+    }
+    val margin = with(LocalDensity.current) { PAGE_MARGIN.toPx() }
     val place by rememberUpdatedState(position)
     val lineHeight by rememberUpdatedState(with(LocalDensity.current) { lineHeight(settings.size).toPx() })
     // The spoken word shows the line by itself.
@@ -176,11 +184,13 @@ internal fun ChapterBody(
         }
     }
     LaunchedEffect(list) { snapshotFlow { list.span(chapter, layouts, lineHeight) }.collect { screen.span = it } }
-    val shownSize = remember { mutableStateOf(settings.size) }
-    LaunchedEffect(settings.size) {
-        if (shownSize.value == settings.size) return@LaunchedEffect
-        shownSize.value = settings.size
-        // Larger text moves every line. Keep the same word at the top, and don't report the move as reading.
+    val setting = settings.size to settings.layout
+    val shownSetting = remember { mutableStateOf(setting) }
+    LaunchedEffect(setting) {
+        if (shownSetting.value == setting) return@LaunchedEffect
+        shownSetting.value = setting
+        // Larger text or a narrower page moves every line. Keep the same word at the top, and don't report the move
+        // as reading.
         val speaking = narration.playing && narration.document?.key == document.key
         if (!speaking || !follow) {
             interacted.value = null
@@ -188,17 +198,16 @@ internal fun ChapterBody(
             val item = anchor.item
             if (list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.requestScrollToItem(item)
             val fontSize = passageSize(settings, item).sp
-            val text =
-                snapshotFlow { layouts[item] }.first {
-                    it
-                        ?.layout
-                        ?.layoutInput
-                        ?.style
-                        ?.fontSize == fontSize
-                }
+            snapshotFlow { layouts[item] }.first {
+                it
+                    ?.layout
+                    ?.layoutInput
+                    ?.style
+                    ?.fontSize == fontSize
+            }
             // The text reports from inside the layout, which would overwrite a request made before it ends.
             withFrameNanos {}
-            list.requestScrollToItem(item, text?.lineTop(anchor.offset) ?: 0)
+            list.requestScrollToItem(item, layouts[item]?.lineTop(anchor.offset) ?: 0)
         }
     }
     LaunchedEffect(narration, follow) {
@@ -221,23 +230,24 @@ internal fun ChapterBody(
             .widthIn(max = 680.dp)
             .fillMaxSize()
             .nestedScroll(connection)
-            .pointerInput(Unit) { detectTapGestures { tap() } }
+            .pointerInput(Unit) { detectTapGestures { tap(it.x) } }
             .drawWithContent {
                 drawContent()
                 if (guided) drawGuide(list.wholeLines(layouts), screen.guideTop)
             },
         state = list,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
+        contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = 24.dp),
     ) {
         item {
-            Passage(tools, chapter, 0, content.title, settings, narration, layouts, stopped?.item == 0) { tap() }
+            val here = stopped?.item == 0
+            Passage(tools, chapter, 0, content.title, settings, narration, layouts, here) { tap(it + margin) }
         }
         itemsIndexed(content.blocks) { index, block ->
             if (block.isBlank()) {
                 Spacer(Modifier.height((settings.size / 2).dp))
             } else {
                 val here = stopped?.item == index + 1
-                Passage(tools, chapter, index + 1, block, settings, narration, layouts, here) { tap() }
+                Passage(tools, chapter, index + 1, block, settings, narration, layouts, here) { tap(it + margin) }
             }
         }
     }
@@ -254,7 +264,7 @@ private fun Passage(
     narration: ReaderNarration,
     layouts: MutableMap<Int, PositionedText>,
     stoppedHere: Boolean,
-    onTap: () -> Unit,
+    onTap: (Float) -> Unit,
 ) {
     val words = remember(block) { readerWords(block) }
     val mark = tools.marks.find { it.chapter == chapter && it.item == item }
@@ -264,9 +274,13 @@ private fun Passage(
             spokenWord(at, chapter, item, words.size)
         }
     }
+    val found =
+        tools.search.shown?.let {
+            tools.document.words.wordsOf(it.words, chapter, item)
+        }
     val text =
-        remember(block, highlight, settings.dimRead) {
-            styledPassage(block, words, highlight, settings.dimRead)
+        remember(block, highlight, settings.dimRead, found) {
+            styledPassage(block, words, highlight, settings.dimRead, found)
         }
     DisposableEffect(item) { onDispose { layouts.remove(item) } }
     val read = { word: Int -> tools.picked = tools.document.words.position(chapter, item, word) }
@@ -300,7 +314,7 @@ private fun Passage(
                         )
                 }.pointerInput(block) {
                     detectTapGestures(
-                        onTap = { onTap() },
+                        onTap = { onTap(it.x) },
                         onLongPress = { point ->
                             val character = layouts[item]?.layout?.getOffsetForPosition(point) ?: 0
                             held = HeldText(DpOffset(point.x.toDp(), point.y.toDp()), words.wordAt(character))
@@ -355,33 +369,3 @@ private fun passageSize(
 ) = settings.size + if (item == 0) 8 else 0
 
 internal fun lineHeight(fontSize: Int) = (fontSize * 1.48f).sp
-
-private fun styledPassage(
-    block: String,
-    words: List<IntRange>,
-    highlight: Int,
-    dimRead: Boolean,
-) = buildAnnotatedString {
-    append(block)
-    words.getOrNull(highlight)?.let {
-        val style = SpanStyle(background = ReaderColors.Accent, color = ReaderColors.Ink)
-        addStyle(style, it.first, it.last + 1)
-    }
-    if (dimRead && highlight > 0) {
-        val end = words.getOrNull(highlight)?.first ?: block.length
-        addStyle(SpanStyle(color = ReaderColors.Muted), 0, end)
-    }
-}
-
-private fun spokenWord(
-    at: ReaderPosition?,
-    chapter: Int,
-    item: Int,
-    wordCount: Int,
-): Int =
-    when {
-        at == null -> -1
-        at.chapter > chapter || (at.chapter == chapter && at.item > item) -> wordCount
-        at.chapter == chapter && at.item == item -> at.offset
-        else -> -1
-    }

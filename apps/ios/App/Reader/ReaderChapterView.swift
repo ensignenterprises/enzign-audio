@@ -28,13 +28,15 @@ struct ReaderChapterView: View {
     /** The place on screen, which isn't the saved one while looking around. */
     let place: () -> ReaderPosition
     let stopped: ReaderPosition?
+    let found: ReaderFind?
     @Binding var guideTop: CGFloat
     let onUserScroll: () -> Void
     let scrolled: (ReaderPosition) -> Void
     let edges: (ReaderChapterEdges) -> Void
     let shows: (ReaderSpan) -> Void
     let leave: (Bool) -> Void
-    let tap: () -> Void
+    /** At this part of the width of the page. */
+    let tap: (CGFloat) -> Void
     let hold: (ReaderPosition) -> Void
     let read: (ReaderPosition) -> Void
     let annotate: (ReaderMark, Bool) -> Void
@@ -50,10 +52,10 @@ struct ReaderChapterView: View {
 
     init(document: ReaderDocument, chapter: Int, settings: ReaderSettings, session: ReaderSession, narrator: ReaderNarrator,
          request: ReaderScrollRequest, turn: ReaderPageTurn?, follow: Bool, place: @escaping () -> ReaderPosition, stopped: ReaderPosition?,
-         guideTop: Binding<CGFloat>, onUserScroll: @escaping () -> Void,
+         found: ReaderFind?, guideTop: Binding<CGFloat>, onUserScroll: @escaping () -> Void,
          scrolled: @escaping (ReaderPosition) -> Void,
          edges: @escaping (ReaderChapterEdges) -> Void, shows: @escaping (ReaderSpan) -> Void,
-         leave: @escaping (Bool) -> Void, tap: @escaping () -> Void,
+         leave: @escaping (Bool) -> Void, tap: @escaping (CGFloat) -> Void,
          hold: @escaping (ReaderPosition) -> Void, read: @escaping (ReaderPosition) -> Void,
          annotate: @escaping (ReaderMark, Bool) -> Void) {
         self.document = document
@@ -66,6 +68,7 @@ struct ReaderChapterView: View {
         self.follow = follow
         self.place = place
         self.stopped = stopped
+        self.found = found
         _guideTop = guideTop
         self.onUserScroll = onUserScroll
         self.scrolled = scrolled
@@ -91,6 +94,11 @@ struct ReaderChapterView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 22)
                     .padding(.bottom, geometry.size.height / 2)
+                    // The margins and the gaps between paragraphs. The paragraphs in front take their own taps.
+                    .background {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { tap($0.x / geometry.size.width) }
+                            .accessibilityHidden(true)
+                    }
                 }
                 .coordinateSpace(name: pageSpace)
                 .simultaneousGesture(DragGesture(minimumDistance: 5).onChanged { _ in
@@ -114,6 +122,7 @@ struct ReaderChapterView: View {
                 .onChange(of: guideTop) { reportEdges(height: geometry.size.height) }
                 .overlay { if guided { ReaderGuideShade(band: ReaderGuide.band(lines, top: guideTop)) } }
                 .onChange(of: settings.textSize) { keepPlace() }
+                .onChange(of: settings.layout) { keepPlace() }
                 .task(id: request) {
                     await Task.yield()
                     guard !Task.isCancelled else { return }
@@ -262,7 +271,12 @@ struct ReaderChapterView: View {
 
     private func block(_ index: Int, text: String) -> some View {
         ReaderPassageRow(text: text, font: font(index), chapter: chapter, index: index, settings: settings,
-                         session: session, narrator: narrator, tap: tap, hold: { word in
+                         found: found.flatMap { document.words.words($0.words, chapter: chapter, block: index) },
+                         session: session, narrator: narrator, tap: { x in
+            // The row starts at the margin of the page.
+            let width = (frames[index]?.width ?? 0) + 48
+            tap((x + 24) / width)
+        }, hold: { word in
             hold(document.words.position(chapter: chapter, block: index, offset: word))
         }, read: { word in
             read(document.words.position(chapter: chapter, block: index, offset: word))
@@ -337,9 +351,10 @@ private struct ReaderPassageRow: View {
     let chapter: Int
     let index: Int
     let settings: ReaderSettings
+    let found: Range<Int>?
     let session: ReaderSession
     let narrator: ReaderNarrator
-    let tap: () -> Void
+    let tap: (CGFloat) -> Void
     let hold: (Int) -> Void
     let read: (Int) -> Void
     let annotate: (ReaderMark, Bool) -> Void
@@ -351,7 +366,7 @@ private struct ReaderPassageRow: View {
             Color.clear.frame(height: font.pointSize / 2)
         } else {
             ReaderPassage(text: text, words: words, font: font, active: activeWord, dimRead: settings.dimRead,
-                          marked: mark != nil, tap: tap, hold: hold, read: read, annotate: {
+                          marked: mark != nil, found: found, tap: tap, hold: hold, read: read, annotate: {
                 annotate(mark ?? ReaderMark(chapter: chapter, item: index + 1, note: ""), mark != nil)
             })
             .frame(maxWidth: .infinity, alignment: .leading)
