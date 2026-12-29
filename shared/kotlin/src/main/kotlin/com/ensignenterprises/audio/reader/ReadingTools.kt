@@ -39,6 +39,7 @@ internal class ReadingTools(
     val document: ReaderDocument,
     private val shared: SharedReading? = null,
     private val device: DeviceBookmarks? = null,
+    val search: ReaderSearching = ReaderSearching(document),
 ) {
     private var localMarks by mutableStateOf(document.book.marks)
     var marks: List<EbookMark>
@@ -60,7 +61,6 @@ internal class ReadingTools(
     var editing by mutableStateOf<EbookMark?>(null)
     var jump by mutableStateOf<ReaderJump?>(null)
     var picked by mutableStateOf<ReaderPosition?>(null)
-    val search = ReaderSearching(document)
 }
 
 @Composable

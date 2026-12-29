@@ -94,6 +94,11 @@ struct ReaderChapterView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 22)
                     .padding(.bottom, geometry.size.height / 2)
+                    // The margins and the gaps between paragraphs. The paragraphs in front take their own taps.
+                    .background {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { tap($0.x / geometry.size.width) }
+                            .accessibilityHidden(true)
+                    }
                 }
                 .coordinateSpace(name: pageSpace)
                 .simultaneousGesture(DragGesture(minimumDistance: 5).onChanged { _ in

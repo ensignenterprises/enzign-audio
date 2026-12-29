@@ -51,6 +51,12 @@ final class ReaderSearchTests: XCTestCase {
         XCTAssertEqual(matches("purple elephants dancing"), [])
     }
 
+    func testOnlyTheLastWordTypedMatchesLongerWords() {
+        // "light" isn't the last word, so "lighthouse" doesn't count for it.
+        XCTAssertEqual(matches("the light the"), [])
+        XCTAssertEqual(matches("sand the light"), ["sand by the lighthouse"])
+    }
+
     func testNothingRunsFromOneChapterIntoTheNext() {
         XCTAssertFalse(ReaderSearch(document).find("keeper chapter 2").exact)
         XCTAssertEqual(matches("chapter 2"), ["Chapter 2"])

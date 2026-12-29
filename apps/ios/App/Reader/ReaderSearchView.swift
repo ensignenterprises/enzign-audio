@@ -13,21 +13,27 @@ final class ReaderSearching {
     /** The row to come back to. */
     var opened: ReaderFind?
     private(set) var index: ReaderSearch?
+    /** One for the book, however many searches wait for it. */
+    @ObservationIgnored private var indexing: Task<ReaderSearch, Never>?
+
+    var isBlank: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /** Whether `finds` belong to what is typed now. Older ones stay in sight, but don't open. */
+    var current: Bool { finds?.query == query }
 
     func search(_ document: ReaderDocument) async {
         let wanted = query
         guard finds?.query != wanted else { return }
-        guard !wanted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !isBlank else {
             finds = nil
             return
         }
         do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-        let known = index
-        let (index, finds) = await Task.detached(priority: .userInitiated) {
-            let index = known ?? ReaderSearch(document)
-            return (index, index.find(wanted))
-        }.value
+        let building = indexing ?? Task.detached(priority: .userInitiated) { ReaderSearch(document) }
+        indexing = building
+        let index = await building.value
         self.index = index
+        guard !Task.isCancelled else { return }
+        let finds = await Task.detached(priority: .userInitiated) { index.find(wanted) }.value
         guard !Task.isCancelled else { return }
         opened = nil
         self.finds = finds
@@ -57,7 +63,7 @@ struct ReaderSearchView: View {
                 } else {
                     list(finds, index: index)
                 }
-            } else if search.query.isEmpty {
+            } else if search.isBlank {
                 Spacer()
             } else {
                 ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,6 +102,7 @@ struct ReaderSearchView: View {
                     .accessibilityLabel(finds.exact ? "\(finds.finds.count) found" : "\(finds.finds.count) close matches")
                 List(finds.finds, id: \.self) { find in
                     ReaderFindRow(find: find, index: index, document: document) {
+                        guard search.current else { return }
                         search.opened = find
                         open(find)
                     }

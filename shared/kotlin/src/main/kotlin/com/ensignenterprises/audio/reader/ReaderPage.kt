@@ -58,9 +58,10 @@ internal fun ReaderPage(
     listenOnOpen: Boolean = false,
 ) {
     val preferencesFor = LocalPreferences.current
+    val search = rememberSaveable(document.key, saver = ReaderSearching.saver(document)) { ReaderSearching(document) }
     val tools =
         remember(document, shared) {
-            ReadingTools(document, shared, DeviceBookmarks(preferencesFor("reader-bookmarks")))
+            ReadingTools(document, shared, DeviceBookmarks(preferencesFor("reader-bookmarks")), search)
         }
     val narration = LocalReader.current.narration
     var position by rememberSaveable(document.key, stateSaver = positionSaver) {

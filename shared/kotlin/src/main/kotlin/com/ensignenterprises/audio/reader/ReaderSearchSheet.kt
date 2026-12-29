@@ -140,7 +140,7 @@ private fun FindList(
         color = ReaderColors.Muted,
         fontSize = 14.sp,
     )
-    LazyColumn(state = search.list) { items(finds.finds) { FindRow(search, it) { onFind(it) } } }
+    LazyColumn(state = search.list) { items(finds.finds) { FindRow(search, it) { if (search.current) onFind(it) } } }
 }
 
 @Composable

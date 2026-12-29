@@ -90,7 +90,9 @@ internal class ReaderSearch(
     /** Passages with most of the words close together, for a phrase remembered a little wrong. */
     private fun close(phrase: List<String>): List<ReaderFind> {
         val terms = phrase.distinct()
-        val termOf = IntArray(spelled.size) { if (spelled[it].startsWith(terms.last())) terms.lastIndex else -1 }
+        // The last one typed can also be an earlier word again.
+        val last = terms.indexOf(phrase.last())
+        val termOf = IntArray(spelled.size) { if (spelled[it].startsWith(terms[last])) last else -1 }
         terms.forEachIndexed { term, word -> vocabulary[word]?.let { termOf[it] = term } }
 
         val found = IntArray(terms.size)

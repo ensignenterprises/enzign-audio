@@ -1,5 +1,7 @@
 package com.ensignenterprises.audio.reader
 
+import androidx.compose.runtime.saveable.SaverScope
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,6 +62,33 @@ class ReaderSearchTest {
         assertEquals("An old bell was lying in the sand", matches("an old bell buried in the sand").first())
         assertTrue(search.find("purple elephants dancing").finds.isEmpty())
     }
+
+    @Test
+    fun onlyTheLastWordTypedMatchesLongerWords() {
+        // "light" isn't the last word, so "lighthouse" doesn't count for it.
+        assertEquals(emptyList<String>(), matches("the light the"))
+        assertEquals(listOf("sand by the lighthouse"), matches("sand the light"))
+    }
+
+    @Test
+    fun theSearchSurvivesARotation() =
+        runBlocking {
+            val document = ReaderDocument(ReaderBook(1, "Synthetic", ReaderPosition(), 0), chapters)
+            val before = ReaderSearching(document)
+            before.query = "lamp room"
+            assertFalse("nothing to open yet", before.current)
+            before.search()
+            assertTrue(before.current)
+            before.shown = before.finds?.finds?.last()
+            val saver = ReaderSearching.saver(document)
+            val saved = with(saver) { SaverScope { true }.save(before) }
+            val after = saver.restore(saved!!)!!
+            assertEquals(before.query to before.shown, after.query to after.shown)
+            after.search()
+            assertEquals(before.finds, after.finds)
+            after.query = "lamp roo"
+            assertFalse("the old results can't be opened", after.current)
+        }
 
     @Test
     fun nothingRunsFromOneChapterIntoTheNext() {

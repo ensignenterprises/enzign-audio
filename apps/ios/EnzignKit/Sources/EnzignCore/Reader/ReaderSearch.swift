@@ -93,8 +93,9 @@ public final class ReaderSearch: Sendable {
     private func close(_ phrase: [String]) -> [ReaderFind] {
         var terms: [String] = []
         for word in phrase where !terms.contains(word) { terms.append(word) }
-        let last = terms[terms.count - 1]
-        var termOf = spelled.map { $0.hasPrefix(last) ? terms.count - 1 : -1 }
+        // The last one typed can also be an earlier word again.
+        let typed = phrase[phrase.count - 1], last = terms.firstIndex(of: typed) ?? 0
+        var termOf = spelled.map { $0.hasPrefix(typed) ? last : -1 }
         for (term, word) in terms.enumerated() { if let id = vocabulary[word] { termOf[id] = term } }
 
         var found = terms.map { _ in 0 }
