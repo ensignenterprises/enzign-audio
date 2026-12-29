@@ -31,7 +31,7 @@ struct ListedBook: Identifiable, Equatable, Sendable {
 }
 
 /** A find with what a list shows of it. */
-public struct ReaderPassage: Hashable, Sendable {
+public struct FoundPassage: Hashable, Sendable {
     public let find: ReaderFind
     public let snippet: ReaderSnippet
     public let chapter: String
@@ -39,9 +39,9 @@ public struct ReaderPassage: Hashable, Sendable {
 }
 
 public extension ReaderDocument {
-    func passage(_ find: ReaderFind) -> ReaderPassage {
+    func passage(_ find: ReaderFind) -> FoundPassage {
         let at = words.position(ofWord: find.word)
-        return ReaderPassage(find: find, snippet: words.snippet(find), chapter: chapters[at.chapter].title, percent: at.percent)
+        return FoundPassage(find: find, snippet: words.snippet(find), chapter: chapters[at.chapter].title, percent: at.percent)
     }
 }
 
@@ -113,7 +113,7 @@ public struct SearchableBooks: Sendable {
     }
 
     /** The first few passages of a book, with their text. */
-    func passages(_ find: BookFind) async throws -> [ReaderPassage] {
+    func passages(_ find: BookFind) async throws -> [FoundPassage] {
         guard !find.hits.isEmpty, await !waitsForWifi(find.book), let document = try await document(find.book) else { return [] }
         return find.hits.prefix(Self.passages).map(document.passage)
     }

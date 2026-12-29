@@ -93,7 +93,7 @@ struct LibrarySearchView: View {
                         .listRowSeparator(.hidden, edges: .bottom)
                     if let passages = search.passages[find.id] {
                         ForEach(passages, id: \.self) { passage in
-                            ReaderPassageRow(passage: passage) { open(find, at: passage.find) }.listRowSeparator(.hidden)
+                            FoundPassageRow(passage: passage) { open(find, at: passage.find) }.listRowSeparator(.hidden)
                         }
                     } else if !find.hits.isEmpty {
                         ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, minHeight: 72)
@@ -132,7 +132,7 @@ private struct LibrarySearchStatus: View {
                 let size = search.waiting.reduce(0) { $0 + $1.sizeBytes }.formatted(.byteCount(style: .file))
                 Button("\(books(search.waiting.count)) · \(size)", systemImage: "arrow.down.to.line") { search.useMobileData() }
                     .frame(minHeight: 44)
-                    .accessibilityLabel("Use mobile data to search \(books(search.waiting.count)) more, \(size)")
+                    .accessibilityLabel("Search \(books(search.waiting.count)) with mobile data, \(size)")
             }
             if search.unreachable {
                 Button("Shared books", systemImage: "arrow.clockwise") { search.tryAgain() }

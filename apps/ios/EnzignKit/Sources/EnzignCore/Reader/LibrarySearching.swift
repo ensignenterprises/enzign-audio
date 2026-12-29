@@ -53,7 +53,7 @@ public final class LibrarySearching {
     @ObservationIgnored private var typed = ContinuousClock.now
     public private(set) var finds: LibraryFinds?
     /** The first few finds of each book with their text, once the list got to them. */
-    public private(set) var passages: [String: [ReaderPassage]] = [:]
+    public private(set) var passages: [String: [FoundPassage]] = [:]
     @ObservationIgnored private var loading: Task<Void, Never>?
 
     /** Every book, in the order of the shelves. */

@@ -76,7 +76,7 @@ struct ReaderSearchView: View {
                     .font(.footnote).monospacedDigit().foregroundStyle(Theme.muted).padding(.horizontal, 20).padding(.vertical, 6)
                     .accessibilityLabel(finds.exact ? "\(finds.finds.count) found" : "\(finds.finds.count) close matches")
                 List(finds.finds, id: \.self) { find in
-                    ReaderPassageRow(passage: document.passage(find)) {
+                    FoundPassageRow(passage: document.passage(find)) {
                         guard search.current else { return }
                         search.opened = find
                         open(find)
@@ -125,8 +125,8 @@ struct ReaderSearchField: View {
     }
 }
 
-struct ReaderPassageRow: View {
-    let passage: ReaderPassage
+struct FoundPassageRow: View {
+    let passage: FoundPassage
     let open: () -> Void
 
     var body: some View {

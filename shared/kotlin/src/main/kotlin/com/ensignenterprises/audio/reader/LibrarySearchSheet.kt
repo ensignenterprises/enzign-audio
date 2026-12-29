@@ -84,7 +84,7 @@ private fun Status(search: LibrarySearching) {
     val waiting = search.waiting
     if (waiting.isNotEmpty()) {
         val size = fileSize(waiting.sumOf(ShelfBook::sizeBytes))
-        val label = "Use mobile data to search ${books(waiting.size)} more, $size"
+        val label = "Search ${books(waiting.size)} with mobile data, $size"
         StatusButton(ReaderIcons.Download, "${books(waiting.size)} · $size", label, search::useMobileData)
     }
     if (search.unreachable) {
