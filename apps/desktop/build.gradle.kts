@@ -204,7 +204,12 @@ val issueLanCertificate = tasks.register<Exec>("issueLanCertificate") {
     }
 }
 
+// Also the folder Windows installs into. Uninstalling and upgrading delete that
+// whole folder, so it must differ from the app's data folder (DesktopStorage.kt).
+val packageName = "Enzign Archive"
+
 tasks.test {
+    systemProperty("enzign.package", packageName)
     val kokoroFixture = file("../../tests/fixtures/kokoro-pronunciation.tsv")
     inputs.files(kokoroFixture, "../../tools/kokoro-english.tsv")
     systemProperty("enzign.fixture.kokoro", kokoroFixture.absolutePath)
@@ -271,7 +276,7 @@ val nativePackage = tasks.register<Exec>("nativePackage") {
         File(System.getProperty("java.home"), if (windows) "bin/jpackage.exe" else "bin/jpackage"),
         "-J-Xmx512m", "-J-Djava.io.tmpdir=$scratch", "--type", if (windows) "msi" else "app-image",
         "--dest", dest.get().asFile, "--input", stageApp.get().destinationDir,
-        "--name", "Enzign Audio", "--app-version", version, "--vendor", "Enzign Enterprises",
+        "--name", packageName, "--app-version", version, "--vendor", "Enzign Enterprises",
         "--icon", if (windows) "audio.ico" else "src/main/resources/audio.png",
         "--main-jar", tasks.jar.get().archiveFileName.get(), "--main-class", application.mainClass.get(),
         "--java-options", "-Xmx512m",

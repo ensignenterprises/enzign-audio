@@ -82,6 +82,7 @@ jobs:
               - 'tests/fixtures/kokoro-pronunciation.tsv'
               - 'api/**'
               - 'tools/appimage.sh'
+              - 'tests/ci/msi-keeps-data.ps1'
               - 'mise.toml'
               - '.github/workflows/desktop.yml'
               - '.github/workflows/ci.yml'

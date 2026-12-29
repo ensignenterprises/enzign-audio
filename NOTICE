@@ -6,7 +6,7 @@ contributors (https://github.com/ensignenterprises/enzign-audio).
 
 Desktop audio playback — libmpv and FFmpeg (LGPL-3.0-or-later)
 
-Enzign Audio for Windows and Linux uses a separate, replaceable libmpv
+Enzign Archive for Windows and Linux uses a separate, replaceable libmpv
 library including FFmpeg under the GNU Lesser General Public License,
 version 3 or later. In the installed app, see licenses/libmpv/<target>/README.txt
 beside NOTICE for credits, component licenses and the source manifest. The same
