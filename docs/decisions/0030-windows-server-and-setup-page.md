@@ -63,6 +63,7 @@ who opened it. The vision allows an admin page, but no web app.
   it back up the database and switch. If anything fails, the old version goes on
   and the page says so. In the download version, the launcher also fetches the
   update and checks its Cosign signature first.
+
 ## Before the first public version
 - Proof that a Store package may keep and start its previous version. If it may
   not, the download ships first and the Store waits.
