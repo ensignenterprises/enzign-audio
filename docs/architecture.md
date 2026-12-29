@@ -413,11 +413,15 @@ directory.
 
 The CI gate includes unsigned Windows MSI and Linux AppImage jobs for
 desktop changes. Both packages include the corresponding player source.
-CI previews use version `0.1.<run number>`. A numeric `vX.Y.Z` or `X.Y.Z` tag
-sets the package version to `X.Y.Z` in the same workflow. For an in-place
-MSI upgrade, choose a release version above the previews, such as `0.2.0`.
-See the
-[install instructions](../README.md#desktop-preview) and
+CI previews use version `0.1.<run number>`. A `vX.Y.Z` tag runs
+`desktop-release`, which builds both packages as `X.Y.Z` and publishes them as
+a GitHub release under names that stay the same, with signed checksums. The
+website and README link to `releases/latest/download/<name>`.
+
+The MSI installs into `%LOCALAPPDATA%\Enzign Archive`. Its uninstaller, which
+also runs during an upgrade, deletes that whole folder, so the app keeps its
+data in `%LOCALAPPDATA%\Enzign Audio`. CI installs and removes the MSI to check
+that the data stays. See the [install instructions](../README.md#desktop-app) and
 [player provenance](decisions/0016-desktop-packages.md).
 
 ## iPhone and iPad

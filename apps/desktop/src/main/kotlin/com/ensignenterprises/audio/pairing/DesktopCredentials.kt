@@ -77,7 +77,7 @@ internal class DesktopCredentials(
     // Send the record on stdin only. No plaintext file, command line or log.
     private fun secret(action: String, id: String, record: String? = null): String {
         val args = mutableListOf(secretTool(System.getenv("PATH")), action)
-        if (record != null) args.add("--label=Enzign Audio")
+        if (record != null) args.add("--label=Enzign Archive")
         args.addAll(listOf("application", "com.ensignenterprises.audio", "account", id))
         val process = ProcessBuilder(args).start()
         try {

@@ -8,9 +8,13 @@ start listening, or run the free server on a NAS, home server or spare laptop
 and reach your whole library from every device. Pairing takes one QR code, with
 no account and no router setup.
 
-> **Early preview.** [Run your own server](deploy/README.md) with Docker, or try
-> the [desktop builds](#desktop-preview) on your home network. The phone apps
-> are in testing and not in the stores yet. See the [roadmap](docs/roadmap.md).
+**[Download for Windows](https://github.com/ensignenterprises/enzign-audio/releases/latest/download/Enzign-Archive-Windows.msi)** ·
+**[Download for Linux](https://github.com/ensignenterprises/enzign-audio/releases/latest/download/Enzign-Archive-Linux.AppImage)** ·
+[Run your own server](deploy/README.md)
+
+> **Early preview.** The desktop app works by itself or with your server on your
+> home network. The server needs Docker for now. The phone apps are in testing
+> and not in the stores yet. See the [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -42,31 +46,39 @@ Lyrics, karaoke and playlist imports are planned. See the
 | [`apps/`](apps/) | Android, iPhone and iPad, and desktop clients |
 | [`shared/kotlin/`](shared/kotlin/) | Home pairing and authenticated transport |
 
-## Desktop preview
+## Desktop app
 
-Open the **ci** run for a desktop PR or the **desktop** run for a tag.
-Download the x86-64 MSI or AppImage artifact from the run summary and
-unzip it. These are unsigned test builds. Only run a build from a commit
-you trust. Both contain Java and libmpv.
+The [newest release](https://github.com/ensignenterprises/enzign-audio/releases/latest)
+has the Windows and Linux apps, for 64-bit Intel and AMD computers. Nothing else
+needs to be installed on Windows.
 
-- **Windows 10/11** — Run the MSI, then open **Enzign Audio** from Start.
-  Windows may warn about the unknown publisher. Close the app before
-  installing an upgrade. CI previews use `0.1.<run number>`. A local MSI
-  defaults to `0.1.0`, so Windows will block it as a downgrade over a CI
-  preview. To test a local build, uninstall the newer preview first.
-- **Linux** — Use an X11 or XWayland session with ALSA, an unlocked Secret
-  Service keyring and `secret-tool` on your PATH. On Arch/Omarchy install any
-  missing packages with `sudo pacman -S --needed libsecret gnome-keyring alsa-lib fuse2`.
-  On Ubuntu install `libsecret-tools gnome-keyring libasound2t64 libfuse2t64`.
-  Start or unlock your keyring, then run the following in the unzipped directory.
+- **Windows 10/11:** open the MSI, then **Enzign Archive** from Start. The
+  installer isn't signed yet, so Windows may warn about an unknown publisher. If
+  a blue window appears, choose **More info**, then **Run anyway**. Close the app
+  before installing a newer version. Your library and settings stay when you
+  upgrade or uninstall. A test build called **Enzign Audio** stays installed
+  beside it, and both use the same data. Before you uninstall that one, copy
+  `%LOCALAPPDATA%\Enzign Audio` somewhere else and put it back afterwards,
+  because its uninstaller deletes the folder.
+- **Linux:** allow the AppImage to run as a program (`chmod +x`) and open it. It
+  needs an X11 or XWayland session with ALSA, an unlocked Secret Service keyring
+  and `secret-tool`. On Arch/Omarchy install any missing packages with
+  `sudo pacman -S --needed libsecret gnome-keyring alsa-lib fuse2`. On Ubuntu
+  install `libsecret-tools gnome-keyring libasound2t64 libfuse2t64`. Without
+  FUSE, add `--appimage-extract-and-run`.
 
-  ```sh
-  chmod +x Enzign-Audio-x86_64.AppImage
-  ./Enzign-Audio-x86_64.AppImage
-  ```
+To check a download, compare it with `SHA256SUMS.txt`, which is signed with
+[Cosign](https://docs.sigstore.dev):
 
-  Without FUSE, add `--appimage-extract-and-run`. To keep the app, move
-  the executable to a folder such as `~/Applications`.
+```sh
+cosign verify-blob SHA256SUMS.txt --bundle SHA256SUMS.txt.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/ensignenterprises/enzign-audio/\.github/workflows/desktop-release\.yml@refs/tags/v[0-9.]+$'
+sha256sum --check --ignore-missing SHA256SUMS.txt
+```
+
+Every desktop pull request also builds test packages, in its **ci** run. They
+use version `0.1.<run number>`, which Windows won't install over a release.
 
 Use the server from this change or newer. Older servers issue a LAN
 certificate with an empty issuer that Java rejects. Restart the updated

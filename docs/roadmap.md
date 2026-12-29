@@ -92,7 +92,8 @@ Desktop:
 - [ ] Prioritize Windows SMTC for media controls that coexist with other players
 - [x] Accept ADR 0016: keep the SHA-256-pinned prebuilt libmpv builds with their sources in each package
 - [ ] Verify audio, media keys, keyring recovery and MSI upgrades on physical devices
-- [ ] Add protected tag-only Windows Authenticode and Linux detached signing
+- [x] Public Windows and Linux downloads from GitHub releases, with signed checksums
+- [ ] Microsoft Store listing, which signs the Windows app for free (owner's decision, 2026-12-29: no paid signing while the app is free)
 - [ ] Desktop remote pairing and automatic home/tunnel routing
 - [ ] macOS desktop build
 

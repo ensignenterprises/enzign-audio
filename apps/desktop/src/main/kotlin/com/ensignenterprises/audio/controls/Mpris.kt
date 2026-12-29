@@ -109,7 +109,7 @@ internal class Mpris(private val controls: DesktopMediaControls) : MprisRoot, Mp
 
     override fun GetAll(name: String): Map<String, Variant<*>> = when (name) {
         ROOT -> mapOf(
-            "Identity" to Variant("Enzign Audio"),
+            "Identity" to Variant("Enzign Archive"),
             "CanRaise" to Variant(false),
             "CanQuit" to Variant(false),
             "HasTrackList" to Variant(false),

@@ -1,9 +1,7 @@
 name: desktop
 
 on:
-  workflow_call:
-  push:
-    tags: ['*']
+  workflow_call: # from ci, and from desktop-release for a v* tag
 
 permissions:
   contents: read
@@ -31,7 +29,7 @@ jobs:
           job: desktop-${{ matrix.os }}
           paths: >-
             apps/desktop apps/android shared server api
-            tools/appimage.sh mise.toml NOTICE LICENSE .github/workflows/desktop.yml tests/fixtures/kokoro-pronunciation.tsv
+            tools/appimage.sh tests/ci/msi-keeps-data.ps1 mise.toml NOTICE LICENSE .github/workflows/desktop.yml tests/fixtures/kokoro-pronunciation.tsv
             tools/build-kokoro-ort.py tools/prepare-kokoro.py tools/kokoro_sounds.py tools/kokoro-english.tsv tools/kokoro-pins.txt tools/kokoro-tools.txt tools/kokoro-credits.txt
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: steps.passed.outputs.passed != 'true'
@@ -82,6 +80,9 @@ jobs:
       - name: Test and package
         if: steps.passed.outputs.passed != 'true'
         run: mise run desktop:package -PkokoroSmoke
+      - name: Install, remove and keep the data
+        if: steps.passed.outputs.passed != 'true' && runner.os == 'Windows'
+        run: tests/ci/msi-keeps-data.ps1
       # TODO(signing) Add protected tag-only steps before upload. Never expose signing inputs to PRs.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.passed.outputs.passed != 'true'

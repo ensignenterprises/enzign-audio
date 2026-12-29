@@ -1,0 +1,84 @@
+# Publishes the Windows and Linux apps of a v* tag as a public GitHub release.
+# The file names never change, so a website can link to
+# releases/latest/download/<name> and always give out the newest version.
+# Windows and Linux don't trust these builds yet (roadmap M3), so the checksums
+# are signed with Cosign under this workflow's identity (ADR 0007).
+name: desktop-release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+
+  publish:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash # with pipefail, which the default shell lacks
+    permissions:
+      contents: write # create the release
+      actions: read # download the packages built above
+      id-token: write # sign the checksums as this workflow
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check the tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $TAG is not v1.2.3"; exit 1; }
+          status=$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...main" --jq .status)
+          [[ "$status" = ahead || "$status" = identical ]] ||
+            { echo "::error::$TAG is not on main, so it can't be published"; exit 1; }
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Collect the packages
+        run: |
+          gh run download "$GITHUB_RUN_ID" --dir built \
+            --name enzign-audio-x86_64-msi --name enzign-audio-x86_64-AppImage
+          mkdir files
+          # Each pattern must match exactly one file, or mv fails.
+          mv built/enzign-audio-x86_64-msi/*.msi files/Enzign-Archive-Windows.msi
+          mv built/enzign-audio-x86_64-AppImage/*.AppImage files/Enzign-Archive-Linux.AppImage
+          cd files
+          sha256sum Enzign-Archive-Windows.msi Enzign-Archive-Linux.AppImage | tee SHA256SUMS.txt
+          cosign sign-blob --yes --bundle SHA256SUMS.txt.sigstore.json SHA256SUMS.txt
+      # A draft until every file is there, so the links never lead nowhere. The
+      # files of a published release are never touched again.
+      - name: Publish
+        run: |
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = false ]; then
+            echo "::notice::$TAG is already published, so its files stay as they are"
+            exit 0
+          fi
+          cat > notes.md <<'NOTES'
+          **Windows 10 or 11 (64-bit):** download `Enzign-Archive-Windows.msi` and open it. Windows may say the publisher is unknown. If a blue window appears, choose **More info**, then **Run anyway**.
+
+          **Linux (64-bit Intel or AMD):** download `Enzign-Archive-Linux.AppImage`, allow it to run as a program in its file properties, and open it.
+
+          The other files are for checking a download.
+          NOTES
+          [ "$draft" = true ] ||
+            gh release create "$TAG" --verify-tag --draft --title "Enzign Archive ${TAG#v}" --notes-file notes.md --generate-notes
+          gh release upload "$TAG" files/* --clobber
+          gh release edit "$TAG" --draft=false --latest=false
+      # Chosen after publishing, among everything published, so that of two tags
+      # released together the higher one gets the links.
+      - name: Point the links at the highest version
+        run: |
+          newest=$({ echo "$TAG"; gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName'; } |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          gh release edit "$newest" --latest
+          echo "The download links give out $newest" >>"$GITHUB_STEP_SUMMARY"
