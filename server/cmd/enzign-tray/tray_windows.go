@@ -150,12 +150,12 @@ func stopOthers(quitEvent windows.Handle) error {
 
 // handOver starts a new copy that already holds this one's marks, so that at no
 // moment does it look as if none is running.
-func handOver(marks []windows.Handle) error {
+func handOver(ctx context.Context, marks []windows.Handle) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(context.Background(), self, "-takeover") //nolint:gosec // this program
+	cmd := exec.CommandContext(ctx, self, "-takeover") //nolint:gosec // this program
 	cmd.SysProcAttr = &syscall.SysProcAttr{}
 	for _, handle := range marks {
 		cmd.SysProcAttr.AdditionalInheritedHandles = append(cmd.SysProcAttr.AdditionalInheritedHandles, syscall.Handle(handle))
@@ -226,7 +226,7 @@ func serve(l layout, quitEvent windows.Handle, marks []windows.Handle, backgroun
 	}
 
 	var signingOut, iconShown atomic.Bool
-	go func() { //nolint:gosec // it outlives ctx on purpose, to start the next copy
+	go func() {
 		<-ended
 		opening.Wait()
 		// After a sign-out, Windows ends this program now, unless the sign-out
@@ -234,7 +234,7 @@ func serve(l layout, quitEvent windows.Handle, marks []windows.Handle, backgroun
 		// unless someone asked for the end meanwhile.
 		if signingOut.Load() && !setWithin(quitEvent, signOutGrace) {
 			log.Info("the sign-out was called off; starting again")
-			if err := handOver(marks); err != nil {
+			if err := handOver(context.WithoutCancel(ctx), marks); err != nil {
 				log.Error("could not start again", "error", err)
 			}
 		} else if iconShown.Load() {
@@ -303,7 +303,7 @@ func showIcon(ctx context.Context, quit func(), l layout, tip *tooltip, open fun
 			case <-page.ClickedCh:
 				go open()
 			case <-logs.ClickedCh:
-				_ = hidden(context.Background(), "notepad.exe", l.logFile()).Start()
+				_ = hidden(context.WithoutCancel(ctx), "notepad.exe", l.logFile()).Start()
 			case <-leave.ClickedCh:
 				quit()
 			case <-ctx.Done():
