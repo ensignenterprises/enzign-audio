@@ -1,5 +1,6 @@
-# Runs the server's tests on Windows (ADR 0030). It is not part of the required
-# gate: look at it before merging a server change.
+# Runs the server's tests on Windows, then builds its installer and tries it
+# (ADR 0030). It is not part of the required gate: look at it before merging a
+# server change. The installer is not published yet.
 name: server-windows
 
 on:
@@ -7,6 +8,10 @@ on:
     paths:
       - 'server/**'
       - 'tests/fixtures/**'
+      - 'tests/ci/windows-server.ps1'
+      - 'deploy/windows/**'
+      - 'tools/build-ffmpeg-windows.sh'
+      - 'tools/go-licenses.py'
       - '.github/workflows/server-windows.yml'
   workflow_dispatch:
 
@@ -43,3 +48,63 @@ jobs:
       - name: Test
         working-directory: server
         run: go test -count=1 -timeout 20m $(go list ./... | Select-String -NotMatch 'internal/(localaudio|updater)|cmd/enzign-updater')
+
+  ffmpeg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/ffmpeg-windows
+          key: ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg-windows.sh') }}
+          enableCrossOsArchive: true
+      - name: Install the cross compiler
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: mingw-w64 nasm make xz-utils
+      - name: Build FFmpeg
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/build-ffmpeg-windows.sh out/ffmpeg-windows
+
+  installer:
+    needs: ffmpeg
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: go
+          cache: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/ffmpeg-windows
+          key: ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg-windows.sh') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Build the installer
+        shell: pwsh
+        run: deploy/windows/build.ps1 -Version "0.2.0-dev.$env:GITHUB_RUN_NUMBER" -Ffmpeg out/ffmpeg-windows
+      - name: Generate test music
+        run: |
+          choco install ffmpeg --no-progress -y
+          Set-Location tests/fixtures
+          go run . -out ../../out/fixtures
+      - name: Install, use, upgrade and remove it
+        timeout-minutes: 10
+        shell: pwsh
+        run: tests/ci/windows-server.ps1 (Get-Item out/windows-server/*.exe).FullName out/fixtures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: enzign-archive-server-windows
+          path: out/windows-server/*.exe
+          if-no-files-found: error
+          retention-days: 14

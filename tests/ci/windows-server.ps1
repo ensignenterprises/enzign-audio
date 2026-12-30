@@ -1,0 +1,76 @@
+# Installs the Windows server as a person would, uses it with its own FFmpeg,
+# upgrades and removes it, and checks that its data stays. Usage:
+#   tests/ci/windows-server.ps1 INSTALLER MUSIC-FOLDER
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Music)
+$ErrorActionPreference = 'Stop'
+$name = 'Enzign Archive Server'
+$programs = Join-Path $env:LOCALAPPDATA "Programs\$name"
+$own = Join-Path $env:LOCALAPPDATA $name
+$server = Join-Path $programs 'enzign-audio.exe'
+$socket = Join-Path $own 'data\admin.sock'
+
+function Assert($what, $ok) { if (-not $ok) { throw "FAILED: $what" }; Write-Output "ok   $what" }
+function Wait-For($what, [scriptblock]$check, $seconds = 60) {
+    for ($end = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $end; Start-Sleep 1) { if (& $check) { Write-Output "ok   $what"; return } }
+    if (Test-Path "$own\logs\server.log") { Get-Content "$own\logs\server.log" -Tail 40 }
+    throw "FAILED: timed out waiting for: $what"
+}
+function Admin($method, $path, $body) {
+    $arguments = @('-sS', '--unix-socket', $socket, '-X', $method, '-H', 'Content-Type: application/json')
+    if ($body) { $body | Set-Content -NoNewline body.json; $arguments += @('--data', '@body.json') }
+    $answer = curl.exe @arguments "http://admin/api/v1$path" 2>$null
+    if ($answer) { $answer | ConvertFrom-Json }
+}
+function Healthy { (Test-Path $socket) -and (Admin GET '/system/health').status -eq 'ok' }
+function Setup($file, $what) {
+    # Start-Process -Wait would also wait for the server that the installer starts.
+    $run = Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$PWD\setup.log" -PassThru
+    $null = $run.Handle # keeps the exit code readable
+    $ended = $run.WaitForExit(180000)
+    if (-not $ended -or $run.ExitCode -ne 0) { Get-Content setup.log -Tail 60 -ErrorAction SilentlyContinue }
+    Assert $what ($ended -and $run.ExitCode -eq 0)
+}
+function Running { @(Get-Process | Where-Object { $_.Path -like "$programs\*" }).Count }
+
+Setup $Installer 'installs'
+Wait-For 'the server starts by itself' { Healthy }
+Assert 'it starts at sign-in' ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').$name -like '*-background')
+$rule = Get-NetFirewallRule -DisplayName $name
+Assert 'the firewall rule is for the home network only' ($rule.Profile -eq 'Private' -and ($rule | Get-NetFirewallAddressFilter).RemoteAddress -eq 'LocalSubnet')
+$others = (Get-Acl "$own\data").Access | Where-Object { $_.IdentityReference -match 'Users|Everyone|Authenticated' }
+Assert 'other people cannot open the data' (-not $others)
+
+$page = & $server setup -data-dir "$own\data" | Select-String 'http://127\.0\.0\.1:\d+/'
+Assert 'the setup page opens' ((Invoke-WebRequest $page.Matches[0].Value).StatusCode -eq 200)
+
+# The runner's profile stands in for the person's, so the folder is browsable.
+$folder = Join-Path $env:USERPROFILE 'Enzign test music'
+New-Item -ItemType Directory $folder | Out-Null
+Get-ChildItem -File $Music | Where-Object { $_.Name -match '^(un)?tagged\.' -or $_.Extension -eq '.m4b' } | Copy-Item -Destination $folder
+$files = @(Get-ChildItem -Recurse -File $folder).Count
+$body = @{ path = (Resolve-Path $folder).Path; kind = 'music' } | ConvertTo-Json
+Assert 'a folder can be added' ((Admin POST '/library/roots' $body).available)
+Wait-For "its FFprobe reads all $files files" { $s = Admin GET '/system/setup'; -not $s.scanning -and $s.tracks -eq $files }
+$songs = (Admin GET '/library/music?limit=100').items
+foreach ($song in $songs) {
+    curl.exe -sS --fail --unix-socket $socket -o track.mp4 "http://admin/api/v1/media/tracks/$($song.track.id)?formats=mp4:aac"
+    Assert "plays $($song.track.title)" ($LASTEXITCODE -eq 0 -and (Get-Item track.mp4).Length -gt 1000)
+}
+
+$before = (Admin GET '/profiles').items[0].id
+Setup $Installer 'installs over itself'
+Wait-For 'the server starts again' { Healthy }
+Assert 'the old one finished its work first' (Select-String -Quiet 'shutting down' "$own\logs\server.previous.log")
+Assert 'the data is still there' ((Admin GET '/profiles').items[0].id -eq $before -and (Admin GET '/system/setup').tracks -eq $files)
+
+# Ending the tray program ends the server, however that happens.
+Get-Process $name | Stop-Process -Force
+Wait-For 'nothing is left running' { (Running) -eq 0 } 20
+Start-Process "$programs\$name.exe" -ArgumentList '-background'
+Wait-For 'it starts after a crash' { Healthy }
+
+Setup "$programs\unins000.exe" 'uninstalls'
+Wait-For 'the programs are gone' { -not (Test-Path $server) -and (Running) -eq 0 } 60
+Assert 'it no longer starts at sign-in' (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').$name)
+Wait-For 'the firewall rule is gone' { -not (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) } 30
+Assert 'the data stays' (Test-Path "$own\data\enzign-audio.db")

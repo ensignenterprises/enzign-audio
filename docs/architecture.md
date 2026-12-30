@@ -1431,6 +1431,27 @@ and the page can't change that setting. Paired devices, admins included, can't
 use these operations. In a container the page can't be reached, because the
 container has its own loopback address.
 
+**Windows** ([ADR 0030](decisions/0030-windows-server-and-setup-page.md)).
+`cmd/enzign-tray` runs the server for the signed-in person. It starts
+`enzign-audio.exe` with `-lan-advertise auto` on port 4533, starts it again
+when it ends, and shows an icon with Open, Show log and Quit. Open runs
+`enzign-audio setup -open`, which opens the browser. The program stops the
+server by closing its standard input (`-stop-with-stdin`), so the server can
+finish. A Windows job object ends the server if the program itself is killed.
+One copy runs per sign-in session. A second start opens the page, and `-quit`
+stops the first.
+
+`deploy/windows/build.ps1` makes the installer with Inno Setup. It installs for
+one person, without administrator rights, in `%LOCALAPPDATA%\Programs\Enzign
+Archive Server`, and starts at sign-in. It asks Windows for permission once, to
+add a firewall rule for port 4533 on private networks. Data and logs are in
+`%LOCALAPPDATA%\Enzign Archive Server`, which uninstalling keeps.
+`tools/build-ffmpeg-windows.sh` builds FFmpeg from its signed release with only
+local files, audio decoders and the AAC encoder. The installer carries that
+source archive. Speech cleanup isn't part of the Windows server. The
+`server-windows` workflow installs, uses, upgrades and removes it on every
+server change.
+
 **Approval.** A device that redeems a tailcat code is pending
 ([ADR 0015](decisions/0015-away-from-home-access.md)). Every request from a
 pending device, by key or LAN credential, gets 403 with the problem type
