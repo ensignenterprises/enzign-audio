@@ -51,7 +51,8 @@ and the reasons in [decisions/](decisions/).
     `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
     and approves every existing device. The thirteenth adds saved playback
     queues, and the fourteenth adds spoken bookmarks. The seventeenth adds
-    the filename to `ebook_reading`.
+    the filename to `ebook_reading`, and the eighteenth creates
+    `server_settings`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -107,6 +108,8 @@ and the reasons in [decisions/](decisions/).
   - `internal/media` serves original, transcoded and cleaned audio under
     `/api/v1/media`. `internal/platform/voiceclean` holds the signal
     processing for cleaned speech and runs `cmd/voice-denoise`.
+  - `internal/setup` is the page that people at the server's PC set it up
+    with, the settings it changes, and backups (see below).
   - `internal/profiles` stores household profiles with opaque IDs, display names
     unique under Unicode case folding, timestamps, and `admin` or `member`
     roles. Profile operations preserve at least one admin once a profile exists.
@@ -1396,6 +1399,29 @@ administer the server. Use
 remote access is enabled. `pair -valid DURATION` keeps a tailcat code open
 for 5 minutes to 24 hours (whole minutes). With `-remote=false` or
 `ENZIGN_AUDIO_REMOTE=false`, all new pairings are home-only.
+
+**Setup page** ([ADR 0030](decisions/0030-windows-server-and-setup-page.md)).
+`enzign-audio setup` asks over the admin socket for a code and prints the
+page's address with it. The first code starts a listener on a free port of
+`127.0.0.1`; before that nothing listens. The code is in the address
+fragment, works once and expires after two minutes. The page trades it for a
+key, keeps that in `sessionStorage` and sends it as a bearer token. Keys end
+with the server. A request with the key acts as the local administrator, but
+only for the operations the page uses. The
+listener refuses any other `Host`, any other `Origin` and changes without an
+`Origin`. The page is static files in `internal/setup/page/web`, without outside
+resources. It takes its API addresses from `operations.gen.js`, which
+`mise run gen` writes. Only the server program includes the page. The engine inside the apps
+leaves it out.
+
+The page can change away-from-home access, the relay, member uploads, the
+ebook folder and, on Windows, whether the PC stays awake. These take effect at
+once, last across restarts and are stored as JSON in
+`server_settings`. An older server refuses a database that has this table, so
+it can't ignore a choice such as turning away-from-home access off. A start-up flag or variable wins,
+and the page can't change that setting. Paired devices, admins included, can't
+use these operations. In a container the page can't be reached, because the
+container has its own loopback address.
 
 **Approval.** A device that redeems a tailcat code is pending
 ([ADR 0015](decisions/0015-away-from-home-access.md)). Every request from a

@@ -58,6 +58,37 @@ func Backup(ctx context.Context, path, dest string) (retErr error) {
 	return syncDirectory(filepath.Dir(dest))
 }
 
+const (
+	backupPrefix = "enzign-audio-backup-"
+	backupTime   = "20060102-150405"
+)
+
+// BackupFile names a backup made now in the data directory's backups folder,
+// which it creates if needed.
+func BackupFile(dataDir string, now time.Time) (string, error) {
+	dir := filepath.Join(dataDir, "backups")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, backupPrefix+now.UTC().Format(backupTime)+".db"), nil
+}
+
+// LatestBackup finds the newest backup that BackupFile named. The path is
+// empty if there is none.
+func LatestBackup(dataDir string) (path string, made time.Time, err error) {
+	dir := filepath.Join(dataDir, "backups")
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", time.Time{}, nil
+	}
+	for _, file := range files {
+		if at, err := time.Parse(backupPrefix+backupTime+".db", file.Name()); err == nil && at.After(made) {
+			path, made = filepath.Join(dir, file.Name()), at
+		}
+	}
+	return path, made, err
+}
+
 // publish gives a finished file its name without replacing another one.
 func publish(from, to string) error {
 	err := os.Link(from, to)

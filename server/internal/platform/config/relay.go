@@ -49,6 +49,17 @@ func parseRelay(host, derpPort, stunPort string) (Relay, error) {
 	return Relay{Host: host, DERPPort: derp, STUNPort: stun}, nil
 }
 
+// NewRelay checks a relay that someone entered. A zero port means the usual one.
+func NewRelay(host string, derpPort, stunPort int) (Relay, error) {
+	port := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return strconv.Itoa(n)
+	}
+	return parseRelay(host, port(derpPort), port(stunPort))
+}
+
 func isRelayDNSName(host string) bool {
 	if len(host) > 253 || !strings.Contains(host, ".") {
 		return false

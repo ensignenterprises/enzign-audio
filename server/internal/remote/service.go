@@ -105,6 +105,8 @@ type Service struct {
 	closed   bool
 	life     context.Context // canceled by Close
 	cancel   context.CancelFunc
+	run      context.Context // canceled by Close and by Configure
+	stopRun  context.CancelFunc
 	wg       sync.WaitGroup
 }
 
@@ -114,6 +116,7 @@ func New(database *db.DB, profiles Profiles, opts Options) *Service {
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
 	life, cancel := context.WithCancel(context.Background())
+	run, stopRun := context.WithCancel(life)
 	return &Service{
 		store:    store{db: database},
 		profiles: profiles,
@@ -122,6 +125,8 @@ func New(database *db.DB, profiles Profiles, opts Options) *Service {
 		sessions: map[*session]struct{}{},
 		life:     life,
 		cancel:   cancel,
+		run:      run,
+		stopRun:  stopRun,
 	}
 }
 
@@ -130,30 +135,30 @@ func New(database *db.DB, profiles Profiles, opts Options) *Service {
 func (s *Service) Serve(ctx context.Context, api http.Handler) error {
 	s.mu.Lock()
 	s.handler = api
+	run := s.run
 	s.mu.Unlock()
-	if !s.opts.Enabled {
-		return nil
-	}
-	paired, err := s.store.hasRemoteDevices(ctx)
-	if err != nil || !paired {
+	if _, err := s.store.hasRemoteDevices(ctx); err != nil {
 		return err
 	}
-	s.wg.Go(s.keepStarting)
+	s.startInBackground(run)
 	return nil
 }
 
-func (s *Service) keepStarting() {
+func (s *Service) keepStarting(run context.Context) {
 	delay := 5 * time.Second
 	for {
-		ctx, cancel := context.WithTimeout(s.life, time.Minute)
-		_, err := s.ensureNode(ctx)
+		ctx, cancel := context.WithTimeout(run, time.Minute)
+		paired, err := s.store.hasRemoteDevices(ctx)
+		if paired {
+			_, err = s.ensureNode(ctx)
+		}
 		cancel()
-		if err == nil || s.life.Err() != nil {
-			return
+		if err == nil || run.Err() != nil {
+			return // started, or nobody needs it: a pairing starts it too
 		}
 		s.log.Warn("remote access could not start; retrying", "error", err, "retry", delay)
 		select {
-		case <-s.life.Done():
+		case <-run.Done():
 			return
 		case <-time.After(delay):
 		}

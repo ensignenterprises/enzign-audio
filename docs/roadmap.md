@@ -110,7 +110,9 @@ Then:
 - [x] Install guide, and commands to back up and restore a server
 - [x] Apps say when the server or the app is too old for the other
 - [ ] Signed server binaries without Docker
-- [ ] Windows server with an installer and a setup page, before the same page for NAS installs ([ADR 0030](decisions/0030-windows-server-and-setup-page.md), proposed)
+- [x] Setup page in the server: name, folders, first phone, people, settings and backup ([ADR 0030](decisions/0030-windows-server-and-setup-page.md))
+- [ ] Windows server with an installer, a tray icon and safe updates (ADR 0030 lists what a public version needs)
+- [ ] The setup page for NAS installs, which needs its own way to prove who opens it
 - [x] Updater helper for Docker Compose installs, with snapshot and automatic rollback ([ADR 0027](decisions/0027-updater-for-docker-installs.md))
 - [x] In-app Update: the server from every app, and the Android app through Google Play; iOS opens TestFlight
 - [ ] Desktop app updates, which need signed feeds (see store pipelines below)

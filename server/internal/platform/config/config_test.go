@@ -233,6 +233,30 @@ func TestMemberUploadsSetting(t *testing.T) {
 	}
 }
 
+func TestFixedSettings(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		args []string
+		vars map[string]string
+		want Fixed
+	}{
+		{name: "nothing set"},
+		{name: "flags, even at their defaults", args: []string{"-remote", "-member-uploads=false", "-derp-host=relay.example.net", "-ebook-dir", dir},
+			want: Fixed{Remote: true, Relay: true, MemberUploads: true, EbookDir: true}},
+		{name: "a flag that shares no books", args: []string{"-ebook-dir="}, want: Fixed{EbookDir: true}},
+		{name: "variables", vars: map[string]string{
+			"ENZIGN_AUDIO_REMOTE": "true", "ENZIGN_AUDIO_MEMBER_UPLOADS": "false",
+			"ENZIGN_AUDIO_DERP_HOST": "relay.example.net", "ENZIGN_AUDIO_EBOOK_DIR": dir,
+		}, want: Fixed{Remote: true, Relay: true, MemberUploads: true, EbookDir: true}},
+	} {
+		c, err := Load(tc.args, env(tc.vars))
+		if err != nil || c.Fixed != tc.want {
+			t.Errorf("%s: %+v, %v", tc.name, c.Fixed, err)
+		}
+	}
+}
+
 func TestScanInterval(t *testing.T) {
 	if Defaults().ScanInterval != 6*time.Hour {
 		t.Fatal("unexpected default")

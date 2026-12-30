@@ -33,6 +33,11 @@ func (s store) trackCount(ctx context.Context, rootID string) (count int, err er
 	return
 }
 
+func (s store) totalTracks(ctx context.Context) (count int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM library_tracks`).Scan(&count)
+	return
+}
+
 func (s store) batchFiles(ctx context.Context, rootID string, batch []candidate) (map[string]catalogFile, error) {
 	args := make([]any, 1, len(batch)+1)
 	args[0] = rootID

@@ -60,6 +60,14 @@ type Config struct {
 	// Updater is the socket of the program that installs new versions (ADR
 	// 0027). Nothing listening there means the server has no updater.
 	Updater string
+	// Fixed says which settings a flag or variable set. The setup page can't
+	// change those (ADR 0030).
+	Fixed Fixed
+}
+
+// Fixed marks settings that come from a flag or an environment variable.
+type Fixed struct {
+	Remote, Relay, MemberUploads, EbookDir bool
 }
 
 // DefaultLibraryWorkers is the normal limit on concurrent library probes.
@@ -118,14 +126,14 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		if err != nil {
 			return Config{}, errors.New("config: remote must be true or false")
 		}
-		c.Remote = on
+		c.Remote, c.Fixed.Remote = on, true
 	}
 	if v := getenv(envPrefix + "MEMBER_UPLOADS"); v != "" {
 		on, err := strconv.ParseBool(v)
 		if err != nil {
 			return Config{}, errors.New("config: member uploads must be true or false")
 		}
-		c.MemberUploads = on
+		c.MemberUploads, c.Fixed.MemberUploads = on, true
 	}
 	if v := getenv(envPrefix + "LIBRARY_WORKERS"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -214,10 +222,17 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 			}
 		}
 	}
+	fs.Visit(func(f *flag.Flag) {
+		c.Fixed.Remote = c.Fixed.Remote || f.Name == "remote"
+		c.Fixed.MemberUploads = c.Fixed.MemberUploads || f.Name == "member-uploads"
+		c.Fixed.EbookDir = c.Fixed.EbookDir || f.Name == "ebook-dir"
+	})
+	c.Fixed.EbookDir = c.Fixed.EbookDir || c.EbookDir != ""
 	var err error
 	if c.Relay, err = parseRelay(relayHost, derpPort, stunPort); err != nil {
 		return Config{}, err
 	}
+	c.Fixed.Relay = c.Relay.Host != ""
 	if c.LibraryRoots, err = parseLibraryRoots(roots); err != nil {
 		return Config{}, err
 	}

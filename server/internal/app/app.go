@@ -30,6 +30,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/profiles"
 	"github.com/ensignenterprises/enzign-audio/server/internal/progress"
 	"github.com/ensignenterprises/enzign-audio/server/internal/remote"
+	"github.com/ensignenterprises/enzign-audio/server/internal/setup"
 	"github.com/ensignenterprises/enzign-audio/server/internal/system"
 	"github.com/ensignenterprises/enzign-audio/server/internal/updates"
 	"github.com/ensignenterprises/enzign-audio/server/internal/uploads"
@@ -64,6 +65,7 @@ type api struct {
 	*progress.ListeningHandlers
 	*uploads.UploadHandlers
 	*updates.UpdateHandlers
+	*setup.PageHandlers
 }
 
 var _ apigen.StrictServerInterface = api{}
@@ -78,11 +80,15 @@ type App struct {
 	media     *media.Service
 	library   *library.Service
 	remote    *remote.Service
+	setup     *setup.Service // nil inside an app
 }
 
 // Close stops remote access and background work, waiting up to the caller's
 // deadline.
 func (a *App) Close(ctx context.Context) error {
+	if a.setup != nil {
+		a.setup.Close()
+	}
 	return errors.Join(a.media.Close(ctx), a.remote.Close(ctx), a.library.Close(ctx))
 }
 
@@ -94,6 +100,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.
 // newApp wires the features. A libraryDir means the engine runs inside an app:
 // it keeps imported files there and has no FFmpeg (ADR 0020).
 func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *db.DB, lanAddr netip.AddrPort, prober library.Prober, libraryDir string) (*App, error) {
+	var panel *setup.Service
+	if libraryDir == "" {
+		var err error
+		if panel, err = setup.Open(ctx, database, cfg, log); err != nil {
+			return nil, err
+		}
+		cfg = withSettings(cfg, panel.Settings())
+	}
 	household := profiles.New(database)
 	if err := household.EnsureOwner(ctx, cfg.OwnerName); err != nil {
 		return nil, fmt.Errorf("initialize local admin profile: %w", err)
@@ -146,8 +160,9 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 		capabilities = append(capabilities, media.VoiceCapability)
 	}
 	sys := system.New(buildinfo.Name, buildinfo.Version, capabilities, database)
+	shelf := ebooks.New(cfg.EbookDir, database)
 	strict := apigen.NewStrictHandlerWithOptions(api{
-		ShelfHandlers:     ebooks.NewHandlers(ebooks.New(cfg.EbookDir, database)),
+		ShelfHandlers:     ebooks.NewHandlers(shelf),
 		Handlers:          system.NewHandlers(sys),
 		StreamingHandlers: media.NewHandlers(streaming),
 		HTTPHandlers:      library.NewHandlers(catalog, APIBase, trackURL, cfg.FFmpeg, covers),
@@ -158,6 +173,7 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 		FavoriteHandlers:  favorites.NewHandlers(favorites.New(database, favoriteItems{catalog}), trackURL),
 		UploadHandlers:    uploads.NewHandlers(uploader),
 		UpdateHandlers:    updates.NewHandlers(updates.New(cfg.Updater, buildinfo.Version)),
+		PageHandlers:      setup.NewHandlers(panel),
 	}, []apigen.StrictMiddlewareFunc{media.PlaybackRequest}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpx.BadRequest,
 		ResponseErrorHandlerFunc: httpx.InternalError,
@@ -174,8 +190,11 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 		routes = httpx.CompressJSON(httpx.TagJSON(routes, isLibraryList))
 	}
 	handler := httpx.LogRequests(log, routes)
+	if panel != nil {
+		connectSetup(panel, catalog, uploader, shelf, devices)
+	}
 	if err := devices.Serve(ctx, handler); err != nil {
 		return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))
 	}
-	return &App{Handler: handler, LAN: devices.LANHandler(handler), TLSConfig: tlsConfig, library: catalog, remote: devices, media: streaming}, nil
+	return &App{Handler: handler, LAN: devices.LANHandler(handler), TLSConfig: tlsConfig, library: catalog, remote: devices, media: streaming, setup: panel}, nil
 }

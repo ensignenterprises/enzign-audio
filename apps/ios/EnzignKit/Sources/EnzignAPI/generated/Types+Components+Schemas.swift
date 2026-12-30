@@ -509,25 +509,35 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/PairingRequest/validMinutes`.
             public var validMinutes: Swift.Int?
+            /// The profile's ID. When present it decides and profileName is
+            /// ignored, so a rename elsewhere can't change who the code is for.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/PairingRequest/profileId`.
+            public var profileId: Swift.String?
             /// Creates a new `PairingRequest`.
             ///
             /// - Parameters:
             ///   - profileName: Display name of the profile the device will act for, matched ignoring case.
             ///   - homeOnly: Create a LAN-only pairing without starting tailcat. Always used if remote access is off.
             ///   - validMinutes: How long a tailcat code stays valid. Defaults to 5. Home-only
+            ///   - profileId: The profile's ID. When present it decides and profileName is
             public init(
                 profileName: Swift.String,
                 homeOnly: Swift.Bool? = nil,
-                validMinutes: Swift.Int? = nil
+                validMinutes: Swift.Int? = nil,
+                profileId: Swift.String? = nil
             ) {
                 self.profileName = profileName
                 self.homeOnly = homeOnly
                 self.validMinutes = validMinutes
+                self.profileId = profileId
             }
             public enum CodingKeys: String, CodingKey {
                 case profileName
                 case homeOnly
                 case validMinutes
+                case profileId
             }
         }
         /// - Remark: Generated from `#/components/schemas/Pairing`.
@@ -1764,6 +1774,280 @@ extension Components {
             }
             public enum CodingKeys: String, CodingKey {
                 case version
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ServerSettingName`.
+        @frozen public enum ServerSettingName: String, Codable, Hashable, Sendable, CaseIterable {
+            case awayFromHome = "awayFromHome"
+            case relay = "relay"
+            case memberUploads = "memberUploads"
+            case ebookFolder = "ebookFolder"
+        }
+        /// The household's own relay. It serves DERP over TLS and STUN over UDP.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ServerRelay`.
+        public struct ServerRelay: Codable, Hashable, Sendable {
+            /// DNS name.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerRelay/host`.
+            public var host: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ServerRelay/derpPort`.
+            public var derpPort: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/ServerRelay/stunPort`.
+            public var stunPort: Swift.Int?
+            /// Creates a new `ServerRelay`.
+            ///
+            /// - Parameters:
+            ///   - host: DNS name.
+            ///   - derpPort:
+            ///   - stunPort:
+            public init(
+                host: Swift.String,
+                derpPort: Swift.Int? = nil,
+                stunPort: Swift.Int? = nil
+            ) {
+                self.host = host
+                self.derpPort = derpPort
+                self.stunPort = stunPort
+            }
+            public enum CodingKeys: String, CodingKey {
+                case host
+                case derpPort
+                case stunPort
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ServerSettings`.
+        public struct ServerSettings: Codable, Hashable, Sendable {
+            /// Whether phones may be paired for, and used, away from home.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSettings/awayFromHome`.
+            public var awayFromHome: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/ServerSettings/relay`.
+            public var relay: Components.Schemas.ServerRelay?
+            /// Whether member profiles may upload, not only admins.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSettings/memberUploads`.
+            public var memberUploads: Swift.Bool
+            /// Folder of TXT, EPUB and PDF files shared with paired readers.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSettings/ebookFolder`.
+            public var ebookFolder: Swift.String?
+            /// Whether the server keeps its PC from going to sleep.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSettings/keepAwake`.
+            public var keepAwake: Swift.Bool
+            /// Whether someone completed the first setup.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSettings/finished`.
+            public var finished: Swift.Bool
+            /// Creates a new `ServerSettings`.
+            ///
+            /// - Parameters:
+            ///   - awayFromHome: Whether phones may be paired for, and used, away from home.
+            ///   - relay:
+            ///   - memberUploads: Whether member profiles may upload, not only admins.
+            ///   - ebookFolder: Folder of TXT, EPUB and PDF files shared with paired readers.
+            ///   - keepAwake: Whether the server keeps its PC from going to sleep.
+            ///   - finished: Whether someone completed the first setup.
+            public init(
+                awayFromHome: Swift.Bool,
+                relay: Components.Schemas.ServerRelay? = nil,
+                memberUploads: Swift.Bool,
+                ebookFolder: Swift.String? = nil,
+                keepAwake: Swift.Bool,
+                finished: Swift.Bool
+            ) {
+                self.awayFromHome = awayFromHome
+                self.relay = relay
+                self.memberUploads = memberUploads
+                self.ebookFolder = ebookFolder
+                self.keepAwake = keepAwake
+                self.finished = finished
+            }
+            public enum CodingKeys: String, CodingKey {
+                case awayFromHome
+                case relay
+                case memberUploads
+                case ebookFolder
+                case keepAwake
+                case finished
+            }
+        }
+        /// Settings that are left out stay as they are.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ServerSettingsChange`.
+        public struct ServerSettingsChange: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ServerSettingsChange/awayFromHome`.
+            public var awayFromHome: Swift.Bool?
+            /// An empty host goes back to the public relays.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSettingsChange/relay`.
+            public var relay: Components.Schemas.ServerRelay?
+            /// - Remark: Generated from `#/components/schemas/ServerSettingsChange/memberUploads`.
+            public var memberUploads: Swift.Bool?
+            /// Absolute path from the folder browser. Empty shares no books.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSettingsChange/ebookFolder`.
+            public var ebookFolder: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ServerSettingsChange/keepAwake`.
+            public var keepAwake: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/ServerSettingsChange/finished`.
+            public var finished: Swift.Bool?
+            /// Creates a new `ServerSettingsChange`.
+            ///
+            /// - Parameters:
+            ///   - awayFromHome:
+            ///   - relay: An empty host goes back to the public relays.
+            ///   - memberUploads:
+            ///   - ebookFolder: Absolute path from the folder browser. Empty shares no books.
+            ///   - keepAwake:
+            ///   - finished:
+            public init(
+                awayFromHome: Swift.Bool? = nil,
+                relay: Components.Schemas.ServerRelay? = nil,
+                memberUploads: Swift.Bool? = nil,
+                ebookFolder: Swift.String? = nil,
+                keepAwake: Swift.Bool? = nil,
+                finished: Swift.Bool? = nil
+            ) {
+                self.awayFromHome = awayFromHome
+                self.relay = relay
+                self.memberUploads = memberUploads
+                self.ebookFolder = ebookFolder
+                self.keepAwake = keepAwake
+                self.finished = finished
+            }
+            public enum CodingKeys: String, CodingKey {
+                case awayFromHome
+                case relay
+                case memberUploads
+                case ebookFolder
+                case keepAwake
+                case finished
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ServerSetup`.
+        public struct ServerSetup: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/settings`.
+            public var settings: Components.Schemas.ServerSettings
+            /// Settings that a start-up flag or variable sets. They can only be changed there.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/managed`.
+            public var managed: [Components.Schemas.ServerSettingName]
+            /// Whether this server can keep its PC awake.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/canKeepAwake`.
+            public var canKeepAwake: Swift.Bool
+            /// Whether phones on the home network can reach this server. False
+            /// while it listens only on its own PC. Home-only pairing codes
+            /// don't work then.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/homeAddress`.
+            public var homeAddress: Swift.Bool
+            /// Audio files in the library.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/tracks`.
+            public var tracks: Swift.Int
+            /// Whether a library scan is running.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/scanning`.
+            public var scanning: Swift.Bool
+            /// The signed-in person's own music folder, to suggest while the library has none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/musicFolder`.
+            public var musicFolder: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/backup`.
+            public var backup: Components.Schemas.ServerBackup?
+            /// Creates a new `ServerSetup`.
+            ///
+            /// - Parameters:
+            ///   - settings:
+            ///   - managed: Settings that a start-up flag or variable sets. They can only be changed there.
+            ///   - canKeepAwake: Whether this server can keep its PC awake.
+            ///   - homeAddress: Whether phones on the home network can reach this server. False
+            ///   - tracks: Audio files in the library.
+            ///   - scanning: Whether a library scan is running.
+            ///   - musicFolder: The signed-in person's own music folder, to suggest while the library has none.
+            ///   - backup:
+            public init(
+                settings: Components.Schemas.ServerSettings,
+                managed: [Components.Schemas.ServerSettingName],
+                canKeepAwake: Swift.Bool,
+                homeAddress: Swift.Bool,
+                tracks: Swift.Int,
+                scanning: Swift.Bool,
+                musicFolder: Swift.String? = nil,
+                backup: Components.Schemas.ServerBackup? = nil
+            ) {
+                self.settings = settings
+                self.managed = managed
+                self.canKeepAwake = canKeepAwake
+                self.homeAddress = homeAddress
+                self.tracks = tracks
+                self.scanning = scanning
+                self.musicFolder = musicFolder
+                self.backup = backup
+            }
+            public enum CodingKeys: String, CodingKey {
+                case settings
+                case managed
+                case canKeepAwake
+                case homeAddress
+                case tracks
+                case scanning
+                case musicFolder
+                case backup
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ServerBackup`.
+        public struct ServerBackup: Codable, Hashable, Sendable {
+            /// The backup file on the server.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerBackup/path`.
+            public var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ServerBackup/createdAt`.
+            public var createdAt: Foundation.Date
+            /// Creates a new `ServerBackup`.
+            ///
+            /// - Parameters:
+            ///   - path: The backup file on the server.
+            ///   - createdAt:
+            public init(
+                path: Swift.String,
+                createdAt: Foundation.Date
+            ) {
+                self.path = path
+                self.createdAt = createdAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case path
+                case createdAt
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SetupCode`.
+        public struct SetupCode: Codable, Hashable, Sendable {
+            /// Loopback address of the setup page. Its fragment works once.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SetupCode/url`.
+            public var url: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SetupCode/expiresAt`.
+            public var expiresAt: Foundation.Date
+            /// Creates a new `SetupCode`.
+            ///
+            /// - Parameters:
+            ///   - url: Loopback address of the setup page. Its fragment works once.
+            ///   - expiresAt:
+            public init(
+                url: Swift.String,
+                expiresAt: Foundation.Date
+            ) {
+                self.url = url
+                self.expiresAt = expiresAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case url
+                case expiresAt
             }
         }
         /// - Remark: Generated from `#/components/schemas/CleanVoiceRequest`.

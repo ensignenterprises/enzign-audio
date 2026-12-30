@@ -19,14 +19,16 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/app"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
+	"github.com/ensignenterprises/enzign-audio/server/internal/setup/page"
 )
 
 // serveAdmin runs the app on dataDir's admin socket, with remote access
 // off so no test reaches a relay.
-func serveAdmin(t *testing.T, dataDir string) {
+func serveAdmin(t *testing.T, dataDir string) (stop func()) {
 	t.Helper()
 	cfg := config.Defaults()
 	cfg.Remote = false
+	cfg.DataDir = dataDir
 	database, err := db.Open(filepath.Join(dataDir, "enzign-audio.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +38,9 @@ func serveAdmin(t *testing.T, dataDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = application.Close(context.Background()) })
+	application.UseSetupPage(page.New(slog.New(slog.DiscardHandler)))
+	stop = func() { _ = application.Close(context.Background()) }
+	t.Cleanup(stop)
 	ln, err := listen("unix", adminSocket(dataDir))
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +48,7 @@ func serveAdmin(t *testing.T, dataDir string) {
 	srv := &http.Server{Handler: app.LocalAdmin(application), ReadHeaderTimeout: time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
+	return stop
 }
 
 func admin(dataDir string, args ...string) (string, error) {

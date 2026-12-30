@@ -76,10 +76,22 @@ type session struct {
 // paired over tailcat waits for approval, so its code may last up to
 // MaxRemotePairingTTL. It requires an admin.
 func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnly bool, validFor time.Duration) (Pairing, error) {
+	return s.createPairing(ctx, homeOnly, validFor, func() (string, error) { return s.profiles.FindByName(ctx, profileName) })
+}
+
+// CreatePairingFor is CreatePairing for a profile ID.
+func (s *Service) CreatePairingFor(ctx context.Context, profileID string, homeOnly bool, validFor time.Duration) (Pairing, error) {
+	return s.createPairing(ctx, homeOnly, validFor, func() (string, error) {
+		_, err := s.profiles.IsAdmin(ctx, profileID) // fails if there is no such profile
+		return profileID, err
+	})
+}
+
+func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor time.Duration, profile func() (string, error)) (Pairing, error) {
 	if err := requireAdmin(ctx); err != nil {
 		return Pairing{}, err
 	}
-	homeOnly = homeOnly || !s.opts.Enabled
+	homeOnly = homeOnly || !s.enabled()
 	switch {
 	case validFor == 0:
 		validFor = PairingTTL
@@ -89,7 +101,7 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnl
 	if homeOnly && s.lan.address == "" {
 		return Pairing{}, ErrLANUnavailable
 	}
-	profileID, err := s.profiles.FindByName(ctx, profileName)
+	profileID, err := profile()
 	if err != nil {
 		return Pairing{}, err
 	}

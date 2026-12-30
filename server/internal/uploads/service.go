@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/caller"
@@ -125,6 +126,7 @@ type Service struct {
 	library Library
 	prober  Prober
 	opts    Options
+	members atomic.Bool
 
 	mu     sync.Mutex
 	active map[string]*upload
@@ -142,8 +144,14 @@ func New(library Library, prober Prober, opts Options) *Service {
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{library: library, prober: prober, opts: opts, active: map[string]*upload{}, swept: map[string]bool{}}
+	s := &Service{library: library, prober: prober, opts: opts, active: map[string]*upload{}, swept: map[string]bool{}}
+	s.members.Store(opts.MemberUploads)
+	return s
 }
+
+// AllowMembers changes whether members may upload. Turning it off also stops
+// their unfinished uploads.
+func (s *Service) AllowMembers(on bool) { s.members.Store(on) }
 
 // owner returns who is uploading, or errForbidden.
 func (s *Service) owner(ctx context.Context) (string, error) {
@@ -155,7 +163,7 @@ func (s *Service) owner(ctx context.Context) (string, error) {
 	switch {
 	case c.Kind == caller.LocalAdmin:
 		return adminSocket, nil
-	case c.Kind == caller.Device && c.ProfileID != "" && (c.Admin || s.opts.MemberUploads):
+	case c.Kind == caller.Device && c.ProfileID != "" && (c.Admin || s.members.Load()):
 		return c.ProfileID, nil
 	}
 	return "", errForbidden
