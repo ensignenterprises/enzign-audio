@@ -324,7 +324,7 @@ func openPage(ctx context.Context, l layout) error {
 	for deadline := time.Now().Add(openTimeout); ; {
 		err := hidden(ctx, l.server, "setup", "-open", "-data-dir", l.data).Run()
 		if err == nil || ctx.Err() != nil {
-			return nil // being asked to stop is no failure
+			return nil //nolint:nilerr // being asked to stop is no failure
 		}
 		if time.Now().After(deadline) {
 			return err
