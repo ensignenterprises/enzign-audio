@@ -38,11 +38,10 @@ func runBackup(args []string, getenv func(string) string, now time.Time, out io.
 	}
 	dest := fs.Arg(0)
 	if dest == "" {
-		dir := filepath.Join(*dataDir, "backups")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		var err error
+		if dest, err = db.BackupFile(*dataDir, now); err != nil {
 			return err
 		}
-		dest = filepath.Join(dir, "enzign-audio-backup-"+now.UTC().Format("20060102-150405")+".db")
 	}
 	// Ctrl-C or stopping the container cleans up instead of leaving half a copy.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

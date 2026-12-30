@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -32,12 +33,19 @@ const (
 
 // Service reads only direct children of a dedicated folder.
 type Service struct {
-	dir      string
+	dir      atomic.Pointer[string]
 	database *db.DB
 }
 
 // New leaves the shelf disabled when no folder is configured.
-func New(dir string, database *db.DB) *Service { return &Service{dir: dir, database: database} }
+func New(dir string, database *db.DB) *Service {
+	s := &Service{database: database}
+	s.SetFolder(dir)
+	return s
+}
+
+// SetFolder shares another folder. Empty shares none.
+func (s *Service) SetFolder(dir string) { s.dir.Store(&dir) }
 
 type item struct {
 	book apigen.Ebook
@@ -65,7 +73,7 @@ func describe(info fs.FileInfo) (item, bool) {
 // Scan through a directory handle. Neither URL parameters nor titles become
 // paths. A changed version must be selected again from a refreshed shelf.
 func (s *Service) visit(ctx context.Context, visit func(*os.Root, item) bool) error {
-	if s.dir == "" {
+	if *s.dir.Load() == "" {
 		return nil
 	}
 	root, err := s.folder()
@@ -169,11 +177,12 @@ func (s *Service) open(ctx context.Context, id string) (*os.File, int64, error) 
 }
 
 func (s *Service) folder() (*os.Root, error) {
-	info, err := os.Lstat(s.dir)
+	path := *s.dir.Load()
+	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() {
 		return nil, unavailable
 	}
-	root, err := os.OpenRoot(s.dir)
+	root, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, unavailable
 	}

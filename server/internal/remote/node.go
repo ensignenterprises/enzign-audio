@@ -27,18 +27,20 @@ type node struct {
 	served chan struct{} // closed when http.Serve returns
 }
 
-var errClosed = fmt.Errorf("%w: the server is shutting down", ErrUnavailable)
+var errClosed = fmt.Errorf("%w: it is stopping", ErrUnavailable)
 
 // ensureNode starts the main listener once and returns it.
 func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 	s.mu.Lock()
-	n, closed, api := s.node, s.closed, s.handler
+	n, closed, api, enabled, run := s.node, s.closed, s.handler, s.opts.Enabled, s.run
 	s.mu.Unlock()
 	switch {
 	case closed:
 		return nil, errClosed
+	case !enabled:
+		return nil, fmt.Errorf("%w: it is turned off", ErrUnavailable)
 	case n != nil:
 		return n, nil
 	case api == nil:
@@ -53,6 +55,11 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 	case envknob.Bool("TS_DEBUG_USE_DERP_HTTP"):
 		return nil, fmt.Errorf("%w: unset TS_DEBUG_USE_DERP_HTTP, which disables relay TLS", ErrUnavailable)
 	}
+
+	// Configure stops a start that still uses the settings from before.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(run, cancel)()
 
 	id, err := s.store.identity(ctx)
 	if err != nil {
@@ -86,7 +93,7 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 	}
 
 	s.mu.Lock()
-	if s.closed {
+	if run.Err() != nil {
 		s.mu.Unlock()
 		_ = ts.Close()
 		return nil, errClosed
@@ -112,9 +119,12 @@ func (s *Service) currentNode() *node {
 // region, which it saves. tailcat addresses embed the region's nodes but not
 // its ID, so the whole region is kept to keep the address stable.
 func (s *Service) region(ctx context.Context, id identity) (*tailcfg.DERPRegion, error) {
+	s.mu.Lock()
+	configured := s.opts.Region
+	s.mu.Unlock()
 	switch {
-	case s.opts.Region != nil:
-		return s.opts.Region, nil
+	case configured != nil:
+		return configured, nil
 	case id.region != nil:
 		return id.region, nil
 	}

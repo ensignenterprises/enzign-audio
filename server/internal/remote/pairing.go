@@ -79,7 +79,7 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnl
 	if err := requireAdmin(ctx); err != nil {
 		return Pairing{}, err
 	}
-	homeOnly = homeOnly || !s.opts.Enabled
+	homeOnly = homeOnly || !s.enabled()
 	switch {
 	case validFor == 0:
 		validFor = PairingTTL

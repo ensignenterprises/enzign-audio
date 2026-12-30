@@ -90,6 +90,30 @@ func (e ProgressKind) Valid() bool {
 	}
 }
 
+// Defines values for ServerSettingName.
+const (
+	AwayFromHome  ServerSettingName = "awayFromHome"
+	EbookFolder   ServerSettingName = "ebookFolder"
+	MemberUploads ServerSettingName = "memberUploads"
+	Relay         ServerSettingName = "relay"
+)
+
+// Valid indicates whether the value is a known member of the ServerSettingName enum.
+func (e ServerSettingName) Valid() bool {
+	switch e {
+	case AwayFromHome:
+		return true
+	case EbookFolder:
+		return true
+	case MemberUploads:
+		return true
+	case Relay:
+		return true
+	default:
+		return false
+	}
+}
+
 // Device defines model for Device.
 type Device struct {
 	// Fingerprint Short code derived from the device's tailcat key, shown by the app
@@ -281,6 +305,90 @@ type RedeemPairingRequest struct {
 	PairingId *string `json:"pairingId,omitempty"`
 }
 
+// ServerBackup defines model for ServerBackup.
+type ServerBackup struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Path The backup file on the server.
+	Path string `json:"path"`
+}
+
+// ServerRelay The household's own relay. It serves DERP over TLS and STUN over UDP.
+type ServerRelay struct {
+	DerpPort *int `json:"derpPort,omitempty"`
+
+	// Host DNS name.
+	Host     string `json:"host"`
+	StunPort *int   `json:"stunPort,omitempty"`
+}
+
+// ServerSettingName defines model for ServerSettingName.
+type ServerSettingName string
+
+// ServerSettings defines model for ServerSettings.
+type ServerSettings struct {
+	// AwayFromHome Whether phones may be paired for, and used, away from home.
+	AwayFromHome bool `json:"awayFromHome"`
+
+	// EbookFolder Folder of TXT, EPUB and PDF files shared with paired readers.
+	EbookFolder *string `json:"ebookFolder,omitempty"`
+
+	// Finished Whether someone completed the first setup.
+	Finished bool `json:"finished"`
+
+	// KeepAwake Whether the server keeps its PC from going to sleep.
+	KeepAwake bool `json:"keepAwake"`
+
+	// MemberUploads Whether member profiles may upload, not only admins.
+	MemberUploads bool `json:"memberUploads"`
+
+	// Relay The household's own relay. It serves DERP over TLS and STUN over UDP.
+	Relay *ServerRelay `json:"relay,omitempty"`
+}
+
+// ServerSettingsChange Settings that are left out stay as they are.
+type ServerSettingsChange struct {
+	AwayFromHome *bool `json:"awayFromHome,omitempty"`
+
+	// EbookFolder Absolute path from the folder browser. Empty shares no books.
+	EbookFolder   *string `json:"ebookFolder,omitempty"`
+	Finished      *bool   `json:"finished,omitempty"`
+	KeepAwake     *bool   `json:"keepAwake,omitempty"`
+	MemberUploads *bool   `json:"memberUploads,omitempty"`
+
+	// Relay An empty host goes back to the public relays.
+	Relay *ServerRelay `json:"relay,omitempty"`
+}
+
+// ServerSetup defines model for ServerSetup.
+type ServerSetup struct {
+	Backup *ServerBackup `json:"backup,omitempty"`
+
+	// CanKeepAwake Whether this server can keep its PC awake.
+	CanKeepAwake bool `json:"canKeepAwake"`
+
+	// Managed Settings that a start-up flag or variable sets. They can only be changed there.
+	Managed []ServerSettingName `json:"managed"`
+
+	// MusicFolder The signed-in person's own music folder, to suggest while the library has none.
+	MusicFolder *string `json:"musicFolder,omitempty"`
+
+	// Scanning Whether a library scan is running.
+	Scanning bool           `json:"scanning"`
+	Settings ServerSettings `json:"settings"`
+
+	// Tracks Audio files in the library.
+	Tracks int `json:"tracks"`
+}
+
+// SetupCode defines model for SetupCode.
+type SetupCode struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Url Loopback address of the setup page. Its fragment works once.
+	Url string `json:"url"`
+}
+
 // LibraryLimit defines model for LibraryLimit.
 type LibraryLimit = int
 
@@ -305,6 +413,9 @@ type LibraryProblem = Problem
 // ProfileProblem RFC 9457 problem details.
 type ProfileProblem = Problem
 
+// SetupProblem RFC 9457 problem details.
+type SetupProblem = Problem
+
 // ListDuplicateCandidatesParams defines parameters for ListDuplicateCandidates.
 type ListDuplicateCandidatesParams struct {
 	Limit  *LibraryLimit  `form:"limit,omitempty" json:"limit,omitempty"`
@@ -322,6 +433,9 @@ type CreateProfileJSONRequestBody = ProfileRequest
 
 // RenameProfileJSONRequestBody defines body for RenameProfile for application/json ContentType.
 type RenameProfileJSONRequestBody = ProfileRename
+
+// ChangeServerSetupJSONRequestBody defines body for ChangeServerSetup for application/json ContentType.
+type ChangeServerSetupJSONRequestBody = ServerSettingsChange
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -545,6 +659,50 @@ type ClientInterface interface {
 	//
 	// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
 	RenameProfile(ctx context.Context, profileId string, body RenameProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BackUpServer Back up the server's database
+	//
+	// Copies profiles, pairings, playlists, progress and the library index
+	// to the backups folder in the data directory. Audio files are not
+	// included. Answers when the copy is complete and checked.
+	//
+	// Corresponds with POST /system/backups (the `BackUpServer` operationId).
+	BackUpServer(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetServerSetup Settings and state shown on the setup page
+	//
+	// Corresponds with GET /system/setup (the `GetServerSetup` operationId).
+	GetServerSetup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ChangeServerSetupWithBody Change settings
+	//
+	// Changes only the settings in the request, at once and without a
+	// restart. Changing the relay gives the server a new away-from-home
+	// address, so phones paired for use away must pair again.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /system/setup (the `ChangeServerSetup` operationId).
+	ChangeServerSetupWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ChangeServerSetup Change settings
+	//
+	// Changes only the settings in the request, at once and without a
+	// restart. Changing the relay gives the server a new away-from-home
+	// address, so phones paired for use away must pair again.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /system/setup (the `ChangeServerSetup` operationId).
+	ChangeServerSetup(ctx context.Context, body ChangeServerSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateSetupCode Open the setup page once
+	//
+	// Starts the setup page's loopback listener if needed and returns its
+	// address with a single-use code in the fragment.
+	//
+	// Corresponds with POST /system/setup/codes (the `CreateSetupCode` operationId).
+	CreateSetupCode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // ListDevices List paired devices
@@ -836,6 +994,100 @@ func (c *Client) RenameProfileWithBody(ctx context.Context, profileId string, co
 // Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
 func (c *Client) RenameProfile(ctx context.Context, profileId string, body RenameProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRenameProfileRequest(c.Server, profileId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// BackUpServer Back up the server's database
+//
+// Copies profiles, pairings, playlists, progress and the library index
+// to the backups folder in the data directory. Audio files are not
+// included. Answers when the copy is complete and checked.
+//
+// Corresponds with POST /system/backups (the `BackUpServer` operationId).
+func (c *Client) BackUpServer(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBackUpServerRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetServerSetup Settings and state shown on the setup page
+//
+// Corresponds with GET /system/setup (the `GetServerSetup` operationId).
+func (c *Client) GetServerSetup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetServerSetupRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ChangeServerSetupWithBody Change settings
+//
+// Changes only the settings in the request, at once and without a
+// restart. Changing the relay gives the server a new away-from-home
+// address, so phones paired for use away must pair again.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /system/setup (the `ChangeServerSetup` operationId).
+func (c *Client) ChangeServerSetupWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChangeServerSetupRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ChangeServerSetup Change settings
+//
+// Changes only the settings in the request, at once and without a
+// restart. Changing the relay gives the server a new away-from-home
+// address, so phones paired for use away must pair again.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /system/setup (the `ChangeServerSetup` operationId).
+func (c *Client) ChangeServerSetup(ctx context.Context, body ChangeServerSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChangeServerSetupRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateSetupCode Open the setup page once
+//
+// Starts the setup page's loopback listener if needed and returns its
+// address with a single-use code in the fragment.
+//
+// Corresponds with POST /system/setup/codes (the `CreateSetupCode` operationId).
+func (c *Client) CreateSetupCode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSetupCodeRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -1262,6 +1514,127 @@ func NewRenameProfileRequestWithBody(server string, profileId string, contentTyp
 	return req, nil
 }
 
+// NewBackUpServerRequest constructs an http.Request for the BackUpServer method
+func NewBackUpServerRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/system/backups"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetServerSetupRequest constructs an http.Request for the GetServerSetup method
+func NewGetServerSetupRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/system/setup"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewChangeServerSetupRequest calls the generic ChangeServerSetup builder with application/json body
+func NewChangeServerSetupRequest(server string, body ChangeServerSetupJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewChangeServerSetupRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewChangeServerSetupRequestWithBody constructs an http.Request for the ChangeServerSetup method, with any body, and a specified content type
+func NewChangeServerSetupRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/system/setup"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCreateSetupCodeRequest constructs an http.Request for the CreateSetupCode method
+func NewCreateSetupCodeRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/system/setup/codes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -1468,6 +1841,56 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PATCH /profiles/{profileId} (the `RenameProfile` operationId).
 	RenameProfileWithResponse(ctx context.Context, profileId string, body RenameProfileJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameProfileResponse, error)
+
+	// BackUpServerWithResponse Back up the server's database
+	//
+	// Copies profiles, pairings, playlists, progress and the library index
+	// to the backups folder in the data directory. Audio files are not
+	// included. Answers when the copy is complete and checked.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /system/backups (the `BackUpServer` operationId).
+	BackUpServerWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*BackUpServerResponse, error)
+
+	// GetServerSetupWithResponse Settings and state shown on the setup page
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /system/setup (the `GetServerSetup` operationId).
+	GetServerSetupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetServerSetupResponse, error)
+
+	// ChangeServerSetupWithBodyWithResponse Change settings
+	//
+	// Changes only the settings in the request, at once and without a
+	// restart. Changing the relay gives the server a new away-from-home
+	// address, so phones paired for use away must pair again.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /system/setup (the `ChangeServerSetup` operationId).
+	ChangeServerSetupWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ChangeServerSetupResponse, error)
+
+	// ChangeServerSetupWithResponse Change settings
+	//
+	// Changes only the settings in the request, at once and without a
+	// restart. Changing the relay gives the server a new away-from-home
+	// address, so phones paired for use away must pair again.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /system/setup (the `ChangeServerSetup` operationId).
+	ChangeServerSetupWithResponse(ctx context.Context, body ChangeServerSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeServerSetupResponse, error)
+
+	// CreateSetupCodeWithResponse Open the setup page once
+	//
+	// Starts the setup page's loopback listener if needed and returns its
+	// address with a single-use code in the fragment.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /system/setup/codes (the `CreateSetupCode` operationId).
+	CreateSetupCodeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateSetupCodeResponse, error)
 }
 
 // ListDevicesResponse401Headers the declared response headers of an HTTP 401 response for ListDevices
@@ -2250,6 +2673,282 @@ func (r RenameProfileResponse) ContentType() string {
 	return ""
 }
 
+// BackUpServerResponse401Headers the declared response headers of an HTTP 401 response for BackUpServer
+type BackUpServerResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type BackUpServerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *ServerBackup
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *SetupProblem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *SetupProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *BackUpServerResponse401Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r BackUpServerResponse) GetJSON201() *ServerBackup {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r BackUpServerResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r BackUpServerResponse) GetApplicationproblemJSON403() *SetupProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r BackUpServerResponse) GetApplicationproblemJSON409() *SetupProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r BackUpServerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r BackUpServerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BackUpServerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r BackUpServerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetServerSetupResponse401Headers the declared response headers of an HTTP 401 response for GetServerSetup
+type GetServerSetupResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type GetServerSetupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ServerSetup
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *SetupProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *GetServerSetupResponse401Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetServerSetupResponse) GetJSON200() *ServerSetup {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetServerSetupResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetServerSetupResponse) GetApplicationproblemJSON403() *SetupProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetBody returns the raw response body bytes
+func (r GetServerSetupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetServerSetupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetServerSetupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetServerSetupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ChangeServerSetupResponse401Headers the declared response headers of an HTTP 401 response for ChangeServerSetup
+type ChangeServerSetupResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type ChangeServerSetupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ServerSetup
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *SetupProblem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *SetupProblem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *SetupProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *ChangeServerSetupResponse401Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ChangeServerSetupResponse) GetJSON200() *ServerSetup {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ChangeServerSetupResponse) GetApplicationproblemJSON400() *SetupProblem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ChangeServerSetupResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ChangeServerSetupResponse) GetApplicationproblemJSON403() *SetupProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ChangeServerSetupResponse) GetApplicationproblemJSON409() *SetupProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r ChangeServerSetupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ChangeServerSetupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ChangeServerSetupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ChangeServerSetupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateSetupCodeResponse401Headers the declared response headers of an HTTP 401 response for CreateSetupCode
+type CreateSetupCodeResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type CreateSetupCodeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *SetupCode
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *LANUnauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *SetupProblem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *SetupProblem
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *CreateSetupCodeResponse401Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateSetupCodeResponse) GetJSON201() *SetupCode {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateSetupCodeResponse) GetApplicationproblemJSON401() *LANUnauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateSetupCodeResponse) GetApplicationproblemJSON403() *SetupProblem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CreateSetupCodeResponse) GetApplicationproblemJSON503() *SetupProblem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateSetupCodeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateSetupCodeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateSetupCodeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateSetupCodeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListDevicesWithResponse List paired devices
 //
 // Requires an admin. Devices are ordered by pairing time.
@@ -2501,6 +3200,86 @@ func (c *ClientWithResponses) RenameProfileWithResponse(ctx context.Context, pro
 		return nil, err
 	}
 	return ParseRenameProfileResponse(rsp)
+}
+
+// BackUpServerWithResponse Back up the server's database
+//
+// Copies profiles, pairings, playlists, progress and the library index
+// to the backups folder in the data directory. Audio files are not
+// included. Answers when the copy is complete and checked.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /system/backups (the `BackUpServer` operationId).
+func (c *ClientWithResponses) BackUpServerWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*BackUpServerResponse, error) {
+	rsp, err := c.BackUpServer(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBackUpServerResponse(rsp)
+}
+
+// GetServerSetupWithResponse Settings and state shown on the setup page
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /system/setup (the `GetServerSetup` operationId).
+func (c *ClientWithResponses) GetServerSetupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetServerSetupResponse, error) {
+	rsp, err := c.GetServerSetup(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetServerSetupResponse(rsp)
+}
+
+// ChangeServerSetupWithBodyWithResponse Change settings
+//
+// Changes only the settings in the request, at once and without a
+// restart. Changing the relay gives the server a new away-from-home
+// address, so phones paired for use away must pair again.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /system/setup (the `ChangeServerSetup` operationId).
+func (c *ClientWithResponses) ChangeServerSetupWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ChangeServerSetupResponse, error) {
+	rsp, err := c.ChangeServerSetupWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseChangeServerSetupResponse(rsp)
+}
+
+// ChangeServerSetupWithResponse Change settings
+//
+// Changes only the settings in the request, at once and without a
+// restart. Changing the relay gives the server a new away-from-home
+// address, so phones paired for use away must pair again.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /system/setup (the `ChangeServerSetup` operationId).
+func (c *ClientWithResponses) ChangeServerSetupWithResponse(ctx context.Context, body ChangeServerSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangeServerSetupResponse, error) {
+	rsp, err := c.ChangeServerSetup(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseChangeServerSetupResponse(rsp)
+}
+
+// CreateSetupCodeWithResponse Open the setup page once
+//
+// Starts the setup page's loopback listener if needed and returns its
+// address with a single-use code in the fragment.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /system/setup/codes (the `CreateSetupCode` operationId).
+func (c *ClientWithResponses) CreateSetupCodeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateSetupCodeResponse, error) {
+	rsp, err := c.CreateSetupCode(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSetupCodeResponse(rsp)
 }
 
 // ParseListDevicesResponse parses an HTTP response from a ListDevicesWithResponse call
@@ -3177,6 +3956,246 @@ func ParseRenameProfileResponse(rsp *http.Response) (*RenameProfileResponse, err
 	switch {
 	case rsp.StatusCode == 401:
 		var headers RenameProfileResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseBackUpServerResponse parses an HTTP response from a BackUpServerWithResponse call
+func ParseBackUpServerResponse(rsp *http.Response) (*BackUpServerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BackUpServerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ServerBackup
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SetupProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SetupProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers BackUpServerResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetServerSetupResponse parses an HTTP response from a GetServerSetupWithResponse call
+func ParseGetServerSetupResponse(rsp *http.Response) (*GetServerSetupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetServerSetupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ServerSetup
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SetupProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers GetServerSetupResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseChangeServerSetupResponse parses an HTTP response from a ChangeServerSetupWithResponse call
+func ParseChangeServerSetupResponse(rsp *http.Response) (*ChangeServerSetupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ChangeServerSetupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ServerSetup
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest SetupProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SetupProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SetupProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers ChangeServerSetupResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateSetupCodeResponse parses an HTTP response from a CreateSetupCodeWithResponse call
+func ParseCreateSetupCodeResponse(rsp *http.Response) (*CreateSetupCodeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateSetupCodeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest SetupCode
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest LANUnauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest SetupProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest SetupProblem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers CreateSetupCodeResponse401Headers
 		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

@@ -1,6 +1,6 @@
 # 0030. A Windows server that people set up in a page
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-29
 
 ## Context

@@ -197,3 +197,12 @@ func TestEmptyDuplicatesCommand(t *testing.T) {
 		t.Fatalf("report %q: %v", out, err)
 	}
 }
+
+func TestSetupCommandPrintsAnAddress(t *testing.T) {
+	dataDir := t.TempDir()
+	serveAdmin(t, dataDir)
+	out, err := admin(dataDir, "setup")
+	if err != nil || !strings.Contains(out, "\nhttp://127.0.0.1:") || !strings.Contains(out, "/#") {
+		t.Fatalf("setup = %q, %v", out, err)
+	}
+}

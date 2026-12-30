@@ -31,6 +31,7 @@ var adminCommands = map[string]adminCommand{
 	"duplicates":     {"duplicates", runDuplicates},
 	"approve":        {"approve DEVICE-ID", runApprove},
 	"revoke":         {"revoke DEVICE-ID", runRevoke},
+	"setup":          {"setup", runSetup},
 	"profiles":       {"profiles", runProfiles},
 	"add-profile":    {"add-profile NAME [-admin]", runAddProfile},
 	"rename-profile": {"rename-profile PROFILE NEW-NAME", runRenameProfile},
@@ -222,6 +223,25 @@ func runRevoke(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.F
 		return problemError(resp.HTTPResponse, resp.Body)
 	}
 	_, err = fmt.Fprintln(out, "Revoked. The device was disconnected and can no longer connect.")
+	return err
+}
+
+// runSetup prints where to open the setup page (ADR 0030). It doesn't start
+// the browser: other people on this computer could read the code from its
+// command line.
+func runSetup(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
+	if _, err := parse(fs, args, 0); err != nil {
+		return err
+	}
+	resp, err := c.CreateSetupCodeWithResponse(ctx)
+	if err != nil {
+		return err
+	}
+	if resp.JSON201 == nil {
+		return problemError(resp.HTTPResponse, resp.Body)
+	}
+	_, err = fmt.Fprintf(out, "Open this address in a browser on this computer before %s. It works once.\n%s\n",
+		resp.JSON201.ExpiresAt.Local().Format(time.TimeOnly), resp.JSON201.Url)
 	return err
 }
 

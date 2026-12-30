@@ -194,6 +194,30 @@ func (e QueueSnapshotRepeatMode) Valid() bool {
 	}
 }
 
+// Defines values for ServerSettingName.
+const (
+	AwayFromHome  ServerSettingName = "awayFromHome"
+	EbookFolder   ServerSettingName = "ebookFolder"
+	MemberUploads ServerSettingName = "memberUploads"
+	Relay         ServerSettingName = "relay"
+)
+
+// Valid indicates whether the value is a known member of the ServerSettingName enum.
+func (e ServerSettingName) Valid() bool {
+	switch e {
+	case AwayFromHome:
+		return true
+	case EbookFolder:
+		return true
+	case MemberUploads:
+		return true
+	case Relay:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ServerUpdateState.
 const (
 	ServerUpdateStateAvailable  ServerUpdateState = "available"
@@ -1065,6 +1089,14 @@ type RedeemPairingRequest struct {
 	PairingId *string `json:"pairingId,omitempty"`
 }
 
+// ServerBackup defines model for ServerBackup.
+type ServerBackup struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Path The backup file on the server.
+	Path string `json:"path"`
+}
+
 // ServerFolder defines model for ServerFolder.
 type ServerFolder struct {
 	Name string `json:"name"`
@@ -1085,6 +1117,74 @@ type ServerFolderList struct {
 
 	// Truncated True when the folder had more subfolders than the server returns.
 	Truncated bool `json:"truncated"`
+}
+
+// ServerRelay The household's own relay. It serves DERP over TLS and STUN over UDP.
+type ServerRelay struct {
+	DerpPort *int `json:"derpPort,omitempty"`
+
+	// Host DNS name.
+	Host     string `json:"host"`
+	StunPort *int   `json:"stunPort,omitempty"`
+}
+
+// ServerSettingName defines model for ServerSettingName.
+type ServerSettingName string
+
+// ServerSettings defines model for ServerSettings.
+type ServerSettings struct {
+	// AwayFromHome Whether phones may be paired for, and used, away from home.
+	AwayFromHome bool `json:"awayFromHome"`
+
+	// EbookFolder Folder of TXT, EPUB and PDF files shared with paired readers.
+	EbookFolder *string `json:"ebookFolder,omitempty"`
+
+	// Finished Whether someone completed the first setup.
+	Finished bool `json:"finished"`
+
+	// KeepAwake Whether the server keeps its PC from going to sleep.
+	KeepAwake bool `json:"keepAwake"`
+
+	// MemberUploads Whether member profiles may upload, not only admins.
+	MemberUploads bool `json:"memberUploads"`
+
+	// Relay The household's own relay. It serves DERP over TLS and STUN over UDP.
+	Relay *ServerRelay `json:"relay,omitempty"`
+}
+
+// ServerSettingsChange Settings that are left out stay as they are.
+type ServerSettingsChange struct {
+	AwayFromHome *bool `json:"awayFromHome,omitempty"`
+
+	// EbookFolder Absolute path from the folder browser. Empty shares no books.
+	EbookFolder   *string `json:"ebookFolder,omitempty"`
+	Finished      *bool   `json:"finished,omitempty"`
+	KeepAwake     *bool   `json:"keepAwake,omitempty"`
+	MemberUploads *bool   `json:"memberUploads,omitempty"`
+
+	// Relay An empty host goes back to the public relays.
+	Relay *ServerRelay `json:"relay,omitempty"`
+}
+
+// ServerSetup defines model for ServerSetup.
+type ServerSetup struct {
+	Backup *ServerBackup `json:"backup,omitempty"`
+
+	// CanKeepAwake Whether this server can keep its PC awake.
+	CanKeepAwake bool `json:"canKeepAwake"`
+
+	// Managed Settings that a start-up flag or variable sets. They can only be changed there.
+	Managed []ServerSettingName `json:"managed"`
+
+	// MusicFolder The signed-in person's own music folder, to suggest while the library has none.
+	MusicFolder *string `json:"musicFolder,omitempty"`
+
+	// Scanning Whether a library scan is running.
+	Scanning bool           `json:"scanning"`
+	Settings ServerSettings `json:"settings"`
+
+	// Tracks Audio files in the library.
+	Tracks int `json:"tracks"`
 }
 
 // ServerUpdate defines model for ServerUpdate.
@@ -1131,6 +1231,14 @@ type ServerUpdateResult struct {
 
 	// Version The version that was to be installed.
 	Version string `json:"version"`
+}
+
+// SetupCode defines model for SetupCode.
+type SetupCode struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Url Loopback address of the setup page. Its fragment works once.
+	Url string `json:"url"`
 }
 
 // SpokenBookmark defines model for SpokenBookmark.
@@ -1286,6 +1394,9 @@ type MeProblem = Problem
 
 // ProfileProblem RFC 9457 problem details.
 type ProfileProblem = Problem
+
+// SetupProblem RFC 9457 problem details.
+type SetupProblem = Problem
 
 // UpdateProblem RFC 9457 problem details.
 type UpdateProblem = Problem
@@ -1560,6 +1671,9 @@ type CreateProfileJSONRequestBody = ProfileRequest
 // RenameProfileJSONRequestBody defines body for RenameProfile for application/json ContentType.
 type RenameProfileJSONRequestBody = ProfileRename
 
+// ChangeServerSetupJSONRequestBody defines body for ChangeServerSetup for application/json ContentType.
+type ChangeServerSetupJSONRequestBody = ServerSettingsChange
+
 // InstallServerUpdateJSONRequestBody defines body for InstallServerUpdate for application/json ContentType.
 type InstallServerUpdateJSONRequestBody = InstallServerUpdateRequest
 
@@ -1751,12 +1865,24 @@ type ServerInterface interface {
 	// RenameProfile Rename a profile
 	// (PATCH /profiles/{profileId})
 	RenameProfile(w http.ResponseWriter, r *http.Request, profileId string)
+	// BackUpServer Back up the server's database
+	// (POST /system/backups)
+	BackUpServer(w http.ResponseWriter, r *http.Request)
 	// GetHealth Server health
 	// (GET /system/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
 	// GetSystemInfo Server version and capabilities
 	// (GET /system/info)
 	GetSystemInfo(w http.ResponseWriter, r *http.Request)
+	// GetServerSetup Settings and state shown on the setup page
+	// (GET /system/setup)
+	GetServerSetup(w http.ResponseWriter, r *http.Request)
+	// ChangeServerSetup Change settings
+	// (PATCH /system/setup)
+	ChangeServerSetup(w http.ResponseWriter, r *http.Request)
+	// CreateSetupCode Open the setup page once
+	// (POST /system/setup/codes)
+	CreateSetupCode(w http.ResponseWriter, r *http.Request)
 	// GetServerUpdate Whether the server can update itself, and to what
 	// (GET /system/update)
 	GetServerUpdate(w http.ResponseWriter, r *http.Request)
@@ -3887,6 +4013,20 @@ func (siw *ServerInterfaceWrapper) RenameProfile(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// BackUpServer operation middleware
+func (siw *ServerInterfaceWrapper) BackUpServer(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BackUpServer(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
@@ -3906,6 +4046,48 @@ func (siw *ServerInterfaceWrapper) GetSystemInfo(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSystemInfo(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetServerSetup operation middleware
+func (siw *ServerInterfaceWrapper) GetServerSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetServerSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeServerSetup operation middleware
+func (siw *ServerInterfaceWrapper) ChangeServerSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeServerSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSetupCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateSetupCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSetupCode(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4242,6 +4424,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/update", wrapper.GetServerUpdate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/system/update", wrapper.InstallServerUpdate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/system/update/check", wrapper.CheckServerUpdate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/system/setup", wrapper.GetServerSetup)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/system/setup", wrapper.ChangeServerSetup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/system/setup/codes", wrapper.CreateSetupCode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/system/backups", wrapper.BackUpServer)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/library/scans", wrapper.StartLibraryScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/scans/{scanId}", wrapper.GetLibraryScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/library/duplicates", wrapper.ListDuplicateCandidates)
@@ -4339,6 +4525,8 @@ type MediaProblemHeadersResponse struct {
 }
 
 type ProfileProblemApplicationProblemPlusJSONResponse Problem
+
+type SetupProblemApplicationProblemPlusJSONResponse Problem
 
 type UpdateProblemApplicationProblemPlusJSONResponse Problem
 
@@ -9939,6 +10127,82 @@ func (response RenameProfile409ApplicationProblemPlusJSONResponse) VisitRenamePr
 	return err
 }
 
+type BackUpServerRequestObject struct {
+}
+
+type BackUpServerResponseObject interface {
+	VisitBackUpServerResponse(w http.ResponseWriter) error
+}
+
+type BackUpServer201JSONResponse ServerBackup
+
+func (response BackUpServer201JSONResponse) VisitBackUpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BackUpServer401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response BackUpServer401ApplicationProblemPlusJSONResponse) VisitBackUpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BackUpServer403ApplicationProblemPlusJSONResponse struct {
+	SetupProblemApplicationProblemPlusJSONResponse
+}
+
+func (response BackUpServer403ApplicationProblemPlusJSONResponse) VisitBackUpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.SetupProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BackUpServer409ApplicationProblemPlusJSONResponse Problem
+
+func (response BackUpServer409ApplicationProblemPlusJSONResponse) VisitBackUpServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -10041,6 +10305,235 @@ func (response GetSystemInfo401ApplicationProblemPlusJSONResponse) VisitGetSyste
 		}
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServerSetupRequestObject struct {
+}
+
+type GetServerSetupResponseObject interface {
+	VisitGetServerSetupResponse(w http.ResponseWriter) error
+}
+
+type GetServerSetup200JSONResponse ServerSetup
+
+func (response GetServerSetup200JSONResponse) VisitGetServerSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServerSetup401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetServerSetup401ApplicationProblemPlusJSONResponse) VisitGetServerSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServerSetup403ApplicationProblemPlusJSONResponse struct {
+	SetupProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetServerSetup403ApplicationProblemPlusJSONResponse) VisitGetServerSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.SetupProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeServerSetupRequestObject struct {
+	Body *ChangeServerSetupJSONRequestBody
+}
+
+type ChangeServerSetupResponseObject interface {
+	VisitChangeServerSetupResponse(w http.ResponseWriter) error
+}
+
+type ChangeServerSetup200JSONResponse ServerSetup
+
+func (response ChangeServerSetup200JSONResponse) VisitChangeServerSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeServerSetup400ApplicationProblemPlusJSONResponse struct {
+	SetupProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ChangeServerSetup400ApplicationProblemPlusJSONResponse) VisitChangeServerSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.SetupProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeServerSetup401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ChangeServerSetup401ApplicationProblemPlusJSONResponse) VisitChangeServerSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeServerSetup403ApplicationProblemPlusJSONResponse Problem
+
+func (response ChangeServerSetup403ApplicationProblemPlusJSONResponse) VisitChangeServerSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeServerSetup409ApplicationProblemPlusJSONResponse Problem
+
+func (response ChangeServerSetup409ApplicationProblemPlusJSONResponse) VisitChangeServerSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSetupCodeRequestObject struct {
+}
+
+type CreateSetupCodeResponseObject interface {
+	VisitCreateSetupCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateSetupCode201JSONResponse SetupCode
+
+func (response CreateSetupCode201JSONResponse) VisitCreateSetupCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSetupCode401ApplicationProblemPlusJSONResponse struct {
+	LANUnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSetupCode401ApplicationProblemPlusJSONResponse) VisitCreateSetupCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSetupCode403ApplicationProblemPlusJSONResponse struct {
+	SetupProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSetupCode403ApplicationProblemPlusJSONResponse) VisitCreateSetupCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.SetupProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSetupCode503ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateSetupCode503ApplicationProblemPlusJSONResponse) VisitCreateSetupCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -10986,12 +11479,24 @@ type StrictServerInterface interface {
 	// RenameProfile Rename a profile
 	// (PATCH /profiles/{profileId})
 	RenameProfile(ctx context.Context, request RenameProfileRequestObject) (RenameProfileResponseObject, error)
+	// BackUpServer Back up the server's database
+	// (POST /system/backups)
+	BackUpServer(ctx context.Context, request BackUpServerRequestObject) (BackUpServerResponseObject, error)
 	// GetHealth Server health
 	// (GET /system/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
 	// GetSystemInfo Server version and capabilities
 	// (GET /system/info)
 	GetSystemInfo(ctx context.Context, request GetSystemInfoRequestObject) (GetSystemInfoResponseObject, error)
+	// GetServerSetup Settings and state shown on the setup page
+	// (GET /system/setup)
+	GetServerSetup(ctx context.Context, request GetServerSetupRequestObject) (GetServerSetupResponseObject, error)
+	// ChangeServerSetup Change settings
+	// (PATCH /system/setup)
+	ChangeServerSetup(ctx context.Context, request ChangeServerSetupRequestObject) (ChangeServerSetupResponseObject, error)
+	// CreateSetupCode Open the setup page once
+	// (POST /system/setup/codes)
+	CreateSetupCode(ctx context.Context, request CreateSetupCodeRequestObject) (CreateSetupCodeResponseObject, error)
 	// GetServerUpdate Whether the server can update itself, and to what
 	// (GET /system/update)
 	GetServerUpdate(ctx context.Context, request GetServerUpdateRequestObject) (GetServerUpdateResponseObject, error)
@@ -12758,6 +13263,30 @@ func (sh *strictHandler) RenameProfile(w http.ResponseWriter, r *http.Request, p
 	}
 }
 
+// BackUpServer operation middleware
+func (sh *strictHandler) BackUpServer(w http.ResponseWriter, r *http.Request) {
+	var request BackUpServerRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BackUpServer(ctx, request.(BackUpServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BackUpServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BackUpServerResponseObject); ok {
+		if err := validResponse.VisitBackUpServerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetHealth operation middleware
 func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	var request GetHealthRequestObject
@@ -12799,6 +13328,85 @@ func (sh *strictHandler) GetSystemInfo(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSystemInfoResponseObject); ok {
 		if err := validResponse.VisitGetSystemInfoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetServerSetup operation middleware
+func (sh *strictHandler) GetServerSetup(w http.ResponseWriter, r *http.Request) {
+	var request GetServerSetupRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetServerSetup(ctx, request.(GetServerSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetServerSetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetServerSetupResponseObject); ok {
+		if err := validResponse.VisitGetServerSetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeServerSetup operation middleware
+func (sh *strictHandler) ChangeServerSetup(w http.ResponseWriter, r *http.Request) {
+	var request ChangeServerSetupRequestObject
+
+	var body ChangeServerSetupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeServerSetup(ctx, request.(ChangeServerSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeServerSetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeServerSetupResponseObject); ok {
+		if err := validResponse.VisitChangeServerSetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSetupCode operation middleware
+func (sh *strictHandler) CreateSetupCode(w http.ResponseWriter, r *http.Request) {
+	var request CreateSetupCodeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSetupCode(ctx, request.(CreateSetupCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSetupCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSetupCodeResponseObject); ok {
+		if err := validResponse.VisitCreateSetupCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

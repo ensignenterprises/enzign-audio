@@ -1,5 +1,5 @@
 // Command enzign-audio runs the Enzign Archive server. The pair, devices,
-// revoke and profile subcommands administer a running server (ADR 0012).
+// revoke, setup and profile subcommands administer a running server (ADR 0012).
 // backup copies the database of a running server and restore puts a copy back.
 // import-local-audio moves a Local Audio household over (ADR 0013).
 package main

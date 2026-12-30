@@ -29,6 +29,7 @@ components:
   localaudio: { in: internal/localaudio }
   uploads:   { in: internal/uploads }
   updates:   { in: internal/updates }
+  setup:     { in: internal/setup }
   # The updater is a program of its own (ADR 0027). No server package may use it.
   updater:   { in: internal/updater }
 commonComponents:
@@ -45,7 +46,7 @@ deps:
     mayDependOn: [app, apigen, apiclient, embedded, updater]
   app:
     # app wires everything: list every feature here.
-    mayDependOn: [apigen, ebooks, system, library, media, profiles, remote, favorites, playlists, progress, localaudio, uploads, updates]
+    mayDependOn: [apigen, ebooks, system, library, media, profiles, remote, favorites, playlists, progress, localaudio, uploads, updates, setup]
   ebooks:
     mayDependOn: [apigen]
   system:
@@ -71,6 +72,8 @@ deps:
   uploads:
     mayDependOn: [apigen]
   updates:
+    mayDependOn: [apigen]
+  setup:
     mayDependOn: [apigen]
   updater:
     mayDependOn: [platform, apigen]
