@@ -22,11 +22,16 @@ export function peopleList(setup, people, devices) {
   };
   const after = (action) => attempt(async () => { if (await action()) await refresh(); });
 
-  const addPhone = (person) => after(() => dialog(`Add a phone for ${person.displayName}`, (close) => [
-    el("h2", {}, person.displayName),
-    phoneCode(person, devices, setup),
-    el("div", { className: "actions" }, el("button", { type: "button", className: "primary", onclick: () => close(true) }, "Done")),
-  ]).then(() => true));
+  const addPhone = (person) => after(async () => {
+    // A phone may have used the last code since this list was drawn.
+    devices = await api.devices();
+    await dialog(`Add a phone for ${person.displayName}`, (close) => [
+      el("h2", {}, person.displayName),
+      phoneCode(person, devices, setup),
+      el("div", { className: "actions" }, el("button", { type: "button", className: "primary", onclick: () => close(true) }, "Done")),
+    ]);
+    return true;
+  });
 
   const removePhone = (device) => after(async () => {
     if (!await confirm(`Remove ${device.name}?`, "Remove")) return false;
