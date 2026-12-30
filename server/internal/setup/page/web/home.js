@@ -39,8 +39,9 @@ export async function home() {
   const change = (name) => async (event) => {
     const { target } = event;
     const next = await attempt(() => api.change({ [name]: target.checked }))(event);
-    if (next) setup = next;
-    else target.checked = !target.checked;
+    if (!next) target.checked = !target.checked;
+    else if (next.homeMoved !== setup.homeMoved) draw(next);
+    else setup = next;
   };
   const backUp = attempt(async (event) => {
     const button = event.currentTarget;

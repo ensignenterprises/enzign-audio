@@ -71,6 +71,7 @@ export function phoneCode(person, known, setup) {
     const fresh = awayFromHome ? undefined : await api.setup().catch(() => undefined);
     if (fresh && fresh.homeOrigin !== setup.homeOrigin) {
       setup = fresh;
+      forgetCodes(); // also when the old address comes back later
       if (arrivals === 0) draw();
     }
     const devices = await api.devices().catch(() => undefined);

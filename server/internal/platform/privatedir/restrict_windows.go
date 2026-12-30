@@ -1,6 +1,7 @@
 package privatedir
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"unsafe"
@@ -36,8 +37,34 @@ func create(path string) error {
 	return nil
 }
 
+var errForeign = errors.New("this folder belongs to another user of this PC; choose another folder")
+
+// checkOwner refuses a folder that someone else made. Its owner can always
+// change who may open it, whatever its access list says.
+func checkOwner(path string) error {
+	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	owner, _, err := descriptor.Owner()
+	if err != nil {
+		return err
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	if owner.Equals(user.User.Sid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) || owner.IsWellKnown(windows.WinLocalSystemSid) {
+		return nil
+	}
+	return errForeign
+}
+
 // restrict replaces the access list that an existing folder has.
 func restrict(path string) error {
+	if err := checkOwner(path); err != nil {
+		return err
+	}
 	descriptor, err := private()
 	if err != nil {
 		return err

@@ -1,7 +1,9 @@
 package privatedir
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,6 +53,29 @@ func TestOnlyThisUserCanOpenTheFolder(t *testing.T) {
 	}
 	if err := Make(path); err != nil {
 		t.Fatalf("second start: %v", err)
+	}
+}
+
+func TestEmptyFolderIsMadePrivateOnlyIfItIsOurs(t *testing.T) {
+	path := t.TempDir()
+	if err := Make(path); err != nil {
+		t.Fatal(err)
+	}
+	if list := access(t, path); strings.Count(list, "(") != 3 || !strings.HasPrefix(list, "D:P") {
+		t.Fatalf("access to an existing empty folder: %s", list)
+	}
+
+	foreign := t.TempDir()
+	// Only an administrator can give a folder away, as on the CI runner.
+	if out, err := exec.CommandContext(t.Context(), "icacls", foreign, "/setowner", "*S-1-5-19").CombinedOutput(); err != nil {
+		t.Skipf("cannot give the folder to another account: %v: %s", err, out)
+	}
+	before := access(t, foreign)
+	if err := Make(foreign); !errors.Is(err, errForeign) {
+		t.Fatalf("another user's folder: %v", err)
+	}
+	if after := access(t, foreign); after != before {
+		t.Fatalf("access changed from %s to %s", before, after)
 	}
 }
 
