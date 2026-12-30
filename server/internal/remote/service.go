@@ -137,21 +137,10 @@ func (s *Service) Serve(ctx context.Context, api http.Handler) error {
 	s.handler = api
 	run := s.run
 	s.mu.Unlock()
-	return s.startIfPaired(ctx, run)
-}
-
-// startIfPaired starts tailcat in the background if remote access is on and
-// a device needs it. It does nothing once run is over.
-func (s *Service) startIfPaired(ctx context.Context, run context.Context) error {
-	paired, err := s.store.hasRemoteDevices(ctx)
-	if err != nil || !paired {
+	if _, err := s.store.hasRemoteDevices(ctx); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.opts.Enabled && s.handler != nil && run.Err() == nil {
-		s.wg.Go(func() { s.keepStarting(run) })
-	}
+	s.startInBackground(run)
 	return nil
 }
 
@@ -159,10 +148,13 @@ func (s *Service) keepStarting(run context.Context) {
 	delay := 5 * time.Second
 	for {
 		ctx, cancel := context.WithTimeout(run, time.Minute)
-		_, err := s.ensureNode(ctx)
+		paired, err := s.store.hasRemoteDevices(ctx)
+		if paired {
+			_, err = s.ensureNode(ctx)
+		}
 		cancel()
 		if err == nil || run.Err() != nil {
-			return
+			return // started, or nobody needs it: a pairing starts it too
 		}
 		s.log.Warn("remote access could not start; retrying", "error", err, "retry", delay)
 		select {

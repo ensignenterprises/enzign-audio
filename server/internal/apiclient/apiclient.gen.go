@@ -367,6 +367,11 @@ type ServerSetup struct {
 	// CanKeepAwake Whether this server can keep its PC awake.
 	CanKeepAwake bool `json:"canKeepAwake"`
 
+	// HomeAddress Whether phones on the home network can reach this server. False
+	// while it listens only on its own PC. Home-only pairing codes
+	// don't work then.
+	HomeAddress bool `json:"homeAddress"`
+
 	// Managed Settings that a start-up flag or variable sets. They can only be changed there.
 	Managed []ServerSettingName `json:"managed"`
 

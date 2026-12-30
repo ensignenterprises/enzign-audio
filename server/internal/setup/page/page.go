@@ -1,4 +1,6 @@
-package setup
+// Package page serves the setup page (ADR 0030). Only the server program uses
+// it: the engine inside the apps has no such page and leaves its files out.
+package page
 
 import (
 	"crypto/rand"
@@ -10,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -41,13 +44,16 @@ type code struct {
 	expires time.Time
 }
 
-// page is the setup page's own loopback listener. It is closed until someone
+// Page is the setup page's own loopback listener. It is closed until someone
 // with access to the admin socket asks for a code. Everything but the page's
 // own files needs a key, which a code buys once.
-type page struct {
+type Page struct {
 	log   *slog.Logger
-	api   http.Handler // set by Connect
+	api   http.Handler // set by Serve
 	files http.Handler
+	// allowed matches the operations that the page itself uses. A key opens
+	// nothing else, such as the library's contents or more setup codes.
+	allowed *http.ServeMux
 
 	mu     sync.Mutex
 	host   string // the only accepted Host header
@@ -57,17 +63,32 @@ type page struct {
 	closed bool
 }
 
-func newPage(log *slog.Logger) *page {
+// New returns a page that listens once someone asks for a code.
+func New(log *slog.Logger) *Page {
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		panic(err) // the folder is compiled in
 	}
-	return &page{log: log, files: http.FileServerFS(web)}
+	operations, err := fs.ReadFile(web, "operations.gen.js")
+	if err != nil {
+		panic(err)
+	}
+	return &Page{log: log, files: http.FileServerFS(web), allowed: allowedOperations(string(operations))}
 }
 
-// newCode returns the page's address with a fresh code in its fragment, which
+var operationLine = regexp.MustCompile(`(?m)^  \w+: \["([A-Z]+)", "(/[^"]+)"\],$`)
+
+func allowedOperations(script string) *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, m := range operationLine.FindAllStringSubmatch(script, -1) {
+		mux.HandleFunc(m[1]+" "+strings.TrimSuffix(apiPrefix, "/")+m[2], http.NotFound)
+	}
+	return mux
+}
+
+// NewCode returns the page's address with a fresh code in its fragment, which
 // browsers never send to a server.
-func (p *page) newCode(now time.Time) (string, time.Time, error) {
+func (p *Page) NewCode(now time.Time) (string, time.Time, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.listenLocked(); err != nil {
@@ -79,7 +100,7 @@ func (p *page) newCode(now time.Time) (string, time.Time, error) {
 	return "http://" + p.host + "/#" + text, expires, nil
 }
 
-func (p *page) listenLocked() error {
+func (p *Page) listenLocked() error {
 	if p.closed {
 		return http.ErrServerClosed
 	}
@@ -110,7 +131,11 @@ func (p *page) listenLocked() error {
 	return nil
 }
 
-func (p *page) close() {
+// Serve sets the API that the page's requests reach. Call it before NewCode.
+func (p *Page) Serve(api http.Handler) { p.api = api }
+
+// Close stops the listener. Its codes and keys end with it.
+func (p *Page) Close() {
 	p.mu.Lock()
 	server := p.server
 	p.closed, p.server = true, nil
@@ -121,7 +146,7 @@ func (p *page) close() {
 }
 
 // redeem trades a code for a key. A code works once.
-func (p *page) redeem(text string, now time.Time) (key string, ok bool) {
+func (p *Page) redeem(text string, now time.Time) (key string, ok bool) {
 	digest := sha256.Sum256([]byte(text))
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -137,7 +162,7 @@ func (p *page) redeem(text string, now time.Time) (key string, ok bool) {
 	return key, true
 }
 
-func (p *page) hasKey(r *http.Request) bool {
+func (p *Page) hasKey(r *http.Request) bool {
 	values := r.Header.Values("Authorization")
 	if len(values) != 1 {
 		return false
@@ -152,7 +177,7 @@ func (p *page) hasKey(r *http.Request) bool {
 // ownRequest rejects other websites. A page elsewhere can point its own name
 // at this address (DNS rebinding), which the Host check stops, or send a
 // request straight here, which carries its Origin.
-func (p *page) ownRequest(r *http.Request) bool {
+func (p *Page) ownRequest(r *http.Request) bool {
 	p.mu.Lock()
 	host := p.host
 	p.mu.Unlock()
@@ -166,7 +191,7 @@ func (p *page) ownRequest(r *http.Request) bool {
 	return len(origins) == 1 && origins[0] == "http://"+host
 }
 
-func (p *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Security-Policy", contentPolicy)
 	h.Set("Cache-Control", "no-store")
@@ -193,7 +218,7 @@ func (p *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (p *page) serveWithKey(w http.ResponseWriter, r *http.Request) {
+func (p *Page) serveWithKey(w http.ResponseWriter, r *http.Request) {
 	if !p.hasKey(r) {
 		httpx.WriteProblem(w, httpx.NewProblem(http.StatusUnauthorized, "", ""))
 		return
@@ -202,12 +227,16 @@ func (p *page) serveWithKey(w http.ResponseWriter, r *http.Request) {
 		drawQR(w, r)
 		return
 	}
+	if _, pattern := p.allowed.Handler(r); pattern == "" || r.URL.Path != path.Clean(r.URL.Path) {
+		httpx.WriteProblem(w, httpx.NewProblem(http.StatusForbidden, "", ""))
+		return
+	}
 	r = r.WithContext(caller.With(r.Context(), caller.Caller{Kind: caller.LocalAdmin}))
 	r.Header.Del("Authorization")
 	p.api.ServeHTTP(w, r)
 }
 
-func (p *page) startSession(w http.ResponseWriter, r *http.Request) {
+func (p *Page) startSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Code string `json:"code"`
 	}

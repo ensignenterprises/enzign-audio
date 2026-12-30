@@ -1,4 +1,4 @@
-package setup
+package page
 
 import (
 	"flag"
@@ -16,7 +16,7 @@ var update = flag.Bool("update", false, "rewrite web/operations.gen.js")
 // method and path of each operation it calls, as the generated server has
 // them, and fails when the committed file is out of date.
 func TestPageUsesTheContract(t *testing.T) {
-	generated, err := os.ReadFile("../apigen/apigen.gen.go")
+	generated, err := os.ReadFile("../../apigen/apigen.gen.go")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,6 +34,7 @@ import com.squareup.moshi.JsonClass
  * @param settings
  * @param managed Settings that a start-up flag or variable sets. They can only be changed there.
  * @param canKeepAwake Whether this server can keep its PC awake.
+ * @param homeAddress Whether phones on the home network can reach this server. False while it listens only on its own PC. Home-only pairing codes don't work then.
  * @param tracks Audio files in the library.
  * @param scanning Whether a library scan is running.
  * @param musicFolder The signed-in person's own music folder, to suggest while the library has none.
@@ -53,6 +54,10 @@ data class ServerSetup (
     /* Whether this server can keep its PC awake. */
     @Json(name = "canKeepAwake")
     val canKeepAwake: kotlin.Boolean,
+
+    /* Whether phones on the home network can reach this server. False while it listens only on its own PC. Home-only pairing codes don't work then.  */
+    @Json(name = "homeAddress")
+    val homeAddress: kotlin.Boolean,
 
     /* Audio files in the library. */
     @Json(name = "tracks")

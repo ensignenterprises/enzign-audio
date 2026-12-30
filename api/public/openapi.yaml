@@ -2428,7 +2428,7 @@ components:
         finished: {type: boolean}
     ServerSetup:
       type: object
-      required: [settings, managed, canKeepAwake, tracks, scanning]
+      required: [settings, managed, canKeepAwake, homeAddress, tracks, scanning]
       properties:
         settings: {$ref: "#/components/schemas/ServerSettings"}
         managed:
@@ -2438,6 +2438,12 @@ components:
         canKeepAwake:
           type: boolean
           description: Whether this server can keep its PC awake.
+        homeAddress:
+          type: boolean
+          description: |
+            Whether phones on the home network can reach this server. False
+            while it listens only on its own PC. Home-only pairing codes
+            don't work then.
         tracks:
           type: integer
           minimum: 0

@@ -1,4 +1,4 @@
-package setup
+package page
 
 import (
 	"fmt"

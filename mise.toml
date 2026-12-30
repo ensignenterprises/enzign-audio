@@ -25,7 +25,7 @@ dir = "server/internal"
 run = [
   "cd apigen && go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml",
   "cd apiclient && go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml",
-  "go test ./setup -run TestPageUsesTheContract -update",
+  "go test ./setup/page -run TestPageUsesTheContract -update",
 ]
 
 [tasks."server:gen-check"]

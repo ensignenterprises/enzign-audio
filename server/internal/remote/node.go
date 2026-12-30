@@ -24,7 +24,8 @@ type node struct {
 	http   *http.Server
 	addr   string
 	region *tailcfg.DERPRegion
-	served chan struct{} // closed when http.Serve returns
+	served chan struct{}   // closed when http.Serve returns
+	run    context.Context // over once Configure replaced this node's settings
 }
 
 var errClosed = fmt.Errorf("%w: it is stopping", ErrUnavailable)
@@ -33,6 +34,7 @@ var errClosed = fmt.Errorf("%w: it is stopping", ErrUnavailable)
 func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
+	s.retire()
 	s.mu.Lock()
 	n, closed, api, enabled, run := s.node, s.closed, s.handler, s.opts.Enabled, s.run
 	s.mu.Unlock()
@@ -82,7 +84,7 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	addr := string(ts.TailcatAddr())
-	n = &node{ts: ts, ln: newTrackingListener(ln, ts), addr: addr, region: region, served: make(chan struct{})}
+	n = &node{ts: ts, ln: newTrackingListener(ln, ts), addr: addr, region: region, served: make(chan struct{}), run: run}
 	n.http = &http.Server{
 		Handler:           s.authenticate(api, s.tailcatDevice, ""),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -111,6 +113,9 @@ func (s *Service) ensureNode(ctx context.Context) (*node, error) {
 func (s *Service) currentNode() *node {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.node == nil || s.node.run.Err() != nil {
+		return nil
+	}
 	return s.node
 }
 

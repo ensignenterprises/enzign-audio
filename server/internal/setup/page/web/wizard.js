@@ -40,7 +40,7 @@ async function foldersStep(finish) {
 async function phoneStep(finish) {
   const [setup, people, devices] = await Promise.all([api.setup(), api.profiles(), api.devices()]);
   const draw = (state) => show(steps(2), el("h1", {}, "Your phone"),
-    phoneCode(owner(people).displayName, devices, state.settings.awayFromHome),
+    phoneCode(owner(people), devices, state),
     rows(awayRow(state, draw)),
     next("Done", attempt(async () => { await api.change({ finished: true }); await finish(); })));
   draw(setup);

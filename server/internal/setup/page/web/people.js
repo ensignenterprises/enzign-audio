@@ -1,7 +1,7 @@
 // The household: people, and the phones that act for them.
 import { api } from "./api.js";
 import { attempt, confirm, dialog, el, row, rows, tool } from "./dom.js";
-import { phoneCode, phoneRow } from "./phone.js";
+import { forgetCodes, phoneCode, phoneRow } from "./phone.js";
 
 function nameDialog(title, value, action) {
   return dialog(title, (close) => {
@@ -24,13 +24,14 @@ export function peopleList(setup, people, devices) {
 
   const addPhone = (person) => after(() => dialog(`Add a phone for ${person.displayName}`, (close) => [
     el("h2", {}, person.displayName),
-    phoneCode(person.displayName, devices, setup.settings.awayFromHome),
+    phoneCode(person, devices, setup),
     el("div", { className: "actions" }, el("button", { type: "button", className: "primary", onclick: () => close(true) }, "Done")),
   ]).then(() => true));
 
   const removePhone = (device) => after(async () => {
     if (!await confirm(`Remove ${device.name}?`, "Remove")) return false;
     await api.revoke(device.id);
+    forgetCodes();
     return true;
   });
 

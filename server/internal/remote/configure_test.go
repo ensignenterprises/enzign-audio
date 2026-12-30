@@ -3,9 +3,11 @@ package remote
 import (
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
+	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 )
 
@@ -69,6 +71,39 @@ func TestConfigureSwitchesRemoteAccess(t *testing.T) {
 	pair(t, svc, "Member", key.NewNode())
 	if svc.currentNode().addr == addr {
 		t.Fatal("the address does not name the new relay")
+	}
+}
+
+// Switching, pairing and closing at once leaves nothing running.
+func TestConfigureWhilePairing(t *testing.T) {
+	database, profiles := openDB(t)
+	relays := []*tailcfg.DERPRegion{startRelay(t), startRelay(t)}
+	svc := startService(t, database, profiles, Options{Enabled: true, Region: relays[0]})
+	pair(t, svc, "Owner", key.NewNode())
+	var work sync.WaitGroup
+	for i := range 6 {
+		work.Go(func() { _ = svc.Configure(t.Context(), i%3 != 2, relays[i%2]) })
+		work.Go(func() { _, _ = svc.CreatePairing(asAdmin(t), "Owner", false, 0) })
+	}
+	work.Wait()
+	if err := svc.Configure(t.Context(), true, relays[1]); err != nil {
+		t.Fatal(err)
+	}
+	// Whatever the order was, the last settings are the ones in use.
+	paired := pair(t, svc, "Member", key.NewNode())
+	if n := svc.currentNode(); n == nil || n.region != relays[1] || paired.ServerAddress != n.addr {
+		t.Fatal("the last relay is not in use")
+	}
+	last := svc.currentNode()
+	work.Go(func() { _ = svc.Configure(t.Context(), true, relays[0]) })
+	if err := svc.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	work.Wait()
+	select {
+	case <-last.served:
+	default:
+		t.Fatal("a listener outlived the service")
 	}
 }
 

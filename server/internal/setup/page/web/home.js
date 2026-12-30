@@ -28,7 +28,7 @@ export async function people() {
 }
 
 export async function home() {
-  const [setup, roots, profiles, devices, update] = await Promise.all([
+  let [setup, roots, profiles, devices, update] = await Promise.all([
     api.setup(), api.roots(), api.profiles(), api.devices(), api.update().catch(() => undefined)]);
   const list = el("div");
   let timer;
@@ -39,21 +39,22 @@ export async function home() {
   const change = (name) => async (event) => {
     const { target } = event;
     const next = await attempt(() => api.change({ [name]: target.checked }))(event);
-    if (!next) target.checked = !target.checked;
+    if (next) setup = next;
+    else target.checked = !target.checked;
   };
   const backUp = attempt(async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
     button.querySelector(".side").replaceChildren(icon("loader-circle", "small spin"));
     try {
-      const made = await api.backUp();
-      setup.backup = made;
+      setup.backup = await api.backUp();
     } finally {
       draw(setup);
     }
   });
 
   function draw(state) {
+    setup = state;
     clearTimeout(timer);
     const folderCount = roots.length + (state.settings.ebookFolder ? 1 : 0);
     const waiting = devices.some((device) => device.status === "pending");

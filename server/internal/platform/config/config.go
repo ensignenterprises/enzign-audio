@@ -225,8 +225,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.Visit(func(f *flag.Flag) {
 		c.Fixed.Remote = c.Fixed.Remote || f.Name == "remote"
 		c.Fixed.MemberUploads = c.Fixed.MemberUploads || f.Name == "member-uploads"
+		c.Fixed.EbookDir = c.Fixed.EbookDir || f.Name == "ebook-dir"
 	})
-	c.Fixed.EbookDir = c.EbookDir != ""
+	c.Fixed.EbookDir = c.Fixed.EbookDir || c.EbookDir != ""
 	var err error
 	if c.Relay, err = parseRelay(relayHost, derpPort, stunPort); err != nil {
 		return Config{}, err

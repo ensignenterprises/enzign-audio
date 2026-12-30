@@ -4,6 +4,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -54,12 +55,10 @@ type Service struct {
 	start   Settings // from flags, variables and defaults
 	fixed   config.Fixed
 	log     *slog.Logger
-	page    *page
+	page    Page // nil without a setup page
 	backup  sync.Mutex
 
-	library      Library
-	apply        func(ctx context.Context, from, to Settings) error
-	canKeepAwake bool
+	host Host
 
 	changing sync.Mutex // one change is saved and applied at a time
 	mu       sync.Mutex
@@ -69,7 +68,7 @@ type Service struct {
 // Open reads the saved settings. Call Connect before serving requests.
 func Open(ctx context.Context, database *db.DB, cfg config.Config, log *slog.Logger) (*Service, error) {
 	s := &Service{
-		store: store{db: database}, dataDir: cfg.DataDir, fixed: cfg.Fixed, log: log, page: newPage(log),
+		store: store{db: database}, dataDir: cfg.DataDir, fixed: cfg.Fixed, log: log,
 		start: Settings{
 			AwayFromHome: cfg.Remote, Relay: cfg.Relay, MemberUploads: cfg.MemberUploads, EbookFolder: cfg.EbookDir,
 		},
@@ -79,15 +78,42 @@ func Open(ctx context.Context, database *db.DB, cfg config.Config, log *slog.Log
 	return s, err
 }
 
-// Connect gives the page the rest of the server. apply puts changed settings
-// into effect.
-func (s *Service) Connect(library Library, canKeepAwake bool, apply func(ctx context.Context, from, to Settings) error, api http.Handler) {
-	s.library, s.canKeepAwake, s.apply = library, canKeepAwake, apply
-	s.page.api = api
+// Host is the rest of the server, as the page needs it.
+type Host struct {
+	Library      Library
+	CanKeepAwake bool
+	// HomeAddress says whether phones on the home network can connect.
+	HomeAddress bool
+	// Apply puts changed settings into effect, or changes nothing and fails.
+	Apply func(ctx context.Context, from, to Settings) error
+}
+
+// Connect gives the page the rest of the server.
+func (s *Service) Connect(host Host) {
+	s.host = host
+}
+
+// Page is the setup page.
+type Page interface {
+	// Serve sets the API that the page's requests reach.
+	Serve(api http.Handler)
+	// NewCode returns an address that opens the page once.
+	NewCode(now time.Time) (url string, expires time.Time, err error)
+	Close()
+}
+
+// UsePage turns the setup page on. Call it before serving requests.
+func (s *Service) UsePage(page Page, api http.Handler) {
+	page.Serve(api)
+	s.page = page
 }
 
 // Close stops the setup page.
-func (s *Service) Close() { s.page.close() }
+func (s *Service) Close() {
+	if s.page != nil {
+		s.page.Close()
+	}
+}
 
 // Settings returns the settings in use. A start-up flag or variable wins over
 // a saved setting.
@@ -135,7 +161,7 @@ func (s *Service) change(ctx context.Context, req apigen.ServerSettingsChange) e
 	}
 	folder := req.EbookFolder
 	if folder != nil && *folder != "" {
-		resolved, ok := s.library.ReadableFolder(*folder)
+		resolved, ok := s.host.Library.ReadableFolder(*folder)
 		if !ok {
 			return errFolder
 		}
@@ -154,14 +180,19 @@ func (s *Service) change(ctx context.Context, req apigen.ServerSettingsChange) e
 	choose(&next.EbookFolder, folder)
 	choose(&next.KeepAwake, req.KeepAwake)
 	choose(&next.Finished, req.Finished)
-	if err := s.store.save(ctx, next); err != nil {
+	to := s.merge(next)
+	// Closing the page must not stop this halfway.
+	ctx = context.WithoutCancel(ctx)
+	if err := s.host.Apply(ctx, from, to); err != nil {
 		return err
+	}
+	if err := s.store.save(ctx, next); err != nil {
+		return errors.Join(err, s.host.Apply(ctx, to, from))
 	}
 	s.mu.Lock()
 	s.saved = next
 	s.mu.Unlock()
-	// The setting is saved, so it must take effect even if the page is closed.
-	return s.apply(context.WithoutCancel(ctx), from, s.merge(next))
+	return nil
 }
 
 func choose[T any](to **T, chosen *T) {

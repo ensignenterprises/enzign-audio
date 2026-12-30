@@ -21,6 +21,7 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
+	"github.com/ensignenterprises/enzign-audio/server/internal/setup/page"
 )
 
 func main() {
@@ -85,6 +86,7 @@ func run(args []string, getenv func(string) string, listen func(network, address
 	if err != nil {
 		return err
 	}
+	application.UseSetupPage(page.New(log))
 	lan := newLANServer(ctx, application)
 	admin := newServer(ctx, app.LocalAdmin(application))
 	servers := []*http.Server{lan, admin}

@@ -1,4 +1,4 @@
-package setup
+package page
 
 import (
 	"io"
@@ -12,22 +12,22 @@ import (
 )
 
 // openPage starts a page whose API answers with who the caller is.
-func openPage(t *testing.T) (p *page, origin, code string) {
+func openPage(t *testing.T) (p *Page, origin, code string) {
 	t.Helper()
-	p = newPage(slog.New(slog.DiscardHandler))
+	p = New(slog.New(slog.DiscardHandler))
 	p.api = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if caller.From(r.Context()).Kind != caller.LocalAdmin || r.Header.Get("Authorization") != "" {
 			w.WriteHeader(http.StatusTeapot)
 		}
 	})
-	t.Cleanup(p.close)
+	t.Cleanup(p.Close)
 	code = mustCode(t, p, &origin)
 	return p, origin, code
 }
 
-func mustCode(t *testing.T, p *page, origin *string) string {
+func mustCode(t *testing.T, p *Page, origin *string) string {
 	t.Helper()
-	address, _, err := p.newCode(time.Now())
+	address, _, err := p.NewCode(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +100,8 @@ func TestPageOpensOnceWithACode(t *testing.T) {
 	}
 
 	// The keys end with the page.
-	p.close()
-	if _, _, err := p.newCode(time.Now()); err == nil {
+	p.Close()
+	if _, _, err := p.NewCode(time.Now()); err == nil {
 		t.Fatal("a closed page gave out a code")
 	}
 }
@@ -130,12 +130,12 @@ func TestPageRefusesOtherWebsites(t *testing.T) {
 		want int
 	}{
 		{"own read", request{method: "GET", path: "/api/v1/devices"}, http.StatusOK},
-		{"own change", request{method: "POST", path: "/api/v1/devices", origin: origin}, http.StatusOK},
-		{"change without an origin", request{method: "POST", path: "/api/v1/devices"}, http.StatusForbidden},
-		{"another site", request{method: "POST", path: "/api/v1/devices", origin: "https://evil.example"}, http.StatusForbidden},
+		{"own change", request{method: "POST", path: "/api/v1/profiles", origin: origin}, http.StatusOK},
+		{"change without an origin", request{method: "POST", path: "/api/v1/profiles"}, http.StatusForbidden},
+		{"another site", request{method: "POST", path: "/api/v1/profiles", origin: "https://evil.example"}, http.StatusForbidden},
 		{"another site reading", request{method: "GET", path: "/api/v1/devices", origin: "https://evil.example"}, http.StatusForbidden},
-		{"another port", request{method: "POST", path: "/api/v1/devices", origin: "http://127.0.0.1:1"}, http.StatusForbidden},
-		{"a sandboxed frame", request{method: "POST", path: "/api/v1/devices", origin: "null"}, http.StatusForbidden},
+		{"another port", request{method: "POST", path: "/api/v1/profiles", origin: "http://127.0.0.1:1"}, http.StatusForbidden},
+		{"a sandboxed frame", request{method: "POST", path: "/api/v1/profiles", origin: "null"}, http.StatusForbidden},
 		{"a rebound name", request{method: "GET", path: "/", host: "evil.example" + port}, http.StatusForbidden},
 		{"localhost", request{method: "GET", path: "/", host: "localhost" + port}, http.StatusForbidden},
 	} {
@@ -180,5 +180,29 @@ func TestPageDrawsOnlyPairingLinks(t *testing.T) {
 	link.key = ""
 	if status, _, _ := link.send(t, origin); status != http.StatusUnauthorized {
 		t.Fatalf("without a key: %d", status)
+	}
+}
+
+// A key is for looking after the server, not for its library or more codes.
+func TestKeyOpensOnlyWhatThePageUses(t *testing.T) {
+	_, origin, code := openPage(t)
+	key, _ := signIn(t, origin, code)
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/api/v1/library/folders?path=%2Fhome", http.StatusOK},
+		{"POST", "/api/v1/devices/some-id/approval", http.StatusOK},
+		{"DELETE", "/api/v1/profiles/some-id", http.StatusOK},
+		{"POST", "/api/v1/system/setup/codes", http.StatusForbidden},
+		{"GET", "/api/v1/library/music", http.StatusForbidden},
+		{"GET", "/api/v1/media/tracks/some-id", http.StatusForbidden},
+		{"GET", "/api/v1/devices/../library/music", http.StatusForbidden},
+		{"GET", "/api/v1/profiles/some-id", http.StatusForbidden},
+	} {
+		r := request{method: tc.method, path: tc.path, origin: origin, key: key}
+		if status, _, _ := r.send(t, origin); status != tc.want {
+			t.Errorf("%s %s: %d, want %d", tc.method, tc.path, status, tc.want)
+		}
 	}
 }

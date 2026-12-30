@@ -52,13 +52,13 @@ func (s *Service) state(ctx context.Context) (apigen.ServerSetup, error) {
 	if err := requireLocal(ctx); err != nil {
 		return apigen.ServerSetup{}, err
 	}
-	tracks, scanning, err := s.library.Summary(ctx)
+	tracks, scanning, err := s.host.Library.Summary(ctx)
 	if err != nil {
 		return apigen.ServerSetup{}, err
 	}
 	now := s.Settings()
 	out := apigen.ServerSetup{
-		CanKeepAwake: s.canKeepAwake, Tracks: tracks, Scanning: scanning, Managed: managed(s.fixed),
+		CanKeepAwake: s.host.CanKeepAwake, HomeAddress: s.host.HomeAddress, Tracks: tracks, Scanning: scanning, Managed: managed(s.fixed),
 		Settings: apigen.ServerSettings{
 			AwayFromHome: now.AwayFromHome, MemberUploads: now.MemberUploads,
 			KeepAwake: now.KeepAwake, Finished: now.Finished,
@@ -71,7 +71,7 @@ func (s *Service) state(ctx context.Context) (apigen.ServerSetup, error) {
 	if now.EbookFolder != "" {
 		out.Settings.EbookFolder = &now.EbookFolder
 	}
-	if music := s.library.SuggestedMusic(); music != "" {
+	if music := s.host.Library.SuggestedMusic(); music != "" {
 		out.MusicFolder = &music
 	}
 	path, made, err := db.LatestBackup(s.dataDir)
@@ -146,7 +146,11 @@ func (h *PageHandlers) CreateSetupCode(ctx context.Context, _ apigen.CreateSetup
 		p, _ := problemFor(err)
 		return apigen.CreateSetupCode403ApplicationProblemPlusJSONResponse{SetupProblemApplicationProblemPlusJSONResponse: wrap(p)}, nil
 	}
-	url, expires, err := h.svc.page.newCode(time.Now())
+	if h.svc.page == nil {
+		p, _ := problemFor(errUnavailable)
+		return apigen.CreateSetupCode503ApplicationProblemPlusJSONResponse(p), nil
+	}
+	url, expires, err := h.svc.page.NewCode(time.Now())
 	if err != nil {
 		h.svc.log.Warn("the setup page can't start", "error", err)
 		p, _ := problemFor(errUnavailable)

@@ -3,22 +3,31 @@ import { api } from "./api.js";
 import { attempt, el, icon, row, rows, side, tool } from "./dom.js";
 
 // A home code can't be withdrawn, and only three codes may be open, so one is
-// used again until it expires or a phone takes it.
+// used again until it expires or a phone takes it. The key is the person's ID:
+// a code keeps its person when names change.
 const homeCodes = new Map();
 
-async function newCode(profile, homeOnly) {
-  const kept = homeCodes.get(profile);
+/** Call after a phone was removed: it may have used a kept code. */
+export const forgetCodes = () => homeCodes.clear();
+
+async function newCode(person, homeOnly) {
+  const kept = homeCodes.get(person.id);
   if (homeOnly && kept && Date.parse(kept.expiresAt) - Date.now() > 30_000) return kept;
-  const pairing = await api.pair(profile, homeOnly);
-  if (pairing.homeOnly) homeCodes.set(profile, pairing);
+  const pairing = await api.pair(person.displayName, homeOnly);
+  if (pairing.homeOnly) homeCodes.set(person.id, pairing);
   return pairing;
 }
 
 /**
- * Shows a code for a profile and the phones that arrive while it is open.
+ * Shows a code for a person and their phones that arrive while it is open.
  * `known` lists the phones from before. Stops once it leaves the page.
  */
-export function phoneCode(profile, known, awayFromHome, onApproved = () => {}) {
+export function phoneCode(person, known, setup) {
+  const { awayFromHome } = setup.settings;
+  if (!awayFromHome && !setup.homeAddress) {
+    return el("p", { className: "notice" }, icon("triangle-alert"),
+      "Phones at home can't reach this server yet, because it only listens on this PC. Turn on Away from home, or start it with -listen and this PC's address.");
+  }
   const before = new Set(known.map((device) => device.id));
   const code = el("div", { className: "code" }, icon("loader-circle", "large spin"));
   const hint = el("p", { className: "muted center" }, "Scan with the Enzign Archive app");
@@ -26,13 +35,12 @@ export function phoneCode(profile, known, awayFromHome, onApproved = () => {}) {
   const box = el("div", { className: "phone" }, code, hint, phones);
   let image;
   let expiry;
-  let shown = "";
-  const approved = new Set();
+  let shown = "[]";
 
   const draw = attempt(async () => {
     code.replaceChildren(icon("loader-circle", "large spin"));
     try {
-      const pairing = await newCode(profile, !awayFromHome);
+      const pairing = await newCode(person, !awayFromHome);
       const blob = await api.qr(pairing.link);
       URL.revokeObjectURL(image);
       image = URL.createObjectURL(blob);
@@ -52,16 +60,13 @@ export function phoneCode(profile, known, awayFromHome, onApproved = () => {}) {
       return;
     }
     const devices = await api.devices().catch(() => undefined);
-    const arrived = devices?.filter((device) => !before.has(device.id));
+    const arrived = devices?.filter((device) => device.profileId === person.id && !before.has(device.id));
     if (arrived && JSON.stringify(arrived) !== shown) {
       shown = JSON.stringify(arrived);
-      if (arrived.length > 0) homeCodes.delete(profile);
+      homeCodes.delete(person.id); // the code on screen is used up
+      if (arrived.length === 0) draw();
       code.hidden = hint.hidden = arrived.length > 0;
       phones.replaceChildren(rows(arrived.map((device) => phoneRow(device, poll))));
-      for (const device of arrived.filter((entry) => entry.status !== "pending" && !approved.has(entry.id))) {
-        approved.add(device.id);
-        onApproved(device);
-      }
     }
   };
   const watch = async () => {
@@ -76,7 +81,7 @@ export function phoneCode(profile, known, awayFromHome, onApproved = () => {}) {
 /** One phone, with what an admin can do about it. */
 export function phoneRow(device, refresh, remove) {
   const pending = device.status === "pending";
-  const act = (action) => attempt(async () => { await action(device.id); await refresh(); });
+  const act = (action) => attempt(async () => { await action(device.id); forgetCodes(); await refresh(); });
   if (pending) {
     // The app shows the same short code, so nobody approves a stranger's phone.
     return row("smartphone", device.name, { className: "filled", end: [

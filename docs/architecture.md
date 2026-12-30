@@ -51,7 +51,8 @@ and the reasons in [decisions/](decisions/).
     `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
     and approves every existing device. The thirteenth adds saved playback
     queues, and the fourteenth adds spoken bookmarks. The seventeenth adds
-    the filename to `ebook_reading`.
+    the filename to `ebook_reading`, and the eighteenth creates
+    `server_settings`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -1405,16 +1406,19 @@ page's address with it. The first code starts a listener on a free port of
 `127.0.0.1`; before that nothing listens. The code is in the address
 fragment, works once and expires after two minutes. The page trades it for a
 key, keeps that in `sessionStorage` and sends it as a bearer token. Keys end
-with the server. A request with the key acts as the local administrator. The
+with the server. A request with the key acts as the local administrator, but
+only for the operations the page uses. The
 listener refuses any other `Host`, any other `Origin` and changes without an
-`Origin`. The page is static files in `internal/setup/web`, without outside
+`Origin`. The page is static files in `internal/setup/page/web`, without outside
 resources. It takes its API addresses from `operations.gen.js`, which
-`mise run gen` writes.
+`mise run gen` writes. Only the server program includes the page. The engine inside the apps
+leaves it out.
 
 The page can change away-from-home access, the relay, member uploads, the
 ebook folder and, on Windows, whether the PC stays awake. These take effect at
-once, last across restarts and are stored as JSON under `settings` in
-`server_meta`, which older servers ignore. A start-up flag or variable wins,
+once, last across restarts and are stored as JSON in
+`server_settings`. An older server refuses a database that has this table, so
+it can't ignore a choice such as turning away-from-home access off. A start-up flag or variable wins,
 and the page can't change that setting. Paired devices, admins included, can't
 use these operations. In a container the page can't be reached, because the
 container has its own loopback address.

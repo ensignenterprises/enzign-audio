@@ -11,9 +11,6 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
 )
 
-// settingsKey holds the settings as JSON. An older server ignores it.
-const settingsKey = "settings"
-
 type store struct{ db *db.DB }
 
 // saved holds only what someone chose, so the rest follows the defaults of
@@ -29,7 +26,7 @@ type saved struct {
 
 func (s store) load(ctx context.Context) (saved, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM server_meta WHERE key = ?`, settingsKey).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, `SELECT settings FROM server_settings WHERE id = 1`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return saved{}, nil
 	}
@@ -48,7 +45,7 @@ func (s store) save(ctx context.Context, settings saved) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO server_meta (key, value) VALUES (?, ?)
-		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, settingsKey, string(raw))
+	_, err = s.db.ExecContext(ctx, `INSERT INTO server_settings (id, settings) VALUES (1, ?)
+		ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`, string(raw))
 	return err
 }
