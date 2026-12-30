@@ -4,7 +4,7 @@
 # No other library goes in, so the source archive beside them is all of the
 # source (LGPL-2.1-or-later). Usage: tools/build-ffmpeg-windows.sh OUTPUT-DIR
 #
-# Needs mingw-w64, nasm, make, curl and xz on Linux. The archive's checksum is
+# Needs gcc-mingw-w64-x86-64-win32, nasm, make, curl and xz on Linux. The archive's checksum is
 # that of the release signed by FFmpeg's key FCF986EA15E6E293A5644F10B4322F04D67658D8.
 set -euo pipefail
 
