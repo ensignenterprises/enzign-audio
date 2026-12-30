@@ -43,10 +43,29 @@ func main() {
 		os.Exit(1) // the installer is waiting and shows its own message
 	}
 	if err != nil {
-		text, _ := windows.UTF16PtrFromString(err.Error())
+		showError(err)
+		os.Exit(1)
+	}
+}
+
+// showError returns once the person closed the message, or when this copy is
+// asked to stop, so that an installer doesn't wait for someone to click.
+func showError(problem error) {
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		text, _ := windows.UTF16PtrFromString(problem.Error())
 		caption, _ := windows.UTF16PtrFromString(title)
 		_, _ = windows.MessageBox(0, text, caption, windows.MB_OK|windows.MB_ICONERROR)
-		os.Exit(1)
+	}()
+	quitEvent, err := namedEvent(quitName)
+	if err != nil {
+		<-closed
+		return
+	}
+	select {
+	case <-closed:
+	case <-untilSet(quitEvent).Done():
 	}
 }
 
@@ -80,21 +99,33 @@ func start(args []string) error {
 	if err != nil {
 		return err
 	}
-	running, first, err := mark(runningName)
-	if err != nil {
-		return err
-	}
 	if takeover {
+		running, _, err := mark(runningName) // came with this copy, so nobody else has it
+		if err != nil {
+			return err
+		}
 		waitForParent()
-		first = true // the mark came with this copy, so nobody else has it
+		return serve(l, quitEvent, []windows.Handle{running, open}, background)
 	}
-	switch {
-	case !first && background:
-		return nil
-	case !first:
-		return openPage(untilSet(quitEvent), l)
+	// Someone who starts a second copy wants the page. If the first copy ends
+	// before its server answers, this one runs the server instead.
+	ctx := untilSet(quitEvent)
+	for deadline := time.Now().Add(openTimeout); ; {
+		running, first, err := mark(runningName)
+		if err != nil {
+			return err
+		}
+		if first {
+			return serve(l, quitEvent, []windows.Handle{running, open}, background)
+		}
+		_ = windows.CloseHandle(running)
+		if background {
+			return nil
+		}
+		if done, err := openPage(ctx, l, deadline); done {
+			return err
+		}
 	}
-	return serve(l, quitEvent, []windows.Handle{running, open}, background)
 }
 
 // untilSet returns a context that ends when the event is set.
@@ -218,12 +249,20 @@ func serve(l layout, quitEvent windows.Handle, marks []windows.Handle, backgroun
 		defer close(ended)
 		s.run(ctx)
 	}()
-	var opening sync.WaitGroup
+	var pages openings
 	open := func() {
-		opening.Add(1)
-		defer opening.Done()
-		if err := openPage(ctx, l); err != nil {
-			log.Warn("the setup page did not open", "error", err)
+		if !pages.begin() {
+			return
+		}
+		defer pages.end()
+		for deadline := time.Now().Add(openTimeout); ; {
+			done, err := openPage(ctx, l, deadline)
+			if err != nil {
+				log.Warn("the setup page did not open", "error", err)
+			}
+			if done {
+				return
+			}
 		}
 	}
 	if !background {
@@ -233,7 +272,7 @@ func serve(l layout, quitEvent windows.Handle, marks []windows.Handle, backgroun
 	var signingOut, iconShown atomic.Bool
 	go func() {
 		<-ended
-		opening.Wait()
+		pages.finish()
 		// After a sign-out, Windows ends this program now, unless the sign-out
 		// was called off. The icon is gone by then, so a new copy takes over,
 		// unless someone asked for the end meanwhile.
@@ -318,22 +357,51 @@ func showIcon(ctx context.Context, quit func(), l layout, tip *tooltip, open fun
 	}()
 }
 
-// openPage asks the server to open its setup page. A server that is still
-// starting gets some time.
-func openPage(ctx context.Context, l layout) error {
-	for deadline := time.Now().Add(openTimeout); ; {
-		err := hidden(ctx, l.server, "setup", "-open", "-data-dir", l.data).Run()
-		if err == nil || ctx.Err() != nil {
-			return nil //nolint:nilerr // being asked to stop is no failure
-		}
-		if time.Now().After(deadline) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(time.Second):
-		}
+// openings counts the pages being opened, until the program ends.
+type openings struct {
+	mu     sync.Mutex
+	active sync.WaitGroup
+	closed bool
+}
+
+func (o *openings) begin() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed {
+		return false
+	}
+	o.active.Add(1)
+	return true
+}
+
+func (o *openings) end() { o.active.Done() }
+
+// finish lets no more begin and waits for the rest.
+func (o *openings) finish() {
+	o.mu.Lock()
+	o.closed = true
+	o.mu.Unlock()
+	o.active.Wait()
+}
+
+// openPage asks the server once to open its setup page. A server that is still
+// starting doesn't answer, so done is false and it waits a moment, until the
+// deadline. Being asked to stop is no failure.
+func openPage(ctx context.Context, l layout, deadline time.Time) (done bool, err error) {
+	err = hidden(ctx, l.server, "setup", "-open", "-data-dir", l.data).Run()
+	switch {
+	case err == nil:
+		return true, nil
+	case ctx.Err() != nil:
+		return true, nil //nolint:nilerr // see above
+	case time.Now().After(deadline):
+		return true, err
+	}
+	select {
+	case <-ctx.Done():
+		return true, nil
+	case <-time.After(time.Second):
+		return false, nil
 	}
 }
 

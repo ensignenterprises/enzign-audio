@@ -100,6 +100,31 @@ Wait-For 'nothing is left of them' { (Running) -eq 0 } 5
 Start-Sleep 25
 Assert 'and none comes back' ((Running) -eq 0)
 
+# A second copy waits for the page while the first one's server is down. When
+# the first ends, the second runs the server.
+$owner = Start-Process "$programs\$name.exe" -ArgumentList '-background' -PassThru
+Wait-For 'it runs again' { Healthy }
+Wait-For 'its icon is there' { [Win.Api]::FindWindowW('SystrayClass', [IntPtr]::Zero) -ne [IntPtr]::Zero }
+Sign-Out
+$second = Start-Process "$programs\$name.exe" -PassThru
+Start-Sleep 3
+Stop-Process -Id $owner.Id -Force
+Wait-For 'the second copy takes over' { Healthy } 30
+Assert 'by itself' (@(Get-Process $name).Id -eq $second.Id)
+$stop = Start-Process "$programs\$name.exe" -ArgumentList '-quit' -PassThru
+$null = $stop.Handle
+Assert 'it stops too' ($stop.WaitForExit(45000) -and $stop.ExitCode -eq 0)
+
+# An error message that nobody closes doesn't hold up an installer.
+$locked = [IO.File]::Open("$own\logs\server.log", 'Open', 'Read', 'None')
+$failed = Start-Process "$programs\$name.exe" -ArgumentList '-background' -PassThru
+Start-Sleep 3
+Assert 'a start that fails shows a message' (-not $failed.HasExited)
+$stop = Start-Process "$programs\$name.exe" -ArgumentList '-quit' -PassThru
+$null = $stop.Handle
+Assert 'and stops when asked' ($stop.WaitForExit(20000) -and $stop.ExitCode -eq 0)
+$locked.Close()
+
 # Asked to stop while it starts, from the moment that others can see it.
 foreach ($delay in 0, 50, 200, 600) {
     Start-Process "$programs\$name.exe" -ArgumentList '-background'
