@@ -62,6 +62,9 @@ type Config struct {
 	// Updater is the socket of the program that installs new versions (ADR
 	// 0027). Nothing listening there means the server has no updater.
 	Updater string
+	// StopWithStdin ends the server when its standard input closes, which is
+	// how the Windows tray program stops it, also by crashing.
+	StopWithStdin bool
 	// Fixed says which settings a flag or variable set. The setup page can't
 	// change those (ADR 0030).
 	Fixed Fixed
@@ -189,6 +192,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&c.OwnerName, "owner-name", c.OwnerName, "display name for the first admin profile")
 	fs.BoolVar(&c.Remote, "remote", c.Remote, "allow tailcat pairing and away-from-home access")
 	fs.BoolVar(&c.MemberUploads, "member-uploads", c.MemberUploads, "let member profiles upload files, not only admins")
+	fs.BoolVar(&c.StopWithStdin, "stop-with-stdin", c.StopWithStdin, "stop when standard input closes, for a program that runs the server")
 	relayFlag(fs, &relayHost, "derp-host", "custom DERP and STUN DNS name")
 	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")

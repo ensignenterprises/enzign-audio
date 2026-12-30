@@ -31,7 +31,7 @@ var adminCommands = map[string]adminCommand{
 	"duplicates":     {"duplicates", runDuplicates},
 	"approve":        {"approve DEVICE-ID", runApprove},
 	"revoke":         {"revoke DEVICE-ID", runRevoke},
-	"setup":          {"setup", runSetup},
+	"setup":          {"setup [-open]", runSetup},
 	"profiles":       {"profiles", runProfiles},
 	"add-profile":    {"add-profile NAME [-admin]", runAddProfile},
 	"rename-profile": {"rename-profile PROFILE NEW-NAME", runRenameProfile},
@@ -226,10 +226,11 @@ func runRevoke(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.F
 	return err
 }
 
-// runSetup prints where to open the setup page (ADR 0030). It doesn't start
-// the browser: other people on this computer could read the code from its
-// command line.
+// runSetup prints where to open the setup page (ADR 0030), or opens it on
+// Windows. Elsewhere it doesn't start the browser: other people on the computer
+// could read the code from its command line.
 func runSetup(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.FlagSet, args []string, out io.Writer) error {
+	open := fs.Bool("open", false, "open the page in the browser (Windows)")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
 	}
@@ -239,6 +240,9 @@ func runSetup(ctx context.Context, c *apiclient.ClientWithResponses, fs *flag.Fl
 	}
 	if resp.JSON201 == nil {
 		return problemError(resp.HTTPResponse, resp.Body)
+	}
+	if *open {
+		return openBrowser(resp.JSON201.Url)
 	}
 	_, err = fmt.Fprintf(out, "Open this address in a browser on this computer before %s. It works once.\n%s\n",
 		resp.JSON201.ExpiresAt.Local().Format(time.TimeOnly), resp.JSON201.Url)

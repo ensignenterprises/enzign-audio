@@ -113,7 +113,8 @@ Then:
 - [x] Apps say when the server or the app is too old for the other
 - [ ] Signed server binaries without Docker
 - [x] Setup page in the server: name, folders, first phone, people, settings and backup ([ADR 0030](decisions/0030-windows-server-and-setup-page.md))
-- [ ] Windows server with an installer, a tray icon and safe updates (ADR 0030 lists what a public version needs)
+- [x] Windows server: installer, tray icon, start at sign-in and its own FFmpeg, tried in CI but not published
+- [ ] Windows server: safe updates with their switch on the setup page, a try on a real PC, then a public download (ADR 0030 lists the rest)
 - [ ] The setup page for NAS installs, which needs its own way to prove who opens it
 - [x] Updater helper for Docker Compose installs, with snapshot and automatic rollback ([ADR 0027](decisions/0027-updater-for-docker-installs.md))
 - [x] In-app Update: the server from every app, and the Android app through Google Play; iOS opens TestFlight
