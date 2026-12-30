@@ -61,7 +61,6 @@ jobs:
         with:
           path: out/ffmpeg-windows
           key: ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg-windows.sh') }}
-          enableCrossOsArchive: true
       - name: Install the cross compiler
         if: steps.cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/apt-install
@@ -70,6 +69,12 @@ jobs:
       - name: Build FFmpeg
         if: steps.cache.outputs.cache-hit != 'true'
         run: tools/build-ffmpeg-windows.sh out/ffmpeg-windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-windows
+          path: out/ffmpeg-windows
+          if-no-files-found: error
+          retention-days: 1
 
   installer:
     needs: ffmpeg
@@ -83,12 +88,10 @@ jobs:
         with:
           install_args: go
           cache: true
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: ffmpeg-windows
           path: out/ffmpeg-windows
-          key: ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg-windows.sh') }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
       - name: Build the installer
         shell: pwsh
         run: deploy/windows/build.ps1 -Version "0.2.0-dev.$env:GITHUB_RUN_NUMBER" -Ffmpeg out/ffmpeg-windows

@@ -33,29 +33,18 @@ UninstallDisplayIcon={app}\icon.ico
 Compression=lzma2
 SolidCompression=yes
 OutputBaseFilename=Enzign-Archive-Server-Windows
-; The [Code] section stops the server itself, so that it can finish.
-CloseApplications=no
+; The [Code]
+{ Each person who installs the server has a rule of their own, for their copy of
+  it alone. The path can't contain a quote. }
+function RuleName(): String;
+begin
+  Result := 'name="{#Name} (' + GetUserNameString() + ')"';
+end;
 
-[Tasks]
-Name: firewall; Description: "Let phones on the home network connect (Windows asks for permission)"
-
-[Files]
-Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Icons]
-Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Program}"; IconFilename: "{app}\icon.ico"
-
-[Registry]
-; Starts at sign-in. People can turn it off under Startup apps in Settings.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#Name}"; ValueData: """{app}\{#Program}"" -background"; Flags: uninsdeletevalue
-
-[Run]
-Filename: "{app}\{#Program}"; Description: "Set up {#Name}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#Program}"; Parameters: "-background"; Flags: nowait skipifnotsilent
-
-[Code]
-const
-  RuleName = 'name="{#Name}"';
+function RuleProgram(): String;
+begin
+  Result := ' program="' + ExpandConstant('{app}\enzign-audio.exe') + '"';
+end;
 
 function StopServer(): Boolean;
 var
@@ -78,7 +67,7 @@ function HasRule(): Boolean;
 var
   Code: Integer;
 begin
-  Result := Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall show rule ' + RuleName, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  Result := Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall show rule ' + RuleName(), '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
 { Only the home network: Windows calls it private. Saying no is fine, because
@@ -87,7 +76,7 @@ procedure AddRule();
 var
   Code: Integer;
 begin
-  ShellExec('runas', ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall add rule ' + RuleName +
+  ShellExec('runas', ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall add rule ' + RuleName() + RuleProgram() +
     ' dir=in action=allow protocol=TCP localport=4533 profile=private remoteip=localsubnet', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
@@ -97,17 +86,16 @@ begin
     AddRule();
 end;
 
-function InitializeUninstall(): Boolean;
-begin
-  Result := StopServer();
-  if not Result then
-    MsgBox('The running server could not be stopped. Choose Quit in its icon beside the clock, then try again.', mbError, MB_OK);
-end;
-
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Code: Integer;
 begin
+  { After the person said yes, and before anything is removed. }
+  if (CurUninstallStep = usUninstall) and not StopServer() then
+  begin
+    SuppressibleMsgBox('The running server could not be stopped. Choose Quit in its icon beside the clock, then try again.', mbError, MB_OK, IDOK);
+    Abort();
+  end;
   if (CurUninstallStep = usPostUninstall) and HasRule() then
-    ShellExec('runas', ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule ' + RuleName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+    ShellExec('runas', ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule ' + RuleName() + RuleProgram(), '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

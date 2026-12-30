@@ -35,7 +35,9 @@ function Running { @(Get-Process | Where-Object { $_.Path -like "$programs\*" })
 Setup $Installer 'installs'
 Wait-For 'the server starts by itself' { Healthy }
 Assert 'it starts at sign-in' ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').$name -like '*-background')
-$rule = Get-NetFirewallRule -DisplayName $name
+$ruleName = "$name ($env:USERNAME)"
+$rule = Get-NetFirewallRule -DisplayName $ruleName
+Assert 'the firewall rule is for this server only' (($rule | Get-NetFirewallApplicationFilter).Program -eq $server)
 Assert 'the firewall rule is for the home network only' ($rule.Profile -eq 'Private' -and ($rule | Get-NetFirewallAddressFilter).RemoteAddress -eq 'LocalSubnet')
 $others = (Get-Acl "$own\data").Access | Where-Object { $_.IdentityReference -match 'Users|Everyone|Authenticated' }
 Assert 'other people cannot open the data' (-not $others)
@@ -69,8 +71,25 @@ Wait-For 'nothing is left running' { (Running) -eq 0 } 20
 Start-Process "$programs\$name.exe" -ArgumentList '-background'
 Wait-For 'it starts after a crash' { Healthy }
 
+# Signing out: the server finishes before Windows ends the program. When the
+# sign-out is called off, it comes back.
+Add-Type -Namespace Win -Name Api -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string name, IntPtr title);
+[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, UIntPtr w, IntPtr l, uint flags, uint wait, out UIntPtr result);
+'@
+$window = [Win.Api]::FindWindowW('SystrayClass', [IntPtr]::Zero)
+if ($window -ne [IntPtr]::Zero) {
+    $result = [UIntPtr]::Zero
+    $null = [Win.Api]::SendMessageTimeoutW($window, 0x16, [UIntPtr]::Zero, [IntPtr]::Zero, 0, 10000, [ref]$result)
+    Assert 'signing out waits for the server' (-not (Get-Process enzign-audio -ErrorAction SilentlyContinue))
+    Wait-For 'it comes back when the sign-out is called off' { Healthy }
+} else { throw 'FAILED: the icon has no window' }
+
+# Someone else's rule with a similar name stays.
+$null = New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Allow -Protocol TCP -LocalPort 4533
 Setup "$programs\unins000.exe" 'uninstalls'
 Wait-For 'the programs are gone' { -not (Test-Path $server) -and (Running) -eq 0 } 60
 Assert 'it no longer starts at sign-in' (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').$name)
-Wait-For 'the firewall rule is gone' { -not (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) } 30
+Wait-For 'the firewall rule is gone' { -not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue) } 30
+Assert 'other firewall rules stay' (Get-NetFirewallRule -DisplayName $name)
 Assert 'the data stays' (Test-Path "$own\data\enzign-audio.db")

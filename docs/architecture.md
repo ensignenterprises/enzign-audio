@@ -1438,13 +1438,16 @@ when it ends, and shows an icon with Open, Show log and Quit. Open runs
 `enzign-audio setup -open`, which opens the browser. The program stops the
 server by closing its standard input (`-stop-with-stdin`), so the server can
 finish. A Windows job object ends the server if the program itself is killed.
+Signing out waits up to four seconds for the server, and a sign-out that is
+called off starts it again. The server runs even if Windows refuses the icon.
 One copy runs per sign-in session. A second start opens the page, and `-quit`
 stops the first.
 
 `deploy/windows/build.ps1` makes the installer with Inno Setup. It installs for
 one person, without administrator rights, in `%LOCALAPPDATA%\Programs\Enzign
 Archive Server`, and starts at sign-in. It asks Windows for permission once, to
-add a firewall rule for port 4533 on private networks. Data and logs are in
+add a firewall rule for this person's copy of the server alone, on port 4533 and
+private networks. Data and logs are in
 `%LOCALAPPDATA%\Enzign Archive Server`, which uninstalling keeps.
 `tools/build-ffmpeg-windows.sh` builds FFmpeg from its signed release with only
 local files, audio decoders and the AAC encoder. The installer carries that

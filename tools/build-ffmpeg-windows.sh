@@ -30,8 +30,8 @@ options=(
   --disable-autodetect --disable-network --disable-everything
   --enable-protocol=file,fd,pipe
   --enable-demuxer=aac,aiff,ape,asf,caf,flac,mov,mp3,ogg,wav,wv,w64
-  --enable-decoder=aac,aac_latm,ac3,adpcm_ima_qt,adpcm_ima_wav,adpcm_ms,alac,ape,eac3,flac,mp1,mp1float,mp2,mp2float,mp3,mp3float,opus,pcm_alaw,pcm_bluray,pcm_f32be,pcm_f32le,pcm_f64be,pcm_f64le,pcm_mulaw,pcm_s16be,pcm_s16le,pcm_s24be,pcm_s24le,pcm_s32be,pcm_s32le,pcm_s8,pcm_u8,speex,vorbis,wavpack,wmalossless,wmapro,wmav1,wmav2,wmavoice
-  --enable-parser=aac,aac_latm,ac3,flac,mjpeg,mpegaudio,opus,png,vorbis
+  --enable-decoder=aac,aac_latm,ac3,adpcm_g722,adpcm_g726,adpcm_g726le,adpcm_ima_dk3,adpcm_ima_dk4,adpcm_ima_qt,adpcm_ima_wav,adpcm_ms,adpcm_swf,adpcm_yamaha,alac,als,amrnb,amrwb,ape,atrac3,atrac3p,dca,dsd_lsbf,dsd_msbf,eac3,flac,g729,gsm,gsm_ms,ilbc,mace3,mace6,mp1,mp1float,mp2,mp2float,mp3,mp3adu,mp3adufloat,mp3float,mp3on4,mp3on4float,opus,pcm_alaw,pcm_bluray,pcm_dvd,pcm_f32be,pcm_f32le,pcm_f64be,pcm_f64le,pcm_mulaw,pcm_s16be,pcm_s16be_planar,pcm_s16le,pcm_s16le_planar,pcm_s24be,pcm_s24le,pcm_s24le_planar,pcm_s32be,pcm_s32le,pcm_s32le_planar,pcm_s8,pcm_u16be,pcm_u16le,pcm_u24be,pcm_u24le,pcm_u32be,pcm_u32le,pcm_u8,qdm2,qdmc,speex,truespeech,vorbis,wavpack,wmalossless,wmapro,wmav1,wmav2,wmavoice
+  --enable-parser=aac,aac_latm,ac3,amr,dca,gsm,flac,mjpeg,mpegaudio,opus,png,vorbis
   --enable-encoder=aac,pcm_f32le,pcm_s16le
   --enable-muxer=image2pipe,mp4,null,pcm_f32le,pcm_s16le,wav
   --enable-bsf=aac_adtstoasc

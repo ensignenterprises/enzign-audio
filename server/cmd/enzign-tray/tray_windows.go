@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -26,6 +28,9 @@ const (
 	quitName    = `Local\EnzignArchiveServerQuit`
 	quitTimeout = 40 * time.Second
 	openTimeout = time.Minute
+	// signOutWait is less than Windows gives a program that is signing out.
+	signOutWait  = 4 * time.Second
+	signOutGrace = 20 * time.Second
 )
 
 func main() {
@@ -72,12 +77,7 @@ func start(args []string) error {
 	case !first:
 		return openPage(context.Background(), l)
 	}
-	defer release()
-	// Left over from asking one that had ended already.
-	if err := windows.ResetEvent(quitEvent); err != nil {
-		return err
-	}
-	return serve(l, quitEvent, background)
+	return serve(l, quitEvent, release, background)
 }
 
 func namedEvent(name string) (windows.Handle, error) {
@@ -109,31 +109,34 @@ func claim() (first bool, release func(), err error) {
 }
 
 func stopOther(quitEvent windows.Handle) error {
-	if err := windows.SetEvent(quitEvent); err != nil {
-		return err
-	}
 	for deadline := time.Now().Add(quitTimeout); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if err := windows.SetEvent(quitEvent); err != nil {
+			return err
+		}
 		first, release, err := claim()
 		release()
-		if err != nil || first {
+		if err != nil {
 			return err
+		}
+		if first {
+			return windows.ResetEvent(quitEvent) // so that the next start isn't stopped too
 		}
 	}
 	return errors.New("the running server did not stop")
 }
 
-func serve(l layout, quitEvent windows.Handle, background bool) error {
+// serve runs the server until someone quits or signs out. The server doesn't
+// depend on the icon, which Windows can refuse while it is busy at sign-in.
+func serve(l layout, quitEvent windows.Handle, release func(), background bool) error {
 	output, err := l.openLog()
 	if err != nil {
 		return fmt.Errorf("open the log: %w", err)
 	}
-	defer func() { _ = output.Close() }()
 	log := slog.New(slog.NewTextHandler(output, nil))
 	job, err := endWithUs()
 	if err != nil {
 		return fmt.Errorf("tie the server to this program: %w", err)
 	}
-	defer func() { _ = windows.CloseHandle(job) }()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -141,6 +144,7 @@ func serve(l layout, quitEvent windows.Handle, background bool) error {
 		_, _ = windows.WaitForSingleObject(quitEvent, windows.INFINITE)
 		cancel()
 	}()
+	var tip tooltip
 	s := supervisor{
 		command: func() *exec.Cmd {
 			cmd := hidden(l.server, l.serverArgs()...)
@@ -151,53 +155,111 @@ func serve(l layout, quitEvent windows.Handle, background bool) error {
 			if err := assign(job, cmd); err != nil {
 				log.Warn("the server would outlive this program", "error", err)
 			}
-			systray.SetTooltip(title)
+			tip.set(title)
 		},
 		stopped: func(err error) {
 			log.Warn("the server ended and starts again", "error", err)
-			systray.SetTooltip(title + ": not running")
+			tip.set(title + ": not running")
 		},
 		stopTimeout: 20 * time.Second, minDelay: time.Second, maxDelay: time.Minute,
 	}
 	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		s.run(ctx)
+	}()
 	open := func() {
 		if err := openPage(ctx, l); err != nil && ctx.Err() == nil {
 			log.Warn("the setup page did not open", "error", err)
 		}
 	}
-	systray.Run(func() {
-		systray.SetIcon(icon)
-		systray.SetTooltip(title)
-		systray.SetOnTapped(func() { go open() })
-		page := systray.AddMenuItem("Open", "")
-		logs := systray.AddMenuItem("Show log", "")
-		systray.AddSeparator()
-		leave := systray.AddMenuItem("Quit", "")
-		go func() {
-			for {
-				select {
-				case <-page.ClickedCh:
-					go open()
-				case <-logs.ClickedCh:
-					_ = hidden("notepad.exe", l.logFile()).Start()
-				case <-leave.ClickedCh:
-					cancel()
-				case <-ctx.Done():
-					return
-				}
+	if !background {
+		go open()
+	}
+
+	var signingOut atomic.Bool
+	go func() {
+		<-ended
+		if signingOut.Load() {
+			// Windows ends this program now, unless the sign-out was called off.
+			// The icon is gone by then, so a new copy takes over.
+			time.Sleep(signOutGrace)
+			log.Info("the sign-out was called off; starting again")
+			release()
+			self, err := os.Executable()
+			if err == nil {
+				err = exec.CommandContext(context.Background(), self, "-background").Start() //nolint:gosec // this program
 			}
-		}()
-		go func() {
-			defer systray.Quit()
-			defer close(ended)
-			s.run(ctx)
-		}()
-		if !background {
-			go open()
+			if err != nil {
+				log.Error("could not start again", "error", err)
+			}
+		} else {
+			systray.Quit()
+			release()
 		}
-	}, cancel)
-	<-ended
-	return nil
+		_ = output.Close()
+		os.Exit(0) // the icon's own loop may never have started
+	}()
+	systray.Run(func() { showIcon(ctx, cancel, l, &tip, open) }, func() {
+		if ctx.Err() != nil {
+			return // we are quitting
+		}
+		signingOut.Store(true)
+		cancel()
+		// Windows waits about five seconds for this to return.
+		select {
+		case <-ended:
+		case <-time.After(signOutWait):
+		}
+	})
+	select {} // the goroutine above ends the program
+}
+
+// tooltip remembers the text from before the icon exists.
+type tooltip struct {
+	mu    sync.Mutex
+	text  string
+	shown bool
+}
+
+func (t *tooltip) set(text string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.text = text
+	if t.shown {
+		systray.SetTooltip(text)
+	}
+}
+
+func (t *tooltip) show() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.shown = true
+	systray.SetTooltip(t.text)
+}
+
+func showIcon(ctx context.Context, quit func(), l layout, tip *tooltip, open func()) {
+	systray.SetIcon(icon)
+	tip.show()
+	systray.SetOnTapped(func() { go open() })
+	page := systray.AddMenuItem("Open", "")
+	logs := systray.AddMenuItem("Show log", "")
+	systray.AddSeparator()
+	leave := systray.AddMenuItem("Quit", "")
+	go func() {
+		for {
+			select {
+			case <-page.ClickedCh:
+				go open()
+			case <-logs.ClickedCh:
+				_ = hidden("notepad.exe", l.logFile()).Start()
+			case <-leave.ClickedCh:
+				quit()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 }
 
 // openPage asks the server to open its setup page. A server that is still
