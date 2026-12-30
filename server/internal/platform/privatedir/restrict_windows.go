@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -37,42 +38,18 @@ func create(path string) error {
 	return nil
 }
 
-var errForeign = errors.New("this folder belongs to another user of this PC; choose another folder")
-
-// checkOwner refuses a folder that someone else made. Its owner can always
-// change who may open it, whatever its access list says.
-func checkOwner(path string) error {
-	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+// renew replaces an empty folder with a private one. Changing the folder that
+// is there would leave its owner the right to change it back.
+func renew(path string) error {
+	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	owner, _, err := descriptor.Owner()
-	if err != nil {
-		return err
+	if !info.IsDir() {
+		return errors.New("this folder is a link to another one; choose that one instead")
 	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return err
+	if err := os.Remove(path); err != nil { // which fails once it has a file in it
+		return fmt.Errorf("make the empty folder private: %w", err)
 	}
-	if owner.Equals(user.User.Sid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) || owner.IsWellKnown(windows.WinLocalSystemSid) {
-		return nil
-	}
-	return errForeign
-}
-
-// restrict replaces the access list that an existing folder has.
-func restrict(path string) error {
-	if err := checkOwner(path); err != nil {
-		return err
-	}
-	descriptor, err := private()
-	if err != nil {
-		return err
-	}
-	list, _, err := descriptor.DACL()
-	if err != nil {
-		return err
-	}
-	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, list, nil)
+	return create(path)
 }

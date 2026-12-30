@@ -212,8 +212,10 @@ func TestMoveHome(t *testing.T) {
 		t.Fatal("the new code does not keep the pin and name the new address")
 	}
 	ctx := context.WithValue(t.Context(), pairingContext{}, pairingRequest{})
-	if _, err := svc.Redeem(ctx, before.Code, "Phone", old.Query().Get("id")); !errors.Is(err, ErrInvalidCode) {
-		t.Fatalf("a code for the old address still works: %v", err)
+	// The old code waits for its address to come back, and tells the phone
+	// where the server is now.
+	if paired, err := svc.Redeem(ctx, before.Code, "Phone", old.Query().Get("id")); err != nil || paired.LAN.Address != "https://192.0.2.7:4533" {
+		t.Fatalf("redeeming the old code: %+v, %v", paired.LAN, err)
 	}
 	certificate, err := cfg.GetCertificate(nil)
 	if err != nil {
@@ -256,8 +258,33 @@ func TestLANCertificateHasIssuerForJVM(t *testing.T) {
 	}
 }
 
-// A code that was handed out while the address changed is for the new address
-// and works, or there is none.
+// Codes that lead nowhere don't use up the limit.
+func TestMovedCodesMakeRoom(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := New(database, profiles, Options{})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	if _, err := svc.EnableLAN(t.Context(), netip.MustParseAddrPort("192.0.2.1:4533")); err != nil {
+		t.Fatal(err)
+	}
+	fill := func() {
+		t.Helper()
+		for range maxPairings {
+			if _, err := svc.CreatePairing(asAdmin(t), "Owner", true, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := svc.CreatePairing(asAdmin(t), "Owner", true, 0); !errors.Is(err, ErrTooManyPairings) {
+			t.Fatalf("over the limit: %v", err)
+		}
+	}
+	fill()
+	if err := svc.MoveHome(t.Context(), netip.MustParseAddrPort("192.0.2.2:4533")); err != nil {
+		t.Fatal(err)
+	}
+	fill()
+}
+
+// Every code handed out while the address changes works.
 func TestMoveHomeWhilePairing(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := New(database, profiles, Options{})
@@ -276,15 +303,14 @@ func TestMoveHomeWhilePairing(t *testing.T) {
 		})
 		work.Wait()
 		if err != nil {
-			continue
+			t.Fatal(err)
 		}
-		link, parseErr := url.Parse(p.Link)
-		if parseErr != nil {
-			t.Fatal(parseErr)
+		link, err := url.Parse(p.Link)
+		if err != nil {
+			t.Fatal(err)
 		}
-		_, err = svc.Redeem(ctx, p.Code, "Phone", link.Query().Get("id"))
-		if now, _ := svc.HomeAddress(); (p.Address == now) != (err == nil) {
-			t.Fatalf("code for %s while the server is at %s: %v", p.Address, now, err)
+		if _, err := svc.Redeem(ctx, p.Code, "Phone", link.Query().Get("id")); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

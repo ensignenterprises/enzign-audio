@@ -39,29 +39,17 @@ func (s *Service) HomeAddress() (string, bool) {
 }
 
 // MoveHome changes the advertised address while the server runs. The pin stays
-// the same. New codes and pairings use the new address. Phones paired only for
-// home keep looking at the old one.
+// the same. New codes and pairings use the new address. Open codes stay, so one
+// works again if the old address comes back before it expires. Phones paired
+// only for home keep looking at the old one.
 func (s *Service) MoveHome(ctx context.Context, addr netip.AddrPort) error {
 	_, endpoint, err := s.lanIdentity(ctx, addr)
 	if err != nil {
 		return err
 	}
-	// Open home codes lead to the old address. A new one reads the address
-	// while it holds mu, so it is either in this list or for the new address.
-	s.mu.Lock()
 	s.homeMu.Lock()
 	s.lan = endpoint
 	s.homeMu.Unlock()
-	var codes []*session
-	for sess := range s.sessions {
-		if sess.lanID != "" {
-			codes = append(codes, sess)
-		}
-	}
-	s.mu.Unlock()
-	for _, sess := range codes {
-		s.endSession(sess)
-	}
 	s.log.Info("the home address changed")
 	return nil
 }

@@ -74,10 +74,11 @@ and the reasons in [decisions/](decisions/).
     supersedes a rollback left pending by an interrupted migration. The
     server and restore lock the symlink-resolved path for exclusive ownership.
   - On Unix the database files are readable only by the server's user. On
-    Windows they inherit the data directory's permissions. The server gives a
-    new or empty data directory an access list of its own: the signed-in
-    person, administrators and the system. It leaves a directory with other
-    files in it alone, so that one must already be private.
+    Windows they inherit the data directory's permissions. The server makes
+    that directory itself, replacing an empty one, with an access list of its
+    own: the signed-in person, administrators and the system. It leaves a
+    directory with other files in it alone, so that one must already be
+    private. So must the folder around it.
   - The server binds its port and its admin socket before opening the
     database, so a failed bind never migrates it. A failure after migrations, such as creating the first
     admin on a full disk, leaves the database at the new version. When that
@@ -1376,7 +1377,7 @@ The listener determines how a request is authenticated.
   requests. With a wildcard bind, `-lan-advertise auto` finds the IP: that of
   a network card with a router, never that of a VPN. Asking for it sends
   nothing. The server looks again every 30 seconds and moves its certificate
-  and new codes to a new address. Open home codes for the old one end.
+  and new codes to a new address.
   The pin stays the same. A phone paired only for home use keeps looking at
   the old address, so the setup page says that it needs a new code. Apps
   verify the pinned identity and send the device's credential as

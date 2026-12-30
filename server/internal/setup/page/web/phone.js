@@ -67,11 +67,10 @@ export function phoneCode(person, known, setup) {
       URL.revokeObjectURL(image);
       return;
     }
-    // A home code ends when this PC's address changes.
+    // A home code leads to one address, which can change.
     const fresh = awayFromHome ? undefined : await api.setup().catch(() => undefined);
     if (fresh && fresh.homeOrigin !== setup.homeOrigin) {
       setup = fresh;
-      forgetCodes(); // also when the old address comes back later
       if (arrivals === 0) draw();
     }
     const devices = await api.devices().catch(() => undefined);

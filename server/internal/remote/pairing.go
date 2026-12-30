@@ -56,6 +56,7 @@ type PairedDevice struct {
 // session is one active pairing code and, for remote pairing, its tailcat node.
 type session struct {
 	lanID     string // only set for home-only codes on the shared HTTPS listener
+	address   string // where a home-only code leads
 	code      string
 	profileID string
 	expires   time.Time
@@ -109,7 +110,14 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 	if homeOnly {
 		sess.lanID = rand.Text()
 	}
+	home := s.home()
+	if homeOnly {
+		sess.address = home.address
+	}
 	s.mu.Lock()
+	if len(s.sessions) >= maxPairings {
+		s.dropUnreachableLocked(home.address)
+	}
 	switch {
 	case s.closed:
 		s.mu.Unlock()
@@ -120,7 +128,6 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 	}
 	s.sessions[sess] = struct{}{}
 	api := s.handler
-	home := s.home() // while MoveHome can't change it
 	s.mu.Unlock()
 
 	addr := home.address
@@ -135,7 +142,7 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 		return Pairing{}, err
 	}
 	sess.mu.Lock()
-	if sess.closed { // the address or the settings changed meanwhile
+	if sess.closed { // the settings changed meanwhile
 		sess.mu.Unlock()
 		return Pairing{}, errClosed
 	}
@@ -154,6 +161,17 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 		Code:      sess.code,
 		ExpiresAt: sess.expires,
 	}, nil
+}
+
+// dropUnreachableLocked makes room by ending the home codes that lead to an
+// address the server no longer has. The caller holds mu.
+func (s *Service) dropUnreachableLocked(now string) {
+	for sess := range s.sessions {
+		if sess.lanID != "" && sess.address != now {
+			delete(s.sessions, sess)
+			sess.close()
+		}
+	}
 }
 
 // startSession starts the main node, then sess's own tailcat node.
