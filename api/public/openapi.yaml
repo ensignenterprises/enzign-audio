@@ -1953,6 +1953,11 @@ components:
           description: |
             How long a tailcat code stays valid. Defaults to 5. Home-only
             codes always last five minutes and reject other values.
+        profileId:
+          type: string
+          description: |
+            The profile's ID. When present it decides and profileName is
+            ignored, so a rename elsewhere can't change who the code is for.
     Pairing:
       type: object
       required: [link, address, code, expiresAt]

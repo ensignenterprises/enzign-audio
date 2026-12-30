@@ -60,7 +60,7 @@ export const api = {
   devices: async () => (await call("listDevices")).items,
   approve: (deviceId) => call("approveDevice", { deviceId }),
   revoke: (deviceId) => call("revokeDevice", { deviceId }),
-  pair: (profileName, homeOnly) => call("createPairing", { body: { profileName, homeOnly } }),
+  pair: (person, homeOnly) => call("createPairing", { body: { profileId: person.id, profileName: person.displayName, homeOnly } }),
   qr: async (link) => (await send("POST", "/qr", link, "text/plain")).blob(),
 };
 

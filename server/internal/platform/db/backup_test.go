@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func profileCount(t *testing.T, database *DB) int {
@@ -211,5 +212,30 @@ func TestRestoreBackupRefusesOtherFiles(t *testing.T) {
 	}
 	if kept, _ := filepath.Glob(path + ".before-restore-*"); len(kept) != 0 {
 		t.Fatalf("a refused restore touched the database: %v", kept)
+	}
+}
+
+func TestLatestBackup(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "Archive [old")
+	if path, _, err := LatestBackup(dataDir); err != nil || path != "" {
+		t.Fatalf("without backups: %q, %v", path, err)
+	}
+	newest := time.Date(2026, 12, 30, 1, 2, 3, 0, time.UTC)
+	for _, at := range []time.Time{newest.Add(-time.Hour), newest, newest.Add(-48 * time.Hour)} {
+		file, err := BackupFile(dataDir, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Snapshots from before an upgrade are in the same folder.
+	if err := os.WriteFile(filepath.Join(dataDir, "backups", "20270101-000000-v1-to-v2.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path, made, err := LatestBackup(dataDir)
+	if err != nil || !made.Equal(newest) || filepath.Base(path) != "enzign-audio-backup-20261230-010203.db" {
+		t.Fatalf("latest = %q at %v, %v", path, made, err)
 	}
 }

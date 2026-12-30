@@ -76,11 +76,14 @@ func BackupFile(dataDir string, now time.Time) (string, error) {
 // LatestBackup finds the newest backup that BackupFile named. The path is
 // empty if there is none.
 func LatestBackup(dataDir string) (path string, made time.Time, err error) {
-	files, err := filepath.Glob(filepath.Join(filepath.Clean(dataDir), "backups", backupPrefix+"*.db"))
+	dir := filepath.Join(dataDir, "backups")
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", time.Time{}, nil
+	}
 	for _, file := range files {
-		stamp := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), backupPrefix), ".db")
-		if at, err := time.Parse(backupTime, stamp); err == nil && at.After(made) {
-			path, made = file, at
+		if at, err := time.Parse(backupPrefix+backupTime+".db", file.Name()); err == nil && at.After(made) {
+			path, made = filepath.Join(dir, file.Name()), at
 		}
 	}
 	return path, made, err

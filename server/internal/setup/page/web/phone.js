@@ -10,11 +10,12 @@ const homeCodes = new Map();
 /** Call after a phone was removed: it may have used a kept code. */
 export const forgetCodes = () => homeCodes.clear();
 
-async function newCode(person, homeOnly) {
+/** `phones` identifies the person's phones: a new one may have used the code. */
+async function newCode(person, homeOnly, phones) {
   const kept = homeCodes.get(person.id);
-  if (homeOnly && kept && Date.parse(kept.expiresAt) - Date.now() > 30_000) return kept;
-  const pairing = await api.pair(person.displayName, homeOnly);
-  if (pairing.homeOnly) homeCodes.set(person.id, pairing);
+  if (homeOnly && kept?.phones === phones && Date.parse(kept.expiresAt) - Date.now() > 30_000) return kept;
+  const pairing = await api.pair(person, homeOnly);
+  if (pairing.homeOnly) homeCodes.set(person.id, { ...pairing, phones });
   return pairing;
 }
 
@@ -29,6 +30,7 @@ export function phoneCode(person, known, setup) {
       "Phones at home can't reach this server yet, because it only listens on this PC. Turn on Away from home, or start it with -listen and this PC's address.");
   }
   const before = new Set(known.map((device) => device.id));
+  const own = known.filter((device) => device.profileId === person.id).map((device) => device.id).sort().join();
   const code = el("div", { className: "code" }, icon("loader-circle", "large spin"));
   const hint = el("p", { className: "muted center" }, "Scan with the Enzign Archive app");
   const phones = el("div", { "aria-live": "polite" });
@@ -40,7 +42,7 @@ export function phoneCode(person, known, setup) {
   const draw = attempt(async () => {
     code.replaceChildren(icon("loader-circle", "large spin"));
     try {
-      const pairing = await newCode(person, !awayFromHome);
+      const pairing = await newCode(person, !awayFromHome, own);
       const blob = await api.qr(pairing.link);
       URL.revokeObjectURL(image);
       image = URL.createObjectURL(blob);

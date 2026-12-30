@@ -36,7 +36,7 @@ export function folderList(setup, roots) {
         const path = setup.settings.ebookFolder;
         const fixed = setup.managed.includes("ebookFolder");
         if (path) return [folderRow(kind, path, fixed ? null : () => api.change({ ebookFolder: "" }))];
-        return [row(kind.icon, kind.name, { end: [side("None")], onclick: add("books") })];
+        return [row(kind.icon, kind.name, { end: [side("None")], onclick: fixed ? undefined : add("books") })];
       }
       const own = roots.filter((root) => root.kind === kind.kind);
       if (own.length > 0) {

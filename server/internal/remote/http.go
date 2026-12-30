@@ -86,7 +86,14 @@ func (h *DeviceHandlers) CreatePairing(ctx context.Context, req apigen.CreatePai
 	if req.Body.ValidMinutes != nil {
 		validFor = time.Duration(*req.Body.ValidMinutes) * time.Minute
 	}
-	pairing, err := h.svc.CreatePairing(ctx, req.Body.ProfileName, req.Body.HomeOnly != nil && *req.Body.HomeOnly, validFor)
+	homeOnly := req.Body.HomeOnly != nil && *req.Body.HomeOnly
+	var pairing Pairing
+	var err error
+	if req.Body.ProfileId != nil {
+		pairing, err = h.svc.CreatePairingFor(ctx, *req.Body.ProfileId, homeOnly, validFor)
+	} else {
+		pairing, err = h.svc.CreatePairing(ctx, req.Body.ProfileName, homeOnly, validFor)
+	}
 	p, ok := problemFor(err)
 	if !ok {
 		if err != nil {

@@ -860,6 +860,10 @@ type PairingRequest struct {
 	// HomeOnly Create a LAN-only pairing without starting tailcat. Always used if remote access is off.
 	HomeOnly *bool `json:"homeOnly,omitempty"`
 
+	// ProfileId The profile's ID. When present it decides and profileName is
+	// ignored, so a rename elsewhere can't change who the code is for.
+	ProfileId *string `json:"profileId,omitempty"`
+
 	// ProfileName Display name of the profile the device will act for, matched ignoring case.
 	ProfileName string `json:"profileName"`
 

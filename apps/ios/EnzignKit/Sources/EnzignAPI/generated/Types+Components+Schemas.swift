@@ -509,25 +509,35 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/PairingRequest/validMinutes`.
             public var validMinutes: Swift.Int?
+            /// The profile's ID. When present it decides and profileName is
+            /// ignored, so a rename elsewhere can't change who the code is for.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/PairingRequest/profileId`.
+            public var profileId: Swift.String?
             /// Creates a new `PairingRequest`.
             ///
             /// - Parameters:
             ///   - profileName: Display name of the profile the device will act for, matched ignoring case.
             ///   - homeOnly: Create a LAN-only pairing without starting tailcat. Always used if remote access is off.
             ///   - validMinutes: How long a tailcat code stays valid. Defaults to 5. Home-only
+            ///   - profileId: The profile's ID. When present it decides and profileName is
             public init(
                 profileName: Swift.String,
                 homeOnly: Swift.Bool? = nil,
-                validMinutes: Swift.Int? = nil
+                validMinutes: Swift.Int? = nil,
+                profileId: Swift.String? = nil
             ) {
                 self.profileName = profileName
                 self.homeOnly = homeOnly
                 self.validMinutes = validMinutes
+                self.profileId = profileId
             }
             public enum CodingKeys: String, CodingKey {
                 case profileName
                 case homeOnly
                 case validMinutes
+                case profileId
             }
         }
         /// - Remark: Generated from `#/components/schemas/Pairing`.

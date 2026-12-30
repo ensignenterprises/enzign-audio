@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,5 +174,46 @@ func TestSetupIsForThisComputerOnly(t *testing.T) {
 				t.Errorf("%s %s %s: %d", name, op[0], op[1], status)
 			}
 		}
+	}
+}
+
+// The setup page names a person by ID, so a rename in another window can't
+// turn a member's code into an admin's.
+func TestPairingByIDIgnoresTheName(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.DataDir = t.TempDir()
+	cfg.Remote = false
+	database, err := db.Open(filepath.Join(cfg.DataDir, "enzign-audio.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	application, err := New(t.Context(), cfg, slog.New(slog.DiscardHandler), database, netip.MustParseAddrPort("192.0.2.1:8090"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = application.Close(t.Context()) })
+	var member apigen.Profile
+	ask(t, application, local, http.MethodPost, "/profiles", `{"displayName":"Test Member"}`, &member)
+	var pairing apigen.Pairing
+	// "Owner" is the admin's name.
+	if status := ask(t, application, local, http.MethodPost, "/devices/pairings", `{"profileName":"Owner","profileId":"`+member.Id+`"}`, &pairing); status != http.StatusCreated {
+		t.Fatalf("pairing: %d", status)
+	}
+	link, err := url.Parse(pairing.Link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, APIBase+"/devices/pairings/redeem",
+		strings.NewReader(`{"code":"`+pairing.Code+`","pairingId":"`+link.Query().Get("id")+`","deviceName":"Test Phone"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	application.LAN.ServeHTTP(rec, req)
+	var paired apigen.PairedDevice
+	if err := json.Unmarshal(rec.Body.Bytes(), &paired); err != nil || paired.ProfileId != member.Id {
+		t.Fatalf("paired with %q, want the member: %s", paired.ProfileId, rec.Body)
+	}
+	if status := ask(t, application, local, http.MethodPost, "/devices/pairings", `{"profileName":"Owner","profileId":"missing"}`, nil); status != http.StatusNotFound {
+		t.Fatalf("unknown ID: %d", status)
 	}
 }
