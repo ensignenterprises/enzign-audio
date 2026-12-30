@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -37,7 +38,11 @@ const (
 )
 
 func main() {
-	if err := start(os.Args[1:]); err != nil {
+	err := start(os.Args[1:])
+	if err != nil && slices.Contains(os.Args[1:], "-quit") {
+		os.Exit(1) // the installer is waiting and shows its own message
+	}
+	if err != nil {
 		text, _ := windows.UTF16PtrFromString(err.Error())
 		caption, _ := windows.UTF16PtrFromString(title)
 		_, _ = windows.MessageBox(0, text, caption, windows.MB_OK|windows.MB_ICONERROR)
@@ -217,7 +222,7 @@ func serve(l layout, quitEvent windows.Handle, marks []windows.Handle, backgroun
 	open := func() {
 		opening.Add(1)
 		defer opening.Done()
-		if err := openPage(ctx, l); err != nil && ctx.Err() == nil {
+		if err := openPage(ctx, l); err != nil {
 			log.Warn("the setup page did not open", "error", err)
 		}
 	}
@@ -318,12 +323,15 @@ func showIcon(ctx context.Context, quit func(), l layout, tip *tooltip, open fun
 func openPage(ctx context.Context, l layout) error {
 	for deadline := time.Now().Add(openTimeout); ; {
 		err := hidden(ctx, l.server, "setup", "-open", "-data-dir", l.data).Run()
-		if err == nil || time.Now().After(deadline) {
+		if err == nil || ctx.Err() != nil {
+			return nil // being asked to stop is no failure
+		}
+		if time.Now().After(deadline) {
 			return err
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil
 		case <-time.After(time.Second):
 		}
 	}

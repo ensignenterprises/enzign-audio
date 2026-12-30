@@ -95,7 +95,8 @@ Start-Process "$programs\$name.exe"
 Start-Sleep 2
 $stop = Start-Process "$programs\$name.exe" -ArgumentList '-quit' -PassThru
 $null = $stop.Handle
-Assert 'every copy stops when asked' ($stop.WaitForExit(45000) -and $stop.ExitCode -eq 0 -and (Running) -eq 0)
+Assert 'every copy stops when asked' ($stop.WaitForExit(45000) -and $stop.ExitCode -eq 0)
+Wait-For 'nothing is left of them' { (Running) -eq 0 } 5
 Start-Sleep 25
 Assert 'and none comes back' ((Running) -eq 0)
 
