@@ -12,10 +12,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/filecache"
 )
 
-// Each private temporary file is unlinked before writing. Open handles keep
-// the bytes alive until eviction or process exit, including after a crash.
+// Each temporary file vanishes when its last handle closes, at eviction or
+// when the process exits, including after a crash.
 type audioCache struct {
 	mu          sync.Mutex
 	dir         string
@@ -136,13 +138,8 @@ func (c *audioCache) begin(key cacheKey) *recording {
 	if busy {
 		return nil
 	}
-	f, err := os.CreateTemp(c.dir, ".aac-*")
+	f, err := filecache.Vanishing(c.dir)
 	if err != nil {
-		return nil
-	}
-	if os.Remove(f.Name()) != nil {
-		_ = f.Close()
-		_ = os.Remove(f.Name())
 		return nil
 	}
 	c.mu.Lock()

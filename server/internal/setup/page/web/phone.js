@@ -11,9 +11,9 @@ const homeCodes = new Map();
 export const forgetCodes = () => homeCodes.clear();
 
 /** `phones` identifies the person's phones: a new one may have used the code. */
-async function newCode(person, homeOnly, phones) {
+async function newCode(person, homeOnly, phones, origin) {
   const kept = homeCodes.get(person.id);
-  if (homeOnly && kept?.phones === phones && Date.parse(kept.expiresAt) - Date.now() > 30_000) return kept;
+  if (homeOnly && kept?.phones === phones && kept.address === origin && Date.parse(kept.expiresAt) - Date.now() > 30_000) return kept;
   const pairing = await api.pair(person, homeOnly);
   if (pairing.homeOnly) homeCodes.set(person.id, { ...pairing, phones });
   return pairing;
@@ -25,24 +25,30 @@ async function newCode(person, homeOnly, phones) {
  */
 export function phoneCode(person, known, setup) {
   const { awayFromHome } = setup.settings;
-  if (!awayFromHome && !setup.homeAddress) {
-    return el("p", { className: "notice" }, icon("triangle-alert"),
-      "Phones at home can't reach this server yet, because it only listens on this PC. Turn on Away from home, or start it with -listen and this PC's address.");
-  }
   const before = new Set(known.map((device) => device.id));
   const own = known.filter((device) => device.profileId === person.id).map((device) => device.id).sort().join();
   const code = el("div", { className: "code" }, icon("loader-circle", "large spin"));
   const hint = el("p", { className: "muted center" }, "Scan with the Enzign Archive app");
+  const offline = el("p", { className: "notice", hidden: true }, icon("triangle-alert"),
+    "Phones at home can't reach this server. Connect this PC to your home network, or turn on Away from home.");
   const phones = el("div", { "aria-live": "polite" });
-  const box = el("div", { className: "phone" }, code, hint, phones);
+  const box = el("div", { className: "phone" }, code, hint, offline, phones);
   let image;
   let expiry;
   let shown = "[]";
+  let arrivals = 0;
 
+  const reachable = () => awayFromHome || setup.homeAddress;
+  const arrange = () => {
+    offline.hidden = reachable() || arrivals > 0;
+    code.hidden = hint.hidden = !reachable() || arrivals > 0;
+  };
   const draw = attempt(async () => {
+    arrange();
+    if (!reachable()) return;
     code.replaceChildren(icon("loader-circle", "large spin"));
     try {
-      const pairing = await newCode(person, !awayFromHome, own);
+      const pairing = await newCode(person, !awayFromHome, own, setup.homeOrigin);
       const blob = await api.qr(pairing.link);
       URL.revokeObjectURL(image);
       image = URL.createObjectURL(blob);
@@ -61,13 +67,20 @@ export function phoneCode(person, known, setup) {
       URL.revokeObjectURL(image);
       return;
     }
+    // A home code leads to one address, which can change.
+    const fresh = awayFromHome ? undefined : await api.setup().catch(() => undefined);
+    if (fresh && fresh.homeOrigin !== setup.homeOrigin) {
+      setup = fresh;
+      if (arrivals === 0) draw();
+    }
     const devices = await api.devices().catch(() => undefined);
     const arrived = devices?.filter((device) => device.profileId === person.id && !before.has(device.id));
     if (arrived && JSON.stringify(arrived) !== shown) {
       shown = JSON.stringify(arrived);
       homeCodes.delete(person.id); // the code on screen is used up
-      if (arrived.length === 0) draw();
-      code.hidden = hint.hidden = arrived.length > 0;
+      arrivals = arrived.length;
+      if (arrivals === 0) draw();
+      arrange();
       phones.replaceChildren(rows(arrived.map((device) => phoneRow(device, poll))));
     }
   };

@@ -16,9 +16,6 @@ func (s *Service) enabled() bool {
 	return s.opts.Enabled
 }
 
-// HomeAddress reports whether phones on the home network can reach the server.
-func (s *Service) HomeAddress() bool { return s.lan.nonLoopback }
-
 // Configure turns remote access on or off, or moves it to another relay,
 // while the server runs. Devices away from home are disconnected and open
 // tailcat codes end. Pairings stay, but a different relay changes the

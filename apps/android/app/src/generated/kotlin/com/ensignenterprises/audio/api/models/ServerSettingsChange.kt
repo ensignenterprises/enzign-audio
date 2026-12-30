@@ -37,6 +37,7 @@ import com.squareup.moshi.JsonClass
  * @param ebookFolder Absolute path from the folder browser. Empty shares no books.
  * @param keepAwake
  * @param finished
+ * @param homeMoveSeen True ends homeMoved, once the phones have their new codes.
  */
 
 
@@ -60,7 +61,11 @@ data class ServerSettingsChange (
     val keepAwake: kotlin.Boolean? = null,
 
     @Json(name = "finished")
-    val finished: kotlin.Boolean? = null
+    val finished: kotlin.Boolean? = null,
+
+    /* True ends homeMoved, once the phones have their new codes. */
+    @Json(name = "homeMoveSeen")
+    val homeMoveSeen: kotlin.Boolean? = null
 
 ) {
 

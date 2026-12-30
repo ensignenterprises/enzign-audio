@@ -77,18 +77,20 @@ func TestNativeStopsWhenCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("zeros after the audio", func(t *testing.T) {
+		file := writeInput(t, append(wav, make([]byte, 64<<20)...))
 		started := time.Now()
-		got, err := Native{}.ProbeFile(t.Context(), writeInput(t, append(wav, make([]byte, 64<<20)...)))
+		got, err := Native{}.ProbeFile(t.Context(), file)
 		if err != nil || got.Codec != "pcm_s16le" || time.Since(started) > 2*time.Second {
 			t.Fatalf("got %+v, %v after %v", got, err, time.Since(started))
 		}
 	})
 	t.Run("endless boxes", func(t *testing.T) {
 		mp4 := append(append(be32(16), []byte("ftypisom\x00\x00\x00\x00")...), bytes.Repeat(append(be32(8), []byte("free")...), 8<<20)...)
+		file := writeInput(t, mp4)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 		defer cancel()
 		started := time.Now()
-		_, err := Native{}.ProbeFile(ctx, writeInput(t, mp4))
+		_, err := Native{}.ProbeFile(ctx, file)
 		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, ErrInvalidMedia) || time.Since(started) > 2*time.Second {
 			t.Fatalf("got %v after %v", err, time.Since(started))
 		}

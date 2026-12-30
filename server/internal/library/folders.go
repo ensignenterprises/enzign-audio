@@ -202,13 +202,6 @@ func visibleInPlaces(places []place, path string, resolved bool) bool {
 	})
 }
 
-// unlinkedPath reports whether no component of the absolute, clean path is
-// a symbolic link.
-func unlinkedPath(path string) bool {
-	resolved, err := filepath.EvalSymlinks(path)
-	return err == nil && resolved == path
-}
-
 // sameUnlinkedDir reports whether path still names opened without following
 // a symbolic link, so a link swapped in and back out around the open is caught.
 func sameUnlinkedDir(path string, opened os.FileInfo) bool {

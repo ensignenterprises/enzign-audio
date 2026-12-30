@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func TestAdminCommands(t *testing.T) {
 	}
 	serveAdmin(t, dataDir)
 
-	if info, err := os.Stat(adminSocket(dataDir)); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(adminSocket(dataDir)); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("admin socket mode = %v, %v; want 0600", info.Mode(), err)
 	}
 	if out, err := admin(dataDir, "devices"); err != nil || !strings.Contains(out, "No paired devices") {

@@ -39,8 +39,9 @@ export async function home() {
   const change = (name) => async (event) => {
     const { target } = event;
     const next = await attempt(() => api.change({ [name]: target.checked }))(event);
-    if (next) setup = next;
-    else target.checked = !target.checked;
+    if (!next) target.checked = !target.checked;
+    else if (next.homeMoved !== setup.homeMoved) draw(next);
+    else setup = next;
   };
   const backUp = attempt(async (event) => {
     const button = event.currentTarget;
@@ -59,8 +60,11 @@ export async function home() {
     const folderCount = roots.length + (state.settings.ebookFolder ? 1 : 0);
     const waiting = devices.some((device) => device.status === "pending");
     const status = el("div", {}, running(state));
+    const seen = attempt(async () => draw(await api.change({ homeMoveSeen: true })));
     list.replaceChildren(rows(
       status,
+      state.homeMoved && row("triangle-alert", "This PC has a new address. Phones used only at home need a new code.", {
+        className: "filled stopped", end: [tool("check", "Done", seen)] }),
       row("folder", "Folders", { end: [side(count.format(folderCount))], onclick: () => { location.hash = "folders"; } }),
       row(waiting ? "triangle-alert" : "users", "People and phones", {
         end: [side(count.format(profiles.length))], onclick: () => { location.hash = "people"; } }),
@@ -73,7 +77,14 @@ export async function home() {
     if (state.backup) list.querySelector("li:has([href='#i-archive']) button").title = state.backup.path;
     const refresh = async () => {
       if (!list.isConnected) return;
-      if (!document.hidden) status.replaceChildren(await api.setup().then(running, () => row("triangle-alert", "Not running", { className: "filled stopped" })));
+      if (!document.hidden) {
+        const fresh = await api.setup().catch(() => undefined);
+        if (fresh && list.isConnected && fresh.homeMoved !== setup.homeMoved) {
+          draw(fresh);
+          return;
+        }
+        status.replaceChildren(fresh ? running(fresh) : row("triangle-alert", "Not running", { className: "filled stopped" }));
+      }
       timer = setTimeout(refresh, 5000);
     };
     timer = setTimeout(refresh, 3000);

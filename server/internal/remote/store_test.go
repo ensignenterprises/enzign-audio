@@ -16,7 +16,7 @@ func TestPendingDevicesExpireAndFreeTheirKey(t *testing.T) {
 	phone := key.NewNode().Public()
 	digest := [32]byte{1}
 
-	pending, err := s.insertDevice(ctx, "member-id", phone, "Friend", digest[:], false)
+	pending, err := s.insertDevice(ctx, "member-id", phone, "Friend", digest[:], false, "")
 	if err != nil || pending.Approved {
 		t.Fatalf("insert pending = %+v, %v", pending, err)
 	}
@@ -46,7 +46,7 @@ func TestPendingDevicesExpireAndFreeTheirKey(t *testing.T) {
 	}
 
 	// The same phone can redeem a new code, which replaces the old row.
-	again, err := s.insertDevice(ctx, "member-id", phone, "Friend", nil, false)
+	again, err := s.insertDevice(ctx, "member-id", phone, "Friend", nil, false, "")
 	if err != nil {
 		t.Fatalf("re-pairing after expiry: %v", err)
 	}

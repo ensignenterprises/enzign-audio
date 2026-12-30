@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -21,6 +22,8 @@ import (
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/config"
 	"github.com/ensignenterprises/enzign-audio/server/internal/platform/db"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/homeaddr"
+	"github.com/ensignenterprises/enzign-audio/server/internal/platform/privatedir"
 	"github.com/ensignenterprises/enzign-audio/server/internal/setup/page"
 )
 
@@ -65,8 +68,8 @@ func run(args []string, getenv func(string) string, listen func(network, address
 	if !ok {
 		return errors.New("listen did not return a TCP address")
 	}
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return err
+	if err := privatedir.Make(cfg.DataDir); err != nil {
+		return fmt.Errorf("data directory: %w", err)
 	}
 	adminLn, err := listen("unix", adminSocket(cfg.DataDir))
 	if err != nil {
@@ -82,11 +85,22 @@ func run(args []string, getenv func(string) string, listen func(network, address
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	application, err := app.New(ctx, cfg, log, database, cfg.LANAddress(bound.AddrPort()))
+	home := cfg.LANAddress(bound.AddrPort())
+	if cfg.LANAuto {
+		addr, ok := homeaddr.Find()
+		if !ok {
+			addr = netip.AddrFrom4([4]byte{127, 0, 0, 1}) // until there is a network
+		}
+		home = netip.AddrPortFrom(addr, bound.AddrPort().Port())
+	}
+	application, err := app.New(ctx, cfg, log, database, home)
 	if err != nil {
 		return err
 	}
 	application.UseSetupPage(page.New(log))
+	if cfg.LANAuto {
+		go application.FollowHome(ctx, log, home.Port(), homeaddr.Find)
+	}
 	lan := newLANServer(ctx, application)
 	admin := newServer(ctx, app.LocalAdmin(application))
 	servers := []*http.Server{lan, admin}

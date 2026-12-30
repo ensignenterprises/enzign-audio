@@ -82,7 +82,7 @@ func (p Prober) Probe(ctx context.Context, path string) (Result, error) {
 	if err := checkReadable(absPath); err != nil {
 		return Result{}, err
 	}
-	return p.run(ctx, absPath, nil)
+	return p.run(ctx, []string{"-protocol_whitelist", "file"}, absPath, nil, nil)
 }
 
 // ProbeFile reads metadata from an already-open regular file. The caller owns f.
@@ -93,24 +93,27 @@ func (p Prober) ProbeFile(ctx context.Context, f *os.File) (Result, error) {
 	return p.probeFile(ctx, f, audioproc.DescriptorPath())
 }
 
-func (p Prober) run(ctx context.Context, input string, file *os.File) (Result, error) {
+// run reads input. protocol says how FFprobe may open it, and the whitelist in
+// it also applies to nested inputs a demuxer may try to open.
+func (p Prober) run(ctx context.Context, protocol []string, input string, stdin, extra *os.File) (Result, error) {
 	if p.Timeout <= 0 {
 		p.Timeout = 15 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.Timeout)
 	defer cancel()
 
-	// The whitelist also applies to nested inputs a demuxer may try to open.
-	args := []string{
-		"-v", "error", "-protocol_whitelist", "file", "-of", "json",
+	args := append([]string{"-v", "error", "-of", "json"}, protocol...)
+	args = append(args,
 		// Accept standalone audio containers, excluding demuxers that load
 		// playlists or references to other files.
 		"-format_whitelist", audioproc.StandaloneFormats,
-		"-show_format", "-show_streams", "-show_chapters", "-i", input,
-	}
+		"-show_format", "-show_streams", "-show_chapters", "-i", input)
 	cmd := p.command(ctx, args...)
-	if file != nil {
-		cmd.ExtraFiles = []*os.File{file}
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
+	if extra != nil {
+		cmd.ExtraFiles = []*os.File{extra}
 	}
 	data, err := cmd.Output()
 	if err := commandError(ctx, err); err != nil {

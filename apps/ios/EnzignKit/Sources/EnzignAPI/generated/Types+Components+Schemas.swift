@@ -1893,6 +1893,10 @@ extension Components {
             public var keepAwake: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ServerSettingsChange/finished`.
             public var finished: Swift.Bool?
+            /// True ends homeMoved, once the phones have their new codes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSettingsChange/homeMoveSeen`.
+            public var homeMoveSeen: Swift.Bool?
             /// Creates a new `ServerSettingsChange`.
             ///
             /// - Parameters:
@@ -1902,13 +1906,15 @@ extension Components {
             ///   - ebookFolder: Absolute path from the folder browser. Empty shares no books.
             ///   - keepAwake:
             ///   - finished:
+            ///   - homeMoveSeen: True ends homeMoved, once the phones have their new codes.
             public init(
                 awayFromHome: Swift.Bool? = nil,
                 relay: Components.Schemas.ServerRelay? = nil,
                 memberUploads: Swift.Bool? = nil,
                 ebookFolder: Swift.String? = nil,
                 keepAwake: Swift.Bool? = nil,
-                finished: Swift.Bool? = nil
+                finished: Swift.Bool? = nil,
+                homeMoveSeen: Swift.Bool? = nil
             ) {
                 self.awayFromHome = awayFromHome
                 self.relay = relay
@@ -1916,6 +1922,7 @@ extension Components {
                 self.ebookFolder = ebookFolder
                 self.keepAwake = keepAwake
                 self.finished = finished
+                self.homeMoveSeen = homeMoveSeen
             }
             public enum CodingKeys: String, CodingKey {
                 case awayFromHome
@@ -1924,6 +1931,7 @@ extension Components {
                 case ebookFolder
                 case keepAwake
                 case finished
+                case homeMoveSeen
             }
         }
         /// - Remark: Generated from `#/components/schemas/ServerSetup`.
@@ -1945,6 +1953,17 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ServerSetup/homeAddress`.
             public var homeAddress: Swift.Bool
+            /// The address that home-only pairing codes carry now.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/homeOrigin`.
+            public var homeOrigin: Swift.String?
+            /// Whether that address changed while a phone was paired only for
+            /// home use. Such a phone keeps looking at the old address and
+            /// needs a new code. Always sent; older servers leave it out.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerSetup/homeMoved`.
+            public var homeMoved: Swift.Bool?
             /// Audio files in the library.
             ///
             /// - Remark: Generated from `#/components/schemas/ServerSetup/tracks`.
@@ -1966,6 +1985,8 @@ extension Components {
             ///   - managed: Settings that a start-up flag or variable sets. They can only be changed there.
             ///   - canKeepAwake: Whether this server can keep its PC awake.
             ///   - homeAddress: Whether phones on the home network can reach this server. False
+            ///   - homeOrigin: The address that home-only pairing codes carry now.
+            ///   - homeMoved: Whether that address changed while a phone was paired only for
             ///   - tracks: Audio files in the library.
             ///   - scanning: Whether a library scan is running.
             ///   - musicFolder: The signed-in person's own music folder, to suggest while the library has none.
@@ -1975,6 +1996,8 @@ extension Components {
                 managed: [Components.Schemas.ServerSettingName],
                 canKeepAwake: Swift.Bool,
                 homeAddress: Swift.Bool,
+                homeOrigin: Swift.String? = nil,
+                homeMoved: Swift.Bool? = nil,
                 tracks: Swift.Int,
                 scanning: Swift.Bool,
                 musicFolder: Swift.String? = nil,
@@ -1984,6 +2007,8 @@ extension Components {
                 self.managed = managed
                 self.canKeepAwake = canKeepAwake
                 self.homeAddress = homeAddress
+                self.homeOrigin = homeOrigin
+                self.homeMoved = homeMoved
                 self.tracks = tracks
                 self.scanning = scanning
                 self.musicFolder = musicFolder
@@ -1994,6 +2019,8 @@ extension Components {
                 case managed
                 case canKeepAwake
                 case homeAddress
+                case homeOrigin
+                case homeMoved
                 case tracks
                 case scanning
                 case musicFolder

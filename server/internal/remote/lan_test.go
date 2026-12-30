@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"tailscale.com/types/key"
@@ -173,6 +174,59 @@ func TestHomePairingDoesNotCreateTailcatIdentity(t *testing.T) {
 	}
 }
 
+// A move keeps the identity: the pin and the credentials stay good.
+func TestMoveHome(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := New(database, profiles, Options{})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	cfg, err := svc.EnableLAN(t.Context(), netip.MustParseAddrPort("127.0.0.1:4533"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, reachable := svc.HomeAddress(); reachable {
+		t.Fatal("loopback counts as a home address")
+	}
+	before, err := svc.CreatePairing(asAdmin(t), "Owner", true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MoveHome(t.Context(), netip.MustParseAddrPort("192.0.2.7:4533")); err != nil {
+		t.Fatal(err)
+	}
+	if address, reachable := svc.HomeAddress(); address != "https://192.0.2.7:4533" || !reachable {
+		t.Fatalf("home address = %s, %v", address, reachable)
+	}
+	after, err := svc.CreatePairing(asAdmin(t), "Owner", true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := url.Parse(before.Link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := url.Parse(after.Link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Query().Get("pin") != old.Query().Get("pin") || moved.Query().Get("addr") != "https://192.0.2.7:4533" {
+		t.Fatal("the new code does not keep the pin and name the new address")
+	}
+	ctx := context.WithValue(t.Context(), pairingContext{}, pairingRequest{})
+	// The old code waits for its address to come back, and tells the phone
+	// where the server is now.
+	if paired, err := svc.Redeem(ctx, before.Code, "Phone", old.Query().Get("id")); err != nil || paired.LAN.Address != "https://192.0.2.7:4533" {
+		t.Fatalf("redeeming the old code: %+v, %v", paired.LAN, err)
+	}
+	certificate, err := cfg.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(certificate.Certificate[0])
+	if err != nil || leaf.VerifyHostname("192.0.2.7") != nil {
+		t.Fatalf("the certificate does not name the new address: %v", err)
+	}
+}
+
 func TestLANCertificateHasIssuerForJVM(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := New(database, profiles, Options{})
@@ -181,7 +235,11 @@ func TestLANCertificateHasIssuerForJVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf, err := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
+	certificate, err := cfg.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(certificate.Certificate[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +253,63 @@ func TestLANCertificateHasIssuerForJVM(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(dir, "lan.pin"), []byte(svc.lan.pin), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Codes that lead nowhere don't use up the limit.
+func TestMovedCodesMakeRoom(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := New(database, profiles, Options{})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	if _, err := svc.EnableLAN(t.Context(), netip.MustParseAddrPort("192.0.2.1:4533")); err != nil {
+		t.Fatal(err)
+	}
+	fill := func() {
+		t.Helper()
+		for range maxPairings {
+			if _, err := svc.CreatePairing(asAdmin(t), "Owner", true, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := svc.CreatePairing(asAdmin(t), "Owner", true, 0); !errors.Is(err, ErrTooManyPairings) {
+			t.Fatalf("over the limit: %v", err)
+		}
+	}
+	fill()
+	if err := svc.MoveHome(t.Context(), netip.MustParseAddrPort("192.0.2.2:4533")); err != nil {
+		t.Fatal(err)
+	}
+	fill()
+}
+
+// Every code handed out while the address changes works.
+func TestMoveHomeWhilePairing(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := New(database, profiles, Options{})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	if _, err := svc.EnableLAN(t.Context(), netip.MustParseAddrPort("192.0.2.1:4533")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), pairingContext{}, pairingRequest{})
+	for i := range 60 {
+		var work sync.WaitGroup
+		var p Pairing
+		var err error
+		work.Go(func() { p, err = svc.CreatePairing(asAdmin(t), "Owner", true, 0) })
+		work.Go(func() {
+			_ = svc.MoveHome(t.Context(), netip.AddrPortFrom(netip.AddrFrom4([4]byte{192, 0, 2, byte(2 + i)}), 4533))
+		})
+		work.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, err := url.Parse(p.Link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Redeem(ctx, p.Code, "Phone", link.Query().Get("id")); err != nil {
 			t.Fatal(err)
 		}
 	}

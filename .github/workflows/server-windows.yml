@@ -1,0 +1,45 @@
+# Runs the server's tests on Windows (ADR 0030). It is not part of the required
+# gate: look at it before merging a server change.
+name: server-windows
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'tests/fixtures/**'
+      - '.github/workflows/server-windows.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: go
+          cache: true
+      - name: Go module cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/AppData/Local/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('server/go.sum', 'mise.toml') }}
+          restore-keys: go-${{ runner.os }}-
+      - name: Install FFmpeg for audio fixture tests
+        run: choco install ffmpeg --no-progress -y
+      # localaudio and updater only ever run beside Docker (ADRs 0013, 0027).
+      - name: Test
+        working-directory: server
+        run: go test -count=1 -timeout 20m $(go list ./... | Select-String -NotMatch 'internal/(localaudio|updater)|cmd/enzign-updater')

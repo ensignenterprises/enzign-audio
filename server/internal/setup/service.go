@@ -82,8 +82,13 @@ func Open(ctx context.Context, database *db.DB, cfg config.Config, log *slog.Log
 type Host struct {
 	Library      Library
 	CanKeepAwake bool
-	// HomeAddress says whether phones on the home network can connect.
-	HomeAddress bool
+	// HomeAddress is where phones on the home network find the server, or
+	// false while they can't.
+	HomeAddress func() (string, bool)
+	// HomeMoved says whether a phone knows only an older address, and
+	// HomeMoveSeen ends that.
+	HomeMoved    func(context.Context) (bool, error)
+	HomeMoveSeen func(context.Context) error
 	// Apply puts changed settings into effect, or changes nothing and fails.
 	Apply func(ctx context.Context, from, to Settings) error
 }
@@ -192,6 +197,9 @@ func (s *Service) change(ctx context.Context, req apigen.ServerSettingsChange) e
 	s.mu.Lock()
 	s.saved = next
 	s.mu.Unlock()
+	if req.HomeMoveSeen != nil && *req.HomeMoveSeen {
+		return s.host.HomeMoveSeen(ctx)
+	}
 	return nil
 }
 

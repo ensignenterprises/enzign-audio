@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -53,12 +54,16 @@ func TestCacheBudgetAndReaders(t *testing.T) {
 	if c.entries[a] != nil || c.used != 4 {
 		t.Fatal("expected eviction")
 	}
+	// Windows names an open file. Closing the cache below removes it.
 	putDir, err := os.ReadDir(dir)
-	if err != nil || len(putDir) != 0 {
+	if err != nil || len(putDir) != 0 && runtime.GOOS != "windows" {
 		t.Fatal("cache exposed a named file")
 	}
 	if err := s.Close(t.Context()); err != nil || c.used != 0 || c.begin(b) != nil {
 		t.Fatal("cache remained open")
+	}
+	if putDir, err := os.ReadDir(dir); err != nil || len(putDir) != 0 {
+		t.Fatal("a closed cache left a file behind")
 	}
 }
 
