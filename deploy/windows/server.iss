@@ -33,7 +33,27 @@ UninstallDisplayIcon={app}\icon.ico
 Compression=lzma2
 SolidCompression=yes
 OutputBaseFilename=Enzign-Archive-Server-Windows
-; The [Code]
+; The [Code] section stops the server itself, so that it can finish.
+CloseApplications=no
+
+[Tasks]
+Name: firewall; Description: "Let phones on the home network connect (Windows asks for permission)"
+
+[Files]
+Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Program}"; IconFilename: "{app}\icon.ico"
+
+[Registry]
+; Starts at sign-in. People can turn it off under Startup apps in Settings.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#Name}"; ValueData: """{app}\{#Program}"" -background"; Flags: uninsdeletevalue
+
+[Run]
+Filename: "{app}\{#Program}"; Description: "Set up {#Name}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#Program}"; Parameters: "-background"; Flags: nowait skipifnotsilent
+
+[Code]
 { Each person who installs the server has a rule of their own, for their copy of
   it alone. The path can't contain a quote. }
 function RuleName(): String;
