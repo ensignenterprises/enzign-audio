@@ -54,16 +54,23 @@ Filename: "{app}\{#Program}"; Description: "Set up {#Name}"; Flags: nowait posti
 Filename: "{app}\{#Program}"; Parameters: "-background"; Flags: nowait skipifnotsilent
 
 [Code]
+function ServerPath(): String;
+begin
+  Result := ExpandConstant('{app}\enzign-audio.exe');
+end;
+
 { Each person who installs the server has a rule of their own, for their copy of
-  it alone. The path can't contain a quote. }
+  it alone. The name says whose it is and carries a digest of the path, because
+  netsh can only look a rule up by name. The path can't contain a quote. }
 function RuleName(): String;
 begin
-  Result := 'name="{#Name} (' + GetUserNameString() + ')"';
+  Result := 'name="{#Name} (' + GetUserNameString() + ' ' +
+    Copy(GetSHA256OfUnicodeString(Lowercase(ServerPath())), 1, 8) + ')"';
 end;
 
 function RuleProgram(): String;
 begin
-  Result := ' program="' + ExpandConstant('{app}\enzign-audio.exe') + '"';
+  Result := ' program="' + ServerPath() + '"';
 end;
 
 function StopServer(): Boolean;

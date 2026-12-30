@@ -24,7 +24,10 @@ var icon []byte
 
 // The names belong to this sign-in session, so two people can each run one.
 const (
+	// runningName exists while a copy runs the server, and anyName while any
+	// copy is open, also one that only opens the page.
 	runningName = `Local\EnzignArchiveServerRunning`
+	anyName     = `Local\EnzignArchiveServerOpen`
 	quitName    = `Local\EnzignArchiveServerQuit`
 	quitTimeout = 40 * time.Second
 	openTimeout = time.Minute
@@ -43,13 +46,15 @@ func main() {
 }
 
 func start(args []string) error {
-	var background, quit bool
+	var background, quit, takeover bool
 	for _, arg := range args {
 		switch arg {
 		case "-background":
 			background = true
 		case "-quit":
 			quit = true
+		case "-takeover": // from the copy that started this one; see handOver
+			background, takeover = true, true
 		default:
 			return fmt.Errorf("unknown option %q", arg)
 		}
@@ -62,22 +67,39 @@ func start(args []string) error {
 	if err != nil {
 		return err
 	}
-	first, release, err := claim()
+	if quit {
+		return stopOthers(quitEvent)
+	}
+	// Held until this program ends, however it does.
+	open, _, err := mark(anyName)
 	if err != nil {
 		return err
 	}
+	running, first, err := mark(runningName)
+	if err != nil {
+		return err
+	}
+	if takeover {
+		waitForParent()
+		first = true // the mark came with this copy, so nobody else has it
+	}
 	switch {
-	case quit && first:
-		release()
-		return nil
-	case quit:
-		return stopOther(quitEvent)
 	case !first && background:
 		return nil
 	case !first:
-		return openPage(context.Background(), l)
+		return openPage(untilSet(quitEvent), l)
 	}
-	return serve(l, quitEvent, release, background)
+	return serve(l, quitEvent, []windows.Handle{running, open}, background)
+}
+
+// untilSet returns a context that ends when the event is set.
+func untilSet(event windows.Handle) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		_, _ = windows.WaitForSingleObject(event, windows.INFINITE)
+		cancel()
+	}()
+	return ctx
 }
 
 func namedEvent(name string) (windows.Handle, error) {
@@ -92,42 +114,68 @@ func namedEvent(name string) (windows.Handle, error) {
 	return event, err
 }
 
-// claim reports whether this is the only running copy, and holds that until
-// release. A handle on the named mutex is enough: Windows drops it if we crash.
-func claim() (first bool, release func(), err error) {
-	name, err := windows.UTF16PtrFromString(runningName)
+// mark makes a name exist until every handle on it is closed, and reports
+// whether it is new. Windows closes a program's handles when it ends.
+func mark(name string) (handle windows.Handle, isNew bool, err error) {
+	text, err := windows.UTF16PtrFromString(name)
 	if err != nil {
-		return false, nil, err
+		return 0, false, err
 	}
-	mutex, err := windows.CreateMutex(nil, false, name)
-	release = func() { _ = windows.CloseHandle(mutex) }
+	attributes := &windows.SecurityAttributes{InheritHandle: 1} // for handOver
+	attributes.Length = uint32(unsafe.Sizeof(*attributes))
+	handle, err = windows.CreateMutex(attributes, false, text)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		release()
-		return false, func() {}, nil
+		return handle, false, nil
 	}
-	return err == nil, release, err
+	return handle, err == nil, err
 }
 
-func stopOther(quitEvent windows.Handle) error {
+// stopOthers asks every other copy to end and waits until they have.
+func stopOthers(quitEvent windows.Handle) error {
 	for deadline := time.Now().Add(quitTimeout); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 		if err := windows.SetEvent(quitEvent); err != nil {
 			return err
 		}
-		first, release, err := claim()
-		release()
+		handle, alone, err := mark(anyName)
 		if err != nil {
 			return err
 		}
-		if first {
+		_ = windows.CloseHandle(handle)
+		if alone {
 			return windows.ResetEvent(quitEvent) // so that the next start isn't stopped too
 		}
 	}
 	return errors.New("the running server did not stop")
 }
 
+// handOver starts a new copy that already holds this one's marks, so that at no
+// moment does it look as if none is running.
+func handOver(marks []windows.Handle) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(context.Background(), self, "-takeover") //nolint:gosec // this program
+	cmd.SysProcAttr = &syscall.SysProcAttr{}
+	for _, handle := range marks {
+		cmd.SysProcAttr.AdditionalInheritedHandles = append(cmd.SysProcAttr.AdditionalInheritedHandles, syscall.Handle(handle))
+	}
+	return cmd.Start()
+}
+
+// waitForParent returns once the copy that handed over has ended.
+func waitForParent() {
+	parent, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(os.Getppid())) //nolint:gosec // a Windows process ID
+	if err != nil {
+		return // it has ended already
+	}
+	defer func() { _ = windows.CloseHandle(parent) }()
+	_, _ = windows.WaitForSingleObject(parent, uint32(quitTimeout.Milliseconds())) //nolint:gosec // a short wait
+}
+
 // serve runs the server until someone quits or signs out. The server doesn't
 // depend on the icon, which Windows can refuse while it is busy at sign-in.
-func serve(l layout, quitEvent windows.Handle, release func(), background bool) error {
+func serve(l layout, quitEvent windows.Handle, marks []windows.Handle, background bool) error {
 	output, err := l.openLog()
 	if err != nil {
 		return fmt.Errorf("open the log: %w", err)
@@ -140,14 +188,11 @@ func serve(l layout, quitEvent windows.Handle, release func(), background bool) 
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go func() {
-		_, _ = windows.WaitForSingleObject(quitEvent, windows.INFINITE)
-		cancel()
-	}()
+	defer context.AfterFunc(untilSet(quitEvent), cancel)()
 	var tip tooltip
 	s := supervisor{
 		command: func() *exec.Cmd {
-			cmd := hidden(l.server, l.serverArgs()...)
+			cmd := hidden(context.Background(), l.server, l.serverArgs()...)
 			cmd.Stdout, cmd.Stderr = output, output
 			return cmd
 		},
@@ -168,7 +213,10 @@ func serve(l layout, quitEvent windows.Handle, release func(), background bool) 
 		defer close(ended)
 		s.run(ctx)
 	}()
+	var opening sync.WaitGroup
 	open := func() {
+		opening.Add(1)
+		defer opening.Done()
 		if err := openPage(ctx, l); err != nil && ctx.Err() == nil {
 			log.Warn("the setup page did not open", "error", err)
 		}
@@ -177,30 +225,28 @@ func serve(l layout, quitEvent windows.Handle, release func(), background bool) 
 		go open()
 	}
 
-	var signingOut atomic.Bool
-	go func() {
+	var signingOut, iconShown atomic.Bool
+	go func() { //nolint:gosec // it outlives ctx on purpose, to start the next copy
 		<-ended
-		if signingOut.Load() {
-			// Windows ends this program now, unless the sign-out was called off.
-			// The icon is gone by then, so a new copy takes over.
-			time.Sleep(signOutGrace)
+		opening.Wait()
+		// After a sign-out, Windows ends this program now, unless the sign-out
+		// was called off. The icon is gone by then, so a new copy takes over,
+		// unless someone asked for the end meanwhile.
+		if signingOut.Load() && !setWithin(quitEvent, signOutGrace) {
 			log.Info("the sign-out was called off; starting again")
-			release()
-			self, err := os.Executable()
-			if err == nil {
-				err = exec.CommandContext(context.Background(), self, "-background").Start() //nolint:gosec // this program
-			}
-			if err != nil {
+			if err := handOver(marks); err != nil {
 				log.Error("could not start again", "error", err)
 			}
-		} else {
-			systray.Quit()
-			release()
+		} else if iconShown.Load() {
+			systray.Quit() // takes the icon away
 		}
 		_ = output.Close()
 		os.Exit(0) // the icon's own loop may never have started
 	}()
-	systray.Run(func() { showIcon(ctx, cancel, l, &tip, open) }, func() {
+	systray.Run(func() {
+		iconShown.Store(true)
+		showIcon(ctx, cancel, l, &tip, open)
+	}, func() {
 		if ctx.Err() != nil {
 			return // we are quitting
 		}
@@ -213,6 +259,11 @@ func serve(l layout, quitEvent windows.Handle, release func(), background bool) 
 		}
 	})
 	select {} // the goroutine above ends the program
+}
+
+func setWithin(event windows.Handle, wait time.Duration) bool {
+	result, err := windows.WaitForSingleObject(event, uint32(wait.Milliseconds())) //nolint:gosec // a short wait
+	return err == nil && result == windows.WAIT_OBJECT_0
 }
 
 // tooltip remembers the text from before the icon exists.
@@ -252,7 +303,7 @@ func showIcon(ctx context.Context, quit func(), l layout, tip *tooltip, open fun
 			case <-page.ClickedCh:
 				go open()
 			case <-logs.ClickedCh:
-				_ = hidden("notepad.exe", l.logFile()).Start()
+				_ = hidden(context.Background(), "notepad.exe", l.logFile()).Start()
 			case <-leave.ClickedCh:
 				quit()
 			case <-ctx.Done():
@@ -266,7 +317,7 @@ func showIcon(ctx context.Context, quit func(), l layout, tip *tooltip, open fun
 // starting gets some time.
 func openPage(ctx context.Context, l layout) error {
 	for deadline := time.Now().Add(openTimeout); ; {
-		err := hidden(l.server, "setup", "-open", "-data-dir", l.data).Run()
+		err := hidden(ctx, l.server, "setup", "-open", "-data-dir", l.data).Run()
 		if err == nil || time.Now().After(deadline) {
 			return err
 		}
@@ -293,8 +344,8 @@ func (l layout) openLog() (*os.File, error) {
 func (l layout) logFile() string { return filepath.Join(l.logs, "server.log") }
 
 // hidden runs a console program without its window.
-func hidden(program string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(context.Background(), program, args...) //nolint:gosec // a program we installed, or Notepad
+func hidden(ctx context.Context, program string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // a program we installed, or Notepad
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	return cmd
 }

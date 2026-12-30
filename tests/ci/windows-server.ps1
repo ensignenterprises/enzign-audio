@@ -35,7 +35,7 @@ function Running { @(Get-Process | Where-Object { $_.Path -like "$programs\*" })
 Setup $Installer 'installs'
 Wait-For 'the server starts by itself' { Healthy }
 Assert 'it starts at sign-in' ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').$name -like '*-background')
-$ruleName = "$name ($env:USERNAME)"
+$ruleName = "$name ($env:USERNAME *)"
 $rule = Get-NetFirewallRule -DisplayName $ruleName
 Assert 'the firewall rule is for this server only' (($rule | Get-NetFirewallApplicationFilter).Program -eq $server)
 Assert 'the firewall rule is for the home network only' ($rule.Profile -eq 'Private' -and ($rule | Get-NetFirewallAddressFilter).RemoteAddress -eq 'LocalSubnet')
@@ -77,13 +77,43 @@ Add-Type -Namespace Win -Name Api -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string name, IntPtr title);
 [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, UIntPtr w, IntPtr l, uint flags, uint wait, out UIntPtr result);
 '@
-$window = [Win.Api]::FindWindowW('SystrayClass', [IntPtr]::Zero)
-if ($window -ne [IntPtr]::Zero) {
+function Sign-Out {
+    $window = [Win.Api]::FindWindowW('SystrayClass', [IntPtr]::Zero)
+    if ($window -eq [IntPtr]::Zero) { throw 'FAILED: the icon has no window' }
     $result = [UIntPtr]::Zero
     $null = [Win.Api]::SendMessageTimeoutW($window, 0x16, [UIntPtr]::Zero, [IntPtr]::Zero, 0, 10000, [ref]$result)
     Assert 'signing out waits for the server' (-not (Get-Process enzign-audio -ErrorAction SilentlyContinue))
-    Wait-For 'it comes back when the sign-out is called off' { Healthy }
-} else { throw 'FAILED: the icon has no window' }
+}
+Sign-Out
+Wait-For 'it comes back when the sign-out is called off' { Healthy }
+Assert 'only one copy runs' (@(Get-Process $name).Count -eq 1)
+
+# Stopping everything just then, with a second copy waiting to open the page.
+Wait-For 'the icon is back' { [Win.Api]::FindWindowW('SystrayClass', [IntPtr]::Zero) -ne [IntPtr]::Zero }
+Sign-Out
+Start-Process "$programs\$name.exe"
+Start-Sleep 2
+$stop = Start-Process "$programs\$name.exe" -ArgumentList '-quit' -PassThru
+$null = $stop.Handle
+Assert 'every copy stops when asked' ($stop.WaitForExit(45000) -and $stop.ExitCode -eq 0 -and (Running) -eq 0)
+Start-Sleep 25
+Assert 'and none comes back' ((Running) -eq 0)
+
+# Asked to stop while it starts, from the moment that others can see it.
+foreach ($delay in 0, 50, 200, 600) {
+    Start-Process "$programs\$name.exe" -ArgumentList '-background'
+    $mark = $null
+    for ($end = (Get-Date).AddSeconds(20); (Get-Date) -lt $end; ) {
+        if ([Threading.Mutex]::TryOpenExisting('Local\EnzignArchiveServerOpen', [ref]$mark)) { $mark.Dispose(); break }
+    }
+    Start-Sleep -Milliseconds $delay
+    $stop = Start-Process "$programs\$name.exe" -ArgumentList '-quit' -PassThru
+    $null = $stop.Handle
+    Assert "stops $delay ms after starting" ($stop.WaitForExit(45000) -and $stop.ExitCode -eq 0)
+}
+Wait-For 'nothing is left of those' { (Running) -eq 0 } 10
+Start-Process "$programs\$name.exe" -ArgumentList '-background'
+Wait-For 'it still starts normally' { Healthy }
 
 # Someone else's rule with a similar name stays.
 $null = New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Allow -Protocol TCP -LocalPort 4533
