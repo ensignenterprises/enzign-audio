@@ -93,7 +93,9 @@ type Service struct {
 	profiles Profiles
 	opts     Options
 	log      *slog.Logger
-	lan      lanEndpoint // set before Serve
+
+	homeMu sync.RWMutex
+	lan    lanEndpoint // read it with home
 
 	startMu sync.Mutex // serializes starting the main node
 

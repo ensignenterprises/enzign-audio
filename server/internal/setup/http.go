@@ -56,9 +56,14 @@ func (s *Service) state(ctx context.Context) (apigen.ServerSetup, error) {
 	if err != nil {
 		return apigen.ServerSetup{}, err
 	}
+	moved, err := s.homeMoved(ctx)
+	if err != nil {
+		return apigen.ServerSetup{}, err
+	}
+	home, reachable := s.host.HomeAddress()
 	now := s.Settings()
 	out := apigen.ServerSetup{
-		CanKeepAwake: s.host.CanKeepAwake, HomeAddress: s.host.HomeAddress, Tracks: tracks, Scanning: scanning, Managed: managed(s.fixed),
+		CanKeepAwake: s.host.CanKeepAwake, HomeAddress: reachable, HomeMoved: &moved, Tracks: tracks, Scanning: scanning, Managed: managed(s.fixed),
 		Settings: apigen.ServerSettings{
 			AwayFromHome: now.AwayFromHome, MemberUploads: now.MemberUploads,
 			KeepAwake: now.KeepAwake, Finished: now.Finished,
@@ -67,6 +72,9 @@ func (s *Service) state(ctx context.Context) (apigen.ServerSetup, error) {
 	if now.Relay.Host != "" {
 		derp, stun := int(now.Relay.DERPPort), int(now.Relay.STUNPort)
 		out.Settings.Relay = &apigen.ServerRelay{Host: now.Relay.Host, DerpPort: &derp, StunPort: &stun}
+	}
+	if reachable {
+		out.HomeOrigin = &home
 	}
 	if now.EbookFolder != "" {
 		out.Settings.EbookFolder = &now.EbookFolder

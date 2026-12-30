@@ -1161,10 +1161,13 @@ type ServerSettingsChange struct {
 	AwayFromHome *bool `json:"awayFromHome,omitempty"`
 
 	// EbookFolder Absolute path from the folder browser. Empty shares no books.
-	EbookFolder   *string `json:"ebookFolder,omitempty"`
-	Finished      *bool   `json:"finished,omitempty"`
-	KeepAwake     *bool   `json:"keepAwake,omitempty"`
-	MemberUploads *bool   `json:"memberUploads,omitempty"`
+	EbookFolder *string `json:"ebookFolder,omitempty"`
+	Finished    *bool   `json:"finished,omitempty"`
+
+	// HomeMoveSeen True ends homeMoved, once the phones have their new codes.
+	HomeMoveSeen  *bool `json:"homeMoveSeen,omitempty"`
+	KeepAwake     *bool `json:"keepAwake,omitempty"`
+	MemberUploads *bool `json:"memberUploads,omitempty"`
 
 	// Relay An empty host goes back to the public relays.
 	Relay *ServerRelay `json:"relay,omitempty"`
@@ -1181,6 +1184,14 @@ type ServerSetup struct {
 	// while it listens only on its own PC. Home-only pairing codes
 	// don't work then.
 	HomeAddress bool `json:"homeAddress"`
+
+	// HomeMoved Whether that address changed while a phone was paired only for
+	// home use. Such a phone keeps looking at the old address and
+	// needs a new code. Always sent; older servers leave it out.
+	HomeMoved *bool `json:"homeMoved,omitempty"`
+
+	// HomeOrigin The address that home-only pairing codes carry now.
+	HomeOrigin *string `json:"homeOrigin,omitempty"`
 
 	// Managed Settings that a start-up flag or variable sets. They can only be changed there.
 	Managed []ServerSettingName `json:"managed"`

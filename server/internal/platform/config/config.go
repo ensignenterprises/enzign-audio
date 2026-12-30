@@ -24,6 +24,8 @@ type Config struct {
 	Listen string
 	// LANAdvertise overrides the IP used in home-network pairing links.
 	LANAdvertise netip.Addr
+	// LANAuto finds that IP on the computer and follows it when it changes.
+	LANAuto bool
 	// DataDir holds the database and other server state.
 	DataDir string
 	// EbookDir is an optional flat folder shared with paired readers.
@@ -178,7 +180,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTPS listen address (IP:port)")
-	fs.StringVar(&advertise, "lan-advertise", advertise, "IP to advertise for LAN pairing (required for wildcard binds)")
+	fs.StringVar(&advertise, "lan-advertise", advertise, "IP to advertise for LAN pairing, or auto to find it (required for wildcard binds)")
 	fs.StringVar(&c.EbookDir, "ebook-dir", c.EbookDir, "shared folder of TXT, EPUB and PDF files (disabled by default)")
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
@@ -259,10 +261,17 @@ func (c *Config) setLANAdvertise(bind netip.Addr, value string) error {
 		}
 		return nil
 	}
+	if value == "auto" {
+		if bind.IsValid() && !bind.IsUnspecified() {
+			return errors.New("config: lan-advertise auto needs a wildcard listen address, such as 0.0.0.0:4533")
+		}
+		c.LANAuto = true
+		return nil
+	}
 	ip, err := netip.ParseAddr(value)
 	ip = ip.Unmap()
 	if err != nil || !usableLANIP(ip) {
-		return errors.New("config: lan-advertise must be a unicast IP without a zone")
+		return errors.New("config: lan-advertise must be auto or a unicast IP without a zone")
 	}
 	c.LANAdvertise = ip
 	return nil

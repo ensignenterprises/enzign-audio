@@ -2431,6 +2431,9 @@ components:
           description: Absolute path from the folder browser. Empty shares no books.
         keepAwake: {type: boolean}
         finished: {type: boolean}
+        homeMoveSeen:
+          type: boolean
+          description: True ends homeMoved, once the phones have their new codes.
     ServerSetup:
       type: object
       required: [settings, managed, canKeepAwake, homeAddress, tracks, scanning]
@@ -2449,6 +2452,15 @@ components:
             Whether phones on the home network can reach this server. False
             while it listens only on its own PC. Home-only pairing codes
             don't work then.
+        homeOrigin:
+          type: string
+          description: The address that home-only pairing codes carry now.
+        homeMoved:
+          type: boolean
+          description: |
+            Whether that address changed while a phone was paired only for
+            home use. Such a phone keeps looking at the old address and
+            needs a new code. Always sent; older servers leave it out.
         tracks:
           type: integer
           minimum: 0

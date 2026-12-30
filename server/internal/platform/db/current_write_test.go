@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -58,7 +59,7 @@ func TestSnapshotRefusesAnExistingEmptyFile(t *testing.T) {
 	if err := database.Snapshot(t.Context(), dest); err == nil {
 		t.Error("Snapshot wrote into an existing file")
 	}
-	if info, err := os.Stat(dest); err != nil || info.Size() != 0 || info.Mode().Perm() != 0o644 {
+	if info, err := os.Stat(dest); err != nil || info.Size() != 0 || runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
 		t.Errorf("the existing file changed: %v, %v", info, err)
 	}
 }

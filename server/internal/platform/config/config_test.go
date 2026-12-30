@@ -45,7 +45,7 @@ func TestPrecedence(t *testing.T) {
 	if c.Listen != "0.0.0.0:9000" {
 		t.Errorf("listen from env: got %q", c.Listen)
 	}
-	if c.DataDir != "/srv/flag" {
+	if c.DataDir != filepath.FromSlash("/srv/flag") {
 		t.Errorf("flag should beat env: got %q", c.DataDir)
 	}
 	if c.LogLevel != slog.LevelDebug {
@@ -76,6 +76,7 @@ func TestInvalid(t *testing.T) {
 		"ipv4 wildcard":  {"-listen", "0.0.0.0:8090"},
 		"ipv6 wildcard":  {"-listen", "[::]:8090"},
 		"advertise name": {"-lan-advertise", "nas.example"},
+		"advertise auto": {"-listen", "192.0.2.10:8090", "-lan-advertise", "auto"},
 		"advertise port": {"-lan-advertise", "127.0.0.1:8090"},
 		"advertise any":  {"-lan-advertise", "0.0.0.0"},
 		"advertise zone": {"-lan-advertise", "fe80::1%eth0"},
@@ -209,6 +210,13 @@ func TestLANAdvertisedAddress(t *testing.T) {
 		if got := cfg.LANAddress(netip.MustParseAddrPort(tc.bound)).String(); got != tc.want {
 			t.Errorf("advertise %s, want %s", got, tc.want)
 		}
+	}
+}
+
+func TestLANAuto(t *testing.T) {
+	c, err := Load([]string{"-listen", "0.0.0.0:4533", "-lan-advertise", "auto"}, env(nil))
+	if err != nil || !c.LANAuto || c.LANAdvertise.IsValid() {
+		t.Fatalf("auto = %v, %v, %v", c.LANAuto, c.LANAdvertise, err)
 	}
 }
 

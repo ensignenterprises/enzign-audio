@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -69,7 +70,11 @@ func TestNoCache(t *testing.T) {
 
 func TestAdoptsFinishedFiles(t *testing.T) {
 	// A data folder can have any name.
-	dir := filepath.Join(t.TempDir(), "[audio] *")
+	name := "[audio] *"
+	if runtime.GOOS == "windows" {
+		name = "[audio]" // which has no * in names
+	}
+	dir := filepath.Join(t.TempDir(), name)
 	cache, err := Open(dir, 100)
 	if err != nil {
 		t.Fatal(err)

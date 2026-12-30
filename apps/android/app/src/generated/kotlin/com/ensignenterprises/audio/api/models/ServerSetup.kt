@@ -37,6 +37,8 @@ import com.squareup.moshi.JsonClass
  * @param homeAddress Whether phones on the home network can reach this server. False while it listens only on its own PC. Home-only pairing codes don't work then.
  * @param tracks Audio files in the library.
  * @param scanning Whether a library scan is running.
+ * @param homeOrigin The address that home-only pairing codes carry now.
+ * @param homeMoved Whether that address changed while a phone was paired only for home use. Such a phone keeps looking at the old address and needs a new code. Always sent; older servers leave it out.
  * @param musicFolder The signed-in person's own music folder, to suggest while the library has none.
  * @param backup
  */
@@ -66,6 +68,14 @@ data class ServerSetup (
     /* Whether a library scan is running. */
     @Json(name = "scanning")
     val scanning: kotlin.Boolean,
+
+    /* The address that home-only pairing codes carry now. */
+    @Json(name = "homeOrigin")
+    val homeOrigin: kotlin.String? = null,
+
+    /* Whether that address changed while a phone was paired only for home use. Such a phone keeps looking at the old address and needs a new code. Always sent; older servers leave it out.  */
+    @Json(name = "homeMoved")
+    val homeMoved: kotlin.Boolean? = null,
 
     /* The signed-in person's own music folder, to suggest while the library has none. */
     @Json(name = "musicFolder")

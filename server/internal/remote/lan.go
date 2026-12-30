@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,16 +23,70 @@ type lanEndpoint struct {
 	address     string
 	pin         string
 	nonLoopback bool
+	certificate *tls.Certificate
+}
+
+func (s *Service) home() lanEndpoint {
+	s.homeMu.RLock()
+	defer s.homeMu.RUnlock()
+	return s.lan
+}
+
+// HomeAddress returns the address that phones on the home network use, or
+// false while only this computer can reach the server.
+func (s *Service) HomeAddress() (string, bool) {
+	home := s.home()
+	return home.address, home.nonLoopback
+}
+
+// MoveHome changes the advertised address while the server runs. The pin stays
+// the same. New codes and pairings use the new address. Phones paired only for
+// home keep looking at the old one.
+func (s *Service) MoveHome(ctx context.Context, addr netip.AddrPort) error {
+	_, endpoint, err := s.lanIdentity(ctx, addr)
+	if err != nil {
+		return err
+	}
+	s.homeMu.Lock()
+	s.lan = endpoint
+	s.homeMu.Unlock()
+	// Open home codes lead to the old address.
+	s.mu.Lock()
+	var codes []*session
+	for sess := range s.sessions {
+		if sess.lanID != "" {
+			codes = append(codes, sess)
+		}
+	}
+	s.mu.Unlock()
+	for _, sess := range codes {
+		s.endSession(sess)
+	}
+	s.log.Info("the home address changed")
+	return nil
+}
+
+// HomeOnlyDevices reports whether a device can use the server only at home.
+func (s *Service) HomeOnlyDevices(ctx context.Context) (bool, error) {
+	devices, err := s.store.listDevices(ctx, time.Now())
+	return slices.ContainsFunc(devices, func(d Device) bool { return d.Key.IsZero() }), err
 }
 
 // EnableLAN loads the server's TLS identity and sets the advertised address.
 // Call it before serving requests. The pin stays stable if the IP changes.
 func (s *Service) EnableLAN(ctx context.Context, addr netip.AddrPort) (*tls.Config, error) {
 	config, endpoint, err := s.lanIdentity(ctx, addr)
-	if err == nil {
-		s.lan = endpoint
+	if err != nil {
+		return nil, err
 	}
-	return config, err
+	s.homeMu.Lock()
+	s.lan = endpoint
+	s.homeMu.Unlock()
+	// The certificate names the address, so it changes along with it. Go asks
+	// for it on every connection only if the config holds none itself.
+	config.Certificates = nil
+	config.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return s.home().certificate, nil }
+	return config, nil
 }
 
 func (s *Service) lanIdentity(ctx context.Context, addr netip.AddrPort) (*tls.Config, lanEndpoint, error) {
@@ -62,14 +117,16 @@ func (s *Service) lanIdentity(ctx context.Context, addr netip.AddrPort) (*tls.Co
 		return nil, lanEndpoint{}, err
 	}
 	pin := sha256.Sum256(spki)
+	certificate := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k}
 	endpoint := lanEndpoint{
 		address:     "https://" + addr.String(),
 		pin:         base64.RawURLEncoding.EncodeToString(pin[:]),
 		nonLoopback: !addr.Addr().IsLoopback(),
+		certificate: &certificate,
 	}
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS12,
-		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: k}},
+		Certificates: []tls.Certificate{certificate},
 	}, endpoint, nil
 }
 

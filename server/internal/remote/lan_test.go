@@ -173,6 +173,57 @@ func TestHomePairingDoesNotCreateTailcatIdentity(t *testing.T) {
 	}
 }
 
+// A move keeps the identity: the pin and the credentials stay good.
+func TestMoveHome(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := New(database, profiles, Options{})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	cfg, err := svc.EnableLAN(t.Context(), netip.MustParseAddrPort("127.0.0.1:4533"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, reachable := svc.HomeAddress(); reachable {
+		t.Fatal("loopback counts as a home address")
+	}
+	before, err := svc.CreatePairing(asAdmin(t), "Owner", true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MoveHome(t.Context(), netip.MustParseAddrPort("192.0.2.7:4533")); err != nil {
+		t.Fatal(err)
+	}
+	if address, reachable := svc.HomeAddress(); address != "https://192.0.2.7:4533" || !reachable {
+		t.Fatalf("home address = %s, %v", address, reachable)
+	}
+	after, err := svc.CreatePairing(asAdmin(t), "Owner", true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := url.Parse(before.Link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := url.Parse(after.Link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Query().Get("pin") != old.Query().Get("pin") || moved.Query().Get("addr") != "https://192.0.2.7:4533" {
+		t.Fatal("the new code does not keep the pin and name the new address")
+	}
+	ctx := context.WithValue(t.Context(), pairingContext{}, pairingRequest{})
+	if _, err := svc.Redeem(ctx, before.Code, "Phone", old.Query().Get("id")); !errors.Is(err, ErrInvalidCode) {
+		t.Fatalf("a code for the old address still works: %v", err)
+	}
+	certificate, err := cfg.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(certificate.Certificate[0])
+	if err != nil || leaf.VerifyHostname("192.0.2.7") != nil {
+		t.Fatalf("the certificate does not name the new address: %v", err)
+	}
+}
+
 func TestLANCertificateHasIssuerForJVM(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := New(database, profiles, Options{})
@@ -181,7 +232,11 @@ func TestLANCertificateHasIssuerForJVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf, err := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
+	certificate, err := cfg.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(certificate.Certificate[0])
 	if err != nil {
 		t.Fatal(err)
 	}

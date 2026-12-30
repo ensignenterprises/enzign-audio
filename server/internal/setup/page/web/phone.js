@@ -11,9 +11,9 @@ const homeCodes = new Map();
 export const forgetCodes = () => homeCodes.clear();
 
 /** `phones` identifies the person's phones: a new one may have used the code. */
-async function newCode(person, homeOnly, phones) {
+async function newCode(person, homeOnly, phones, origin) {
   const kept = homeCodes.get(person.id);
-  if (homeOnly && kept?.phones === phones && Date.parse(kept.expiresAt) - Date.now() > 30_000) return kept;
+  if (homeOnly && kept?.phones === phones && kept.address === origin && Date.parse(kept.expiresAt) - Date.now() > 30_000) return kept;
   const pairing = await api.pair(person, homeOnly);
   if (pairing.homeOnly) homeCodes.set(person.id, { ...pairing, phones });
   return pairing;
@@ -27,7 +27,7 @@ export function phoneCode(person, known, setup) {
   const { awayFromHome } = setup.settings;
   if (!awayFromHome && !setup.homeAddress) {
     return el("p", { className: "notice" }, icon("triangle-alert"),
-      "Phones at home can't reach this server yet, because it only listens on this PC. Turn on Away from home, or start it with -listen and this PC's address.");
+      "Phones at home can't reach this server. Connect this PC to your home network, or turn on Away from home.");
   }
   const before = new Set(known.map((device) => device.id));
   const own = known.filter((device) => device.profileId === person.id).map((device) => device.id).sort().join();
@@ -42,7 +42,7 @@ export function phoneCode(person, known, setup) {
   const draw = attempt(async () => {
     code.replaceChildren(icon("loader-circle", "large spin"));
     try {
-      const pairing = await newCode(person, !awayFromHome, own);
+      const pairing = await newCode(person, !awayFromHome, own, setup.homeOrigin);
       const blob = await api.qr(pairing.link);
       URL.revokeObjectURL(image);
       image = URL.createObjectURL(blob);

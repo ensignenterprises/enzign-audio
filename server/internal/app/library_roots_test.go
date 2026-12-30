@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -85,7 +86,11 @@ func TestLibraryFolderEndpointsNeedAdmin(t *testing.T) {
 	if rec := send(local, http.MethodPost, "/library/roots", `{"path":"relative","kind":"music"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("relative add = %d %s", rec.Code, rec.Body)
 	}
-	if rec := send(local, http.MethodPost, "/library/roots", `{"path":"`+filepath.ToSlash(os.DevNull)+`","kind":"music"}`); rec.Code != http.StatusNotFound {
+	outside := os.DevNull
+	if runtime.GOOS == "windows" {
+		outside = `\\server.invalid\share`
+	}
+	if rec := send(local, http.MethodPost, "/library/roots", `{"path":`+quote(t, outside)+`,"kind":"music"}`); rec.Code != http.StatusNotFound {
 		t.Fatalf("add outside the browser = %d %s", rec.Code, rec.Body)
 	}
 }

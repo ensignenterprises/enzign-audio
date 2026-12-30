@@ -59,8 +59,11 @@ export async function home() {
     const folderCount = roots.length + (state.settings.ebookFolder ? 1 : 0);
     const waiting = devices.some((device) => device.status === "pending");
     const status = el("div", {}, running(state));
+    const seen = attempt(async () => draw(await api.change({ homeMoveSeen: true })));
     list.replaceChildren(rows(
       status,
+      state.homeMoved && row("triangle-alert", "This PC has a new address. Phones used only at home need a new code.", {
+        className: "filled stopped", end: [tool("check", "Done", seen)] }),
       row("folder", "Folders", { end: [side(count.format(folderCount))], onclick: () => { location.hash = "folders"; } }),
       row(waiting ? "triangle-alert" : "users", "People and phones", {
         end: [side(count.format(profiles.length))], onclick: () => { location.hash = "people"; } }),

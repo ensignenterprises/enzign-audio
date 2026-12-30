@@ -22,6 +22,8 @@ type saved struct {
 	EbookFolder   *string       `json:"ebookFolder,omitempty"`
 	KeepAwake     *bool         `json:"keepAwake,omitempty"`
 	Finished      *bool         `json:"finished,omitempty"`
+	// KnownHome is the address that phones paired only for home use know.
+	KnownHome *string `json:"knownHome,omitempty"`
 }
 
 func (s store) load(ctx context.Context) (saved, error) {

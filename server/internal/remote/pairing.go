@@ -98,7 +98,7 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 	case homeOnly && validFor != PairingTTL, validFor < PairingTTL, validFor > MaxRemotePairingTTL:
 		return Pairing{}, ErrInvalidLifetime
 	}
-	if homeOnly && s.lan.address == "" {
+	if homeOnly && s.home().address == "" {
 		return Pairing{}, ErrLANUnavailable
 	}
 	profileID, err := profile()
@@ -122,7 +122,8 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 	api := s.handler
 	s.mu.Unlock()
 
-	addr := s.lan.address
+	home := s.home()
+	addr := home.address
 	if !homeOnly {
 		addr, err = s.startSession(ctx, sess, api)
 	}
@@ -142,7 +143,7 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 	link := url.Values{"addr": {addr}, "code": {sess.code}}
 	if homeOnly {
 		link.Set("id", sess.lanID)
-		link.Set("pin", s.lan.pin)
+		link.Set("pin", home.pin)
 	}
 	return Pairing{
 		Link:      "enzign-audio://pair?" + link.Encode(),
@@ -244,7 +245,8 @@ func (s *Service) Redeem(ctx context.Context, code, deviceName, pairingID string
 		return PairedDevice{}, ErrInvalidCode
 	}
 
-	address := s.lan.address
+	home := s.home()
+	address := home.address
 	if !pr.key.IsZero() {
 		n := s.currentNode()
 		if n == nil {
@@ -254,8 +256,8 @@ func (s *Service) Redeem(ctx context.Context, code, deviceName, pairingID string
 	}
 	var lan *apigen.LANConnection
 	var digest []byte
-	if pr.sess.lanID != "" || s.lan.nonLoopback {
-		lan, digest = s.lan.newCredential()
+	if pr.sess.lanID != "" || home.nonLoopback {
+		lan, digest = home.newCredential()
 	}
 	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name, digest, pr.sess.lanID != "")
 	if errors.Is(err, ErrProfileNotFound) {

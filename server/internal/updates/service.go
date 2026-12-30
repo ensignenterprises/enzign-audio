@@ -23,6 +23,10 @@ var (
 	errOff       = errors.New("updates: this server has no updater")
 )
 
+// windowsRefused is Windows' own number for a refused connection, which it also
+// gives for a socket that doesn't exist.
+const windowsRefused = syscall.Errno(10061)
+
 // Service asks the updater.
 type Service struct {
 	client  *http.Client
@@ -83,7 +87,7 @@ func (s *Service) ask(ctx context.Context, method, path string, body any) (updat
 		return updateipc.Status{}, err
 	}
 	resp, err := s.client.Do(req)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, windowsRefused) {
 		return updateipc.Status{}, errOff
 	}
 	if err != nil {

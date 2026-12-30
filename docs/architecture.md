@@ -74,8 +74,10 @@ and the reasons in [decisions/](decisions/).
     supersedes a rollback left pending by an interrupted migration. The
     server and restore lock the symlink-resolved path for exclusive ownership.
   - On Unix the database files are readable only by the server's user. On
-    Windows they inherit the data directory's permissions, so that directory
-    must be private.
+    Windows they inherit the data directory's permissions. The server gives a
+    new or empty data directory an access list of its own: the signed-in
+    person, administrators and the system. It leaves a directory with other
+    files in it alone, so that one must already be private.
   - The server binds its port and its admin socket before opening the
     database, so a failed bind never migrates it. A failure after migrations, such as creating the first
     admin on a full disk, leaves the database at the new version. When that
@@ -646,10 +648,9 @@ The scanner walks each root through an open directory handle and skips hidden
 entries, symlinks and non-audio extensions. It opens files relative to that
 handle. On Linux and macOS with `/dev/fd` available, FFprobe reads the open
 file through `/dev/fd/3`. On other systems, and when `/dev/fd` is unavailable,
-the scanner checks that the input path names the opened file before and after
-FFprobe runs. On Windows it rejects configured roots with a reparse point
-in any path component at scan start. An ancestor junction swapped in and
-restored between the path checks can still redirect a probe.
+the open file is FFprobe's standard input, read with the `fd` protocol of
+FFmpeg 6 or later. FFprobe never opens a path. On Windows the scanner rejects
+configured roots with a reparse point in any path component.
 
 The scanner identifies a track by its configured root and relative path.
 Its opaque ID stays the same across rescans, remounts and restarts while
@@ -1368,12 +1369,18 @@ The listener determines how a request is authenticated.
   the home network, bind to the server's LAN IP with `-listen` or
   `ENZIGN_AUDIO_LISTEN`. For example, on a server whose LAN IP is
   `192.168.1.10`, use `-listen 192.168.1.10:8090`. A wildcard bind such
-  as `0.0.0.0:8090` or `[::]:8090` requires an explicit IP in
+  as `0.0.0.0:8090` or `[::]:8090` requires an IP or `auto` in
   `-lan-advertise` or `ENZIGN_AUDIO_LAN_ADVERTISE`. The advertised URL
   uses that IP and the bound port. Choose an IP the apps can reach. The
   server makes no outbound discovery
-  requests. Apps verify the pinned identity and send the device's credential
-  as `Authorization: Bearer <credential>` on every ordinary request.
+  requests. With a wildcard bind, `-lan-advertise auto` finds the IP: the one
+  the system would use to leave the network, or a home address of a network
+  card if that is a VPN's. Asking for it sends nothing. The server looks again
+  every 30 seconds and moves its certificate and new codes to a new address.
+  The pin stays the same. A phone paired only for home use keeps looking at
+  the old address, so the setup page says that it needs a new code. Apps
+  verify the pinned identity and send the device's credential as
+  `Authorization: Bearer <credential>` on every ordinary request.
 - **`<data-dir>/admin.sock`** acts as the local administrator
   ([ADR 0012](decisions/0012-local-admin-socket.md)). Its path is absolute.
   On Unix its mode is 0600, and the server holds `admin.sock.lock` while

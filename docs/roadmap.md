@@ -12,8 +12,10 @@ usable.
 ## M1: Server core: library and streaming
 - [x] Platform: SQLite (modernc, WAL), Goose migrations, snapshot before migrate
 - [x] Platform: RFC 9457 problem responses, request logging without library data
-- [ ] Windows: restrict the data directory, database and snapshot ACLs to the service account
-- [ ] Windows: probe from an open file handle so a junction swap cannot redirect FFprobe
+- [x] Windows: only the signed-in person, administrators and the system can open the data directory, database and snapshots
+- [x] Windows: probe from an open file handle so a junction swap cannot redirect FFprobe
+- [x] Server tests on Windows in CI, outside the required gate
+- [ ] Libraries inside a OneDrive folder: files that are only online, tried on a real PC
 - [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
 - [x] Library folders chosen from the apps: owner-only folder browser, app-added roots alongside start-up roots
 - [x] Media: Range/ETag streaming endpoint; transcode only when needed

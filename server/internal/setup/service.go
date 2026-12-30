@@ -82,8 +82,11 @@ func Open(ctx context.Context, database *db.DB, cfg config.Config, log *slog.Log
 type Host struct {
 	Library      Library
 	CanKeepAwake bool
-	// HomeAddress says whether phones on the home network can connect.
-	HomeAddress bool
+	// HomeAddress is where phones on the home network find the server, or
+	// false while they can't.
+	HomeAddress func() (string, bool)
+	// HomeOnlyPhones says whether a phone knows only that address.
+	HomeOnlyPhones func(context.Context) (bool, error)
 	// Apply puts changed settings into effect, or changes nothing and fails.
 	Apply func(ctx context.Context, from, to Settings) error
 }
@@ -147,6 +150,49 @@ func requireLocal(ctx context.Context) error {
 	return nil
 }
 
+// homeMoved reports whether phones paired only for home use look at an old
+// address.
+func (s *Service) homeMoved(ctx context.Context) (bool, error) {
+	s.mu.Lock()
+	known := s.saved.KnownHome
+	s.mu.Unlock()
+	now, reachable := s.host.HomeAddress()
+	if known == nil || !reachable || *known == now {
+		return false, nil
+	}
+	return s.host.HomeOnlyPhones(ctx)
+}
+
+// NoteHome remembers the home address while no phone depends on an older one.
+func (s *Service) NoteHome(ctx context.Context) error {
+	s.changing.Lock()
+	defer s.changing.Unlock()
+	moved, err := s.homeMoved(ctx)
+	if err != nil || moved {
+		return err
+	}
+	return s.keepHome(ctx)
+}
+
+// keepHome saves the current home address. The caller holds changing.
+func (s *Service) keepHome(ctx context.Context) error {
+	now, reachable := s.host.HomeAddress()
+	s.mu.Lock()
+	next := s.saved
+	s.mu.Unlock()
+	if !reachable || next.KnownHome != nil && *next.KnownHome == now {
+		return nil
+	}
+	next.KnownHome = &now
+	if err := s.store.save(ctx, next); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.saved = next
+	s.mu.Unlock()
+	return nil
+}
+
 func (s *Service) change(ctx context.Context, req apigen.ServerSettingsChange) error {
 	if err := requireLocal(ctx); err != nil {
 		return err
@@ -192,6 +238,9 @@ func (s *Service) change(ctx context.Context, req apigen.ServerSettingsChange) e
 	s.mu.Lock()
 	s.saved = next
 	s.mu.Unlock()
+	if req.HomeMoveSeen != nil && *req.HomeMoveSeen {
+		return s.keepHome(ctx)
+	}
 	return nil
 }
 
