@@ -36,12 +36,15 @@ func TestTailcatPairingAlsoGrantsLANAndSharesRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	phone := key.NewNode()
-	paired, status := redeem(t, tunnel(t, p.Address, phone), p.Code, "Phone")
+	// One connection, as in the app: a second with the same key would compete
+	// with it at the relay, and the pairing address closes after ten seconds.
+	pairing := tunnel(t, p.Address, phone)
+	paired, status := redeem(t, pairing, p.Code, "Phone")
 	if status != http.StatusOK || paired.LAN == nil || paired.LAN.Address != svc.lan.address ||
 		paired.LAN.Pin != svc.lan.pin || paired.ServerAddress == paired.LAN.Address {
 		t.Fatal("tailcat redemption did not return both transports")
 	}
-	if _, status := redeem(t, tunnel(t, p.Address, phone), p.Code, "Phone"); status != http.StatusForbidden {
+	if _, status := redeem(t, pairing, p.Code, "Phone"); status != http.StatusForbidden {
 		t.Fatalf("reusing code returned %d", status)
 	}
 
