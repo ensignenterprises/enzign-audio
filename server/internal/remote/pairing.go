@@ -120,9 +120,9 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 	}
 	s.sessions[sess] = struct{}{}
 	api := s.handler
+	home := s.home() // while MoveHome can't change it
 	s.mu.Unlock()
 
-	home := s.home()
 	addr := home.address
 	if !homeOnly {
 		addr, err = s.startSession(ctx, sess, api)
@@ -135,9 +135,11 @@ func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor tim
 		return Pairing{}, err
 	}
 	sess.mu.Lock()
-	if !sess.closed {
-		sess.expiry = time.AfterFunc(time.Until(sess.expires), func() { s.expireSession(sess) })
+	if sess.closed { // the address or the settings changed meanwhile
+		sess.mu.Unlock()
+		return Pairing{}, errClosed
 	}
+	sess.expiry = time.AfterFunc(time.Until(sess.expires), func() { s.expireSession(sess) })
 	sess.mu.Unlock()
 	s.log.Info("pairing code created", "profile", profileID, "expires", sess.expires)
 	link := url.Values{"addr": {addr}, "code": {sess.code}}
@@ -259,7 +261,11 @@ func (s *Service) Redeem(ctx context.Context, code, deviceName, pairingID string
 	if pr.sess.lanID != "" || home.nonLoopback {
 		lan, digest = home.newCredential()
 	}
-	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name, digest, pr.sess.lanID != "")
+	knows := ""
+	if pr.key.IsZero() {
+		knows = home.address
+	}
+	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name, digest, pr.sess.lanID != "", knows)
 	if errors.Is(err, ErrProfileNotFound) {
 		return PairedDevice{}, ErrInvalidCode // the code's profile was deleted
 	}

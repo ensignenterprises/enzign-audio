@@ -76,7 +76,14 @@ export async function home() {
     if (state.backup) list.querySelector("li:has([href='#i-archive']) button").title = state.backup.path;
     const refresh = async () => {
       if (!list.isConnected) return;
-      if (!document.hidden) status.replaceChildren(await api.setup().then(running, () => row("triangle-alert", "Not running", { className: "filled stopped" })));
+      if (!document.hidden) {
+        const fresh = await api.setup().catch(() => undefined);
+        if (fresh && list.isConnected && fresh.homeMoved !== setup.homeMoved) {
+          draw(fresh);
+          return;
+        }
+        status.replaceChildren(fresh ? running(fresh) : row("triangle-alert", "Not running", { className: "filled stopped" }));
+      }
       timer = setTimeout(refresh, 5000);
     };
     timer = setTimeout(refresh, 3000);

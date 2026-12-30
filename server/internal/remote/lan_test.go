@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"tailscale.com/types/key"
@@ -251,6 +252,39 @@ func TestLANCertificateHasIssuerForJVM(t *testing.T) {
 		}
 		if err := os.WriteFile(filepath.Join(dir, "lan.pin"), []byte(svc.lan.pin), 0o600); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// A code that was handed out while the address changed is for the new address
+// and works, or there is none.
+func TestMoveHomeWhilePairing(t *testing.T) {
+	database, profiles := openDB(t)
+	svc := New(database, profiles, Options{})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	if _, err := svc.EnableLAN(t.Context(), netip.MustParseAddrPort("192.0.2.1:4533")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), pairingContext{}, pairingRequest{})
+	for i := range 60 {
+		var work sync.WaitGroup
+		var p Pairing
+		var err error
+		work.Go(func() { p, err = svc.CreatePairing(asAdmin(t), "Owner", true, 0) })
+		work.Go(func() {
+			_ = svc.MoveHome(t.Context(), netip.AddrPortFrom(netip.AddrFrom4([4]byte{192, 0, 2, byte(2 + i)}), 4533))
+		})
+		work.Wait()
+		if err != nil {
+			continue
+		}
+		link, parseErr := url.Parse(p.Link)
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+		_, err = svc.Redeem(ctx, p.Code, "Phone", link.Query().Get("id"))
+		if now, _ := svc.HomeAddress(); (p.Address == now) != (err == nil) {
+			t.Fatalf("code for %s while the server is at %s: %v", p.Address, now, err)
 		}
 	}
 }

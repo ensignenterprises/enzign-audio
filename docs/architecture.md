@@ -51,8 +51,8 @@ and the reasons in [decisions/](decisions/).
     `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
     and approves every existing device. The thirteenth adds saved playback
     queues, and the fourteenth adds spoken bookmarks. The seventeenth adds
-    the filename to `ebook_reading`, and the eighteenth creates
-    `server_settings`.
+    the filename to `ebook_reading`, the eighteenth creates
+    `server_settings`, and the nineteenth adds `home_address` to `devices`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -1373,10 +1373,10 @@ The listener determines how a request is authenticated.
   `-lan-advertise` or `ENZIGN_AUDIO_LAN_ADVERTISE`. The advertised URL
   uses that IP and the bound port. Choose an IP the apps can reach. The
   server makes no outbound discovery
-  requests. With a wildcard bind, `-lan-advertise auto` finds the IP: the one
-  the system would use to leave the network, or a home address of a network
-  card if that is a VPN's. Asking for it sends nothing. The server looks again
-  every 30 seconds and moves its certificate and new codes to a new address.
+  requests. With a wildcard bind, `-lan-advertise auto` finds the IP: that of
+  a network card with a router, never that of a VPN. Asking for it sends
+  nothing. The server looks again every 30 seconds and moves its certificate
+  and new codes to a new address. Open home codes for the old one end.
   The pin stays the same. A phone paired only for home use keeps looking at
   the old address, so the setup page says that it needs a new code. Apps
   verify the pinned identity and send the device's credential as

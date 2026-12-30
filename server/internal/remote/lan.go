@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strings"
 	"time"
 
@@ -47,11 +46,12 @@ func (s *Service) MoveHome(ctx context.Context, addr netip.AddrPort) error {
 	if err != nil {
 		return err
 	}
+	// Open home codes lead to the old address. A new one reads the address
+	// while it holds mu, so it is either in this list or for the new address.
+	s.mu.Lock()
 	s.homeMu.Lock()
 	s.lan = endpoint
 	s.homeMu.Unlock()
-	// Open home codes lead to the old address.
-	s.mu.Lock()
 	var codes []*session
 	for sess := range s.sessions {
 		if sess.lanID != "" {
@@ -66,10 +66,29 @@ func (s *Service) MoveHome(ctx context.Context, addr netip.AddrPort) error {
 	return nil
 }
 
-// HomeOnlyDevices reports whether a device can use the server only at home.
-func (s *Service) HomeOnlyDevices(ctx context.Context) (bool, error) {
-	devices, err := s.store.listDevices(ctx, time.Now())
-	return slices.ContainsFunc(devices, func(d Device) bool { return d.Key.IsZero() }), err
+// HomeMoved reports whether a device paired only for home use looks for the
+// server at another address than the current one.
+func (s *Service) HomeMoved(ctx context.Context) (bool, error) {
+	home := s.home()
+	if !home.nonLoopback {
+		return false, nil
+	}
+	return s.store.homeMoved(ctx, home.address)
+}
+
+// HomeMoveSeen ends HomeMoved for the devices that caused it.
+func (s *Service) HomeMoveSeen(ctx context.Context) error {
+	return s.store.forgetOldHomes(ctx, s.home().address)
+}
+
+// NoteHome assumes that devices paired by an older server version, which kept
+// no address, know the current one.
+func (s *Service) NoteHome(ctx context.Context) error {
+	home := s.home()
+	if !home.nonLoopback {
+		return nil
+	}
+	return s.store.noteHome(ctx, home.address)
 }
 
 // EnableLAN loads the server's TLS identity and sets the advertised address.

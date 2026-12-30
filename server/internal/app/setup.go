@@ -39,10 +39,9 @@ func (a *App) FollowHome(ctx context.Context, log *slog.Logger, port uint16, fin
 }
 
 func (a *App) moveHome(ctx context.Context, port uint16, find func() (netip.Addr, bool)) error {
-	// Without a network the last address stays: it is most likely the next one.
 	addr, ok := find()
 	if !ok {
-		return nil
+		addr = netip.AddrFrom4([4]byte{127, 0, 0, 1}) // the page then says that phones can't connect
 	}
 	to := netip.AddrPortFrom(addr, port)
 	if now, _ := a.remote.HomeAddress(); now != "https://"+to.String() {
@@ -50,7 +49,7 @@ func (a *App) moveHome(ctx context.Context, port uint16, find func() (netip.Addr
 			return err
 		}
 	}
-	return a.setup.NoteHome(ctx)
+	return a.remote.NoteHome(ctx)
 }
 
 // withSettings replaces start-up defaults with what was chosen on the setup page.
@@ -82,6 +81,6 @@ func connectSetup(panel *setup.Service, catalog *library.Service, uploader *uplo
 	}
 	panel.Connect(setup.Host{
 		Library: catalog, CanKeepAwake: awake.Supported, Apply: apply,
-		HomeAddress: devices.HomeAddress, HomeOnlyPhones: devices.HomeOnlyDevices,
+		HomeAddress: devices.HomeAddress, HomeMoved: devices.HomeMoved, HomeMoveSeen: devices.HomeMoveSeen,
 	})
 }

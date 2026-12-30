@@ -192,7 +192,7 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger, database *
 	handler := httpx.LogRequests(log, routes)
 	if panel != nil {
 		connectSetup(panel, catalog, uploader, shelf, devices)
-		if err := panel.NoteHome(ctx); err != nil {
+		if err := devices.NoteHome(ctx); err != nil {
 			return nil, errors.Join(err, streaming.Close(ctx), catalog.Close(ctx))
 		}
 	}

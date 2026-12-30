@@ -8,7 +8,7 @@ import (
 )
 
 // Find returns this computer's IPv4 address on its network, or false while it
-// has none. It asks the system which address leads out, which sends nothing.
+// has none. It only asks the system, which sends nothing.
 func Find() (netip.Addr, bool) {
 	var route netip.Addr
 	// Connecting a UDP socket only looks up the route. The address is from a
@@ -19,53 +19,46 @@ func Find() (netip.Addr, bool) {
 		}
 		_ = c.Close()
 	}
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return netip.Addr{}, false
-	}
-	var cards []card
-	for _, i := range interfaces {
-		c := card{physical: i.Flags&net.FlagUp != 0 && i.Flags&(net.FlagLoopback|net.FlagPointToPoint) == 0 && len(i.HardwareAddr) == 6}
-		addrs, err := i.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			if prefix, err := netip.ParsePrefix(a.String()); err == nil {
-				c.addrs = append(c.addrs, prefix.Addr().Unmap())
-			}
-		}
-		cards = append(cards, c)
-	}
-	return choose(route, cards)
+	return choose(route, cards(route))
 }
 
-// card is a network interface. A VPN's has no hardware address, and phones at
-// home can't reach the PC through it.
+// card is an active network interface.
 type card struct {
-	physical bool
-	addrs    []netip.Addr
+	// hardware is false for adapters that a program made, such as a VPN's or
+	// a virtual machine's.
+	hardware bool
+	// gateway says that the interface leads to a router, as a home network
+	// does. A network between this computer and its virtual machines doesn't.
+	gateway bool
+	addrs   []netip.Addr
 }
 
-// choose takes the address that leads out. If that is a VPN's, it takes the
-// first home address of a real network card instead.
+// choose takes an address on a network that phones can be on: best a real
+// card with a router, then a virtual one with a router, as Hyper-V makes when
+// it shares the real card, then a real card without a router. In each group
+// the address that leads out goes first.
 func choose(route netip.Addr, cards []card) (netip.Addr, bool) {
-	var first netip.Addr
-	for _, c := range cards {
-		if !c.physical {
-			continue
-		}
-		for _, a := range c.addrs {
-			if !a.Is4() || !a.IsGlobalUnicast() {
+	for _, group := range []card{{hardware: true, gateway: true}, {gateway: true}, {hardware: true}} {
+		var first netip.Addr
+		for _, c := range cards {
+			if c.hardware != group.hardware || c.gateway != group.gateway {
 				continue
 			}
-			if a == route {
-				return a, true
-			}
-			if !first.IsValid() && a.IsPrivate() {
-				first = a
+			for _, a := range c.addrs {
+				if !a.Is4() || !a.IsGlobalUnicast() {
+					continue
+				}
+				if a == route {
+					return a, true
+				}
+				if !first.IsValid() && a.IsPrivate() {
+					first = a
+				}
 			}
 		}
+		if first.IsValid() {
+			return first, true
+		}
 	}
-	return first, first.IsValid()
+	return netip.Addr{}, false
 }

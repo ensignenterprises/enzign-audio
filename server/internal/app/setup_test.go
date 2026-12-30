@@ -256,24 +256,43 @@ func TestServerFollowsItsHomeAddress(t *testing.T) {
 	if state := move("192.0.2.1"); !state.HomeAddress || *state.HomeOrigin != "https://192.0.2.1:4533" || *state.HomeMoved {
 		t.Fatalf("with a network: %+v", state)
 	}
-	var pairing apigen.Pairing
-	ask(t, application, local, http.MethodPost, "/devices/pairings", `{"profileName":"Owner"}`, &pairing)
-	link, err := url.Parse(pairing.Link)
-	if err != nil {
-		t.Fatal(err)
+	pair := func() {
+		t.Helper()
+		var pairing apigen.Pairing
+		ask(t, application, local, http.MethodPost, "/devices/pairings", `{"profileName":"Owner"}`, &pairing)
+		link, err := url.Parse(pairing.Link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, APIBase+"/devices/pairings/redeem",
+			strings.NewReader(`{"code":"`+pairing.Code+`","pairingId":"`+link.Query().Get("id")+`","deviceName":"Test Phone"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		application.LAN.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("redeem: %d %s", rec.Code, rec.Body)
+		}
 	}
-	req := httptest.NewRequest(http.MethodPost, APIBase+"/devices/pairings/redeem",
-		strings.NewReader(`{"code":"`+pairing.Code+`","pairingId":"`+link.Query().Get("id")+`","deviceName":"Test Phone"}`))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	application.LAN.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("redeem: %d %s", rec.Code, rec.Body)
-	}
+	pair()
 	if state := move("192.0.2.2"); *state.HomeOrigin != "https://192.0.2.2:4533" || !*state.HomeMoved {
 		t.Fatalf("after moving: %+v", state)
 	}
-	if state := move(""); *state.HomeOrigin != "https://192.0.2.2:4533" {
-		t.Fatalf("a lost network forgot the address: %+v", state)
+	// A second phone pairs before anyone saw to the first. Back at the first
+	// address, the second one is lost.
+	pair()
+	if state := move("192.0.2.1"); !*state.HomeMoved {
+		t.Fatal("no warning for the second phone")
+	}
+	if state := move(""); state.HomeAddress || state.HomeOrigin != nil || *state.HomeMoved {
+		t.Fatalf("after losing the network: %+v", state)
+	}
+	move("192.0.2.1")
+	var state apigen.ServerSetup
+	ask(t, application, local, http.MethodPatch, "/system/setup", `{"homeMoveSeen":true}`, &state)
+	if *state.HomeMoved {
+		t.Fatal("the warning stayed")
+	}
+	if state := move("192.0.2.3"); !*state.HomeMoved {
+		t.Fatal("no warning for the first phone, which knows the address it was left at")
 	}
 }

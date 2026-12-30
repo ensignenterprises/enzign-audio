@@ -56,7 +56,7 @@ func (s *Service) state(ctx context.Context) (apigen.ServerSetup, error) {
 	if err != nil {
 		return apigen.ServerSetup{}, err
 	}
-	moved, err := s.homeMoved(ctx)
+	moved, err := s.host.HomeMoved(ctx)
 	if err != nil {
 		return apigen.ServerSetup{}, err
 	}
