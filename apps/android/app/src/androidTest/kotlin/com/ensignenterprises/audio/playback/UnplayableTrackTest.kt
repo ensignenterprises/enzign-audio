@@ -3,7 +3,6 @@ package com.ensignenterprises.audio.playback
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -61,15 +60,27 @@ class UnplayableTrackTest {
         assertEquals(listOf(ORIGINAL, CONVERTED), result.requests)
     }
 
+    @Test
+    fun aConversionWithoutADecoderPausesInsteadOfPlayingSilence() {
+        val result = play(asset("undecodable.m4a"), asset("undecodable.m4a"))
+        assertFalse(result.ended)
+        assertFalse(result.playWhenReady)
+    }
+
     /** The server drops a conversion that waits unread, as one that was opened early would. */
     @Test
     fun aConvertedNextTrackIsNotOpenedEarly() {
-        assertEquals(listOf(ORIGINAL), openedWhilePlaying(next = CONVERTED_NEXT))
-        assertEquals(listOf(ORIGINAL, NEXT), openedWhilePlaying(next = NEXT))
+        assertEquals(listOf(ORIGINAL), openedWhilePlaying(CONVERTED_NEXT))
+        assertEquals(listOf(ORIGINAL, NEXT), openedWhilePlaying(NEXT))
+        // With a short track first, Media3 loads the second already and would open the third.
+        assertEquals(listOf(SHORT, ORIGINAL), openedWhilePlaying(ORIGINAL, CONVERTED_NEXT, first = SHORT))
     }
 
     /** Which tracks the player opens while the current one is still far from its end. */
-    private fun openedWhilePlaying(next: String): List<String> =
+    private fun openedWhilePlaying(
+        vararg next: String,
+        first: String = ORIGINAL,
+    ): List<String> =
         MockWebServer().use { server ->
             val long = silence(LONG_SECONDS)
             val connection = server.serve { path -> if (path == ORIGINAL) long else asset("tagged.m4a") }
@@ -86,7 +97,7 @@ class UnplayableTrackTest {
                     },
                 )
                 player.setMediaItems(
-                    listOf(ORIGINAL, next).map { MediaItem.fromUri(connection.server.mediaUrl(it).toString()) },
+                    listOf(first, *next).map { MediaItem.fromUri(connection.server.mediaUrl(it).toString()) },
                 )
                 player.prepare()
                 player.play()
@@ -156,15 +167,11 @@ class UnplayableTrackTest {
                             if (playbackState == Player.STATE_ENDED) done.countDown()
                         }
 
-                        override fun onPlayerErrorChanged(error: PlaybackException?) {
-                            if (error != null && !player.playWhenReady) done.countDown()
-                        }
-
                         override fun onPlayWhenReadyChanged(
                             playWhenReady: Boolean,
                             reason: Int,
                         ) {
-                            if (!playWhenReady && player.playerError != null) done.countDown()
+                            if (!playWhenReady) done.countDown()
                         }
                     },
                 )
@@ -182,7 +189,10 @@ class UnplayableTrackTest {
                         Result(
                             player.playbackState == Player.STATE_ENDED,
                             player.playWhenReady,
-                            player.currentMediaItem?.localTrack()?.track?.mediaUrl,
+                            player.currentMediaItem
+                                ?.localTrack()
+                                ?.track
+                                ?.mediaUrl,
                             server.paths(),
                         )
                     scope.cancel()
@@ -225,6 +235,7 @@ class UnplayableTrackTest {
     private companion object {
         const val ORIGINAL = "/api/v1/media/tracks/odd"
         const val CONVERTED = "$ORIGINAL?formats=mp4%3Aaac"
+        const val SHORT = "/api/v1/media/tracks/short"
         const val NEXT = "/api/v1/media/tracks/next"
         const val CONVERTED_NEXT = "$NEXT?formats=mp4%3Aaac"
         const val LONG_SECONDS = 300

@@ -142,12 +142,12 @@ service_id() {
 # Whether a service's container runs without its network, or without the port
 # it should publish. An extra network can hide that the port's one is gone.
 lost_network() {
-  local id state
+  local id state ports
   id=$(service_id "$1") && [ -n "$id" ] || return
   state=$(docker inspect -f '{{.State.Status}} {{len .HostConfig.PortBindings}} {{range .NetworkSettings.Networks}}{{if .EndpointID}}+{{end}}{{end}}' "$id") || return
   case $state in
     'running 0 +'*) return 1 ;;
-    running*+) [ -z "$(docker port "$id")" ] ;;
+    running*+) ports=$(docker port "$id") && [ -z "$ports" ] ;;
     running*) return 0 ;;
     *) return 1 ;;
   esac
@@ -171,11 +171,11 @@ start_server() {
 }
 
 # The updater forbids restarts while it has the server stopped for an update,
-# and goes on with that itself after a reboot. Starting the server then would
-# get in the way of the database being put back.
+# and goes on with that itself after a reboot. Starting the server then could
+# get in the way of the database being put back, or run a version that failed.
 held_by_updater() {
   local id
-  [ -n "$(service_id updater)" ] || return
+  [ -n "$(service_id updater -a)" ] || return
   id=$(service_id server -a) && [ -n "$id" ] || return
   [ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id")" = no ]
 }
@@ -195,14 +195,19 @@ settled() {
 # minutes, for up to 15 minutes: a start can fail, and the address or Docker
 # itself can go away again while the machine is still booting.
 keep_starting() {
-  local good=0 started=false
+  local good=0 started=false alone=0
   for _ in $(seq 90); do
     # Being up already isn't enough at first: `up` also applies a changed .env.
     if $started && settled; then
       good=$((good + 1))
       [ "$good" -le 12 ] || return 0
-    elif held_by_updater; then
+    elif [ "$alone" -lt 30 ] && held_by_updater; then
       good=0
+      # Not without an end: an updater that can't start must not keep the server down.
+      if [ -z "$(service_id updater)" ]; then
+        alone=$((alone + 1))
+        docker compose up -d --no-deps updater || true
+      fi
     elif start_server; then
       good=1 started=true
     else

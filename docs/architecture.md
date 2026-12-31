@@ -1819,7 +1819,7 @@ starts succeed without one: the server reports healthy but no device can reach
 it. The job recreates a server or updater container that runs without its
 network or published port. It tries again after a failed start, and stays until
 the server has kept its network for two minutes, for up to 15 minutes. It leaves
-a server alone that the updater stopped for an update. systemd also runs the job
+a server alone that the updater stopped for an update, and starts the updater first then. systemd also runs the job
 when Docker itself starts again later. The updater makes the same check when it
 starts the server. `sudo bash nas-update.sh --boot-job` only replaces this job,
 without an update or a restart. The script

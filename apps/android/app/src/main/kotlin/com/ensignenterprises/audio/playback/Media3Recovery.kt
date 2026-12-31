@@ -68,8 +68,10 @@ internal class Media3Recovery(
 
     /** Without a decoder for its audio, Media3 plays a track in silence and reports no error. */
     override fun onTracksChanged(tracks: Tracks) {
-        if (tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
-            player.playConverted(converted, "no decoder")
+        val silent = tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)
+        if (silent && !player.playConverted(converted, "no decoder")) {
+            player.pause()
+            player.stop()
         }
     }
 

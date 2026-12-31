@@ -65,14 +65,18 @@ private class NextTrackPreload(
         events: Player.Events,
     ) = update()
 
+    /** Media3 opens the track after the last one it is loading, which can be some short tracks ahead. */
     private fun update() {
-        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let(player::getMediaItemAt)
-        val converted = next?.localConfiguration?.uri?.getQueryParameter("formats") == AAC_FORMAT
+        val converted =
+            player.following(LOOKAHEAD).any {
+                it.localConfiguration?.uri?.getQueryParameter("formats") == AAC_FORMAT
+            }
         val wanted = if (converted) ExoPlayer.PreloadConfiguration.DEFAULT else early
         if (player.preloadConfiguration != wanted) player.preloadConfiguration = wanted
     }
 
     private companion object {
+        const val LOOKAHEAD = 10
         val early = ExoPlayer.PreloadConfiguration(NEXT_TRACK_BUFFER_US)
     }
 }

@@ -32,6 +32,7 @@ docker() {
       local name
       case "$*" in
         *--force-recreate*) name=${*: -1}; echo running >"$name"; : >"$name.net" ;;
+        *" updater") [ -f broken ] || echo running >updater ;;
         *) # keeps a lost network lost
           while read -r name; do echo running >"$name"; done <services
           echo always >policy ;;
@@ -53,7 +54,7 @@ docker() {
       echo "$(cat "$name") $ports $net" ;;
     "inspect -f {{.State.Status}} "*) cat "$4" ;;
     "inspect -f {{.HostConfig.RestartPolicy.Name}} "*) cat policy ;;
-    "port server") [ ! -f server.net ] || echo "4533/tcp -> 192.0.2.1:4533" ;;
+    "port server") [ ! -f no-answer ] || return 1; [ ! -f server.net ] || echo "4533/tcp -> 192.0.2.1:4533" ;;
     *) echo "unexpected: docker $*" >&2; return 1 ;;
   esac
 }
@@ -111,6 +112,23 @@ keep_starting >log || fail "an update that was in progress at the start"
 [ "$(wc -l <naps)" -gt 15 ] || fail "the job started the server during an update"
 sleep() { :; }
 echo "ok: a server is left to an update that was already in progress"
+
+# Then the updater must be up before the server, which could be a failed version.
+scene; echo exited >updater; : >updater.net; echo no >policy
+sleep() { [ "$(cat updater)" != running ] || echo always >policy; }
+keep_starting >log || fail "a reboot during an update"
+[ "$(head -n1 ups)" = "-d --no-deps updater" ] || fail "the server was started before the updater"
+echo "ok: after a reboot during an update, the updater starts first"
+
+scene; echo exited >updater; : >updater.net; echo no >policy; : >broken
+sleep() { :; }
+keep_starting >log || fail "an updater that never starts"
+[ "$(cat server)" = running ] || fail "an updater that can't start kept the server down"
+echo "ok: an updater that can't start doesn't keep the server down"
+
+scene; echo running >server; : >no-answer
+! lost_network server || fail "a failed question to Docker counts as a lost network"
+echo "ok: a failed question to Docker is no reason for a new container"
 
 scene; printf 'server\nupdater\n' >services; : >updater.net
 sleep() { echo x >>naps; [ "$(wc -l <naps)" != 4 ] || echo exited >updater; }
