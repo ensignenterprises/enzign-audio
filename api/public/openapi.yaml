@@ -43,6 +43,11 @@ tags:
     description: The calling profile's listening positions and recently played items.
   - name: uploads
     description: Add files to a library folder from an app, in resumable chunks.
+  - name: setup
+    description: |
+      Setting up and looking after the server from the PC it runs on (ADR
+      0030). Only the private admin socket and the setup page may call these;
+      paired devices get 403.
 paths:
   /system/health:
     get:
@@ -134,6 +139,77 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ServerUpdate"}
         "403": {$ref: "#/components/responses/UpdateProblem"}
+  /system/setup:
+    get:
+      operationId: getServerSetup
+      tags: [setup]
+      summary: Settings and state shown on the setup page
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The settings in use and what the server is doing.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerSetup"}
+        "403": {$ref: "#/components/responses/SetupProblem"}
+    patch:
+      operationId: changeServerSetup
+      tags: [setup]
+      summary: Change settings
+      description: |
+        Changes only the settings in the request, at once and without a
+        restart. Changing the relay gives the server a new away-from-home
+        address, so phones paired for use away must pair again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServerSettingsChange"}
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "200":
+          description: The settings now in use.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerSetup"}
+        "400": {$ref: "#/components/responses/SetupProblem"}
+        "403": {$ref: "#/components/responses/SetupProblem"}
+        "409": {$ref: "#/components/responses/SetupProblem"}
+  /system/setup/codes:
+    post:
+      operationId: createSetupCode
+      tags: [setup]
+      summary: Open the setup page once
+      description: |
+        Starts the setup page's loopback listener if needed and returns its
+        address with a single-use code in the fragment.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: Where to open the page, in a browser on the same PC.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SetupCode"}
+        "403": {$ref: "#/components/responses/SetupProblem"}
+        "503": {$ref: "#/components/responses/SetupProblem"}
+  /system/backups:
+    post:
+      operationId: backUpServer
+      tags: [setup]
+      summary: Back up the server's database
+      description: |
+        Copies profiles, pairings, playlists, progress and the library index
+        to the backups folder in the data directory. Audio files are not
+        included. Answers when the copy is complete and checked.
+      responses:
+        "401": {$ref: "#/components/responses/LANUnauthorized"}
+        "201":
+          description: The finished backup.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackup"}
+        "403": {$ref: "#/components/responses/SetupProblem"}
+        "409": {$ref: "#/components/responses/SetupProblem"}
   /library/scans:
     post:
       operationId: startLibraryScan
@@ -1685,6 +1761,11 @@ components:
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
+    SetupProblem:
+      description: RFC 9457 problem details.
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     UploadProblem:
       description: RFC 9457 problem details.
       content:
@@ -1790,6 +1871,22 @@ components:
         offset: {type: integer, minimum: 0, description: Zero-based word index within the block identified by item.}
         percent: {type: integer, minimum: 0, maximum: 100, description: Percentage of book words before this position rounded down.}
         marks: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/EbookMark"}}
+        bookmarks:
+          type: array
+          maxItems: 100
+          items: {$ref: "#/components/schemas/EbookBookmark"}
+          description: |
+            Places kept with the bookmark button, without duplicates. Servers
+            always send it; older servers omit it and drop it from a save. A
+            save without it keeps the stored bookmarks.
+    EbookBookmark:
+      type: object
+      description: A bookmarked word.
+      required: [chapter, item, offset]
+      properties:
+        chapter: {type: integer, minimum: 0}
+        item: {type: integer, minimum: 0}
+        offset: {type: integer, minimum: 0, description: Zero-based word index within the block identified by item.}
     EbookMark:
       type: object
       description: A highlighted block, optionally annotated.
@@ -1856,6 +1953,11 @@ components:
           description: |
             How long a tailcat code stays valid. Defaults to 5. Home-only
             codes always last five minutes and reject other values.
+        profileId:
+          type: string
+          description: |
+            The profile's ID. When present it decides and profileName is
+            ignored, so a rename elsewhere can't change who the code is for.
     Pairing:
       type: object
       required: [link, address, code, expiresAt]
@@ -2280,6 +2382,112 @@ components:
           type: string
           maxLength: 64
           description: The version the person agreed to, from ServerUpdate.
+    ServerSettingName:
+      type: string
+      enum: [awayFromHome, relay, memberUploads, ebookFolder]
+    ServerRelay:
+      type: object
+      description: The household's own relay. It serves DERP over TLS and STUN over UDP.
+      required: [host]
+      properties:
+        host:
+          type: string
+          maxLength: 253
+          description: DNS name.
+        derpPort: {type: integer, minimum: 1, maximum: 65535, default: 443}
+        stunPort: {type: integer, minimum: 1, maximum: 65535, default: 3478}
+    ServerSettings:
+      type: object
+      required: [awayFromHome, memberUploads, keepAwake, finished]
+      properties:
+        awayFromHome:
+          type: boolean
+          description: Whether phones may be paired for, and used, away from home.
+        relay: {$ref: "#/components/schemas/ServerRelay"}
+        memberUploads:
+          type: boolean
+          description: Whether member profiles may upload, not only admins.
+        ebookFolder:
+          type: string
+          description: Folder of TXT, EPUB and PDF files shared with paired readers.
+        keepAwake:
+          type: boolean
+          description: Whether the server keeps its PC from going to sleep.
+        finished:
+          type: boolean
+          description: Whether someone completed the first setup.
+    ServerSettingsChange:
+      type: object
+      description: Settings that are left out stay as they are.
+      properties:
+        awayFromHome: {type: boolean}
+        relay:
+          description: An empty host goes back to the public relays.
+          $ref: "#/components/schemas/ServerRelay"
+        memberUploads: {type: boolean}
+        ebookFolder:
+          type: string
+          maxLength: 4096
+          description: Absolute path from the folder browser. Empty shares no books.
+        keepAwake: {type: boolean}
+        finished: {type: boolean}
+        homeMoveSeen:
+          type: boolean
+          description: True ends homeMoved, once the phones have their new codes.
+    ServerSetup:
+      type: object
+      required: [settings, managed, canKeepAwake, homeAddress, tracks, scanning]
+      properties:
+        settings: {$ref: "#/components/schemas/ServerSettings"}
+        managed:
+          type: array
+          description: Settings that a start-up flag or variable sets. They can only be changed there.
+          items: {$ref: "#/components/schemas/ServerSettingName"}
+        canKeepAwake:
+          type: boolean
+          description: Whether this server can keep its PC awake.
+        homeAddress:
+          type: boolean
+          description: |
+            Whether phones on the home network can reach this server. False
+            while it listens only on its own PC. Home-only pairing codes
+            don't work then.
+        homeOrigin:
+          type: string
+          description: The address that home-only pairing codes carry now.
+        homeMoved:
+          type: boolean
+          description: |
+            Whether that address changed while a phone was paired only for
+            home use. Such a phone keeps looking at the old address and
+            needs a new code. Always sent; older servers leave it out.
+        tracks:
+          type: integer
+          minimum: 0
+          description: Audio files in the library.
+        scanning:
+          type: boolean
+          description: Whether a library scan is running.
+        musicFolder:
+          type: string
+          description: The signed-in person's own music folder, to suggest while the library has none.
+        backup: {$ref: "#/components/schemas/ServerBackup"}
+    ServerBackup:
+      type: object
+      required: [path, createdAt]
+      properties:
+        path:
+          type: string
+          description: The backup file on the server.
+        createdAt: {type: string, format: date-time}
+    SetupCode:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          description: Loopback address of the setup page. Its fragment works once.
+        expiresAt: {type: string, format: date-time}
     CleanVoiceRequest:
       type: object
       required: [positionMs]

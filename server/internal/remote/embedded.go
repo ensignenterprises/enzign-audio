@@ -15,7 +15,7 @@ const embeddedDeviceID = "embedded-local-device"
 // EmbeddedListener provisions an approved same-device pairing through the
 // native call that starts the engine. The HTTP listener cannot create pairings.
 func (s *Service) EmbeddedListener(ctx context.Context, addr netip.AddrPort, profileID string, api http.Handler) (*tls.Config, *apigen.LANConnection, http.Handler, error) {
-	if !addr.Addr().IsLoopback() || s.opts.Enabled || s.lan.address != "" {
+	if !addr.Addr().IsLoopback() || s.opts.Enabled || s.home().address != "" {
 		return nil, nil, nil, errors.New("embedded authentication requires a dedicated loopback listener")
 	}
 	config, endpoint, err := s.lanIdentity(ctx, addr)

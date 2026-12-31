@@ -28,6 +28,7 @@ require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/logging v1.13.2 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
+	fyne.io/systray v1.12.2 // indirect
 	github.com/PuerkitoBio/goquery v1.8.0 // indirect
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/alecthomas/chroma v0.10.0 // indirect

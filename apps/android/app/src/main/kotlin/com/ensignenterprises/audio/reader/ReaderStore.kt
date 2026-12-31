@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.reader
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.content.SharedPreferences
 import android.database.Cursor
 import android.database.DatabaseUtils
 import android.database.SQLException
@@ -154,8 +155,12 @@ internal class ReaderStore(
                 if (cursor.moveToFirst()) {
                     ReaderSettings(
                         ReaderFont.valueOf(cursor.getString(0)),
-                        ReaderTextSize.valueOf(cursor.getString(1)),
+                        appearance.textSize(ReaderTextSize.valueOf(cursor.getString(1))),
                         appearance.getBoolean("dimRead", true),
+                        appearance.getBoolean("lineGuide", false),
+                        appearance.getInt("brightness", 0).takeIf { it > 0 },
+                        ReaderLayout.entries.find { it.name == appearance.getString("layout", null) }
+                            ?: ReaderLayout.STANDARD,
                     )
                 } else {
                     ReaderSettings()
@@ -164,7 +169,14 @@ internal class ReaderStore(
         }
 
     override suspend fun saveSettings(settings: ReaderSettings) {
-        appearance.edit().putBoolean("dimRead", settings.dimRead).apply()
+        appearance
+            .edit()
+            .putBoolean("dimRead", settings.dimRead)
+            .putInt("textSize", settings.size)
+            .putBoolean("lineGuide", settings.lineGuide)
+            .putInt("brightness", settings.brightness ?: 0)
+            .putString("layout", settings.layout.name)
+            .apply()
         withDatabase { database ->
             database.replaceOrThrow(
                 "settings",
@@ -172,7 +184,7 @@ internal class ReaderStore(
                 ContentValues().apply {
                     put("id", 1)
                     put("font", settings.font.name)
-                    put("text_size", settings.size.name)
+                    put("text_size", ReaderTextSize.nearest(settings.size).name)
                 },
             )
         }
@@ -189,6 +201,10 @@ internal class ReaderStore(
             }
         }
 }
+
+/** An older version of the app changes only the database, and then its choice is the newer one. */
+private fun SharedPreferences.textSize(stored: ReaderTextSize): Int =
+    getInt("textSize", stored.points).takeIf { ReaderTextSize.nearest(it) == stored } ?: stored.points
 
 private val bookColumns =
     arrayOf("id", "title", "chapter", "item", "offset", "percent", "last_opened", "length(body) AS body_bytes")

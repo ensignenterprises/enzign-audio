@@ -34,6 +34,7 @@ kotlin {
 // The texts behind More > Open-source licenses.
 tasks.processResources {
     from(files("../../LICENSE", "../../NOTICE", "../../shared/licenses/go-modules.txt")) { into("licenses") }
+    from("../../shared/assets")
 }
 
 val kokoroRoot = rootProject.file("../../out/kokoro")
@@ -203,7 +204,12 @@ val issueLanCertificate = tasks.register<Exec>("issueLanCertificate") {
     }
 }
 
+// Also the folder Windows installs into. Uninstalling and upgrading delete that
+// whole folder, so it must differ from the app's data folder (DesktopStorage.kt).
+val packageName = "Enzign Archive"
+
 tasks.test {
+    systemProperty("enzign.package", packageName)
     val kokoroFixture = file("../../tests/fixtures/kokoro-pronunciation.tsv")
     inputs.files(kokoroFixture, "../../tools/kokoro-english.tsv")
     systemProperty("enzign.fixture.kokoro", kokoroFixture.absolutePath)
@@ -270,7 +276,7 @@ val nativePackage = tasks.register<Exec>("nativePackage") {
         File(System.getProperty("java.home"), if (windows) "bin/jpackage.exe" else "bin/jpackage"),
         "-J-Xmx512m", "-J-Djava.io.tmpdir=$scratch", "--type", if (windows) "msi" else "app-image",
         "--dest", dest.get().asFile, "--input", stageApp.get().destinationDir,
-        "--name", "Enzign Audio", "--app-version", version, "--vendor", "Enzign Enterprises",
+        "--name", packageName, "--app-version", version, "--vendor", "Enzign Enterprises",
         "--icon", if (windows) "audio.ico" else "src/main/resources/audio.png",
         "--main-jar", tasks.jar.get().archiveFileName.get(), "--main-class", application.mainClass.get(),
         "--java-options", "-Xmx512m",
@@ -278,7 +284,9 @@ val nativePackage = tasks.register<Exec>("nativePackage") {
     )
     if (windows) {
         args("--win-menu", "--win-shortcut", "--win-per-user-install",
-            "--win-upgrade-uuid", "ac95ffae-c0fa-4465-aaf7-95fe91810973")
+            // Not the UUID of the test builds named Enzign Audio. Replacing one runs its
+            // uninstaller, which deletes the folder that holds the app's data.
+            "--win-upgrade-uuid", "3ec855a8-054a-4284-97e3-c9815a6bc131")
     }
 }
 

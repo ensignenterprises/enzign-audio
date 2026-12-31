@@ -125,7 +125,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The release workflow sets these; local builds use the defaults.
         versionCode = env("ANDROID_VERSION_CODE")?.toInt() ?: 1
-        versionName = env("ANDROID_VERSION_NAME") ?: "0.2.0"
+        versionName = env("ANDROID_VERSION_NAME") ?: "1.0.2"
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${spotifyClientId.orEmpty()}\"")
         buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"${spotifyRedirect.orEmpty()}\"")
         buildConfigField("String", "APPLE_MUSIC_DEVELOPER_TOKEN", "\"${appleMusicToken.orEmpty()}\"")
@@ -172,6 +172,7 @@ android {
 
     sourceSets.named("main") {
         assets.directories.add(rootProject.file("../../out/kokoro/resources").absolutePath)
+        assets.directories.add(rootProject.file("../../shared/assets").absolutePath)
         assets.directories.add(licenseAssets.get().asFile.absolutePath)
         jniLibs.directories.add(rootProject.file("../../out/kokoro/ort-native/android-jni").absolutePath)
         kotlin.directories.add("src/generated/kotlin")

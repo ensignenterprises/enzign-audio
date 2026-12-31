@@ -47,15 +47,15 @@ for mod in server transport tests/fixtures; do
   fi
 done
 
-if changed '^(apps/android|shared/kotlin|api)/' && [ -n "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ]; then
+if changed '^(apps/android|shared/kotlin|shared/assets|api)/' && [ -n "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ]; then
   step "Android unit tests and ktlint"
   mise run fixtures # the unit tests read synthetic audio from out/fixtures
   (cd apps/android && ./gradlew --quiet ktlintCheck :app:testDebugUnitTest)
-elif changed '^(apps/android|shared/kotlin)/'; then
+elif changed '^(apps/android|shared/kotlin|shared/assets)/'; then
   echo "Skipping Android: set ANDROID_HOME."
 fi
 
-if changed '^(apps/desktop|shared/kotlin)/'; then
+if changed '^(apps/desktop|shared/kotlin|shared/assets)/'; then
   step "desktop unit tests"
   apps/android/gradlew --quiet -p apps/desktop test
 fi

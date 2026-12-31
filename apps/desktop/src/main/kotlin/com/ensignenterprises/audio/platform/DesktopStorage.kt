@@ -6,9 +6,13 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
+// Not the app's current name: the installer deletes the folder with that name
+// when it upgrades or uninstalls the app.
+internal const val WINDOWS_DATA_FOLDER = "Enzign Audio"
+
 internal fun desktopDataDirectory(): Path =
     if (Platform.isWindows()) {
-        Path.of(System.getenv("LOCALAPPDATA"), "Enzign Audio")
+        Path.of(System.getenv("LOCALAPPDATA"), WINDOWS_DATA_FOLDER)
     } else {
         val state = System.getenv("XDG_STATE_HOME")?.let(Path::of)?.takeIf { it.isAbsolute }
             ?: Path.of(System.getProperty("user.home"), ".local", "state")

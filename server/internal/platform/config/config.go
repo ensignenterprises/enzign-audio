@@ -24,6 +24,8 @@ type Config struct {
 	Listen string
 	// LANAdvertise overrides the IP used in home-network pairing links.
 	LANAdvertise netip.Addr
+	// LANAuto finds that IP on the computer and follows it when it changes.
+	LANAuto bool
 	// DataDir holds the database and other server state.
 	DataDir string
 	// EbookDir is an optional flat folder shared with paired readers.
@@ -60,6 +62,17 @@ type Config struct {
 	// Updater is the socket of the program that installs new versions (ADR
 	// 0027). Nothing listening there means the server has no updater.
 	Updater string
+	// StopWithStdin ends the server when its standard input closes, which is
+	// how the Windows tray program stops it, also by crashing.
+	StopWithStdin bool
+	// Fixed says which settings a flag or variable set. The setup page can't
+	// change those (ADR 0030).
+	Fixed Fixed
+}
+
+// Fixed marks settings that come from a flag or an environment variable.
+type Fixed struct {
+	Remote, Relay, MemberUploads, EbookDir bool
 }
 
 // DefaultLibraryWorkers is the normal limit on concurrent library probes.
@@ -118,14 +131,14 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		if err != nil {
 			return Config{}, errors.New("config: remote must be true or false")
 		}
-		c.Remote = on
+		c.Remote, c.Fixed.Remote = on, true
 	}
 	if v := getenv(envPrefix + "MEMBER_UPLOADS"); v != "" {
 		on, err := strconv.ParseBool(v)
 		if err != nil {
 			return Config{}, errors.New("config: member uploads must be true or false")
 		}
-		c.MemberUploads = on
+		c.MemberUploads, c.Fixed.MemberUploads = on, true
 	}
 	if v := getenv(envPrefix + "LIBRARY_WORKERS"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -170,7 +183,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs := flag.NewFlagSet("enzign-audio", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", c.Listen, "HTTPS listen address (IP:port)")
-	fs.StringVar(&advertise, "lan-advertise", advertise, "IP to advertise for LAN pairing (required for wildcard binds)")
+	fs.StringVar(&advertise, "lan-advertise", advertise, "IP to advertise for LAN pairing, or auto to find it (required for wildcard binds)")
 	fs.StringVar(&c.EbookDir, "ebook-dir", c.EbookDir, "shared folder of TXT, EPUB and PDF files (disabled by default)")
 	fs.StringVar(&c.DataDir, "data-dir", c.DataDir, "directory for the database and server state")
 	fs.StringVar(&level, "log-level", level, "debug, info, warn or error")
@@ -179,6 +192,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&c.OwnerName, "owner-name", c.OwnerName, "display name for the first admin profile")
 	fs.BoolVar(&c.Remote, "remote", c.Remote, "allow tailcat pairing and away-from-home access")
 	fs.BoolVar(&c.MemberUploads, "member-uploads", c.MemberUploads, "let member profiles upload files, not only admins")
+	fs.BoolVar(&c.StopWithStdin, "stop-with-stdin", c.StopWithStdin, "stop when standard input closes, for a program that runs the server")
 	relayFlag(fs, &relayHost, "derp-host", "custom DERP and STUN DNS name")
 	relayFlag(fs, &derpPort, "derp-port", "custom DERP TLS port (default 443)")
 	relayFlag(fs, &stunPort, "stun-port", "custom STUN UDP port (default 3478)")
@@ -214,10 +228,17 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 			}
 		}
 	}
+	fs.Visit(func(f *flag.Flag) {
+		c.Fixed.Remote = c.Fixed.Remote || f.Name == "remote"
+		c.Fixed.MemberUploads = c.Fixed.MemberUploads || f.Name == "member-uploads"
+		c.Fixed.EbookDir = c.Fixed.EbookDir || f.Name == "ebook-dir"
+	})
+	c.Fixed.EbookDir = c.Fixed.EbookDir || c.EbookDir != ""
 	var err error
 	if c.Relay, err = parseRelay(relayHost, derpPort, stunPort); err != nil {
 		return Config{}, err
 	}
+	c.Fixed.Relay = c.Relay.Host != ""
 	if c.LibraryRoots, err = parseLibraryRoots(roots); err != nil {
 		return Config{}, err
 	}
@@ -244,10 +265,17 @@ func (c *Config) setLANAdvertise(bind netip.Addr, value string) error {
 		}
 		return nil
 	}
+	if value == "auto" {
+		if bind.IsValid() && !bind.IsUnspecified() {
+			return errors.New("config: lan-advertise auto needs a wildcard listen address, such as 0.0.0.0:4533")
+		}
+		c.LANAuto = true
+		return nil
+	}
 	ip, err := netip.ParseAddr(value)
 	ip = ip.Unmap()
 	if err != nil || !usableLANIP(ip) {
-		return errors.New("config: lan-advertise must be a unicast IP without a zone")
+		return errors.New("config: lan-advertise must be auto or a unicast IP without a zone")
 	}
 	c.LANAdvertise = ip
 	return nil

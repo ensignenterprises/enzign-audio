@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -58,7 +59,8 @@ func TestRequestLoggingPrivacy(t *testing.T) {
 			info := entries[0]
 			if info.Level != "INFO" || info.RequestID != id || info.Method != http.MethodPost ||
 				info.Route != "POST /tracks/{file}" || info.Status != http.StatusCreated ||
-				info.Size != int64(len(response)) || info.Duration <= 0 || info.Path != "" {
+				info.Size != int64(len(response)) || info.Duration < 0 || info.Duration == 0 && runtime.GOOS != "windows" || // a coarser clock
+				info.Path != "" {
 				t.Fatalf("unexpected info log: %+v", info)
 			}
 			if level == slog.LevelDebug {

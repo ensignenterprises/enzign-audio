@@ -12,8 +12,10 @@ usable.
 ## M1: Server core: library and streaming
 - [x] Platform: SQLite (modernc, WAL), Goose migrations, snapshot before migrate
 - [x] Platform: RFC 9457 problem responses, request logging without library data
-- [ ] Windows: restrict the data directory, database and snapshot ACLs to the service account
-- [ ] Windows: probe from an open file handle so a junction swap cannot redirect FFprobe
+- [x] Windows: only the signed-in person, administrators and the system can open the data directory, database and snapshots
+- [x] Windows: probe from an open file handle so a junction swap cannot redirect FFprobe
+- [x] Server tests on Windows in CI, outside the required gate
+- [ ] Libraries inside a OneDrive folder: files that are only online, tried on a real PC
 - [x] Library: scan folders, probe with FFprobe, store normalized and raw tags, browse and search
 - [x] Library folders chosen from the apps: owner-only folder browser, app-added roots alongside start-up roots
 - [x] Media: Range/ETag streaming endpoint; transcode only when needed
@@ -92,7 +94,8 @@ Desktop:
 - [ ] Prioritize Windows SMTC for media controls that coexist with other players
 - [x] Accept ADR 0016: keep the SHA-256-pinned prebuilt libmpv builds with their sources in each package
 - [ ] Verify audio, media keys, keyring recovery and MSI upgrades on physical devices
-- [ ] Add protected tag-only Windows Authenticode and Linux detached signing
+- [x] Public Windows and Linux downloads from GitHub releases, with signed checksums
+- [ ] Microsoft Store listing, which signs the Windows app for free (owner's decision, 2026-12-29: no paid signing while the app is free)
 - [ ] Desktop remote pairing and automatic home/tunnel routing
 - [ ] macOS desktop build
 
@@ -109,6 +112,10 @@ Then:
 - [x] Install guide, and commands to back up and restore a server
 - [x] Apps say when the server or the app is too old for the other
 - [ ] Signed server binaries without Docker
+- [x] Setup page in the server: name, folders, first phone, people, settings and backup ([ADR 0030](decisions/0030-windows-server-and-setup-page.md))
+- [x] Windows server: installer, tray icon, start at sign-in and its own FFmpeg, tried in CI but not published
+- [ ] Windows server: safe updates with their switch on the setup page, a try on a real PC, then a public download (ADR 0030 lists the rest)
+- [ ] The setup page for NAS installs, which needs its own way to prove who opens it
 - [x] Updater helper for Docker Compose installs, with snapshot and automatic rollback ([ADR 0027](decisions/0027-updater-for-docker-installs.md))
 - [x] In-app Update: the server from every app, and the Android app through Google Play; iOS opens TestFlight
 - [ ] Desktop app updates, which need signed feeds (see store pipelines below)
@@ -172,6 +179,14 @@ After the switch:
 - [x] Shared server folder for TXT, EPUB and PDF files with paged listing and downloads
 - [x] Native Android and iOS readers for shared files, with per-profile progress, highlights and notes
 - [x] Desktop reader for shared TXT, EPUB and PDF files, with per-profile progress, highlights and notes
+- [x] Reader bookmarks synced per profile, a way back after looking around, page and time left, a book slider and a line guide on Android, iOS and desktop
+- [x] Search inside a book for words and phrases on Android, iOS and desktop, with the closest passages for a phrase remembered a little wrong
+- [x] Search all books on the device and the shared shelf at once, by title and text, on Android, iOS and desktop
+- [x] Reader brightness on Android, iOS and desktop, given back to the device when the book closes
+- [x] Reader layouts on Android, iOS and desktop: standard, buttons on the right, on the left or at the bottom, where the last three also turn pages by tapping the sides
+- [x] A realistic bookcase on Android, iOS and desktop: books slide out, turn and open, and a tap beside the book puts it back
+- [ ] Ask the libraries that scanned the two original covers about reuse, or replace the pictures, before the next store release
+- [ ] Judge the new reader on a real iPhone: page turns, line guide, bookmarks, search in one and in all books, brightness and layouts
 - [x] Ebook uploads and import from the Local Audio archive
 - [x] Resumable music and audiobook uploads on Android and desktop
 - [x] Music and audiobook upload screen on iOS

@@ -6,6 +6,7 @@ the desktop app runs the engine (server/cmd/enzign-engine), so the apps must
 show those licences. Usage:
   tools/go-licenses.py            write shared/licenses/go-modules.txt
   tools/go-licenses.py --check    fail if that file is out of date
+  tools/go-licenses.py --windows-server FILE   write those of the Windows server
 """
 import json
 import os
@@ -42,6 +43,12 @@ def texts(folder):
     return "\n\n".join(file.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip() for file in files)
 
 
+def windows_server():
+    go("server", "mod", "download")
+    found = modules("server", ["./cmd/enzign-audio", "./cmd/enzign-tray"], "", "windows", "amd64")
+    return render(found, "Go libraries in Enzign Archive Server for Windows, each group with its license.")
+
+
 def collect():
     go("transport", "mod", "download")
     go("server", "mod", "download")
@@ -53,7 +60,10 @@ def collect():
         found.update(modules("transport", ["./mobile", "golang.org/x/mobile/bind/seq"], tags, system, "arm64"))
     for system in ("linux", "windows"):
         found.update(modules("server", ["./cmd/enzign-engine"], "", system, "amd64"))
+    return render(found, "Go libraries in the Enzign Archive apps, each group with its license.")
 
+
+def render(found, heading):
     by_text = {}
     for module, folder in found.items():
         if module.startswith(OURS):
@@ -67,12 +77,15 @@ def collect():
     root = pathlib.Path(go("server", "env", "GOROOT").strip())
     by_text.setdefault(texts(root), []).append("The Go standard library and runtime (go.dev)")
 
-    parts = ["Go libraries in the Enzign Archive apps, each group with its license."]
+    parts = [heading]
     for text, names in sorted(by_text.items(), key=lambda entry: min(entry[1])):
         parts.append("\n".join([RULE, "", *sorted(names), "", text]))
     return "\n\n".join(parts) + "\n"
 
 
+if sys.argv[1:2] == ["--windows-server"]:
+    pathlib.Path(sys.argv[2]).write_text(windows_server(), encoding="utf-8")
+    sys.exit()
 wanted = collect()
 if "--check" in sys.argv[1:]:
     if not OUT.exists() or OUT.read_text(encoding="utf-8") != wanted:

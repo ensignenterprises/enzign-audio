@@ -1,10 +1,14 @@
-@file:Suppress("LongMethod", "TooGenericExceptionCaught", "MagicNumber")
+@file:Suppress("LongMethod", "LongParameterList", "TooGenericExceptionCaught", "MagicNumber")
 
 package com.ensignenterprises.audio.reader
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -15,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.apis.EbooksApi
@@ -23,9 +28,12 @@ import com.ensignenterprises.audio.api.models.EbookReading
 import com.ensignenterprises.audio.connection.apiKey
 import com.ensignenterprises.audio.platform.BackHandler
 import com.ensignenterprises.audio.platform.LocalPreferences
+import com.ensignenterprises.audio.platform.OnFindKey
 import com.ensignenterprises.audio.platform.ShelfPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -42,14 +50,13 @@ internal fun SharedShelf(
     owner: Boolean,
     state: ReaderLibraryState,
     libraryKey: String?,
+    books: SharedBooks? = null,
+    onSearch: () -> Unit = {},
     close: () -> Unit,
 ) {
     val narration = LocalReader.current.narration
-    val preferences = LocalPreferences.current
-    val shelf =
-        remember(apiKey(api), state, libraryKey) {
-            SharedShelfState(api, state, narration, libraryKey?.let { preferences("shelf-$it") })
-        }
+    val shelf = rememberSharedShelf(api, state, libraryKey, books)
+    OnFindKey(onSearch)
     LaunchedEffect(shelf) { shelf.browse(0) }
     LaunchedEffect(shelf.books) { shelf.loadProgress() }
     LaunchedEffect(narration.openRequest) {
@@ -57,11 +64,53 @@ internal fun SharedShelf(
     }
 
     val opened = shelf.selected
+    val held = shelf.held
     BackHandler { if (opened == null) close() else shelf.dismiss() }
-    when {
-        opened == null -> SharedShelfBrowse(shelf, owner, close)
-        shelf.reading -> SharedBookPage(shelf, opened)
-        else -> ReaderBookPreview(opened.document, shelf::read, shelf::dismiss)
+    if (opened != null && shelf.reading) {
+        SharedBookPage(shelf, opened, shelf::dismiss)
+    } else {
+        Box(Modifier.behind(shelf.pull).quietWhile(held != null)) {
+            SharedShelfBrowse(shelf, owner, onSearch, close)
+        }
+        if (held != null) ReaderBookPreview(held, opened?.document, shelf.pull, shelf::read, shelf::dismiss)
+    }
+}
+
+@Composable
+private fun rememberSharedShelf(
+    api: EbooksApi,
+    state: ReaderLibraryState,
+    libraryKey: String?,
+    books: SharedBooks?,
+): SharedShelfState {
+    val narration = LocalReader.current.narration
+    val preferences = LocalPreferences.current
+    return remember(apiKey(api), state, libraryKey) {
+        SharedShelfState(api, state, narration, libraryKey?.let { preferences("shelf-$it") }, books)
+    }
+}
+
+/** A shared book that a search of all books found. */
+@Composable
+internal fun SharedFound(
+    book: Ebook,
+    sought: Sought,
+    state: ReaderLibraryState,
+    libraryKey: String?,
+    books: SharedBooks,
+    close: () -> Unit,
+) {
+    val shelf = rememberSharedShelf(books.api, state, libraryKey, books)
+    LaunchedEffect(shelf) {
+        shelf.open(book, aloud = false)
+        if (shelf.selected == null) close()
+    }
+    val opened = shelf.selected
+    if (opened != null) {
+        SharedBookPage(shelf, opened, close, sought)
+    } else {
+        BackHandler(onBack = close)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     }
 }
 
@@ -69,6 +118,8 @@ internal fun SharedShelf(
 private fun SharedBookPage(
     shelf: SharedShelfState,
     opened: SharedReading,
+    close: () -> Unit,
+    sought: Sought? = null,
 ) {
     val scope = rememberCoroutineScope()
     ReaderPage(
@@ -88,9 +139,11 @@ private fun SharedBookPage(
         onMarks = { marks ->
             shelf.save(opened) { it.copy(marks = marks) }
         },
-        onClose = shelf::dismiss,
+        onBookmarks = { bookmarks -> shelf.save(opened) { opened.bookmark(it, bookmarks) } },
+        onClose = close,
         shared = opened,
         listenOnOpen = shelf.listen,
+        sought = sought,
     )
 }
 
@@ -98,28 +151,35 @@ private fun SharedBookPage(
 private fun SharedShelfBrowse(
     shelf: SharedShelfState,
     owner: Boolean,
+    onSearch: () -> Unit,
     close: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
-        ReaderToolbar("Shared books", close) {
-            TextButton(enabled = !shelf.busy, onClick = { scope.launch { shelf.refresh() } }) { Text("Refresh") }
-        }
-        if (owner) {
-            val upload =
-                LocalReader.current.rememberImport(
-                    onImport = { action -> scope.launch { shelf.upload(action) } },
-                    consume = shelf::uploadFile,
-                    onUnavailable = { shelf.library.error = "File picker unavailable" },
-                )
-            TextButton(enabled = !shelf.busy, onClick = upload) { Text("Upload a book for everyone") }
+    val upload =
+        LocalReader.current.rememberImport(
+            onImport = { action -> scope.launch { shelf.upload(action) } },
+            consume = shelf::uploadFile,
+            onUnavailable = { shelf.library.error = "File picker unavailable" },
+        )
+    Column(Modifier.fillMaxSize().bookcase(LocalShelfPictures.current)) {
+        BookcaseCrown("Shared books", close) {
+            SearchAllButton(onSearch)
+            IconButton(enabled = !shelf.busy, onClick = { scope.launch { shelf.refresh() } }) {
+                Icon(ReaderIcons.Refresh, "Refresh", tint = Gilt)
+            }
+            if (owner) {
+                IconButton(enabled = !shelf.busy, onClick = upload) {
+                    Icon(ReaderIcons.Upload, "Upload a book for everyone", tint = Gilt)
+                }
+            }
         }
         if (shelf.busy) LinearProgressIndicator()
         if (!shelf.busy && shelf.books.isEmpty()) Text("No books shared yet", Modifier.padding(16.dp))
         val books = remember(shelf.books, shelf.progress, shelf.lastRead) { shelf.metadata() }
         Bookshelves(
             books,
-            onOpen = { id -> scope.launch { shelf.open(id) } },
+            shelf.pull,
+            onOpen = { id -> shelf.take(books.first { it.id == id }, scope) },
             onListen = { id -> scope.launch { shelf.open(id, listen = true) } },
             footer =
                 shelf.next?.let { offset ->
@@ -141,6 +201,7 @@ private class SharedShelfState(
     val library: ReaderLibraryState,
     private val narration: ReaderNarration,
     private val preferences: ShelfPreferences?,
+    private val kept: SharedBooks?,
 ) {
     private val unsent = preferences?.let(::UnsentPlaces)
     var books by mutableStateOf(emptyList<Ebook>())
@@ -151,6 +212,11 @@ private class SharedShelfState(
         private set
     var selected by mutableStateOf<SharedReading?>(null)
         private set
+
+    /** The book taken off the shelf. Its text may still be loading. */
+    var held by mutableStateOf<ReaderBook?>(null)
+        private set
+    val pull = BookPull()
     var lastRead by mutableStateOf(preferences?.getString("lastSharedBook", null))
         private set
     var listen by mutableStateOf(false)
@@ -167,14 +233,46 @@ private class SharedShelfState(
             next = page.nextOffset
         }
 
+    private var opening: Job? = null
+
+    /** Takes a book off the shelf while its text loads. Putting it back stops the loading. */
+    fun take(
+        book: ReaderBook,
+        scope: CoroutineScope,
+    ) {
+        if (held != null) return
+        if (busy) {
+            pull.release()
+            return
+        }
+        held = book
+        opening =
+            scope.launch {
+                open(book.id)
+                if (selected == null) dismiss()
+            }
+    }
+
     suspend fun open(
         id: Long,
         listen: Boolean = false,
     ) = attempt("Couldn’t open this book") {
-        val book = books[id.toInt()]
-        val attached = narration.sharedReading?.takeIf { it.api === api && it.id == book.id }
-        selected = attached ?: api.openShared(book, unsent)
+        load(books[id.toInt()])
         if (listen) read(true)
+    }
+
+    /** Opens the pages at once, without the book on the shelf. */
+    suspend fun open(
+        book: Ebook,
+        aloud: Boolean,
+    ) = attempt("Couldn’t open this book") {
+        load(book)
+        read(aloud)
+    }
+
+    private suspend fun load(book: Ebook) {
+        val attached = narration.sharedReading?.takeIf { it.api === api && it.id == book.id }
+        selected = attached ?: api.openShared(book, unsent, kept)
     }
 
     fun read(aloud: Boolean) {
@@ -193,7 +291,11 @@ private class SharedShelfState(
     }
 
     fun dismiss() {
+        opening?.cancel()
+        opening = null
         selected = null
+        held = null
+        pull.release()
         reading = false
         listen = false
     }

@@ -9,6 +9,11 @@ struct ReaderPassage: UIViewRepresentable {
     let active: Int?
     let dimRead: Bool
     let marked: Bool
+    /** The words of a search result, marked until the next jump. */
+    var found: Range<Int>?
+    /** Where in the row, from its left edge. */
+    let tap: (CGFloat) -> Void
+    let hold: (Int) -> Void
     let read: (Int) -> Void
     let annotate: () -> Void
 
@@ -51,7 +56,8 @@ struct ReaderPassage: UIViewRepresentable {
         view.backgroundColor = marked ? UIColor.systemOrange.withAlphaComponent(0.18) : .clear
         // Replace attributes in place for playback updates, keeping the TextKit layout intact.
         if view.text == text, view.textStorage.length > 0, coordinator.font == font {
-            guard wordsChanged || coordinator.active != active || coordinator.dimRead != dimRead else { return }
+            guard wordsChanged || coordinator.active != active || coordinator.dimRead != dimRead
+                || coordinator.found != found else { return }
             view.textStorage.beginEditing()
             style(view.textStorage)
             view.textStorage.endEditing()
@@ -63,6 +69,7 @@ struct ReaderPassage: UIViewRepresentable {
         }
         coordinator.active = active
         coordinator.dimRead = dimRead
+        coordinator.found = found
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
@@ -74,12 +81,16 @@ struct ReaderPassage: UIViewRepresentable {
         let range = NSRange(location: 0, length: content.length)
         content.removeAttribute(.backgroundColor, range: range)
         content.addAttribute(.foregroundColor, value: UIColor(Theme.ivory), range: range)
-        guard let active else { return }
-        if dimRead && active > 0 {
+        if let active, dimRead, active > 0 {
             let end = words.indices.contains(active) ? words[active].location : content.length
             content.addAttribute(.foregroundColor, value: UIColor(Theme.muted), range: NSRange(location: 0, length: end))
         }
-        if words.indices.contains(active) {
+        // The row computes word ranges on appear, so they can still be missing here.
+        if let found, !found.isEmpty, words.indices.contains(found.upperBound - 1) {
+            content.addAttributes([.backgroundColor: UIColor(Theme.ivory), .foregroundColor: UIColor(Theme.background)],
+                                  range: NSUnionRange(words[found.lowerBound], words[found.upperBound - 1]))
+        }
+        if let active, words.indices.contains(active) {
             content.addAttributes([.backgroundColor: UIColor(Theme.gold), .foregroundColor: UIColor.black], range: words[active])
         }
     }
@@ -90,18 +101,17 @@ struct ReaderPassage: UIViewRepresentable {
         var font: UIFont?
         var active: Int?
         var dimRead = true
+        var found: Range<Int>?
 
         init(_ passage: ReaderPassage) { self.passage = passage }
 
-        @objc func tap(_ gesture: UITapGestureRecognizer) {
-            guard let view = gesture.view as? UITextView, !passage.words.isEmpty else { return }
-            let character = view.layoutManager.characterIndex(for: gesture.location(in: view),
-                                                               in: view.textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
-            passage.read(readerWord(at: character, in: passage.words))
-        }
+        @objc func tap(_ gesture: UITapGestureRecognizer) { passage.tap(gesture.location(in: gesture.view).x) }
 
         @objc func longPress(_ gesture: UILongPressGestureRecognizer) {
-            if gesture.state == .began { passage.annotate() }
+            guard gesture.state == .began, let view = gesture.view as? UITextView else { return }
+            let character = view.layoutManager.characterIndex(for: gesture.location(in: view),
+                                                               in: view.textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
+            passage.hold(readerWord(at: character, in: passage.words))
         }
     }
 }
@@ -127,6 +137,23 @@ struct ReaderLineLayout {
         guard words.indices.contains(word) else { return 0 }
         let glyph = manager.glyphIndexForCharacter(at: words[word].location)
         return manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+    }
+
+    /** Top and bottom of each line. */
+    var lines: [ClosedRange<CGFloat>] {
+        var lines: [ClosedRange<CGFloat>] = []
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { rect, _, _, _, _ in
+            lines.append(rect.minY...rect.maxY)
+        }
+        return lines
+    }
+
+    func lastWord(y: CGFloat) -> Int {
+        guard manager.numberOfGlyphs > 0 else { return 0 }
+        let glyph = manager.glyphIndex(for: CGPoint(x: 0, y: max(0, y)), in: container)
+        var line = NSRange()
+        manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+        return readerWord(at: manager.characterIndexForGlyph(at: max(line.location, NSMaxRange(line) - 1)), in: words)
     }
 
     func word(y: CGFloat) -> Int {

@@ -28,13 +28,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-@Suppress("LongMethod")
+@Suppress("LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 internal fun ReaderLibrary(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     api: EbooksApi? = null,
     owner: Boolean = false,
     libraryKey: String? = null,
+    sharedBooks: SharedBooks? = null,
 ) {
     val platform = LocalReader.current
     val scope = rememberCoroutineScope()
@@ -45,7 +46,12 @@ internal fun ReaderLibrary(
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isReading by rememberSaveable { mutableStateOf(false) }
     var listen by remember { mutableStateOf(false) }
-    var shared by remember { mutableStateOf(false) }
+    var shared by rememberSaveable { mutableStateOf(false) }
+    val searchable = remember(platform, sharedBooks) { SearchableBooks(platform.storage, platform.cache, sharedBooks) }
+    val search =
+        rememberSaveable(searchable, saver = LibrarySearching.saver(searchable)) { LibrarySearching(searchable) }
+    var found by rememberSaveable(libraryKey, stateSaver = foundSaver) { mutableStateOf(null) }
+    val pull = rememberSaveable(saver = BookPull.saver) { BookPull() }
     val importBook =
         platform.rememberImport(
             consume = platform.storage::import,
@@ -56,6 +62,8 @@ internal fun ReaderLibrary(
     LaunchedEffect(state) { state.load() }
     LaunchedEffect(narration.openRequest, apiKey(api)) {
         if (narration.openRequest) {
+            search.close()
+            found = null
             val attached = narration.sharedReading
             if (attached != null && attached.api === api) {
                 shared = true
@@ -75,48 +83,74 @@ internal fun ReaderLibrary(
     }
 
     val close = {
+        pull.release()
         listen = false
         selectedId = null
         isReading = false
+        found = null
     }
     Surface(modifier.fillMaxSize(), color = ReaderColors.Background, contentColor = ReaderColors.Ivory) {
-        Box {
-            val selected = selectedId
-            if (shared && api != null) {
-                SharedShelf(api, owner, state, libraryKey) { shared = false }
-            } else if (selected == null) {
-                shelfState.SaveableStateProvider("shelf") {
-                    ReaderShelf(
-                        books = state.books,
-                        busy = state.busy,
-                        onOpen = { selectedId = it },
-                        onListen = {
-                            selectedId = it
-                            listen = true
-                            isReading = true
-                        },
-                        onShared = if (api != null) ({ shared = true }) else null,
-                        onImport = importBook,
-                        onRetry = { scope.launch { state.load() } },
-                        onBack = onBack,
-                    )
+        WithShelfPictures {
+            Box {
+                val selected = selectedId
+                val foundShared = found?.first?.shared
+                if (foundShared != null && sharedBooks != null) {
+                    SharedFound(foundShared, found!!.second, state, libraryKey, sharedBooks) { found = null }
+                } else if (shared && api != null && found == null) {
+                    SharedShelf(api, owner, state, libraryKey, sharedBooks, { search.open = true }) { shared = false }
+                } else {
+                    if (selected == null || !isReading) {
+                        shelfState.SaveableStateProvider("shelf") {
+                            Box(Modifier.behind(pull).quietWhile(selected != null)) {
+                                ReaderShelf(
+                                    books = state.books,
+                                    busy = state.busy,
+                                    pull = pull,
+                                    onOpen = { if (selectedId == null) selectedId = it },
+                                    onListen = {
+                                        selectedId = it
+                                        listen = true
+                                        isReading = true
+                                    },
+                                    onShared = if (api != null) ({ shared = true }) else null,
+                                    onImport = importBook,
+                                    onRetry = { scope.launch { state.load() } },
+                                    onBack = onBack,
+                                    onSearch = { search.open = true },
+                                )
+                            }
+                        }
+                    }
+                    if (selected != null) {
+                        key(selected) {
+                            ReaderSelection(
+                                state = state,
+                                id = selected,
+                                pull = pull,
+                                reading = isReading,
+                                listen = listen,
+                                onRead = {
+                                    listen = it
+                                    isReading = true
+                                },
+                                onClose = close,
+                                sought = found?.second,
+                            )
+                        }
+                    }
                 }
-            } else {
-                key(selected) {
-                    ReaderSelection(
-                        state = state,
-                        id = selected,
-                        reading = isReading,
-                        listen = listen,
-                        onRead = {
-                            listen = it
+                // Closing a found book leads back to what was found.
+                if (search.open && selected == null && found == null) {
+                    LibrarySearchSheet(search) { book, sought ->
+                        found = book to sought
+                        if (book.local != null) {
+                            selectedId = book.local
                             isReading = true
-                        },
-                        onClose = close,
-                    )
+                        }
+                    }
                 }
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -126,10 +160,12 @@ internal fun ReaderLibrary(
 private fun ReaderSelection(
     state: ReaderLibraryState,
     id: Long,
+    pull: BookPull,
     reading: Boolean,
     listen: Boolean,
     onRead: (Boolean) -> Unit,
     onClose: () -> Unit,
+    sought: Sought? = null,
 ) {
     val scope = rememberCoroutineScope()
     val platformNarration = LocalReader.current.narration
@@ -139,11 +175,11 @@ private fun ReaderSelection(
     }
     val openBook = document
     when {
-        openBook == null -> {
+        openBook == null && reading -> {
             BackHandler(onBack = onClose)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
-        reading -> {
+        openBook != null && reading -> {
             val opened = remember { System.currentTimeMillis() }
             ReaderPage(
                 document = openBook,
@@ -163,22 +199,27 @@ private fun ReaderSelection(
                 },
                 onPosition = { position -> state.savePosition(openBook.book.id, position, opened) },
                 onClose = onClose,
+                sought = sought,
             )
         }
-        else ->
+        else -> {
+            val book = openBook?.book ?: state.books?.firstOrNull { it.id == id } ?: return
             ReaderBookPreview(
+                book = book,
                 document = openBook,
+                pull = pull,
                 onRead = onRead,
                 onClose = onClose,
                 onRemove = {
                     scope.launch {
                         if (state.changeLibrary("Couldn’t remove this book") { remove(id) }) {
                             val narration = platformNarration
-                            if (narration.document?.key == openBook.key) narration.stop()
+                            if (openBook != null && narration.document?.key == openBook.key) narration.stop()
                             onClose()
                         }
                     }
                 },
             )
+        }
     }
 }

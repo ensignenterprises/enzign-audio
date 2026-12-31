@@ -56,6 +56,7 @@ type PairedDevice struct {
 // session is one active pairing code and, for remote pairing, its tailcat node.
 type session struct {
 	lanID     string // only set for home-only codes on the shared HTTPS listener
+	address   string // where a home-only code leads
 	code      string
 	profileID string
 	expires   time.Time
@@ -76,20 +77,32 @@ type session struct {
 // paired over tailcat waits for approval, so its code may last up to
 // MaxRemotePairingTTL. It requires an admin.
 func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnly bool, validFor time.Duration) (Pairing, error) {
+	return s.createPairing(ctx, homeOnly, validFor, func() (string, error) { return s.profiles.FindByName(ctx, profileName) })
+}
+
+// CreatePairingFor is CreatePairing for a profile ID.
+func (s *Service) CreatePairingFor(ctx context.Context, profileID string, homeOnly bool, validFor time.Duration) (Pairing, error) {
+	return s.createPairing(ctx, homeOnly, validFor, func() (string, error) {
+		_, err := s.profiles.IsAdmin(ctx, profileID) // fails if there is no such profile
+		return profileID, err
+	})
+}
+
+func (s *Service) createPairing(ctx context.Context, homeOnly bool, validFor time.Duration, profile func() (string, error)) (Pairing, error) {
 	if err := requireAdmin(ctx); err != nil {
 		return Pairing{}, err
 	}
-	homeOnly = homeOnly || !s.opts.Enabled
+	homeOnly = homeOnly || !s.enabled()
 	switch {
 	case validFor == 0:
 		validFor = PairingTTL
 	case homeOnly && validFor != PairingTTL, validFor < PairingTTL, validFor > MaxRemotePairingTTL:
 		return Pairing{}, ErrInvalidLifetime
 	}
-	if homeOnly && s.lan.address == "" {
+	if homeOnly && s.home().address == "" {
 		return Pairing{}, ErrLANUnavailable
 	}
-	profileID, err := s.profiles.FindByName(ctx, profileName)
+	profileID, err := profile()
 	if err != nil {
 		return Pairing{}, err
 	}
@@ -97,7 +110,14 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnl
 	if homeOnly {
 		sess.lanID = rand.Text()
 	}
+	home := s.home()
+	if homeOnly {
+		sess.address = home.address
+	}
 	s.mu.Lock()
+	if len(s.sessions) >= maxPairings {
+		s.dropUnreachableLocked(home.address)
+	}
 	switch {
 	case s.closed:
 		s.mu.Unlock()
@@ -110,7 +130,7 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnl
 	api := s.handler
 	s.mu.Unlock()
 
-	addr := s.lan.address
+	addr := home.address
 	if !homeOnly {
 		addr, err = s.startSession(ctx, sess, api)
 	}
@@ -122,15 +142,17 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnl
 		return Pairing{}, err
 	}
 	sess.mu.Lock()
-	if !sess.closed {
-		sess.expiry = time.AfterFunc(time.Until(sess.expires), func() { s.expireSession(sess) })
+	if sess.closed { // the settings changed meanwhile
+		sess.mu.Unlock()
+		return Pairing{}, errClosed
 	}
+	sess.expiry = time.AfterFunc(time.Until(sess.expires), func() { s.expireSession(sess) })
 	sess.mu.Unlock()
 	s.log.Info("pairing code created", "profile", profileID, "expires", sess.expires)
 	link := url.Values{"addr": {addr}, "code": {sess.code}}
 	if homeOnly {
 		link.Set("id", sess.lanID)
-		link.Set("pin", s.lan.pin)
+		link.Set("pin", home.pin)
 	}
 	return Pairing{
 		Link:      "enzign-audio://pair?" + link.Encode(),
@@ -139,6 +161,17 @@ func (s *Service) CreatePairing(ctx context.Context, profileName string, homeOnl
 		Code:      sess.code,
 		ExpiresAt: sess.expires,
 	}, nil
+}
+
+// dropUnreachableLocked makes room by ending the home codes that lead to an
+// address the server no longer has. The caller holds mu.
+func (s *Service) dropUnreachableLocked(now string) {
+	for sess := range s.sessions {
+		if sess.lanID != "" && sess.address != now {
+			delete(s.sessions, sess)
+			sess.close()
+		}
+	}
 }
 
 // startSession starts the main node, then sess's own tailcat node.
@@ -232,7 +265,8 @@ func (s *Service) Redeem(ctx context.Context, code, deviceName, pairingID string
 		return PairedDevice{}, ErrInvalidCode
 	}
 
-	address := s.lan.address
+	home := s.home()
+	address := home.address
 	if !pr.key.IsZero() {
 		n := s.currentNode()
 		if n == nil {
@@ -242,10 +276,14 @@ func (s *Service) Redeem(ctx context.Context, code, deviceName, pairingID string
 	}
 	var lan *apigen.LANConnection
 	var digest []byte
-	if pr.sess.lanID != "" || s.lan.nonLoopback {
-		lan, digest = s.lan.newCredential()
+	if pr.sess.lanID != "" || home.nonLoopback {
+		lan, digest = home.newCredential()
 	}
-	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name, digest, pr.sess.lanID != "")
+	knows := ""
+	if pr.key.IsZero() {
+		knows = home.address
+	}
+	dev, err := s.store.insertDevice(ctx, pr.sess.profileID, pr.key, name, digest, pr.sess.lanID != "", knows)
 	if errors.Is(err, ErrProfileNotFound) {
 		return PairedDevice{}, ErrInvalidCode // the code's profile was deleted
 	}

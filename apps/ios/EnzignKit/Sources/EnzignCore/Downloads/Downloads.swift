@@ -203,7 +203,8 @@ public final class Downloads {
 
     // MARK: Queue
 
-    private var mustWaitForWifi: Bool { !library.mobileData && metered() }
+    /** Whether this connection costs money and nobody allowed that. */
+    public var mustWaitForWifi: Bool { !library.mobileData && metered() }
 
     /** Tries everything that is waiting again, at once. */
     private func resume() {

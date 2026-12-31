@@ -150,12 +150,16 @@ func (s store) deleteExpired(ctx context.Context, now time.Time) error {
 
 // insertDevice binds the available transport credentials to one profile.
 // Unless approved, the device waits for an admin's approval.
-func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePublic, name string, digest []byte, approved bool) (Device, error) {
+// home is the address a device paired only for home use knows, else empty.
+func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePublic, name string, digest []byte, approved bool, home string) (Device, error) {
 	if err := s.deleteExpired(ctx, time.Now()); err != nil { // frees the key of an expired request
 		return Device{}, err
 	}
 	d := Device{ID: rand.Text(), ProfileID: profileID, Name: name, PairedAt: time.UnixMilli(time.Now().UnixMilli()).UTC(), Key: k, Approved: approved}
-	var nodeKey, lanDigest, approvedAt any
+	var nodeKey, lanDigest, approvedAt, homeAddress any
+	if home != "" {
+		homeAddress = home
+	}
 	if !k.IsZero() {
 		nodeKey = k.String()
 	}
@@ -166,9 +170,9 @@ func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePub
 		approvedAt = d.PairedAt.UnixMilli()
 	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `INSERT INTO devices (id, profile_id, node_key, name, paired_at_ms, lan_digest, approved_at_ms)
-		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (node_key) DO NOTHING RETURNING id`,
-		d.ID, profileID, nodeKey, name, d.PairedAt.UnixMilli(), lanDigest, approvedAt).Scan(&id)
+	err := s.db.QueryRowContext(ctx, `INSERT INTO devices (id, profile_id, node_key, name, paired_at_ms, lan_digest, approved_at_ms, home_address)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (node_key) DO NOTHING RETURNING id`,
+		d.ID, profileID, nodeKey, name, d.PairedAt.UnixMilli(), lanDigest, approvedAt, homeAddress).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, ErrAlreadyPaired
 	}
@@ -176,6 +180,24 @@ func (s store) insertDevice(ctx context.Context, profileID string, k key.NodePub
 		return Device{}, ErrProfileNotFound
 	}
 	return d, err
+}
+
+func (s store) homeMoved(ctx context.Context, now string) (moved bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM devices
+		WHERE node_key IS NULL AND home_address NOT IN ('', ?))`, now).Scan(&moved)
+	return moved, err
+}
+
+func (s store) forgetOldHomes(ctx context.Context, now string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE devices SET home_address = ''
+		WHERE node_key IS NULL AND home_address <> ?`, now)
+	return err
+}
+
+func (s store) noteHome(ctx context.Context, now string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE devices SET home_address = ?
+		WHERE node_key IS NULL AND home_address IS NULL`, now)
+	return err
 }
 
 // deleteDevice removes a device and returns its tailcat key, if it has one.

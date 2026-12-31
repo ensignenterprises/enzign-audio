@@ -9,11 +9,13 @@ import Foundation
 public final class UnsentPlaces: @unchecked Sendable {
     private let store: KeyValueStore
     private let prefix: String
+    private let bookmarksPrefix: String
     private let lock = NSLock()
 
     public init(store: KeyValueStore, pairingKey: String) {
         self.store = store
         prefix = "unsent-place-" + pairingKey + "/"
+        bookmarksPrefix = "bookmarks-" + pairingKey + "/"
     }
 
     public subscript(book: SharedBook) -> KeptPlace? { lock.withLock { read(book) } }
@@ -38,6 +40,30 @@ public final class UnsentPlaces: @unchecked Sendable {
         }
     }
 
+    /** Bookmarks that stay on this device while the server is too old to take them. */
+    public func deviceBookmarks(in book: SharedBook) -> [ReaderBookmark] {
+        store.data(forKey: bookmarksKey(book)).flatMap { try? JSONDecoder().decode([ReaderBookmark].self, from: $0) } ?? []
+    }
+
+    public func keepOnDevice(_ bookmarks: [ReaderBookmark], in book: SharedBook) {
+        store.set(bookmarks.isEmpty ? nil : try? JSONEncoder().encode(bookmarks), forKey: bookmarksKey(book))
+    }
+
+    /** Adds `bookmarks` and takes `gone` away. Others that wait here stay. */
+    public func changeOnDevice(_ bookmarks: [ReaderBookmark], gone: [ReaderBookmark], in book: SharedBook) {
+        let gone = Set(gone)
+        var seen = Set<ReaderBookmark>()
+        let kept = deviceBookmarks(in: book).filter { !gone.contains($0) }
+        keepOnDevice((kept + bookmarks).filter { seen.insert($0).inserted }, in: book)
+    }
+
+    /** Keeps the bookmarks of `place` here if the server that gave `answer` went back to a version without them. */
+    func keepUntaken(_ answer: SharedReading, place: SharedReading, gone: [ReaderBookmark], in book: SharedBook) {
+        if answer.bookmarks == nil, let bookmarks = place.bookmarks { changeOnDevice(bookmarks, gone: gone, in: book) }
+    }
+
+    private func bookmarksKey(_ book: SharedBook) -> String { "\(bookmarksPrefix)\(book.title).\(book.format.rawValue)" }
+
     private func key(_ book: SharedBook) -> String { "\(prefix)\(book.title).\(book.format.rawValue)" }
 
     private func read(_ book: SharedBook) -> KeptPlace? {
@@ -57,6 +83,8 @@ public extension Client {
             guard let kept = unsent[book] else { return stored }
             // The open book saved while this answer was on its way.
             if stored.revision < kept.base.revision { stored = try await storedPlace(in: book) }
+            unsent.keepUntaken(stored, place: kept.place, gone: kept.gone ?? [], in: book)
+            unsent.changeOnDevice(kept.overflow(stored), gone: [], in: book)
             let place = kept.resolve(stored)
             if place == stored {
                 unsent.forget(kept.place, in: book)
@@ -64,9 +92,12 @@ public extension Client {
             }
             // Nothing sent for an earlier revision can still be taken.
             let earlier = stored.revision == kept.base.revision ? kept.sent.filter { $0 != place.fingerprint } : []
-            if unsent.replace(kept, with: KeptPlace(base: stored, place: place, sent: earlier + [place.fingerprint]), in: book) {
+            var next = KeptPlace(base: stored, place: place, sent: earlier + [place.fingerprint])
+            if stored.revision == kept.base.revision { (next.gone, next.added) = (kept.gone, kept.added) }
+            if unsent.replace(kept, with: next, in: book) {
                 do {
                     let saved = try await storePlace(place, in: book)
+                    unsent.keepUntaken(saved, place: place, gone: kept.gone ?? [], in: book)
                     unsent.forget(place, in: book)
                     return saved
                 } catch {
@@ -101,6 +132,8 @@ public final class SharedPlaceSaver {
     private var pending: SharedReading
     /** What was kept to send since. The server may have taken any one, if its answer was lost. */
     private var sent: [String]
+    private var gone: Set<ReaderBookmark>
+    private var added: Set<ReaderBookmark>
 
     /** [opened] is the settled place that the reader starts from. */
     public init(client: Client, book: SharedBook, unsent: UnsentPlaces, opened: SharedReading) {
@@ -111,12 +144,17 @@ public final class SharedPlaceSaver {
         current = kept?.base ?? opened
         pending = (kept?.place ?? opened).with(revision: current.revision)
         sent = kept?.sent ?? []
+        gone = Set(kept?.gone ?? [])
+        added = Set(kept?.added ?? [])
     }
 
     /** Keeps the place on the device at once, even while [send] waits for an answer. */
     public func keep(_ place: SharedReading) {
         let next = place.with(revision: current.revision)
         guard next != pending else { return }
+        let before = Set(pending.bookmarks ?? []), after = Set(next.bookmarks ?? [])
+        gone = gone.union(before).subtracting(after)
+        added = added.union(after.subtracting(before)).intersection(after)
         pending = next
         write()
     }
@@ -133,26 +171,35 @@ public final class SharedPlaceSaver {
         let place = pending, prints = Set(sent)
         var revision: Int
         do {
-            revision = try await client.storePlace(place, in: book).revision
+            revision = try await store(place)
         } catch {
             guard error.serverStatus == 409 else { throw error }
             let stored = try await client.storedPlace(in: book)
             guard KeptPlace(base: current, place: place, sent: sent).isOwn(stored) else { throw error }
             // The conflict was with this device's own save, whose answer was lost.
+            unsent.keepUntaken(stored, place: place, gone: Array(gone), in: book)
             confirm(stored)
             revision = stored.revision
             if !place.isSamePlace(as: stored) {
-                revision = try await client.storePlace(place.with(revision: revision), in: book).revision
+                revision = try await store(place.with(revision: revision))
             }
         }
         confirm(place.with(revision: revision))
         // The reader may have moved on in the meantime. Those places still have to go.
         sent.removeAll(where: prints.contains)
         if pending == current, sent.isEmpty {
+            gone = []
+            added = []
             unsent.forget(pending, in: book)
         } else {
             writeAgain()
         }
+    }
+
+    private func store(_ place: SharedReading) async throws -> Int {
+        let saved = try await client.storePlace(place, in: book)
+        unsent.keepUntaken(saved, place: place, gone: Array(gone), in: book)
+        return saved.revision
     }
 
     private func confirm(_ stored: SharedReading) {
@@ -166,7 +213,7 @@ public final class SharedPlaceSaver {
 
     private func write() {
         remember()
-        unsent.keep(KeptPlace(base: current, place: pending, sent: sent), in: book)
+        unsent.keep(KeptPlace(base: current, place: pending, sent: sent, gone: Array(gone), added: Array(added)), in: book)
     }
 
     /**

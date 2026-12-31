@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,7 +106,7 @@ func TestProbeFixtures(t *testing.T) {
 			t.Error("corrupt-media error exposed the input path")
 		}
 	})
-	t.Run("path fallback", func(t *testing.T) {
+	t.Run("standard input", func(t *testing.T) {
 		path := filepath.Join(dir, "chapters.m4b")
 		file, err := os.Open(path)
 		if err != nil {
@@ -114,7 +115,10 @@ func TestProbeFixtures(t *testing.T) {
 		defer func() { _ = file.Close() }()
 		got, err := prober.probeFile(t.Context(), file, "")
 		if err != nil || got.Tags.Title != "Synthetic Story" || len(got.Chapters) != 2 {
-			t.Fatalf("path probe result = %+v, %v", got, err)
+			t.Fatalf("standard input result = %+v, %v", got, err)
+		}
+		if at, err := file.Seek(0, io.SeekCurrent); err != nil || at != 0 {
+			t.Fatalf("file left at %d, %v", at, err)
 		}
 	})
 	t.Run("opened file after replacement", func(t *testing.T) {
@@ -133,13 +137,10 @@ func TestProbeFixtures(t *testing.T) {
 		if err := os.WriteFile(path, []byte("replacement"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := prober.probeFile(t.Context(), file, ""); !errors.Is(err, errInputChanged) {
-			t.Fatalf("path probe after replacement: %v", err)
-		}
-		if audioproc.DescriptorPath() != "" {
-			got, err := prober.ProbeFile(t.Context(), file)
+		for _, descriptor := range []string{"", audioproc.DescriptorPath()} {
+			got, err := prober.probeFile(t.Context(), file, descriptor)
 			if err != nil || got.Tags.Title != "Synthetic Story" || len(got.Chapters) != 2 {
-				t.Fatalf("opened probe result = %+v, %v", got, err)
+				t.Fatalf("result through %q = %+v, %v", descriptor, got, err)
 			}
 		}
 	})

@@ -1,6 +1,7 @@
 package com.ensignenterprises.audio.reader
 
 import com.ensignenterprises.audio.api.infrastructure.Serializer
+import com.ensignenterprises.audio.api.models.EbookBookmark
 import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.api.models.EbookReading
 import okio.ByteString.Companion.encodeUtf8
@@ -12,6 +13,10 @@ internal data class KeptPlace(
     val place: EbookReading,
     /** Fingerprints of what was sent since. The server may have taken any one. */
     val sent: List<String> = emptyList(),
+    /** Bookmarks removed since. One may have reached the server and come back with another device's save. */
+    val gone: List<EbookBookmark> = emptyList(),
+    /** Bookmarks added since, also those that [base] had and that were removed in between. */
+    val added: List<EbookBookmark> = emptyList(),
 ) {
     fun isOwn(stored: EbookReading) = stored.samePlace(base) || stored.fingerprint in sent
 
@@ -20,29 +25,54 @@ internal data class KeptPlace(
      * another device, only what changed on one side is taken from that side.
      */
     fun resolve(stored: EbookReading): EbookReading {
-        if (stored.revision == base.revision || isOwn(stored)) return place.copy(revision = stored.revision)
+        if (stored.revision == base.revision || isOwn(stored)) {
+            // Without bookmarks, one side is from before they existed, and the server's answer holds.
+            val bookmarks = stored.bookmarks?.let { place.bookmarks ?: it }
+            return place.copy(revision = stored.revision, bookmarks = bookmarks)
+        }
         val here =
             when {
                 stored.sameSpot(base) -> place
                 place.sameSpot(base) -> stored
                 else -> maxOf(stored, place, furthest)
             }
-        return here.copy(revision = stored.revision, marks = mergeMarks(base.marks, place.marks, stored.marks))
+        val bookmarks = mergedBookmarks(stored)?.take(MAX_BOOKMARKS)
+        val marks = mergeMarks(base.marks, place.marks, stored.marks)
+        return here.copy(revision = stored.revision, marks = marks, bookmarks = bookmarks)
+    }
+
+    /** What didn't fit when [resolve] took in the bookmarks of another device. */
+    fun overflow(stored: EbookReading): List<EbookBookmark> =
+        if (stored.revision == base.revision || isOwn(stored)) {
+            emptyList()
+        } else {
+            mergedBookmarks(stored).orEmpty().drop(MAX_BOOKMARKS)
+        }
+
+    private fun mergedBookmarks(stored: EbookReading): List<EbookBookmark>? {
+        val there = stored.bookmarks
+        val here = place.bookmarks
+        if (there == null || here == null) return there
+        return mergeBookmarks(base.bookmarks.orEmpty() + gone - added.toSet(), here, there)
     }
 }
 
-internal fun EbookReading.samePlace(other: EbookReading) = copy(revision = other.revision) == other
+internal fun EbookReading.samePlace(other: EbookReading) =
+    copy(revision = other.revision, bookmarks = other.bookmarks) == other &&
+        bookmarks.orEmpty() == other.bookmarks.orEmpty()
 
 internal val EbookReading.fingerprint: String
     get() =
         adapter
-            .toJson(copy(revision = 0))
+            // No bookmarks read the same as from a server or an app that has none.
+            .toJson(copy(revision = 0, bookmarks = bookmarks?.ifEmpty { null }))
             .encodeUtf8()
             .sha256()
             .hex()
             .take(FINGERPRINT)
 
-private fun EbookReading.sameSpot(other: EbookReading) = copy(revision = other.revision, marks = other.marks) == other
+private fun EbookReading.sameSpot(other: EbookReading) =
+    copy(revision = other.revision, marks = other.marks, bookmarks = other.bookmarks) == other
 
 private fun mergeMarks(
     base: List<EbookMark>,

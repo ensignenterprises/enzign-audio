@@ -51,7 +51,8 @@ and the reasons in [decisions/](decisions/).
     `progress` and `recents`. The twelfth adds `approved_at_ms` to `devices`
     and approves every existing device. The thirteenth adds saved playback
     queues, and the fourteenth adds spoken bookmarks. The seventeenth adds
-    the filename to `ebook_reading`.
+    the filename to `ebook_reading`, the eighteenth creates
+    `server_settings`, and the nineteenth adds `home_address` to `devices`.
   - Every replacement of the database file is a pending install: a prepared
     file is placed next to the database, `<db>.install` records it durably,
     and then one rename swaps it in. If the server stops partway, the next
@@ -73,8 +74,11 @@ and the reasons in [decisions/](decisions/).
     supersedes a rollback left pending by an interrupted migration. The
     server and restore lock the symlink-resolved path for exclusive ownership.
   - On Unix the database files are readable only by the server's user. On
-    Windows they inherit the data directory's permissions, so that directory
-    must be private.
+    Windows they inherit the data directory's permissions. The server makes
+    that directory itself, replacing an empty one, with an access list of its
+    own: the signed-in person, administrators and the system. It leaves a
+    directory with other files in it alone, so that one must already be
+    private. So must the folder around it.
   - The server binds its port and its admin socket before opening the
     database, so a failed bind never migrates it. A failure after migrations, such as creating the first
     admin on a full disk, leaves the database at the new version. When that
@@ -107,6 +111,8 @@ and the reasons in [decisions/](decisions/).
   - `internal/media` serves original, transcoded and cleaned audio under
     `/api/v1/media`. `internal/platform/voiceclean` holds the signal
     processing for cleaned speech and runs `cmd/voice-denoise`.
+  - `internal/setup` is the page that people at the server's PC set it up
+    with, the settings it changes, and backups (see below).
   - `internal/profiles` stores household profiles with opaque IDs, display names
     unique under Unicode case folding, timestamps, and `admin` or `member`
     roles. Profile operations preserve at least one admin once a profile exists.
@@ -413,11 +419,15 @@ directory.
 
 The CI gate includes unsigned Windows MSI and Linux AppImage jobs for
 desktop changes. Both packages include the corresponding player source.
-CI previews use version `0.1.<run number>`. A numeric `vX.Y.Z` or `X.Y.Z` tag
-sets the package version to `X.Y.Z` in the same workflow. For an in-place
-MSI upgrade, choose a release version above the previews, such as `0.2.0`.
-See the
-[install instructions](../README.md#desktop-preview) and
+CI previews use version `0.1.<run number>`. A `vX.Y.Z` tag runs
+`desktop-release`, which builds both packages as `X.Y.Z` and publishes them as
+a GitHub release under names that stay the same, with signed checksums. The
+website and README link to `releases/latest/download/<name>`.
+
+The MSI installs into `%LOCALAPPDATA%\Enzign Archive`. Its uninstaller, which
+also runs during an upgrade, deletes that whole folder, so the app keeps its
+data in `%LOCALAPPDATA%\Enzign Audio`. CI installs and removes the MSI to check
+that the data stays. See the [install instructions](../README.md#desktop-app) and
 [player provenance](decisions/0016-desktop-packages.md).
 
 ## iPhone and iPad
@@ -487,7 +497,9 @@ embeds the runtime as a separate framework.
 through the App Store Connect API key in the `ios-beta` environment and
 uploads it to TestFlight, when run by hand from `main` or on a `v*` tag
 ([0018](decisions/0018-ios-beta-releases.md)). Its build number is the run
-number.
+number. A tag sets the version; builds from `main` use `MARKETING_VERSION` in
+`apps/ios/project.yml`. After tagging a release, raise the version on `main`
+above the tag, or TestFlight hides newer test builds.
 
 `App/Resources/PrivacyInfo.xcprivacy` declares no tracking and no collected
 data, and the reasons for the system APIs that the app and its Go and ONNX
@@ -637,10 +649,9 @@ The scanner walks each root through an open directory handle and skips hidden
 entries, symlinks and non-audio extensions. It opens files relative to that
 handle. On Linux and macOS with `/dev/fd` available, FFprobe reads the open
 file through `/dev/fd/3`. On other systems, and when `/dev/fd` is unavailable,
-the scanner checks that the input path names the opened file before and after
-FFprobe runs. On Windows it rejects configured roots with a reparse point
-in any path component at scan start. An ancestor junction swapped in and
-restored between the path checks can still redirect a probe.
+the open file is FFprobe's standard input, read with the `fd` protocol of
+FFmpeg 6 or later. FFprobe never opens a path. On Windows the scanner rejects
+configured roots with a reparse point in any path component.
 
 The scanner identifies a track by its configured root and relative path.
 Its opaque ID stays the same across rescans, remounts and restarts while
@@ -973,7 +984,8 @@ Both shelves render generated covers and spines on wooden shelves, group
 numbered volumes, and show started books in Continue reading. Opening a
 book shows a title page with chapter count and progress.
 
-Paired readers open shared books in memory. GET and PUT on
+A shared book is downloaded once. The app keeps its extracted text in that
+server's cache folder, which goes when the server is removed. GET and PUT on
 `/api/v1/me/ebooks/{ebookId}` load and save chapter, block, word offset,
 percentage and up to 100 annotated highlights per profile and file version.
 The existing offset field holds the zero-based word index within the block.
@@ -986,14 +998,46 @@ saved since, only what each device changed is merged: the furthest place wins
 if both moved, and a note edited on both keeps both texts. PDF text extraction
 can split paragraphs differently on different devices.
 
-The reader renders blocks lazily and restores the saved word. Initial layout
-reports leave the bookmark intact, and on iOS a drag can interrupt restoration. Tap a word to read from it, or hold a paragraph to add a
-highlight or note. Narration follows the spoken word until the reader
+The same request carries up to 100 bookmarks, each a chapter, block and word.
+A save without them, from an app that predates them, keeps the stored ones. An
+older server doesn't send the field. The apps then keep a shared book's
+bookmarks on the device and hand them over once the server knows them.
+
+The bookcase is drawn from the photographs in `shared/assets/bookshelf`, which
+all three apps ship. `BookPose` (one in Kotlin, one in Swift) works out where
+each side of a book lies in perspective while it leaves the shelf and opens, and
+which sides face away and aren't drawn.
+
+The reader renders blocks lazily and restores the saved word. Page buttons, and
+Page Up and Page Down on desktop, move one screen, keep a line in view and carry
+on into the next chapter without moving the narration. Text size runs from 14 to
+48. Initial layout
+reports leave the saved place intact, and on iOS a drag can interrupt
+restoration. Tapping the text shows or hides the controls and never moves the
+place. Holding it offers to read aloud from there or to add a highlight or note.
+
+A jump to a chapter, bookmark, highlight or a place on the book slider leaves
+the saved place behind, with a button that leads back to it. The place moves on
+once the reader has read a few pages there, or starts the narration. While the
+narration plays, a jump moves the narration and with it the place. The page
+count of a chapter and the minutes left are estimates from its text, because
+only the paragraphs near the screen are laid out. The line guide dims all but
+two lines, and the page buttons move it down the page first.
+
+Search runs on the device. Inside a book it finds words and phrases, and the
+closest passages when nothing matches exactly. The magnifier on either bookshelf
+searches the titles and text of all books, imported and shared, and opens the
+passage without moving the saved place. For that each book's words are kept as
+numbers in a cache file, written the first time the search sees the book. New
+shared books are downloaded for it one after another while the search is open.
+On a metered connection the app asks first, unless downloads may use mobile data.
+
+Narration follows the spoken word until the reader
 scrolls away. Android, iOS, Windows and Linux bundle a SHA-256-pinned
 Kokoro-82M q8 model and 28 English voices. ONNX Runtime CPU generates
 audio in memory. Synthesis works offline for local and shared books.
 
-**Voices → Add custom voice** accepts a 5–30 second reading or an audio
+In **Text and voice**, the voice list has **Add custom voice**. It accepts a 5–30 second reading or an audio
 file. The microphone permission is requested only when recording starts.
 Android and iOS can import a Voice Memos M4A or WAV. Desktop accepts PCM WAV.
 The editor lets the reader listen, try again, and hear a different sentence
@@ -1350,12 +1394,18 @@ The listener determines how a request is authenticated.
   the home network, bind to the server's LAN IP with `-listen` or
   `ENZIGN_AUDIO_LISTEN`. For example, on a server whose LAN IP is
   `192.168.1.10`, use `-listen 192.168.1.10:8090`. A wildcard bind such
-  as `0.0.0.0:8090` or `[::]:8090` requires an explicit IP in
+  as `0.0.0.0:8090` or `[::]:8090` requires an IP or `auto` in
   `-lan-advertise` or `ENZIGN_AUDIO_LAN_ADVERTISE`. The advertised URL
   uses that IP and the bound port. Choose an IP the apps can reach. The
   server makes no outbound discovery
-  requests. Apps verify the pinned identity and send the device's credential
-  as `Authorization: Bearer <credential>` on every ordinary request.
+  requests. With a wildcard bind, `-lan-advertise auto` finds the IP: that of
+  a network card with a router, never that of a VPN. Asking for it sends
+  nothing. The server looks again every 30 seconds and moves its certificate
+  and new codes to a new address.
+  The pin stays the same. A phone paired only for home use keeps looking at
+  the old address, so the setup page says that it needs a new code. Apps
+  verify the pinned identity and send the device's credential as
+  `Authorization: Bearer <credential>` on every ordinary request.
 - **`<data-dir>/admin.sock`** acts as the local administrator
   ([ADR 0012](decisions/0012-local-admin-socket.md)). Its path is absolute.
   On Unix its mode is 0600, and the server holds `admin.sock.lock` while
@@ -1381,6 +1431,53 @@ administer the server. Use
 remote access is enabled. `pair -valid DURATION` keeps a tailcat code open
 for 5 minutes to 24 hours (whole minutes). With `-remote=false` or
 `ENZIGN_AUDIO_REMOTE=false`, all new pairings are home-only.
+
+**Setup page** ([ADR 0030](decisions/0030-windows-server-and-setup-page.md)).
+`enzign-audio setup` asks over the admin socket for a code and prints the
+page's address with it. The first code starts a listener on a free port of
+`127.0.0.1`; before that nothing listens. The code is in the address
+fragment, works once and expires after two minutes. The page trades it for a
+key, keeps that in `sessionStorage` and sends it as a bearer token. Keys end
+with the server. A request with the key acts as the local administrator, but
+only for the operations the page uses. The
+listener refuses any other `Host`, any other `Origin` and changes without an
+`Origin`. The page is static files in `internal/setup/page/web`, without outside
+resources. It takes its API addresses from `operations.gen.js`, which
+`mise run gen` writes. Only the server program includes the page. The engine inside the apps
+leaves it out.
+
+The page can change away-from-home access, the relay, member uploads, the
+ebook folder and, on Windows, whether the PC stays awake. These take effect at
+once, last across restarts and are stored as JSON in
+`server_settings`. An older server refuses a database that has this table, so
+it can't ignore a choice such as turning away-from-home access off. A start-up flag or variable wins,
+and the page can't change that setting. Paired devices, admins included, can't
+use these operations. In a container the page can't be reached, because the
+container has its own loopback address.
+
+**Windows** ([ADR 0030](decisions/0030-windows-server-and-setup-page.md)).
+`cmd/enzign-tray` runs the server for the signed-in person. It starts
+`enzign-audio.exe` with `-lan-advertise auto` on port 4533, starts it again
+when it ends, and shows an icon with Open, Show log and Quit. Open runs
+`enzign-audio setup -open`, which opens the browser. The program stops the
+server by closing its standard input (`-stop-with-stdin`), so the server can
+finish. A Windows job object ends the server if the program itself is killed.
+Signing out waits up to four seconds for the server, and a sign-out that is
+called off starts it again. The server runs even if Windows refuses the icon.
+One copy runs per sign-in session. A second start opens the page, and `-quit`
+stops the first.
+
+`deploy/windows/build.ps1` makes the installer with Inno Setup. It installs for
+one person, without administrator rights, in `%LOCALAPPDATA%\Programs\Enzign
+Archive Server`, and starts at sign-in. It asks Windows for permission once, to
+add a firewall rule for this person's copy of the server alone, on port 4533 and
+private networks. Data and logs are in
+`%LOCALAPPDATA%\Enzign Archive Server`, which uninstalling keeps.
+`tools/build-ffmpeg-windows.sh` builds FFmpeg from its signed release with only
+local files, audio decoders and the AAC encoder. The installer carries that
+source archive. Speech cleanup isn't part of the Windows server. The
+`server-windows` workflow installs, uses, upgrades and removes it on every
+server change.
 
 **Approval.** A device that redeems a tailcat code is pending
 ([ADR 0015](decisions/0015-away-from-home-access.md)). Every request from a

@@ -8,6 +8,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.DialogProperties
@@ -17,6 +19,7 @@ import com.ensignenterprises.audio.profile.LocalProfileRemovalMenu
 import com.ensignenterprises.audio.reader.DesktopKokoroAssets
 import com.ensignenterprises.audio.reader.DesktopReader
 import com.ensignenterprises.audio.reader.LocalReader
+import org.jetbrains.skia.Image
 import java.awt.Frame
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
@@ -36,6 +39,42 @@ internal class DesktopBack {
             if (enabled) handlers[slot] = { current.value() }
             onDispose { handlers.remove(slot) }
         }
+    }
+
+    private var pages: ((Boolean) -> Unit)? = null
+
+    @Composable
+    fun PageKeys(turn: (Boolean) -> Unit) {
+        val current = rememberUpdatedState(turn)
+        DisposableEffect(Unit) {
+            val handler = { forward: Boolean -> current.value(forward) }
+            pages = handler
+            onDispose { if (pages === handler) pages = null }
+        }
+    }
+
+    private var find: (() -> Unit)? = null
+
+    @Composable
+    fun FindKey(open: () -> Unit) {
+        val current = rememberUpdatedState(open)
+        DisposableEffect(Unit) {
+            val handler = { current.value() }
+            find = handler
+            onDispose { if (find === handler) find = null }
+        }
+    }
+
+    fun openSearch(): Boolean {
+        val open = find ?: return false
+        open()
+        return true
+    }
+
+    fun turnPage(forward: Boolean): Boolean {
+        val turn = pages ?: return false
+        turn(forward)
+        return true
     }
 
     fun dispatch(): Boolean {
@@ -86,6 +125,8 @@ internal fun DesktopScreenEffects(
     CompositionLocalProvider(
         LocalPreferences provides preferences,
         LocalBackHandler provides { enabled, handler -> back.Handler(enabled, handler) },
+        LocalPageKeys provides { turn -> back.PageKeys(turn) },
+        LocalFindKey provides { open -> back.FindKey(open) },
         LocalOnStop provides { stop -> OnWindowStop(frame, stop) },
         LocalOpenUri provides { uri ->
             try {
@@ -95,6 +136,7 @@ internal fun DesktopScreenEffects(
             }
         },
         LocalAppFiles provides ::openAppFile,
+        LocalDecodeImage provides ::decodeImage,
         LocalNotice provides notice,
         LocalReader provides reader,
         LocalProfileRemovalMenu provides { label, remove, row ->
@@ -104,6 +146,9 @@ internal fun DesktopScreenEffects(
         content = content,
     )
 }
+
+internal fun decodeImage(bytes: ByteArray): ImageBitmap? =
+    runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
 
 /** Licenses are in the app's own jar; the narration files beside it bring theirs. */
 internal fun openAppFile(path: String): InputStream =

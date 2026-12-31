@@ -1,6 +1,6 @@
 # 0029. Custom narration voices made on the device
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-26
 
 Replaces the consent safeguards in [ADR 0013](0013-migrate-from-local-audio.md#voice-lab)

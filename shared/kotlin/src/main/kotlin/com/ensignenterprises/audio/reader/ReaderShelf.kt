@@ -14,63 +14,77 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ensignenterprises.audio.platform.OnFindKey
+
+private const val LEAN = -6.5f
+private val CaseWidth = 1000.dp
 
 @Composable
 @Suppress("LongParameterList")
 internal fun ReaderShelf(
     books: List<ReaderBook>?,
     busy: Boolean,
+    pull: BookPull,
     onOpen: (Long) -> Unit,
     onListen: (Long) -> Unit,
     onImport: () -> Unit,
     onRetry: () -> Unit,
     onShared: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    onSearch: () -> Unit = {},
 ) {
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
-            Text("Reader", Modifier.weight(1f), fontFamily = FontFamily.Serif, fontSize = 32.sp)
-            if (onShared != null) TextButton(onClick = onShared) { Text("Shared", color = ReaderColors.Accent) }
+    OnFindKey(onSearch)
+    Column(Modifier.fillMaxSize().bookcase(LocalShelfPictures.current)) {
+        BookcaseCrown("Reader", onBack) {
+            // Without a server and any book there is nothing to search.
+            if (onShared != null || !books.isNullOrEmpty()) SearchAllButton(onSearch)
+            if (onShared != null) {
+                IconButton(onClick = onShared) { Icon(ReaderIcons.People, "Shared books", tint = Gilt) }
+            }
             IconButton(onClick = onImport, enabled = !busy) {
-                Icon(Icons.Default.Add, contentDescription = "Import a book file", tint = ReaderColors.Accent)
+                Icon(Icons.Default.Add, "Import a book file", tint = Gilt)
             }
         }
         when {
@@ -81,9 +95,14 @@ internal fun ReaderShelf(
                     Text("Try again")
                 }
             books.isEmpty() -> EmptyShelf(onImport, busy)
-            else -> Bookshelves(books, onOpen, onListen)
+            else -> Bookshelves(books, pull, onOpen, onListen)
         }
     }
+}
+
+@Composable
+internal fun SearchAllButton(onSearch: () -> Unit) {
+    IconButton(onClick = onSearch) { Icon(ReaderIcons.Search, "Search all books", tint = Gilt) }
 }
 
 @Composable
@@ -91,229 +110,198 @@ private fun EmptyShelf(
     onImport: () -> Unit,
     busy: Boolean,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 32.dp)) {
-        Text("Your bookshelf", fontFamily = FontFamily.Serif, fontSize = 24.sp)
-        Spacer(Modifier.height(12.dp))
-        Text("Choose a TXT, EPUB or text-based PDF to start reading.", color = ReaderColors.Muted)
-        TextButton(onClick = onImport, enabled = !busy) { Text("Import a book", color = ReaderColors.Accent) }
-        Spacer(Modifier.height(24.dp))
-        WoodenShelf(Modifier.fillMaxWidth().height(13.dp))
+    BookcaseBay {
+        Column(
+            Modifier.align(Alignment.Center).padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Choose a TXT, EPUB or text-based PDF to start reading.", color = ReaderColors.Ivory)
+            TextButton(onClick = onImport, enabled = !busy) { Text("Import a book", color = ReaderColors.Accent) }
+        }
     }
+    BookcaseBoard()
 }
 
 @Composable
 internal fun Bookshelves(
     books: List<ReaderBook>,
+    pull: BookPull,
     onOpen: (Long) -> Unit,
     onListen: (Long) -> Unit,
     footer: (@Composable () -> Unit)? = null,
 ) {
-    val recent =
-        remember(books) {
-            recentReading(books)
-        }
+    val recent = remember(books) { recentReading(books).map { readerSpine(it) } }
     val groups = remember(books) { readerShelves(books) }
-    LazyColumn(
-        contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
-    ) {
-        if (recent.isNotEmpty()) {
-            item("continue-listening") {
-                val latest = recent.first()
-                Button(
-                    onClick = { onListen(latest.id) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                ) {
-                    Column {
-                        Text("Continue listening", fontSize = 18.sp)
-                        Text(latest.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            item("continue-reading") { ContinueShelf(recent, onOpen) }
-        }
-        items(groups, key = { "shelf-" + it.key }) { shelf ->
-            SpineShelf(shelf, onOpen)
-        }
-        if (footer != null) item("more-books") { footer() }
-    }
-}
-
-@Composable
-private fun ContinueShelf(
-    books: List<ReaderBook>,
-    onOpen: (Long) -> Unit,
-) {
-    Column {
-        ShelfHeading("Continue reading")
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(books, key = ReaderBook::id) { book ->
-                Column(
-                    Modifier
-                        .width(126.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .clickable(role = Role.Button) { onOpen(book.id) },
-                ) {
-                    BookCover(
-                        book.title,
-                        binding(book.title),
-                        true,
-                        Modifier
-                            .fillMaxWidth()
-                            .height(174.dp)
-                            .rotate(if (coverHash(book.title) % 2u == 0u) -2f else 2f),
-                    )
-                    Text(
-                        book.title,
-                        Modifier.padding(top = 10.dp),
-                        color = ReaderColors.Ivory,
-                        fontFamily = FontFamily.Serif,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { book.position.percent / 100f },
-                            modifier = Modifier.weight(1f).height(2.dp).clearAndSetSemantics { },
-                            color = ReaderColors.Accent,
-                            trackColor = ReaderColors.Line,
-                            gapSize = 0.dp,
-                            drawStopIndicator = {},
-                        )
-                        Text("${book.position.percent}%", color = ReaderColors.Muted, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-        WoodenShelf(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(13.dp))
-    }
-}
-
-@Composable
-private fun SpineShelf(
-    shelf: ReaderShelfGroup,
-    onOpen: (Long) -> Unit,
-) {
-    Column {
-        ShelfHeading(shelf.title)
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            val available = maxWidth.value - 16
-            val rows =
-                remember(shelf, available) {
-                    val wrapped = mutableListOf<List<ReaderSpine>>()
-                    var row = mutableListOf<ReaderSpine>()
-                    var used = 0
-                    for (entry in shelf.books) {
-                        val width = spineWidth(entry.book) + 3
-                        if (row.isNotEmpty() && used + width > available) {
-                            wrapped += row
-                            row = mutableListOf()
-                            used = 0
-                        }
-                        row += entry
-                        used += width
-                    }
-                    if (row.isNotEmpty()) wrapped += row
-                    wrapped
-                }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rows.forEach { row ->
-                    Column {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.Bottom,
+    val pictures = LocalShelfPictures.current
+    val measurer = rememberTextMeasurer(96)
+    val art = remember(pictures, measurer) { BookArt(pictures, measurer) }
+    val shelf = remember(art, pull, onOpen) { ShelfDrawing(art, PageArt(pictures, measurer), pull, onOpen) }
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val caseWidth = minOf(maxWidth, CaseWidth)
+        val inside = caseWidth - PostWidth * 2 - 10.dp
+        val rows = remember(groups, inside) { groups.associate { it.key to shelfRows(it.books, inside.value) } }
+        LazyColumn(Modifier.widthIn(max = caseWidth), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (recent.isNotEmpty()) {
+                item("continue-listening") { ListenBar(recent.first()) { onListen(recent.first().book.id) } }
+                item("continue-reading") {
+                    BookcaseBoard()
+                    BookcaseBay {
+                        LazyRow(
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(17.dp),
                         ) {
-                            row.forEach { entry ->
-                                val bindingName = if (entry.volume == null) entry.book.title else shelf.key
-                                Spine(entry, binding(bindingName)) { onOpen(entry.book.id) }
-                            }
+                            items(recent, key = { it.book.id }) { FaceOut(it, shelf) }
                         }
-                        WoodenShelf(Modifier.fillMaxWidth().height(13.dp))
                     }
+                    BookcaseBoard("Continue reading")
                 }
             }
+            groups.forEach { group ->
+                val shelves = rows.getValue(group.key)
+                itemsIndexed(shelves, key = { index, _ -> "shelf-${group.key}-$index" }) { index, row ->
+                    BookcaseBay { SpineRow(row, index == shelves.lastIndex && lastBookLeans(row, inside.value), shelf) }
+                    BookcaseBoard(group.title, repeated = index > 0)
+                }
+            }
+            if (footer != null) item("more-books") { footer() }
         }
     }
 }
 
-@Composable
-private fun ShelfHeading(title: String) {
-    Text(
-        title,
-        Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
-        fontFamily = FontFamily.Serif,
-        fontSize = 24.sp,
-        lineHeight = 27.sp,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-    )
-}
+/** What every book on the shelves needs to draw itself and to be taken out. */
+private class ShelfDrawing(
+    val art: BookArt,
+    val pages: PageArt,
+    val pull: BookPull,
+    val open: (Long) -> Unit,
+)
 
 @Composable
-private fun Spine(
+private fun ListenBar(
     entry: ReaderSpine,
-    binding: ReaderBinding,
-    onOpen: () -> Unit,
+    onListen: () -> Unit,
 ) {
-    val height = spineHeight(entry.book)
-    val shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
-    Box(
+    val percent = entry.book.position.percent
+    Row(
         Modifier
-            .width(spineWidth(entry.book).dp)
-            .height(height.dp)
-            .clip(shape)
-            .background(Brush.horizontalGradient(listOf(binding.shadow, binding.cloth, binding.shadow)))
-            .clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = entry.book.title },
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 12.dp)
+            .leatherBar(LocalShelfPictures.current)
+            .clickable(role = Role.Button, onClickLabel = "Continue listening", onClick = onListen)
+            .padding(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val band =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp)
-                .height(1.dp)
-                .background(binding.foil.copy(alpha = 0.52f))
-        Box(Modifier.align(Alignment.TopCenter).padding(top = 11.dp).then(band))
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 11.dp).then(band))
-        if (binding.style == ReaderCoverStyle.BANDS || binding.style == ReaderCoverStyle.LEATHER) {
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).then(band))
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).then(band))
+        Box(Modifier.size(42.dp).background(ReaderColors.Accent, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.PlayArrow, "Continue listening", tint = Color(0xFF1A1208))
         }
-        if (entry.book.lastOpened > 0L) BookRibbon(Modifier.align(Alignment.TopEnd).padding(end = 3.dp))
         Text(
-            text = entry.volume?.let { "Volume $it" } ?: entry.book.title,
-            modifier =
-                Modifier
-                    .padding(vertical = 17.dp, horizontal = 4.dp)
-                    .clearAndSetSemantics { }
-                    .verticalSpineText(),
-            color = binding.foil,
+            entry.book.title,
+            Modifier.weight(1f),
+            color = ReaderColors.Ivory,
             fontFamily = FontFamily.Serif,
-            fontSize = 14.sp,
-            lineHeight = 14.sp,
-            textAlign = TextAlign.Center,
+            fontSize = 17.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        Text("$percent%", Modifier.padding(end = 5.dp), color = Color(0xFFD8CBB6), fontSize = 14.sp)
+    }
+}
+
+/** Takes the book from exactly where it is drawn. */
+@Composable
+private fun Modifier.takesOut(
+    entry: ReaderSpine,
+    shelf: ShelfDrawing,
+    faceOut: Boolean,
+    lean: Float = 0f,
+): Modifier {
+    val seen = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val place = ShelfPlace(entry.book.id, faceOut)
+    return onGloballyPositioned {
+        seen[0] = it
+        shelf.pull.laidOut(place) { shelf.pull.find(it, faceOut, lean) }
+    }.graphicsLayer {
+        alpha = if (shelf.pull.place == place) 0f else 1f
+        rotationZ = lean
+        transformOrigin = TransformOrigin(0f, 1f)
+    }.clickable(role = Role.Button) {
+        val spot = seen[0]?.let { shelf.pull.find(it, faceOut, lean) }
+        shelf.pull.take(place, spot)
+        shelf.open(entry.book.id)
+    }.semantics {
+        contentDescription =
+            if (faceOut) "${entry.book.title}, ${entry.book.position.percent}% read" else entry.book.title
+    }
+}
+
+@Composable
+private fun FaceOut(
+    entry: ReaderSpine,
+    shelf: ShelfDrawing,
+) {
+    val gone = shelf.pull.place == ShelfPlace(entry.book.id, true)
+    Box(Modifier.padding(top = 24.dp).height(150.dp).width(98.dp)) {
+        Spacer(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset((-14).dp, if (entry.volume == null) (-22).dp else (-34).dp)
+                .size(31.dp, 54.dp)
+                .alpha(if (gone) 0f else 1f)
+                .picture { with(shelf.pages) { slip(entry) } },
+        )
+        CastShadow(Modifier.align(Alignment.BottomCenter), 98.dp)
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .takesOut(entry, shelf, faceOut = true)
+                .clip(RoundedCornerShape(2.dp, 5.dp, 5.dp, 2.dp))
+                .picture { with(shelf.art) { cover(entry) } },
         )
     }
 }
 
-private fun Modifier.verticalSpineText(): Modifier =
-    layout { measurable, constraints ->
-        val textConstraints = Constraints(maxWidth = constraints.maxHeight, maxHeight = constraints.maxWidth)
-        val placeable = measurable.measure(textConstraints)
-        layout(placeable.height, placeable.width) {
-            val center = (placeable.width - placeable.height) / 2
-            placeable.placeWithLayer(-center, center) {
-                rotationZ = -90f
-            }
+/** A soft shadow on the shelf in front of a book. */
+@Composable
+private fun CastShadow(
+    modifier: Modifier,
+    width: Dp,
+) {
+    Spacer(
+        modifier.width(width).height(9.dp).offset(3.dp, 6.dp).drawBehind {
+            drawRect(Brush.verticalGradient(listOf(shade(0.75f), shade(0f))))
+        },
+    )
+}
+
+@Composable
+private fun SpineRow(
+    row: List<ReaderSpine>,
+    leans: Boolean,
+    shelf: ShelfDrawing,
+) {
+    Row(
+        Modifier.fillMaxSize().padding(start = 5.dp, end = 5.dp, bottom = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        row.forEachIndexed { index, entry ->
+            val lean = if (leans && index == row.lastIndex) LEAN else 0f
+            if (lean != 0f) Spacer(Modifier.width(20.dp))
+            Spacer(
+                Modifier
+                    .size(spineWidth(entry).dp, spineHeight(entry).dp)
+                    .takesOut(entry, shelf, faceOut = false, lean = lean)
+                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 1.dp, bottomEnd = 1.dp))
+                    .picture { with(shelf.art) { spine(entry) } },
+            )
         }
     }
+}
+
+/** Loads the pictures once for the shelf and the book taken from it. */
+@Composable
+internal fun WithShelfPictures(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalShelfPictures provides rememberShelfPictures(), content = content)
+}

@@ -10,7 +10,7 @@ options:
   developmentLanguage: en
 settings:
   base:
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "1.0.2"
     # The release workflow sets the build number; local builds use 1.
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
@@ -34,6 +34,10 @@ targets:
         excludes:
           - "Resources/Info.plist"
       - path: ../../out/kokoro/resources/kokoro
+        type: folder
+        buildPhase: resources
+      # Photographs for the Reader's bookcase.
+      - path: ../../shared/assets/bookshelf
         type: folder
         buildPhase: resources
       # The texts behind More > Open-source licenses.

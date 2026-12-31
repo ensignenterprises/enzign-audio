@@ -45,7 +45,7 @@ func TestPrecedence(t *testing.T) {
 	if c.Listen != "0.0.0.0:9000" {
 		t.Errorf("listen from env: got %q", c.Listen)
 	}
-	if c.DataDir != "/srv/flag" {
+	if c.DataDir != filepath.FromSlash("/srv/flag") {
 		t.Errorf("flag should beat env: got %q", c.DataDir)
 	}
 	if c.LogLevel != slog.LevelDebug {
@@ -76,6 +76,7 @@ func TestInvalid(t *testing.T) {
 		"ipv4 wildcard":  {"-listen", "0.0.0.0:8090"},
 		"ipv6 wildcard":  {"-listen", "[::]:8090"},
 		"advertise name": {"-lan-advertise", "nas.example"},
+		"advertise auto": {"-listen", "192.0.2.10:8090", "-lan-advertise", "auto"},
 		"advertise port": {"-lan-advertise", "127.0.0.1:8090"},
 		"advertise any":  {"-lan-advertise", "0.0.0.0"},
 		"advertise zone": {"-lan-advertise", "fe80::1%eth0"},
@@ -212,6 +213,13 @@ func TestLANAdvertisedAddress(t *testing.T) {
 	}
 }
 
+func TestLANAuto(t *testing.T) {
+	c, err := Load([]string{"-listen", "0.0.0.0:4533", "-lan-advertise", "auto"}, env(nil))
+	if err != nil || !c.LANAuto || c.LANAdvertise.IsValid() {
+		t.Fatalf("auto = %v, %v, %v", c.LANAuto, c.LANAdvertise, err)
+	}
+}
+
 func TestMemberUploadsSetting(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -230,6 +238,30 @@ func TestMemberUploadsSetting(t *testing.T) {
 	}
 	if _, err := Load(nil, env(map[string]string{"ENZIGN_AUDIO_MEMBER_UPLOADS": "maybe"})); err == nil {
 		t.Error("accepted an invalid member uploads value")
+	}
+}
+
+func TestFixedSettings(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		args []string
+		vars map[string]string
+		want Fixed
+	}{
+		{name: "nothing set"},
+		{name: "flags, even at their defaults", args: []string{"-remote", "-member-uploads=false", "-derp-host=relay.example.net", "-ebook-dir", dir},
+			want: Fixed{Remote: true, Relay: true, MemberUploads: true, EbookDir: true}},
+		{name: "a flag that shares no books", args: []string{"-ebook-dir="}, want: Fixed{EbookDir: true}},
+		{name: "variables", vars: map[string]string{
+			"ENZIGN_AUDIO_REMOTE": "true", "ENZIGN_AUDIO_MEMBER_UPLOADS": "false",
+			"ENZIGN_AUDIO_DERP_HOST": "relay.example.net", "ENZIGN_AUDIO_EBOOK_DIR": dir,
+		}, want: Fixed{Remote: true, Relay: true, MemberUploads: true, EbookDir: true}},
+	} {
+		c, err := Load(tc.args, env(tc.vars))
+		if err != nil || c.Fixed != tc.want {
+			t.Errorf("%s: %+v, %v", tc.name, c.Fixed, err)
+		}
 	}
 }
 

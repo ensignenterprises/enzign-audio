@@ -81,7 +81,7 @@ func TestPairingRefusedBeforeStartingTailcat(t *testing.T) {
 
 func TestRemoteOffDoesNotStartWithPairedDevices(t *testing.T) {
 	database, profiles := openDB(t)
-	if _, err := (store{db: database}).insertDevice(t.Context(), "owner-id", key.NewNode().Public(), "Phone", nil, true); err != nil {
+	if _, err := (store{db: database}).insertDevice(t.Context(), "owner-id", key.NewNode().Public(), "Phone", nil, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	svc := startService(t, database, profiles, Options{Enabled: false})
@@ -164,14 +164,14 @@ func TestStore(t *testing.T) {
 	}
 
 	phone := key.NewNode().Public()
-	dev, err := s.insertDevice(ctx, "owner-id", phone, "Phone", nil, true)
+	dev, err := s.insertDevice(ctx, "owner-id", phone, "Phone", nil, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.insertDevice(ctx, "member-id", phone, "Phone", nil, true); !errors.Is(err, ErrAlreadyPaired) {
+	if _, err := s.insertDevice(ctx, "member-id", phone, "Phone", nil, true, ""); !errors.Is(err, ErrAlreadyPaired) {
 		t.Fatalf("pairing a key twice: %v", err)
 	}
-	if _, err := s.insertDevice(ctx, "gone-id", key.NewNode().Public(), "Phone", nil, true); !errors.Is(err, ErrProfileNotFound) {
+	if _, err := s.insertDevice(ctx, "gone-id", key.NewNode().Public(), "Phone", nil, true, ""); !errors.Is(err, ErrProfileNotFound) {
 		t.Fatalf("pairing for a missing profile: %v", err)
 	}
 	if got, err := s.deviceByKey(ctx, phone); err != nil || got.ID != dev.ID {
@@ -185,7 +185,7 @@ func TestStore(t *testing.T) {
 	}
 
 	// Deleting a profile removes its devices.
-	if _, err := s.insertDevice(ctx, "member-id", phone, "Tablet", nil, true); err != nil {
+	if _, err := s.insertDevice(ctx, "member-id", phone, "Tablet", nil, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.ExecContext(ctx, `DELETE FROM profiles WHERE id = 'member-id'`); err != nil {
@@ -286,7 +286,7 @@ func TestRevokeCancelsRequestsSynchronously(t *testing.T) {
 	database, profiles := openDB(t)
 	svc := startService(t, database, profiles, Options{Enabled: true})
 	phone := key.NewNode().Public()
-	dev, err := svc.store.insertDevice(t.Context(), "owner-id", phone, "Phone", nil, true)
+	dev, err := svc.store.insertDevice(t.Context(), "owner-id", phone, "Phone", nil, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

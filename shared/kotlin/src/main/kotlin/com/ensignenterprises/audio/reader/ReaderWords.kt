@@ -1,5 +1,7 @@
 package com.ensignenterprises.audio.reader
 
+import com.ensignenterprises.audio.api.models.EbookBookmark
+
 // Word offsets are shared with Swift. The expressions use the same Unicode categories.
 private const val COMPLETE_PERCENT = 100
 
@@ -19,6 +21,7 @@ internal fun List<IntRange>.boundaryWord(character: Int): Int? {
 }
 
 /** Only cumulative word counts are retained. Character ranges are computed for visible or spoken blocks. */
+@Suppress("TooManyFunctions")
 internal class ReaderWordIndex(
     private val chapters: List<ReaderChapter>,
 ) {
@@ -56,6 +59,45 @@ internal class ReaderWordIndex(
         val percent = (before.toLong() * COMPLETE_PERCENT / chapterStarts.last().coerceAtLeast(1)).toInt()
         return ReaderPosition(safeChapter, safeItem, safeOffset, percent)
     }
+
+    val total: Int get() = chapterStarts.last()
+
+    fun chapterStart(chapter: Int): Int = chapterStarts[chapter]
+
+    fun chapterWords(chapter: Int): Int = starts[chapter].last()
+
+    /** Words in the book before [at]. */
+    fun wordNumber(at: ReaderPosition): Int = chapterStarts[at.chapter] + starts[at.chapter][at.item] + at.offset
+
+    /** How much of its item is before [at]. */
+    fun partOfItem(at: ReaderPosition): Float {
+        val words = starts[at.chapter]
+        return at.offset.toFloat() / (words[at.item + 1] - words[at.item]).coerceAtLeast(1)
+    }
+
+    /** Which words of an item are among these [words] of the book. */
+    fun wordsOf(
+        words: IntRange,
+        chapter: Int,
+        item: Int,
+    ): IntRange? {
+        val before = chapterStarts[chapter] + starts[chapter][item]
+        val count = starts[chapter][item + 1] - starts[chapter][item]
+        return (maxOf(0, words.first - before)..minOf(count - 1, words.last - before)).takeUnless(IntRange::isEmpty)
+    }
+
+    /** The place of the word with this number in the book. */
+    fun positionOf(word: Int): ReaderPosition {
+        val at = word.coerceIn(0, (total - 1).coerceAtLeast(0))
+        // Empty chapters and blank lines start at the same word as what follows them.
+        val chapter = (chapterStarts.indexOfFirst { it > at } - 1).coerceIn(chapters.indices)
+        val within = at - chapterStarts[chapter]
+        val item = (starts[chapter].indexOfFirst { it > within } - 1).coerceAtLeast(0)
+        return position(chapter, item, within - starts[chapter][item])
+    }
+
+    /** Where a bookmark shows. One from another copy of the book can be past the end of this one. */
+    fun position(bookmark: EbookBookmark): ReaderPosition = position(bookmark.chapter, bookmark.item, bookmark.offset)
 
     fun position(saved: ReaderPosition): ReaderPosition =
         position(saved.chapter, saved.item, saved.offset).let {

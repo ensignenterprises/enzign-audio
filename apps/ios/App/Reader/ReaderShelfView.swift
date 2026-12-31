@@ -27,6 +27,8 @@ final class ReaderModel {
         store = ReaderStore(directory: directory)
     }
 
+    init(store: ReaderStore) { self.store = store }
+
     func load() {
         books = (try? store.books()) ?? []
         settings = (try? store.settings()) ?? ReaderSettings()
@@ -73,49 +75,67 @@ struct ReaderShelfView: View {
 
     @State private var selected: UUID?
     @State private var listen = false
+    @State private var searching = false
+    @State private var pull = BookPull()
+
+    private var held: ReaderBook? { listen ? nil : model.books.first { $0.id == selected } }
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if let session = app.session {
                     NavigationLink {
                         SharedShelfView(session: session, model: model)
                     } label: {
                         Label("Shared books", systemImage: "person.2")
-                    }.padding(.horizontal, 24)
+                    }.padding(.horizontal, 24).padding(.bottom, 16)
                 }
-                if model.busy { ProgressView("Importing book…").padding(.horizontal, 24) }
+                if model.busy { ProgressView("Importing book…").padding(.horizontal, 24).padding(.bottom, 16) }
                 if let failure = model.failure {
-                    Text(failure).foregroundStyle(Theme.error).padding(.horizontal, 24)
+                    Text(failure).foregroundStyle(Theme.error).padding(.horizontal, 24).padding(.bottom, 16)
                 }
                 if model.books.isEmpty {
-                    Text("Import TXT, EPUB or PDF to read offline. Imports stay on this device.")
-                        .foregroundStyle(Theme.muted).padding(24)
+                    BookcaseBay {
+                        Text("Import TXT, EPUB or PDF to read offline. Imports stay on this device.")
+                            .foregroundStyle(Theme.ivory).multilineTextAlignment(.center)
+                            .padding(24).frame(maxHeight: .infinity)
+                    }
+                    BookcaseBoard()
                 }
-                ReaderBookshelves(books: model.books, listen: { listen = true; selected = $0.id }) {
+                ReaderBookshelves(books: model.books, pull: pull, listen: { listen = true; selected = $0.id }) {
                     listen = false
                     selected = $0.id
                 }
             }.padding(.vertical, 16)
         }
-        .background(Theme.background)
-        .navigationTitle("Reader")
-        .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
-            if let book = model.books.first(where: { $0.id == selected }) {
-                if listen {
-                    ReaderPageView(model: model, source: .local(book.id), listenOnOpen: true)
-                } else {
-                    ReaderBookPreview(book: book, source: .local(book.id), model: model, close: {
-                        selected = nil
-                        model.load()
-                    }, remove: { model.remove(book) })
-                }
+        .modifier(BookcaseScreen(pull: pull, bookIsOut: held != nil))
+        .overlay {
+            if let held {
+                ReaderBookPreview(book: held, source: .local(held.id), model: model, pull: pull, close: {
+                    pull.release()
+                    selected = nil
+                    model.load()
+                }, remove: { model.remove(held) }).id(held.id)
             }
         }
+        .navigationTitle(held == nil ? "Reader" : "")
+        .navigationBarBackButtonHidden(held != nil)
+        .navigationDestination(isPresented: Binding(get: { listen && selected != nil }, set: { if !$0 { selected = nil } })) {
+            if let book = model.books.first(where: { $0.id == selected }) {
+                ReaderPageView(model: model, source: .local(book.id), listenOnOpen: true)
+            }
+        }
+        .navigationDestination(isPresented: $searching) { LibrarySearchView(model: model, session: app.session) }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Import a book", systemImage: "plus") { importing = true }
-                    .labelStyle(.iconOnly).disabled(model.busy)
+            // Without a server and any book there is nothing to search.
+            if held == nil, app.session != nil || !model.books.isEmpty {
+                ToolbarItem(placement: .primaryAction) { SearchAllButton { searching = true } }
+            }
+            if held == nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Import a book", systemImage: "plus") { importing = true }
+                        .labelStyle(.iconOnly).disabled(model.busy)
+                }
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: ReaderModel.types) { result in

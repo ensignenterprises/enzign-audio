@@ -107,8 +107,8 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(document.percentage(chapter: 1, block: 0), 83)
         try store.savePosition(ReaderPosition(chapter: 1, block: 0, percent: 50), book: book.id)
         XCTAssertEqual(try store.books().first?.position.chapter, 1)
-        try store.saveSettings(ReaderSettings(font: .sansSerif, size: .large))
-        XCTAssertEqual(try store.settings().size, .large)
+        try store.saveSettings(ReaderSettings(font: .sansSerif, textSize: 37))
+        XCTAssertEqual(try store.settings().textSize, 37)
         try store.remove(book.id)
         XCTAssertTrue(try store.books().isEmpty)
     }

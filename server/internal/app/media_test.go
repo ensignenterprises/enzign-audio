@@ -208,7 +208,7 @@ func testTranscodedMedia(t *testing.T, handler http.Handler, mediaURL, ffprobe s
 	}
 	probe := exec.CommandContext(t.Context(), ffprobe, "-v", "error", "-show_entries", "stream=codec_name,profile",
 		"-of", "default=noprint_wrappers=1", target)
-	if data, err := probe.CombinedOutput(); err != nil || !strings.Contains(string(data), "codec_name=aac\nprofile=LC") {
+	if data, err := probe.CombinedOutput(); err != nil || !strings.Contains(strings.ReplaceAll(string(data), "\r\n", "\n"), "codec_name=aac\nprofile=LC") {
 		t.Fatalf("transcode is not AAC-LC audio: %v\n%s", err, data)
 	}
 

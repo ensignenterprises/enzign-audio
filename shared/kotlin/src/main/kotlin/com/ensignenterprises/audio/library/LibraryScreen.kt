@@ -127,6 +127,7 @@ internal fun LibraryScreen(
                     // Books read on the device have their own shelf, with or without a server.
                     api = connection.ebooks.takeUnless { connection.onDevice },
                     libraryKey = connection.libraryKey.takeUnless { connection.onDevice },
+                    sharedBooks = connection.sharedBooks,
                     owner = folders.isOwner && !connection.onDevice,
                 )
             }

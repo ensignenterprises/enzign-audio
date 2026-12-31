@@ -3,6 +3,7 @@ package com.ensignenterprises.audio.platform
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.WindowManager
 import android.widget.Toast
@@ -13,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogProperties
@@ -39,6 +41,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
     val reader = remember(context) { AndroidReader(context) }
     val activity = LocalActivity.current
     val updates = remember(activity) { activity?.let(::PlayUpdates) }
+    val light = remember(activity) { activity?.let(::AndroidScreenLight) }
     DisposableEffect(updates) { onDispose { updates?.close() } }
     // An update can finish downloading while the app is in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { updates?.check() }
@@ -47,6 +50,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
         LocalPreferences provides preferences,
         LocalBackHandler provides { enabled, back -> BackHandler(enabled, back) },
         LocalOnStop provides { stop -> LifecycleEventEffect(Lifecycle.Event.ON_STOP, onEvent = stop) },
+        LocalScreenLight provides light,
         LocalSystemBars provides { light -> AndroidSystemBars(light) },
         LocalOpenUri provides { uri ->
             try {
@@ -56,6 +60,7 @@ internal fun AndroidScreenEffects(content: @Composable () -> Unit) {
             }
         },
         LocalAppFiles provides { context.assets.open(it) },
+        LocalDecodeImage provides { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() },
         LocalNotice provides { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
         LocalReader provides reader,
         LocalAppUpdates provides updates,

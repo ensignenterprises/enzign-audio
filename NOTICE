@@ -6,7 +6,7 @@ contributors (https://github.com/ensignenterprises/enzign-audio).
 
 Desktop audio playback — libmpv and FFmpeg (LGPL-3.0-or-later)
 
-Enzign Audio for Windows and Linux uses a separate, replaceable libmpv
+Enzign Archive for Windows and Linux uses a separate, replaceable libmpv
 library including FFmpeg under the GNU Lesser General Public License,
 version 3 or later. In the installed app, see licenses/libmpv/<target>/README.txt
 beside NOTICE for credits, component licenses and the source manifest. The same
@@ -16,7 +16,7 @@ replace it with an interface-compatible build and reverse engineer the
 application to debug those modifications.
 
 The app's icons (the launcher icon, Play listing art and welcome page icons)
-adapt glyphs from Lucide (https://lucide.dev), used under the ISC License:
+and the server's setup page adapt glyphs from Lucide (https://lucide.dev), used under the ISC License:
 
   Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as
   part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide
@@ -204,3 +204,16 @@ Stores the catalog with github.com/ncruces/go-sqlite3 (MIT) on Android and iOS:
   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
+
+Pictures on the Reader's bookcase
+
+Photographs of books published in 1830 and 1854, which are in the public domain.
+The scans were cropped, resized and adjusted in color:
+Book of Mormon (Palmyra, 1830), cover and title page: Rare Books and Special
+Collections, McGill University Library.
+https://archive.org/details/McGillLibrary-rbsc_book-mormon_OCTAVO-6525-22415
+Journal of Discourses, volume 1 (1854), cover: Graduate Theological Union.
+https://archive.org/details/gtu_32400003383456
+Marbled paper from a later binding: University of Pittsburgh Library System.
+https://archive.org/details/bookofmormonacco1830smit
+Wood, leather and linen (CC0): Poly Haven. https://polyhaven.com

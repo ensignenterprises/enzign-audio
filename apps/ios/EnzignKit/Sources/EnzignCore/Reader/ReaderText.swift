@@ -41,6 +41,7 @@ public struct ReaderBook: Codable, Equatable, Sendable, Identifiable {
     public var position: ReaderPosition
     public var lastOpened: Date
     public var marks: [ReaderMark]?
+    public var bookmarks: [ReaderBookmark]?
     public var sizeBytes: Int64?
 
     public init(id: UUID, title: String, position: ReaderPosition, lastOpened: Date,
@@ -96,26 +97,59 @@ public enum ReaderFont: String, Codable, CaseIterable, Sendable {
     case sansSerif
 }
 
-public enum ReaderTextSize: Int, Codable, CaseIterable, Sendable {
+/** The four sizes older versions know. The nearest one is still written, so going back to such a version works. */
+enum ReaderTextSize: Int, Codable, CaseIterable, Sendable {
     case small = 16
     case medium = 20
     case large = 24
     case extraLarge = 30
+
+    static func nearest(_ points: Int) -> ReaderTextSize {
+        allCases.min { abs($0.rawValue - points) < abs($1.rawValue - points) } ?? .medium
+    }
 }
 
 public struct ReaderSettings: Codable, Equatable, Sendable {
     public var font: ReaderFont
-    public var size: ReaderTextSize
+    private var size: ReaderTextSize
+    private var points: Int?
     private var dimPreviouslyRead: Bool?
+    private var guide: Bool?
+
+    /** The screen while a book is open, in percent. Nil leaves it to the device. */
+    public var brightness: Int?
+    private var arrangement: ReaderLayout?
+
+    public var layout: ReaderLayout {
+        get { arrangement ?? .standard }
+        set { arrangement = newValue == .standard ? nil : newValue }
+    }
+
+    /** Dims everything but the lines being read. */
+    public var lineGuide: Bool {
+        get { guide ?? false }
+        set { guide = newValue ? true : nil }
+    }
 
     public var dimRead: Bool {
         get { dimPreviouslyRead ?? true }
         set { dimPreviouslyRead = newValue ? nil : false }
     }
 
-    public init(font: ReaderFont = .serif, size: ReaderTextSize = .medium) {
+    public static let textSizes = 14...48
+
+    public var textSize: Int {
+        get { points ?? size.rawValue }
+        set {
+            points = newValue
+            size = .nearest(newValue)
+        }
+    }
+
+    public init(font: ReaderFont = .serif, textSize: Int = 20) {
         self.font = font
-        self.size = size
+        size = .nearest(textSize)
+        points = textSize
     }
 }
 

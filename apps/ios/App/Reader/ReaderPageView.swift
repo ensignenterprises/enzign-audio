@@ -6,26 +6,46 @@ struct ReaderPageView: View {
     let model: ReaderModel
     let source: ReaderOrigin
     let dismissPlayer: (() -> Void)?
+    /** What a search of all books found in this one. */
+    let sought: Sought?
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var session: ReaderSession
     @State private var request: ReaderScrollRequest?
     @State private var shownChapter: Int?
     @State private var follow = true
+    @State private var turn: ReaderPageTurn?
+    @State private var edges = ReaderChapterEdges()
+    @State private var textSize: Double?
     @State private var scrollPosition: ReaderPosition?
     @State private var listenOnOpen: Bool
     @State private var showContents = false
+    @State private var showSearch = false
+    @State private var search = ReaderSearching()
+    @State private var light = ReaderLight()
     @State private var showAppearance = false
-    @State private var showVoices = false
     @State private var edit: Annotation?
+    @State private var held: ReaderPosition?
+    @State private var look = ReaderLookAround()
+    /** The top of the screen while `look` holds the saved place. */
+    @State private var looking: ReaderPosition?
+    /** Where the reader left off last time, marked until they read past it. */
+    @State private var stopped: ReaderPosition?
+    @State private var screen = ReaderScreen()
+    @State private var bookmarked = false
+    @State private var counted = ReaderPageCounter()
+    @State private var full = false
+    @State private var guideTop: CGFloat = 0
+    @State private var area = CGSize.zero
     private let ink = Theme.ivory
 
     init(model: ReaderModel, source: ReaderOrigin, session: ReaderSession? = nil,
-         listenOnOpen: Bool = false, dismissPlayer: (() -> Void)? = nil) {
+         listenOnOpen: Bool = false, sought: Sought? = nil, dismissPlayer: (() -> Void)? = nil) {
         _listenOnOpen = State(initialValue: listenOnOpen)
         self.model = model
         self.source = source
         self.dismissPlayer = dismissPlayer
+        self.sought = sought
         _session = State(initialValue: session ?? ReaderSession())
     }
 
@@ -36,7 +56,8 @@ struct ReaderPageView: View {
     }
 
     private var narrator: ReaderNarrator { app.narrator }
-    private var position: ReaderPosition { session.position }
+    /** The place on screen. */
+    private var position: ReaderPosition { look.holds ? looking ?? session.position : session.position }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,20 +70,63 @@ struct ReaderPageView: View {
                 }
             }
             if let document = session.document, let chapter = shownChapter, let request {
-                controls
-                ReaderChapterView(document: document, chapter: chapter, settings: model.settings,
-                                  session: session, narrator: narrator, request: request, follow: follow,
-                                  onUserScroll: { if speaking { follow = false } },
-                                  scrolled: { session.move(to: $0); scrollPosition = $0 },
-                                  read: read, annotate: { edit = Annotation(mark: $0, existing: $1) })
-                    .id(chapter)
-                navigation(document, chapter: chapter)
+                if narrator.session === session, let notice = narrator.voiceNotice, !full {
+                    Text(notice).font(.footnote)
+                }
+                if !full {
+                    // Something has to be above the page, or its text scrolls on behind the title.
+                    if layout == .standard { ReaderToolRow(controls: controls) { wayBack } }
+                    else { Rectangle().fill(Theme.surfaceVariant).frame(height: 1) }
+                }
+                if !follow && speaking {
+                    Button("Back to reading spot") {
+                        if let at = narrator.position { reveal(at, centered: true) }
+                    }.padding(.bottom, 8)
+                }
+                HStack(spacing: 0) {
+                    if layout == .left { ReaderRail(controls: controls, layout: layout, hidden: full) }
+                    ReaderChapterView(document: document, chapter: chapter, settings: shownSettings,
+                                      session: session, narrator: narrator, request: request, turn: turn, follow: follow,
+                                      place: { position }, stopped: speaking || stopped?.chapter != chapter ? nil : stopped,
+                                      found: search.shown,
+                                      guideTop: $guideTop,
+                                      onUserScroll: { if speaking { follow = false } },
+                                      scrolled: { scrolled($0, in: document) },
+                                      edges: { if edges != $0 { edges = $0 } }, shows: { shows($0) }, leave: leave,
+                                      tap: tapped, hold: { held = $0 },
+                                      read: read, annotate: { edit = Annotation(mark: $0, existing: $1) })
+                        .id(chapter)
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.onAppear { area = geometry.size }.onChange(of: geometry.size) { area = geometry.size }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .overlay(alignment: .topTrailing) { if bookmarked { ReaderPageRibbon().padding(.trailing, 6) } }
+                        .overlay(alignment: .bottom) { if layout.isSide, !full { wayBack.padding(.bottom, 8) } }
+                    if layout == .right { ReaderRail(controls: controls, layout: layout, hidden: full) }
+                }
+                if !full { Divider().overlay(Theme.surfaceVariant) }
+                ReaderFooter(document: document, session: session, narrator: narrator,
+                             screen: screen, chapter: chapter,
+                             pages: pages(in: document, chapter: chapter), atEnd: edges.end, following: speaking && follow,
+                             finished: session.percent == 100 && !look.holds, scrubber: !full, room: full || layout.isSide, jump: jump)
+                if !full, layout == .standard {
+                    ReaderPageBar(controls: controls, chapter: chapter, chapters: document.chapters.count) {
+                        jump(document.words.position(chapter: $0, block: -1))
+                    }
+                }
+                if !full, layout == .bottom {
+                    ReaderToolRow(controls: controls) { wayBack }
+                    ReaderBottomBar(controls: controls)
+                }
             } else if session.failure == nil {
                 ProgressView().tint(ink)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
+        .modifier(ReaderLit(light: light, chosen: model.settings.brightness))
         .navigationTitle(session.document?.book.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -70,18 +134,36 @@ struct ReaderPageView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done", action: dismissPlayer) }
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Voices", systemImage: "waveform") { showVoices = true }
-                Button("Contents and highlights", systemImage: "list.bullet") { showContents = true }
-                Button("Text and voice", systemImage: "textformat.size") { showAppearance = true }
+                if layout == .standard {
+                    controls.searchButton.disabled(session.document == nil)
+                    controls.contentsButton
+                    controls.appearanceButton
+                    controls.bookmarkButton
+                }
             }
         }
-        .sheet(isPresented: $showContents) { contents }
-        .sheet(isPresented: $showAppearance) { appearance }
-        .sheet(isPresented: $showVoices) {
-            NavigationStack {
-                VoiceLibrary(narrator: narrator)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showVoices = false } } }
+        .toolbar(full ? .hidden : .automatic, for: .navigationBar)
+        .sheet(isPresented: $showContents) {
+            if let document = session.document {
+                ReaderContentsView(document: document, session: session, chapter: shownChapter, jump: jump)
             }
+        }
+        .sheet(isPresented: $showSearch) {
+            if let document = session.document {
+                ReaderSearchView(search: search, document: document) { open($0, in: document) }
+            }
+        }
+        .confirmationDialog("Paragraph", isPresented: Binding(get: { held != nil }, set: { if !$0 { held = nil } }),
+                            presenting: held) { at in
+            Button("Read from here") { read(at) }.disabled(narrator.voices.isEmpty)
+            Button("Highlight") {
+                let mark = session.mark(chapter: at.chapter, block: at.block)
+                edit = Annotation(mark: mark ?? ReaderMark(chapter: at.chapter, item: at.block + 1, note: ""), existing: mark != nil)
+            }
+        }
+        .sheet(isPresented: $showAppearance, onDismiss: saveTextSize) {
+            ReaderAppearanceView(model: model, narrator: narrator, light: light, textSize: $textSize,
+                                 shownSize: shownSettings.textSize, saveSize: saveTextSize)
         }
         .sheet(item: $edit) { annotation in
             AnnotationEditor(mark: annotation.mark, existing: annotation.existing, session: session)
@@ -92,6 +174,14 @@ struct ReaderPageView: View {
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             session.save()
         }
+        .task(id: speaking && look.home != nil) {
+            // A voice that has read on for a while isn't just looking around either.
+            while speaking, look.home != nil, let document = session.document {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                if let at = narrator.position { moved(at, in: document) }
+            }
+        }
+        .onChange(of: session.bookmarks) { bookmarked = hasBookmark }
         .onChange(of: narrator.chapter) {
             guard speaking, follow, let at = narrator.position, at.chapter != shownChapter else { return }
             reveal(at, centered: true)
@@ -105,154 +195,27 @@ struct ReaderPageView: View {
         }
     }
 
+    /** The slider changes the page while it moves, and saves when it stops. */
+    private var shownSettings: ReaderSettings {
+        var settings = model.settings
+        if let textSize { settings.textSize = Int(textSize.rounded()) }
+        return settings
+    }
+
+    private func saveTextSize() {
+        guard textSize != nil else { return }
+        model.save(shownSettings)
+        textSize = nil
+    }
+
     private var speaking: Bool { narrator.session === session && narrator.isPlaying }
 
-    private var controls: some View {
-        VStack(spacing: 4) {
-            if narrator.session === session, let notice = narrator.voiceNotice {
-                Text(notice).font(.footnote)
-            }
-            HStack {
-                Button(speaking ? "Pause" : "Read aloud", systemImage: speaking ? "pause.fill" : "speaker.wave.2") {
-                    if speaking { narrator.pause() } else { read(position) }
-                }.disabled(narrator.voices.isEmpty)
-                Spacer()
-                Text("\(session.percent)%").monospacedDigit()
-                Menu("\(narrator.speed.formatted())×") {
-                    ForEach([Float(1), 1.25, 1.5, 2], id: \.self) { value in
-                        Button("\(value.formatted())×") { narrator.rate(value) }
-                    }
-                    Button("Custom speed…") { showAppearance = true }
-                }
-                Menu {
-                    ForEach(ReaderSleep.allCases, id: \.self) { value in
-                        Button {
-                            narrator.setSleep(value)
-                        } label: {
-                            if narrator.sleep == value { Label(value.rawValue, systemImage: "checkmark") }
-                            else { Text(value.rawValue) }
-                        }
-                    }
-                } label: { Image(systemName: "moon.zzz").accessibilityLabel("Sleep timer") }
-            }
-            if !follow && speaking {
-                Button("Back to reading spot") {
-                    if let at = narrator.position { reveal(at, centered: true) }
-                }
-            }
-        }.padding(.horizontal, 20).padding(.vertical, 8)
-    }
-
-    private func navigation(_ document: ReaderDocument, chapter: Int) -> some View {
-        HStack {
-            Button("Previous chapter", systemImage: "chevron.left") { go(chapter - 1) }
-                .labelStyle(.iconOnly).disabled(chapter == 0)
-            Spacer()
-            Text("Chapter \(chapter + 1) of \(document.chapters.count)").font(.caption)
-            Spacer()
-            if chapter + 1 < document.chapters.count {
-                Button("Next chapter", systemImage: "chevron.right") { go(chapter + 1) }.labelStyle(.iconOnly)
-            } else {
-                Button("Mark finished") {
-                    if narrator.session === session { narrator.pause() }
-                    var at = position
-                    at.percent = 100
-                    session.move(to: at)
-                    session.save()
-                }.disabled(session.percent == 100)
-            }
-        }.padding()
-    }
-
-    private var contents: some View {
-        NavigationStack {
-            List {
-                if let document = session.document {
-                    Section("Highlights") {
-                        if session.marks.isEmpty { Text("Touch and hold a paragraph to highlight it or add a note.") }
-                        ForEach(session.marks, id: \.self) { mark in
-                            if document.chapters.indices.contains(mark.chapter), mark.item >= 0,
-                               mark.item <= document.chapters[mark.chapter].blocks.count {
-                                Button { go(mark.chapter, block: mark.item - 1) } label: {
-                                    VStack(alignment: .leading) {
-                                        Text(document.words.text(chapter: mark.chapter, block: mark.item - 1)).lineLimit(2)
-                                        if !mark.note.isEmpty { Text(mark.note).foregroundStyle(.secondary) }
-                                    }
-                                }
-                            } else {
-                                VStack(alignment: .leading) {
-                                    Text("Passage unavailable on this device")
-                                    if !mark.note.isEmpty { Text(mark.note) }
-                                    Button("Remove highlight", role: .destructive) {
-                                        session.annotate(mark, remove: true)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Section("Chapters") {
-                        ForEach(document.chapters.indices, id: \.self) { index in
-                            Button { go(index) } label: {
-                                HStack {
-                                    Text(document.chapters[index].title)
-                                    Spacer()
-                                    if index == shownChapter { Image(systemName: "bookmark.fill") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Contents")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private var appearance: some View {
-        return NavigationStack {
-            Form {
-                Picker("Font", selection: Binding(
-                    get: { model.settings.font },
-                    set: { var settings = model.settings; settings.font = $0; model.save(settings) }
-                )) {
-                    Text("Serif").tag(ReaderFont.serif)
-                    Text("Sans serif").tag(ReaderFont.sansSerif)
-                }
-                .pickerStyle(.segmented)
-                Picker("Size", selection: Binding(
-                    get: { model.settings.size },
-                    set: { var settings = model.settings; settings.size = $0; model.save(settings) }
-                )) {
-                    Text("Small").tag(ReaderTextSize.small)
-                    Text("Medium").tag(ReaderTextSize.medium)
-                    Text("Large").tag(ReaderTextSize.large)
-                    Text("Extra large").tag(ReaderTextSize.extraLarge)
-                }
-                Toggle("Dim words already read", isOn: Binding(
-                    get: { model.settings.dimRead },
-                    set: { var settings = model.settings; settings.dimRead = $0; model.save(settings) }
-                ))
-                Slider(value: Binding(get: { narrator.speed }, set: { narrator.rate($0) }), in: 0.5...3, step: 0.25) {
-                    Text("Narration speed")
-                }
-                Text("\(narrator.speed.formatted())×")
-                Section("Narration") {
-                    ReaderVoiceChoices(narrator: narrator)
-                    NavigationLink {
-                        VoiceLibrary(narrator: narrator)
-                    } label: {
-                        LabeledContent("Voices", value: narrator.voices.first { $0.identifier == narrator.voiceID }?.label ?? "")
-                    }
-                    Text("Narration runs on this device.")
-                        .font(.footnote)
-                }
-            }
-            .navigationTitle("Text and voice")
-            .navigationBarTitleDisplayMode(.inline)
-            .onAppear { narrator.prepareVoices() }
-        }
-        .presentationDetents([.medium, .large])
+    private func finish() {
+        if narrator.session === session { narrator.pause() }
+        var at = position
+        at.percent = 100
+        session.move(to: at)
+        session.save()
     }
 
     private func open() async {
@@ -267,8 +230,23 @@ struct ReaderPageView: View {
             if case let .shared(book, _, _) = source {
                 app.session?.lastSharedBook = book.id
             }
+            if position.percent > 0, !listenOnOpen { stopped = position }
             reveal(position, centered: false)
             session.opened()
+            if let query = sought?.query, let document = session.document {
+                search.query = query
+                if let find = sought?.find, speaking {
+                    // The voice reads on where it is and keeps the place, as when scrolling away from it.
+                    stopped = nil
+                    reveal(document.words.position(ofWord: find.word), centered: true)
+                    follow = false
+                    search.shown = find
+                } else if let find = sought?.find {
+                    open(find, in: document)
+                } else {
+                    showSearch = true
+                }
+            }
         }
         if listenOnOpen {
             listenOnOpen = false
@@ -278,7 +256,60 @@ struct ReaderPageView: View {
         }
     }
 
+    private var layout: ReaderLayout { model.settings.layout }
+
+    private var controls: ReaderControls {
+        let last = shownChapter.map { $0 + 1 == session.document?.chapters.count } ?? true
+        return ReaderControls(
+            narrator: narrator, speaking: speaking, guide: model.settings.lineGuide, bookmarked: bookmarked,
+            canBookmark: bookmarked || session.bookmarks.count < maxReaderBookmarks,
+            canTurnBack: shownChapter != 0 || !edges.start, canTurnOn: !last || !edges.end,
+            canFinish: session.percent != 100 && !look.holds,
+            search: { showSearch = true }, contents: { showContents = true }, appearance: { showAppearance = true },
+            bookmark: toggleBookmark, speak: { if speaking { narrator.pause() } else { read(position) } },
+            toggleGuide: {
+                var settings = model.settings
+                settings.lineGuide.toggle()
+                model.save(settings)
+            }, turn: { turn = ReaderPageTurn(forward: $0) }, finish: finish)
+    }
+
+    @ViewBuilder
+    private var wayBack: some View {
+        if let home = look.home { ReaderWayBack(home: home, back: back, stay: stay) }
+    }
+
+    /** In the layouts of other apps the sides of the page turn it. */
+    private func tapped(at part: CGFloat) {
+        if let forward = layout.turn(at: part) {
+            turn = ReaderPageTurn(forward: forward)
+        } else {
+            withAnimation(.easeOut(duration: 0.15)) { full.toggle() }
+        }
+    }
+
+    private func shows(_ span: ReaderSpan) {
+        screen.span = span
+        if bookmarked != hasBookmark { bookmarked = hasBookmark }
+    }
+
+    private var hasBookmark: Bool {
+        guard let words = session.document?.words, let span = screen.span, span.top.chapter == shownChapter else { return false }
+        return session.bookmarks.contains { span.contains(words.position($0)) }
+    }
+
+    private func toggleBookmark() {
+        guard let span = screen.span else { return }
+        session.toggleBookmark(on: span, at: speaking && follow ? narrator.position ?? span.top : span.top)
+    }
+
+    private func pages(in document: ReaderDocument, chapter: Int) -> ReaderPages {
+        counted.pages(in: document, chapter: chapter, settings: shownSettings, area: area)
+    }
+
     private func read(_ at: ReaderPosition) {
+        look.clear()
+        stopped = nil
         reveal(at, centered: true)
         session.move(to: at)
         narrator.start(session, at: at)
@@ -291,52 +322,83 @@ struct ReaderPageView: View {
         request = ReaderScrollRequest(position: at, centered: centered)
     }
 
-    private func go(_ chapter: Int, block: Int = -1) {
-        guard let document = session.document else { return }
-        let at = document.words.position(chapter: chapter, block: block)
-        let keepReading = speaking
-        reveal(at, centered: false)
-        session.move(to: at)
-        if narrator.session === session { narrator.seek(at, play: keepReading) }
-        showContents = false
-        session.save()
-    }
-}
-
-private struct AnnotationEditor: View {
-    let mark: ReaderMark
-    let existing: Bool
-    let session: ReaderSession
-    @Environment(\.dismiss) private var dismiss
-    @State private var note = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Optional note", text: $note, axis: .vertical).lineLimit(3...8)
-                Text("\(note.unicodeScalars.count) / 512").font(.caption)
-                if existing {
-                    Button("Remove highlight", role: .destructive) {
-                        session.annotate(mark, remove: true)
-                        dismiss()
-                    }
-                }
-            }
-            .navigationTitle("Highlight")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        var updated = mark
-                        updated.note = note
-                        session.annotate(updated)
-                        dismiss()
-                    }.disabled(note.unicodeScalars.count > 512)
-                }
-            }
+    private func scrolled(_ at: ReaderPosition, in document: ReaderDocument) {
+        if let stopped, stopped.chapter != at.chapter || stopped.block < at.block { self.stopped = nil }
+        moved(at, in: document)
+        if look.holds {
+            looking = at
+        } else {
+            session.move(to: at)
+            scrollPosition = at
         }
-        .onAppear { note = mark.note }
-        .presentationDetents([.medium, .large])
+    }
+
+    /** Counts in pages of the chapter that was read, which isn't the one at `at` after its last page. */
+    private func moved(_ at: ReaderPosition, in document: ReaderDocument, from read: Int? = nil) {
+        guard look.home != nil else { return }
+        let chapter = read ?? at.chapter
+        let pageWords = document.words.chapterWords(chapter) / pages(in: document, chapter: chapter).count
+        look.moved(toWord: document.words.wordNumber(at), pageWords: pageWords)
+    }
+
+    /** Past the edge of a chapter. The voice reads on where it is, as when scrolling away from it. */
+    private func leave(forward: Bool) {
+        guard let chapter = shownChapter, let at = session.document?.pastChapter(chapter, forward: forward) else { return }
+        guard speaking else {
+            // Short chapters are read by turning, without a scroll.
+            if let document = session.document { moved(at, in: document, from: chapter) }
+            return show(at, centered: !forward)
+        }
+        reveal(at, centered: !forward)
+        follow = false
+    }
+
+    /** Looks at another part of the book, with one tap to come back. */
+    private func jump(_ at: ReaderPosition) {
+        guard let document = session.document else { return }
+        look.jump(from: speaking ? narrator.position ?? position : position,
+                  toWord: document.words.wordNumber(at), speaking: speaking)
+        stopped = nil
+        search.shown = nil
+        show(at)
+    }
+
+    /** Shows what a search found in the middle, with the text around it. */
+    private func open(_ find: ReaderFind, in document: ReaderDocument) {
+        let at = document.words.position(ofWord: find.word)
+        showSearch = false
+        jump(at)
+        reveal(at, centered: true)
+        search.shown = find
+    }
+
+    private func back() {
+        guard let home = look.home else { return }
+        look.clear()
+        stopped = home
+        search.shown = nil
+        show(home)
+    }
+
+    private func stay() {
+        let at = position, held = look.holds
+        look.clear()
+        if held { save(at, playing: false) }
+    }
+
+    /** While looking around, the saved place and a paused voice stay behind. */
+    private func show(_ at: ReaderPosition, centered: Bool = false) {
+        let keepReading = speaking
+        reveal(at, centered: centered)
+        // Back into the chapter before, the guide goes on from the last lines.
+        guideTop = centered ? .greatestFiniteMagnitude : 0
+        showContents = false
+        if look.holds { looking = at } else { save(at, playing: keepReading) }
+    }
+
+    private func save(_ at: ReaderPosition, playing: Bool) {
+        session.move(to: at)
+        if narrator.session === session { narrator.seek(at, play: playing) }
+        session.save()
     }
 }

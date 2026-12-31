@@ -141,7 +141,7 @@ Paired devices find the new machine only if it has the old one's address.
 - **Check the image's signature** with [Cosign](https://docs.sigstore.dev):
 
   ```sh
-  cosign verify ghcr.io/ensignenterprises/enzign-archive:beta \
+  cosign verify ghcr.io/ensignenterprises/enzign-archive:stable \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --certificate-identity-regexp '^https://github.com/ensignenterprises/enzign-audio/\.github/workflows/server-release\.yml@refs/(heads/main|tags/v[0-9.]+)$'
   ```

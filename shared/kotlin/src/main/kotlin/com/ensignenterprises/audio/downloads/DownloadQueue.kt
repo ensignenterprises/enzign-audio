@@ -75,7 +75,8 @@ internal class DownloadQueue(
         records.show { it.copy(hold = null) }
     }
 
-    private fun mustWaitForWifi() = !records.library.mobileData && rules.metered?.invoke() == true
+    /** Whether this connection costs money and nobody allowed that. */
+    fun mustWaitForWifi() = !records.library.mobileData && rules.metered?.invoke() == true
 
     /** Returns why the rest must wait, or null to go on. */
     private suspend fun fetch(track: SavedTrack): Hold? {

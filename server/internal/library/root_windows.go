@@ -30,3 +30,11 @@ func checkRootPath(path string) (fs.FileInfo, error) {
 		}
 	}
 }
+
+// unlinkedPath reports whether no component of the absolute, clean path leads
+// elsewhere. It looks at each one, because a path can be written with other
+// capitals or a short name such as RUNNER~1 without being a link.
+func unlinkedPath(path string) bool {
+	_, err := checkRootPath(path)
+	return err == nil
+}

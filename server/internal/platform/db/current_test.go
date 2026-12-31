@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -33,7 +34,7 @@ func TestOpenCurrentNeverChangesTheDatabase(t *testing.T) {
 	if after, _ := os.ReadFile(old); string(before) != string(after) {
 		t.Error("OpenCurrent changed an old database")
 	}
-	if info, _ := os.Stat(old); info.Mode().Perm() != 0o640 {
+	if info, _ := os.Stat(old); runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 		t.Errorf("OpenCurrent changed permissions to %v", info.Mode().Perm())
 	}
 
@@ -116,7 +117,7 @@ func TestOpenCurrentWritableWritesOnlyCurrentDatabases(t *testing.T) {
 	if err := database.Snapshot(t.Context(), snap); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(snap); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(snap); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("snapshot: %v, %v; want mode 0600", info, err)
 	}
 	if err := database.Snapshot(t.Context(), snap); err == nil {

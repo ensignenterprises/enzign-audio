@@ -25,6 +25,7 @@ dir = "server/internal"
 run = [
   "cd apigen && go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml",
   "cd apiclient && go tool oapi-codegen -config config.yaml ../../../api/public/openapi.yaml",
+  "go test ./setup/page -run TestPageUsesTheContract -update",
 ]
 
 [tasks."server:gen-check"]
@@ -42,7 +43,12 @@ run = "golangci-lint fmt ./..."
 [tasks."server:lint"]
 description = "Lint and enforce package boundaries"
 dir = "server"
-run = ["golangci-lint fmt --diff ./...", "golangci-lint run --allow-serial-runners ./...", "go tool go-arch-lint check"]
+run = [
+  "golangci-lint fmt --diff ./...",
+  "golangci-lint run --allow-serial-runners ./...",
+  "GOOS=windows golangci-lint run --allow-serial-runners ./...",
+  "go tool go-arch-lint check",
+]
 
 [tasks."server:test"]
 description = "Run server tests"
