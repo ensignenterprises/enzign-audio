@@ -51,8 +51,10 @@ Intel, AMD or ARM. Your audio stays where it is.
    After that, invite everyone else from the app: **More > Household**.
 
 If the server doesn't come back after a reboot because its disks or network
-start late, run [`nas-update.sh`](nas-update.sh) once. It adds a job that waits
-for them.
+start late, run `sudo bash nas-update.sh --boot-job` once, with
+[`nas-update.sh`](nas-update.sh) from this folder. It adds a job that waits for
+them, starts the server and checks that it can be reached. The server keeps
+running meanwhile. Run it again after `.env` changes, or to get a newer job.
 
 ## Update
 

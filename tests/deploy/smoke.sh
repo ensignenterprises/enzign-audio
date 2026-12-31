@@ -166,10 +166,12 @@ echo "ok: a backup of the running server was restored"
 # port, as at boot before a NAS has its LAN address, and a plain `up` then
 # starts the server without one. Other versions don't, so take it off by hand
 # after the plain `up`. nas-update.sh's own start function, which its boot job
-# also runs, must notice and make the server reachable again, and must leave a
+# also runs (boot-job.sh tests the rest of that), must notice and make the server reachable again, and must leave a
 # server that has its network alone.
 (
-  eval "$(sed -n '/^start_server() {$/,/^}$/p' deploy/nas-update.sh)"
+  eval "$(sed -n '/^# ---- Functions the boot job shares/,/^# ---- End of the shared functions/p' deploy/nas-update.sh)"
+  # shellcheck disable=SC2034 # the functions use it
+  project=enzign-archive-smoke
   detach=false
   # shellcheck disable=SC2329 # start_server calls it
   docker() {

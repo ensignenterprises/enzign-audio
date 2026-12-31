@@ -171,7 +171,7 @@ run = 'docker buildx build -f deploy/Dockerfile --build-arg VERSION="$(git descr
 [tasks."deploy:smoke"]
 description = "Run the image through deploy/compose.yaml with synthetic audio, then update a server with the updater"
 depends = ["fixtures", "deploy:image"]
-run = ["tests/deploy/smoke.sh", "tests/deploy/updater.sh"]
+run = ["tests/deploy/boot-job.sh", "tests/deploy/smoke.sh", "tests/deploy/updater.sh"]
 
 # ---- Desktop ----------------------------------------------------------------
 

@@ -15,8 +15,8 @@ func TestCacheBudgetAndReaders(t *testing.T) {
 	c := s.cache
 	a := keyFor("a", Source{Codec: "alac", Stamp: "v1"})
 	b := keyFor("b", Source{Codec: "wmav2", Stamp: "v1"})
-	if c.begin(keyFor("x", Source{Codec: "mp3", Stamp: "v1"})) != nil {
-		t.Fatal("cached direct codec")
+	if needsConversion(Source{Codec: "mp3"}) || !needsConversion(Source{Codec: "alac"}) || !needsConversion(Source{Codec: "wmav2"}) {
+		t.Fatal("only a codec that some app never plays is worth preparing")
 	}
 	put := func(k cacheKey) *recording {
 		t.Helper()

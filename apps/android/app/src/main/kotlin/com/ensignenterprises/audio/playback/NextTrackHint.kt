@@ -45,7 +45,7 @@ internal class NextTrackHint(
     }
 }
 
-private fun Player.following(count: Int): List<MediaItem> =
+internal fun Player.following(count: Int): List<MediaItem> =
     generateSequence(nextMediaItemIndex) {
         currentTimeline.getNextWindowIndex(it, repeatMode, shuffleModeEnabled)
     }.takeWhile { it != C.INDEX_UNSET && it < mediaItemCount }.take(count).map(::getMediaItemAt).toList()

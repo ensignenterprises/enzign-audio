@@ -2,9 +2,11 @@ package com.ensignenterprises.audio.playback
 
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -18,9 +20,11 @@ import javax.net.ssl.SSLPeerUnverifiedException
 
 /** Retries run on the player looper, and belong to one player and one play request. */
 @OptIn(UnstableApi::class)
+@Suppress("TooManyFunctions")
 internal class Media3Recovery(
     private val player: ExoPlayer,
     private val scope: CoroutineScope,
+    private val converted: ConvertedTracks = ConvertedTracks(),
     private val downloaded: (String) -> Boolean = { false },
 ) : Player.Listener {
     private val recovery = PlaybackRecovery()
@@ -51,6 +55,7 @@ internal class Media3Recovery(
 
     override fun onPlayerError(error: PlaybackException) {
         if (!eligible || player.playDownloadedOriginal(downloaded)) return
+        if (error.unplayable() && player.playConverted(converted, error.errorCodeName)) return
         val delayMs = if (error.transient()) recovery.retryDelayMs() else null
         if (delayMs == null) {
             player.pause()
@@ -58,6 +63,15 @@ internal class Media3Recovery(
             schedule(delayMs) {
                 if (player.playerError === error) player.prepare()
             }
+        }
+    }
+
+    /** Without a decoder for its audio, Media3 plays a track in silence and reports no error. */
+    override fun onTracksChanged(tracks: Tracks) {
+        val silent = tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)
+        if (silent && !player.playConverted(converted, "no decoder")) {
+            player.pause()
+            player.stop()
         }
     }
 
@@ -151,11 +165,7 @@ private fun ExoPlayer.playDownloadedOriginal(downloaded: (String) -> Boolean): B
             ?.toHttpUrlOrNull()
             ?.let { url -> CleanVoices.downloadedOriginal(url) { downloaded(it.toString()) } }
     if (original != null) {
-        val index = currentMediaItemIndex
-        val position = currentPosition
-        replaceMediaItem(index, item.buildUpon().setUri(original.toString()).build())
-        seekTo(index, position)
-        prepare()
+        playInstead(item.buildUpon().setUri(original.toString()).build())
     }
     return original != null
 }

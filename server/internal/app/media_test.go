@@ -196,6 +196,23 @@ func testTranscodedMedia(t *testing.T, handler http.Handler, mediaURL, ffprobe s
 	t.Helper()
 	headers := map[string]string{"Range": "bytes=3-8", "If-None-Match": "*"}
 	transcodeURL := mediaURL + "?formats=mp4:aac"
+	// Before the first whole answer, whose copy is kept for later requests.
+	head := mediaRequest(t, handler, http.MethodHead, transcodeURL, headers, http.StatusOK)
+	if head.Header().Get("Content-Type") != "audio/mp4" || head.Header().Get("Accept-Ranges") != "none" ||
+		head.Body.Len() != 0 || head.Flushed {
+		t.Fatalf("transcode HEAD: headers %v, bytes %d, flushed %t", head.Header(), head.Body.Len(), head.Flushed)
+	}
+
+	// HTTP/1.0 can end a live transcode only by closing the connection,
+	// which the client would read as a complete track.
+	old := httptest.NewRequestWithContext(t.Context(), http.MethodGet, transcodeURL, nil)
+	old.Proto, old.ProtoMajor, old.ProtoMinor = "HTTP/1.0", 1, 0
+	http10 := httptest.NewRecorder()
+	handler.ServeHTTP(http10, old)
+	if http10.Code != http.StatusNotAcceptable || bytes.Contains(http10.Body.Bytes(), []byte("moof")) {
+		t.Fatalf("HTTP/1.0 transcode: status %d, bytes %d", http10.Code, http10.Body.Len())
+	}
+
 	w := mediaRequest(t, handler, http.MethodGet, transcodeURL, headers, http.StatusOK)
 	if w.Header().Get("Content-Type") != "audio/mp4" || w.Header().Get("Accept-Ranges") != "none" ||
 		w.Header().Get("Content-Length") != "" || w.Header().Get("ETag") != "" || w.Header().Get("Content-Range") != "" ||
@@ -212,27 +229,12 @@ func testTranscodedMedia(t *testing.T, handler http.Handler, mediaURL, ffprobe s
 		t.Fatalf("transcode is not AAC-LC audio: %v\n%s", err, data)
 	}
 
-	head := mediaRequest(t, handler, http.MethodHead, transcodeURL, headers, http.StatusOK)
-	if head.Header().Get("Content-Type") != "audio/mp4" || head.Header().Get("Accept-Ranges") != "none" ||
-		head.Body.Len() != 0 || head.Flushed {
-		t.Fatalf("transcode HEAD: headers %v, bytes %d, flushed %t", head.Header(), head.Body.Len(), head.Flushed)
-	}
 	both := mediaRequest(t, handler, http.MethodGet, mediaURL+"?formats=mp4:aac,mp3:mp3", nil, http.StatusOK)
 	if both.Header().Get("Content-Type") != "audio/mpeg" || both.Header().Get("Accept-Ranges") != "bytes" {
 		t.Fatalf("did not prefer the supported original: %v", both.Header())
 	}
 	mismatch := mediaRequest(t, handler, http.MethodGet, mediaURL+"?formats=mp4:mp3", nil, http.StatusNotAcceptable)
 	assertMediaProblem(t, mismatch, http.StatusNotAcceptable)
-
-	// HTTP/1.0 can end a live transcode only by closing the connection,
-	// which the client would read as a complete track.
-	old := httptest.NewRequestWithContext(t.Context(), http.MethodGet, transcodeURL, nil)
-	old.Proto, old.ProtoMajor, old.ProtoMinor = "HTTP/1.0", 1, 0
-	http10 := httptest.NewRecorder()
-	handler.ServeHTTP(http10, old)
-	if http10.Code != http.StatusNotAcceptable || bytes.Contains(http10.Body.Bytes(), []byte("moof")) {
-		t.Fatalf("HTTP/1.0 transcode: status %d, bytes %d", http10.Code, http10.Body.Len())
-	}
 }
 
 func testSwappedMedia(t *testing.T, handler http.Handler, mediaURL, filename string) {
