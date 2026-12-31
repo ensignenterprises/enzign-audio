@@ -24,6 +24,7 @@ trap 'rm -rf "$work"' EXIT
 #   checks    how often the server's network was looked at
 #   drop-at   the check at which the server loses its network
 docker() {
+  if [ -f silent ] && [ "$1" = ps ]; then return 1; fi
   case "$*" in
     "compose up "*)
       echo "${*:3}" >>ups
@@ -32,7 +33,9 @@ docker() {
       local name
       case "$*" in
         *--force-recreate*) name=${*: -1}; echo running >"$name"; : >"$name.net" ;;
-        *" updater") [ -f broken ] || echo running >updater ;;
+        *" updater")
+          [ "$(wc -l <ups)" != "$(cat repaired-at 2>/dev/null)" ] || rm broken
+          [ -f broken ] || echo running >updater ;;
         *) # keeps a lost network lost
           while read -r name; do echo running >"$name"; done <services
           echo always >policy ;;
@@ -125,6 +128,20 @@ sleep() { :; }
 keep_starting >log || fail "an updater that never starts"
 [ "$(cat server)" = running ] || fail "an updater that can't start kept the server down"
 echo "ok: an updater that can't start doesn't keep the server down"
+
+scene; echo exited >updater; : >updater.net; echo no >policy; : >broken; echo 30 >repaired-at
+sleep() { echo x >>naps; [ "$(wc -l <naps)" != 40 ] || echo always >policy; }
+keep_starting >log || fail "an updater that starts at the last attempt"
+[ "$(sed -n 31p ups)" = -d ] && [ "$(wc -l <naps)" -gt 40 ] || fail "want 30 starts of the updater, then one of everything"
+[ "$(wc -l <ups)" = 31 ] || fail "want 31 starts"
+echo "ok: an updater that starts at the last attempt is left to its work"
+
+scene; echo running >updater; : >updater.net; echo no >policy; : >silent
+sleep() { echo x >>naps; rm -f silent; [ "$(wc -l <naps)" != 5 ] || echo always >policy; }
+keep_starting >log || fail "Docker not answering during an update"
+[ "$(wc -l <naps)" -gt 15 ] || fail "the job started the server because Docker didn't answer"
+sleep() { :; }
+echo "ok: a server isn't started while Docker doesn't say whether it may"
 
 scene; echo running >server; : >no-answer
 ! lost_network server || fail "a failed question to Docker counts as a lost network"

@@ -134,9 +134,11 @@ report_uploads() {
 # The container of a service, with -a even if it doesn't run. Compose would
 # also list one-off containers, such as those the updater tries versions in.
 service_id() {
-  docker ps -q ${2:+"$2"} --no-trunc --filter "label=com.docker.compose.project=$project" \
+  local ids
+  ids=$(docker ps -q ${2:+"$2"} --no-trunc --filter "label=com.docker.compose.project=$project" \
     --filter "label=com.docker.compose.service=$1" \
-    --filter label=com.docker.compose.oneoff=False | head -n1
+    --filter label=com.docker.compose.oneoff=False) || return
+  printf '%s\n' "${ids%%$'\n'*}"
 }
 
 # Whether a service's container runs without its network, or without the port
@@ -173,11 +175,15 @@ start_server() {
 # The updater forbids restarts while it has the server stopped for an update,
 # and goes on with that itself after a reboot. Starting the server then could
 # get in the way of the database being put back, or run a version that failed.
+# Returns 1 if the server is free to start, and 2 if Docker didn't say.
 held_by_updater() {
-  local id
-  [ -n "$(service_id updater -a)" ] || return
-  id=$(service_id server -a) && [ -n "$id" ] || return
-  [ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id")" = no ]
+  local id policy
+  id=$(service_id updater -a) || return 2
+  [ -n "$id" ] || return 1
+  id=$(service_id server -a) || return 2
+  [ -n "$id" ] || return 1
+  policy=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id") || return 2
+  [ "$policy" = no ]
 }
 
 # Whether everything that is turned on runs with its network.
@@ -195,19 +201,24 @@ settled() {
 # minutes, for up to 15 minutes: a start can fail, and the address or Docker
 # itself can go away again while the machine is still booting.
 keep_starting() {
-  local good=0 started=false alone=0
+  local good=0 started=false alone=0 held updater
   for _ in $(seq 90); do
     # Being up already isn't enough at first: `up` also applies a changed .env.
+    held=0
+    held_by_updater || held=$?
+    updater=$(service_id updater) || held=2
     if $started && settled; then
       good=$((good + 1))
       [ "$good" -le 12 ] || return 0
-    elif [ "$alone" -lt 30 ] && held_by_updater; then
+    elif [ "$held" = 2 ]; then
       good=0
+      echo "Docker does not answer; trying again"
+    elif [ "$held" = 0 ] && [ -n "$updater" ]; then
+      good=0
+    elif [ "$held" = 0 ] && [ "$alone" -lt 30 ]; then
       # Not without an end: an updater that can't start must not keep the server down.
-      if [ -z "$(service_id updater)" ]; then
-        alone=$((alone + 1))
-        docker compose up -d --no-deps updater || true
-      fi
+      good=0 alone=$((alone + 1))
+      docker compose up -d --no-deps updater || true
     elif start_server; then
       good=1 started=true
     else
@@ -364,11 +375,13 @@ EOF
 
 if $boot_job_only; then
   install_boot_job
-  if held_by_updater; then
-    note "an update is in progress, so the server is left to it"
-  else
-    reconnect --wait --wait-timeout 180 || die "that did not work. Send the output above."
-  fi
+  held=0
+  held_by_updater || held=$?
+  case $held in
+    0) note "an update is in progress, so the server is left to it" ;;
+    1) reconnect --wait --wait-timeout 180 || die "that did not work. Send the output above." ;;
+    *) die "Docker did not say how the server is. Run this again." ;;
+  esac
 elif ! $status_only; then
   install_boot_job
   say "Restarting the server with the new settings (up to 3 minutes)"
