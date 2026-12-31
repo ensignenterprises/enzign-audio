@@ -170,6 +170,8 @@ echo "ok: a backup of the running server was restored"
 # server that has its network alone.
 (
   eval "$(sed -n '/^# ---- Functions the boot job shares/,/^# ---- End of the shared functions/p' deploy/nas-update.sh)"
+  # shellcheck disable=SC2034 # the functions use it
+  project=enzign-archive-smoke
   detach=false
   # shellcheck disable=SC2329 # start_server calls it
   docker() {

@@ -41,7 +41,7 @@ class UnplayableTrackTest {
     fun aTrackMedia3CannotReadPlaysConverted() {
         val result = play(garbage, asset("tagged.m4a"))
         assertTrue("The conversion never played to its end", result.ended)
-        assertEquals(listOf(ORIGINAL, CONVERTED), result.requests)
+        assertEquals(listOf(ORIGINAL, CONVERTED), result.requests.distinct())
         assertEquals("The saved queue asks for another file", CONVERTED, result.savedUrl)
     }
 
@@ -98,7 +98,7 @@ class UnplayableTrackTest {
             } finally {
                 instrumentation.runOnMainSync { player.release() }
             }
-            server.paths()
+            server.paths().distinct()
         }
 
     /** A WAV file of 8-bit audio at 8 kHz, longer than the player buffers. */
@@ -121,7 +121,7 @@ class UnplayableTrackTest {
             .readByteArray()
     }
 
-    private fun MockWebServer.paths() = List(requestCount) { checkNotNull(takeRequest().path) }.distinct()
+    private fun MockWebServer.paths() = List(requestCount) { checkNotNull(takeRequest().path) }
 
     private class Result(
         val ended: Boolean,

@@ -123,19 +123,27 @@ report_uploads() {
 }
 
 # ---- Functions the boot job shares ----
-# It gets copies of these, so they must only call each other. They run in the
-# install folder.
+# It gets copies of these, so they must only call each other and use nothing
+# but $project. They run in the install folder.
 #
 # When Docker 29.6 cannot publish the port, as at boot before the LAN address
 # is up, it takes the container off its network. Later starts then succeed
 # without one: the server runs and reports healthy, but nothing can reach it. A
 # restart keeps it that way; a new container gets the network back.
 
+# The container of a service, with -a even if it doesn't run. Compose would
+# also list one-off containers, such as those the updater tries versions in.
+service_id() {
+  docker ps -q ${2:+"$2"} --no-trunc --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1" \
+    --filter label=com.docker.compose.oneoff=False | head -n1
+}
+
 # Whether a service's container runs without its network, or without the port
 # it should publish. An extra network can hide that the port's one is gone.
 lost_network() {
   local id state
-  id=$(docker compose ps -q "$1" 2>/dev/null) && [ -n "$id" ] || return
+  id=$(service_id "$1") && [ -n "$id" ] || return
   state=$(docker inspect -f '{{.State.Status}} {{len .HostConfig.PortBindings}} {{range .NetworkSettings.Networks}}{{if .EndpointID}}+{{end}}{{end}}' "$id") || return
   case $state in
     'running 0 +'*) return 1 ;;
@@ -145,51 +153,65 @@ lost_network() {
   esac
 }
 
-# Starts everything, then recreates only what lost its network. Arguments go
-# to `up`. The updater has a container only while it is turned on.
-start_server() {
+# Recreates only what lost its network. Arguments go to `up`.
+reconnect() {
   local service
-  docker compose up -d "$@" || return
-  [ -n "$(docker compose ps -q server)" ] || return
   for service in server updater; do
     lost_network "$service" || continue
-    echo "the $service started without its network; recreating its container"
+    echo "the $service runs without its network; recreating its container"
     docker compose up -d --no-deps --force-recreate "$@" "$service" || return
   done
 }
 
-# The updater forbids restarts while it has the server stopped for an update.
-# Starting it then would get in the way of the database being put back.
+# Starts everything, or at least the server if the updater can't start.
+start_server() {
+  docker compose up -d "$@" || docker compose up -d --no-deps "$@" server || return
+  [ -n "$(service_id server)" ] || return
+  reconnect "$@"
+}
+
+# The updater forbids restarts while it has the server stopped for an update,
+# and goes on with that itself after a reboot. Starting the server then would
+# get in the way of the database being put back.
 held_by_updater() {
   local id
-  id=$(docker compose ps -aq server) && [ -n "$id" ] || return
+  [ -n "$(service_id updater)" ] || return
+  id=$(service_id server -a) && [ -n "$id" ] || return
   [ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id")" = no ]
 }
 
+# Whether everything that is turned on runs with its network.
 settled() {
-  local id
-  id=$(docker compose ps -q server) && [ -n "$id" ] || return
-  [ "$(docker inspect -f '{{.State.Status}}' "$id")" = running ] || return
-  ! lost_network server && ! lost_network updater
+  local services service id
+  services=$(docker compose config --services) && [ -n "$services" ] || return
+  for service in $services; do
+    id=$(service_id "$service") && [ -n "$id" ] || return
+    [ "$(docker inspect -f '{{.State.Status}}' "$id")" = running ] || return
+    ! lost_network "$service" || return
+  done
 }
 
 # Starts the server and tries again until it has kept its network for two
 # minutes, for up to 15 minutes: a start can fail, and the address or Docker
 # itself can go away again while the machine is still booting.
 keep_starting() {
-  local good=0
-  start_server || echo "the server did not start; trying again"
+  local good=0 started=false
   for _ in $(seq 90); do
-    sleep "${BOOT_CHECK_SECONDS:-10}"
-    if settled; then
+    # Being up already isn't enough at first: `up` also applies a changed .env.
+    if $started && settled; then
       good=$((good + 1))
-      [ "$good" -lt 12 ] || return 0
-      continue
+      [ "$good" -le 12 ] || return 0
+    elif held_by_updater; then
+      good=0
+    elif start_server; then
+      good=1 started=true
+    else
+      good=0
+      echo "not everything started; trying again"
     fi
-    good=0
-    held_by_updater || start_server || echo "the server did not start; trying again"
+    sleep "${BOOT_CHECK_SECONDS:-10}"
   done
-  echo "gave up: the server is still not running with its network"
+  echo "gave up: not everything runs with its network"
   return 1
 }
 # ---- End of the shared functions ----
@@ -273,11 +295,12 @@ install_boot_job() {
     echo '# Written by nas-update.sh. Starts Enzign Archive once Docker, its'
     echo '# folders and its LAN address are ready, waiting up to 15 minutes.'
     echo 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+    printf 'project=%q\n' "$project"
     printf 'dir=%q\ndata=%q\nshare=%q\nip=%q\n' "$dir" "$ENZIGN_DATA" "$LIBRARY_SHARE" "$LAN_IP"
     printf 'roots=('
     for root in "${roots[@]}"; do printf ' %q' "$root"; done
     echo ' )'
-    declare -f lost_network start_server held_by_updater settled keep_starting
+    declare -f service_id lost_network reconnect start_server held_by_updater settled keep_starting
     cat <<'EOF'
 missing=
 for _ in $(seq 180); do
@@ -336,9 +359,10 @@ EOF
 
 if $boot_job_only; then
   install_boot_job
-  if lost_network server || lost_network updater; then
-    say "Giving the server its network back"
-    start_server --wait --wait-timeout 180 || die "that did not work. Send the output above."
+  if held_by_updater; then
+    note "an update is in progress, so the server is left to it"
+  else
+    reconnect --wait --wait-timeout 180 || die "that did not work. Send the output above."
   fi
 elif ! $status_only; then
   install_boot_job

@@ -2,11 +2,15 @@
 # Runs the functions that nas-update.sh gives its boot job against a stand-in
 # for Docker that fails the way Docker 29.6 does at boot. Needs no Docker and
 # takes seconds; smoke.sh runs the same functions against a real server.
+# shellcheck disable=SC2329 # the functions under test call docker and sleep
+
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 eval "$(sed -n '/^# ---- Functions the boot job shares/,/^# ---- End of the shared functions/p' deploy/nas-update.sh)"
 export BOOT_CHECK_SECONDS=0
+# shellcheck disable=SC2034 # the functions use it
+project=enzign-archive
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -14,6 +18,7 @@ trap 'rm -rf "$work"' EXIT
 #   NAME      running, exited or, without the file, not created
 #   NAME.net  exists while the container has its network
 #   policy    the server's restart policy
+#   services  what the Compose file turns on
 #   up-fails  how many more times `up` fails
 #   ups       every `up`, one per line
 #   checks    how often the server's network was looked at
@@ -24,14 +29,19 @@ docker() {
       echo "${*:3}" >>ups
       local left; left=$(cat up-fails)
       if [ "$left" -gt 0 ]; then echo $((left - 1)) >up-fails; return 1; fi
+      local name
       case "$*" in
-        *--force-recreate*) local name=${*: -1}; echo running >"$name"; : >"$name.net" ;;
-        *) echo running >server; echo always >policy ;; # keeps a lost network lost
+        *--force-recreate*) name=${*: -1}; echo running >"$name"; : >"$name.net" ;;
+        *) # keeps a lost network lost
+          while read -r name; do echo running >"$name"; done <services
+          echo always >policy ;;
       esac ;;
-    "compose ps -q "* | "compose ps -aq "*)
-      [ -f "$4" ] || return 0
-      [ "$3" = -aq ] || [ "$(cat "$4")" = running ] || return 0
-      echo "$4" ;;
+    "compose config --services") cat services ;;
+    "ps -q "*"label=com.docker.compose.oneoff=False")
+      local all=$*; local service=${all#*compose.service=}; service=${service%% *}
+      [ -f "$service" ] || return 0
+      [ "$3" = -a ] || [ "$(cat "$service")" = running ] || return 0
+      echo "$service" ;;
     "inspect -f {{.State.Status}} {{len"*)
       local name=$4 ports=0 net=
       if [ "$name" = server ]; then
@@ -51,7 +61,7 @@ docker() {
 scene() { # starts from a server that is down but would start normally
   rm -rf "$work/scene" && mkdir "$work/scene" && cd "$work/scene"
   echo exited >server; : >server.net
-  echo always >policy; echo 0 >up-fails; echo 0 >checks; echo never >drop-at; : >ups
+  echo server >services; echo always >policy; echo 0 >up-fails; echo 0 >checks; echo never >drop-at; : >ups
 }
 fail() { echo "FAILED: $*; docker compose up ran with:" >&2; cat ups >&2; exit 1; }
 recreated() { grep -c -- "--force-recreate $1\$" ups || true; }
@@ -63,7 +73,7 @@ echo "ok: a server that starts normally is left alone"
 
 scene; echo 3 >up-fails
 keep_starting >log || fail "a start that fails three times"
-[ "$(wc -l <ups)" = 4 ] || fail "want three failed starts and one that works"
+[ "$(wc -l <ups)" = 4 ] || fail "want three failed attempts and one that works"
 echo "ok: a failed start is tried again"
 
 scene; rm server.net
@@ -76,14 +86,13 @@ keep_starting >log || fail "a network lost after the first check"
 [ "$(recreated server)" = 1 ] || fail "want one new container for the server"
 echo "ok: a network lost later in the boot is noticed"
 
-scene; echo running >updater
+scene; printf 'server\nupdater\n' >services
 keep_starting >log || fail "an updater without its network"
 [ "$(recreated updater)" = 1 ] && [ "$(recreated server)" = 0 ] || fail "want a new container for the updater only"
 echo "ok: an updater without its network gets a new container, and the server doesn't"
 
 # The updater stops the server for a while, after the job's first start.
-scene
-# shellcheck disable=SC2329 # keep_starting calls it
+scene; echo running >updater; : >updater.net
 sleep() {
   local n; n=$(($(cat naps 2>/dev/null || echo 0) + 1)); echo "$n" >naps
   case $n in
@@ -95,6 +104,25 @@ keep_starting >log || fail "a server that the updater stopped"
 [ "$(wc -l <ups)" = 1 ] || fail "the job started a server that the updater had stopped"
 sleep() { :; }
 echo "ok: a server that the updater stopped is left to it"
+
+scene; echo running >updater; : >updater.net; echo no >policy
+sleep() { echo x >>naps; [ "$(wc -l <naps)" != 5 ] || echo always >policy; }
+keep_starting >log || fail "an update that was in progress at the start"
+[ "$(wc -l <naps)" -gt 15 ] || fail "the job started the server during an update"
+sleep() { :; }
+echo "ok: a server is left to an update that was already in progress"
+
+scene; printf 'server\nupdater\n' >services; : >updater.net
+sleep() { echo x >>naps; [ "$(wc -l <naps)" != 4 ] || echo exited >updater; }
+keep_starting >log || fail "an updater that stopped"
+[ "$(cat updater)" = running ] && [ "$(wc -l <ups)" = 2 ] || fail "the updater was not started again"
+sleep() { :; }
+echo "ok: an updater that stops is started again"
+
+scene; echo running >server; rm server.net; echo running >updater; : >updater.net
+reconnect >log || fail "reconnecting"
+[ "$(cat ups)" = "-d --no-deps --force-recreate server" ] || fail "reconnecting touched more than the server"
+echo "ok: reconnecting recreates only what lost its network"
 
 scene; echo 1000 >up-fails
 ! keep_starting >log || fail "it reported success for a server that never started"

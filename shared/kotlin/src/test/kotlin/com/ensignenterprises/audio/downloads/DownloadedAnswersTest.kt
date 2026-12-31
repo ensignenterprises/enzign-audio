@@ -27,7 +27,7 @@ class DownloadedAnswersTest {
     fun saveATrack() {
         folder = DownloadFolder(files.root)
         folder.audio("t").apply { parentFile?.mkdirs() }.writeText("0123456789")
-        val track = SavedTrack("t", "Song", "/api/v1/media/tracks/t", SavedState.DONE, 10, "audio/flac", "\"v1\"")
+        val track = SavedTrack("t", "Song", "$TRACK?formats=mp4:aac", SavedState.DONE, 10, "audio/mp4", "\"v1\"")
         val waiting = SavedTrack("w", "Other", "/api/v1/media/tracks/w")
         val album = SavedCollection(SavedKind.ALBUM, "a", "Album", null, listOf("t", "w"))
         folder.save(SavedLibrary(listOf(album), mapOf("t" to track, "w" to waiting)))
@@ -78,6 +78,16 @@ class DownloadedAnswersTest {
             assertEquals("10", it.header("Content-Length"))
             assertEquals("", it.body?.string())
         }
+    }
+
+    /** The player asks for a conversion after it failed to play the file that is saved. */
+    @Test
+    fun asksTheServerToConvertASavedOriginal() {
+        val track = SavedTrack("t", "Song", TRACK, SavedState.DONE, 10, "audio/flac", "\"v1\"")
+        folder.save(SavedLibrary(tracks = mapOf("t" to track)))
+        ask(null, TRACK).use { assertEquals("0123456789", it.body?.string()) }
+        assertThrows(IOException::class.java) { ask(null, "$TRACK?formats=mp4:aac").close() }
+        assertFalse(DownloadedAnswers(folder).plays(PairedOrigin.mediaUrl("$TRACK?formats=mp4:aac")))
     }
 
     @Test
@@ -136,3 +146,5 @@ class DownloadedAnswersTest {
         return client.newCall(request.build()).execute()
     }
 }
+
+private const val TRACK = "/api/v1/media/tracks/t"

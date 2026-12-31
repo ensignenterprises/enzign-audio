@@ -48,8 +48,10 @@ internal class DownloadedAnswers(
 
     private fun download(url: HttpUrl): SavedTrack? {
         val track = trackId(url)?.let { folder.library.tracks[it] }
+        // A player asks for a conversion when it can't play the original, which may be what is saved.
+        val converts = url.queryParameter("formats") != null && track?.path?.contains("formats=") == false
         // Someone may have cleared the files; the server still has them.
-        return track?.takeIf { it.state == SavedState.DONE && folder.audio(it.id).length() == it.bytes }
+        return track?.takeIf { !converts && it.state == SavedState.DONE && folder.audio(it.id).length() == it.bytes }
     }
 
     private fun online(
