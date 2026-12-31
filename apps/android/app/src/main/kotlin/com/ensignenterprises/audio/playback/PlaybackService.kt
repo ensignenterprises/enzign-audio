@@ -43,6 +43,7 @@ class PlaybackService : MediaSessionService() {
     private var localQueue: Media3LocalQueue? = null
     private var cleanVoices: CleanVoices? = null
     private var recovery: Media3Recovery? = null
+    private val converted = ConvertedTracks()
     private var prewarm: Job? = null
     private var positions: BookPositions? = null
     private var uploader: ProgressUploader? = null
@@ -133,7 +134,7 @@ class PlaybackService : MediaSessionService() {
             it.restore()
             engine.addListener(it)
         }
-        recovery = paired?.let { Media3Recovery(engine, scope, it::downloaded).also(engine::addListener) }
+        recovery = paired?.let { Media3Recovery(engine, scope, converted, it::downloaded).also(engine::addListener) }
         positions =
             preferences?.let {
                 BookPositions(it, engine) { engine.playbackState != Player.STATE_IDLE || engine.playerError != null }
@@ -244,7 +245,7 @@ class PlaybackService : MediaSessionService() {
                             ?.toHttpUrlOrNull()
                     url
                         ?.takeIf { server.sameOrigin(it) && it.fragment == null }
-                        ?.let { item.withMediaUrl(cleanVoices?.url(it, item.bookId) ?: it) }
+                        ?.let { item.withMediaUrl(converted.url(cleanVoices?.url(it, item.bookId) ?: it)) }
                 }
             return if (resolved.size == mediaItems.size) {
                 Futures.immediateFuture(resolved)

@@ -83,6 +83,11 @@ func generate(out string) error {
 		[]string{"-map_metadata", "1", "-map_chapters", "1", "-c:a", "aac", "-f", "ipod"}); err != nil {
 		return err
 	}
+	// No Android version has to decode AC-3, and Media3 plays it in silence then.
+	if err := writeMedia(ffmpeg, out, "undecodable.m4a", "", soundInput("sine=frequency=440:sample_rate=48000:duration=2"),
+		[]string{"-c:a", "ac3", "-f", "mp4"}); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(out, "Synthetic Reader.txt"), []byte("A synthetic book for the reader.\n"), 0o600); err != nil {
 		return err
 	}

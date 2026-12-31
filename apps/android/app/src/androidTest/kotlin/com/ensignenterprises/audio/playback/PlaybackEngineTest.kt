@@ -74,7 +74,7 @@ class PlaybackEngineTest {
             instrumentation.runOnMainSync {
                 player = playbackEngine(instrumentation.targetContext, connection)
                 player.setAudioAttributes(AudioAttributes.DEFAULT, false)
-                player.addListener(Media3Recovery(player, scope, connection::downloaded))
+                player.addListener(Media3Recovery(player, scope, downloaded = connection::downloaded))
                 player.addListener(
                     object : Player.Listener {
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -293,7 +293,7 @@ class PlaybackEngineTest {
 }
 
 /** A home-only pairing never opens a tunnel. */
-private object HomeOnly : Tunnels {
+internal object HomeOnly : Tunnels {
     override fun newDeviceKey(): String = error("Unexpected tunnel")
 
     override fun checkAddress(address: String): Unit = error("Unexpected tunnel")

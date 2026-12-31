@@ -9,6 +9,9 @@
 #
 #   sudo bash nas-update.sh            update, then print the status report
 #   sudo bash nas-update.sh --status   only print the status report
+#   sudo bash nas-update.sh --boot-job only replace the job that starts the
+#                                      server after a reboot. The server is
+#                                      left alone unless it has no network.
 #
 # The install folder is found from the enzign-archive Compose project; pass
 # it as the last argument if that fails. Running it again is safe. It
@@ -23,11 +26,12 @@ boot_script=$boot_dir/start-after-boot.sh
 unit=enzign-archive-start.service
 unit_path=/etc/systemd/system/$unit
 
-status_only=false
-if [ "${1:-}" = --status ]; then
-  status_only=true
-  shift
-fi
+status_only=false boot_job_only=false
+case ${1:-} in
+  --status) status_only=true && shift ;;
+  --boot-job) boot_job_only=true && shift ;;
+  -*) echo "unknown option $1" >&2 && exit 2 ;;
+esac
 src=$(cd "$(dirname "$0")" && pwd)
 
 say() { printf '\n==> %s\n' "$*"; }
@@ -118,22 +122,77 @@ report_uploads() {
   done < <(printf '%b\n' "$(setting LIBRARY_ROOTS)" | grep -E '^(music|spoken)=/library(/|$)' || true)
 }
 
-# Starts the server from the install folder; arguments go to `up`. When Docker
-# 29.6 cannot publish the port, as at boot before the LAN address is up, it
-# takes the container off its network. Later starts then succeed without one:
-# the server runs and reports healthy, but nothing can reach it. A restart
-# keeps it that way; a new container gets the network back. So check that the
-# port it should publish is published, and recreate only the server if not.
-# The boot job gets a copy of this function, so it must not call other ones.
-start_server() {
-  local id ports
-  docker compose up -d "$@" || return
-  id=$(docker compose ps -q server) && [ -n "$id" ] || return
-  ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$id") || return
-  if [ "$ports" = 0 ] || [ -n "$(docker port "$id")" ]; then return 0; fi
-  echo "the server started without its network; recreating its container"
-  docker compose up -d --force-recreate "$@" server
+# ---- Functions the boot job shares ----
+# It gets copies of these, so they must only call each other. They run in the
+# install folder.
+#
+# When Docker 29.6 cannot publish the port, as at boot before the LAN address
+# is up, it takes the container off its network. Later starts then succeed
+# without one: the server runs and reports healthy, but nothing can reach it. A
+# restart keeps it that way; a new container gets the network back.
+
+# Whether a service's container runs without its network, or without the port
+# it should publish. An extra network can hide that the port's one is gone.
+lost_network() {
+  local id state
+  id=$(docker compose ps -q "$1" 2>/dev/null) && [ -n "$id" ] || return
+  state=$(docker inspect -f '{{.State.Status}} {{len .HostConfig.PortBindings}} {{range .NetworkSettings.Networks}}{{if .EndpointID}}+{{end}}{{end}}' "$id") || return
+  case $state in
+    'running 0 +'*) return 1 ;;
+    running*+) [ -z "$(docker port "$id")" ] ;;
+    running*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
+
+# Starts everything, then recreates only what lost its network. Arguments go
+# to `up`. The updater has a container only while it is turned on.
+start_server() {
+  local service
+  docker compose up -d "$@" || return
+  [ -n "$(docker compose ps -q server)" ] || return
+  for service in server updater; do
+    lost_network "$service" || continue
+    echo "the $service started without its network; recreating its container"
+    docker compose up -d --no-deps --force-recreate "$@" "$service" || return
+  done
+}
+
+# The updater forbids restarts while it has the server stopped for an update.
+# Starting it then would get in the way of the database being put back.
+held_by_updater() {
+  local id
+  id=$(docker compose ps -aq server) && [ -n "$id" ] || return
+  [ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id")" = no ]
+}
+
+settled() {
+  local id
+  id=$(docker compose ps -q server) && [ -n "$id" ] || return
+  [ "$(docker inspect -f '{{.State.Status}}' "$id")" = running ] || return
+  ! lost_network server && ! lost_network updater
+}
+
+# Starts the server and tries again until it has kept its network for two
+# minutes, for up to 15 minutes: a start can fail, and the address or Docker
+# itself can go away again while the machine is still booting.
+keep_starting() {
+  local good=0
+  start_server || echo "the server did not start; trying again"
+  for _ in $(seq 90); do
+    sleep "${BOOT_CHECK_SECONDS:-10}"
+    if settled; then
+      good=$((good + 1))
+      [ "$good" -lt 12 ] || return 0
+      continue
+    fi
+    good=0
+    held_by_updater || start_server || echo "the server did not start; trying again"
+  done
+  echo "gave up: the server is still not running with its network"
+  return 1
+}
+# ---- End of the shared functions ----
 
 has_systemd() { [ -d /run/systemd/system ] && command -v systemctl >/dev/null; }
 has_journal() { has_systemd && command -v journalctl >/dev/null; }
@@ -167,7 +226,7 @@ if has_journal; then
     grep -iE "$project|bind|assign requested address|mount|no such file|port is already" | tail -n 15 | indent || true
 fi
 
-if ! $status_only; then
+if ! $status_only && ! $boot_job_only; then
   say "Updating"
   image=$(setting IMAGE)
   # Docker takes the part before the slash as a registry when it has a dot.
@@ -198,11 +257,15 @@ if ! $status_only; then
     done
   fi
 
+fi
+
+install_boot_job() {
+  local tmp root docker_unit current
   say "Starting after reboots"
   # Docker starts containers once, when it starts. If the data folder, the
   # library or the LAN address isn't there yet, that start fails and Docker
-  # never tries again. This job waits for them, then starts the server, with a
-  # new container if the failed start left the old one without a network.
+  # never tries again. This job waits for them, then starts the server and
+  # stays until it has its network.
   install -d -m 0755 "$boot_dir"
   tmp=$(mktemp)
   {
@@ -214,7 +277,7 @@ if ! $status_only; then
     printf 'roots=('
     for root in "${roots[@]}"; do printf ' %q' "$root"; done
     echo ' )'
-    declare -f start_server
+    declare -f lost_network start_server held_by_updater settled keep_starting
     cat <<'EOF'
 missing=
 for _ in $(seq 180); do
@@ -229,7 +292,7 @@ for _ in $(seq 180); do
   sleep 5
 done
 [ -z "$missing" ] || echo "still missing:$missing; starting anyway"
-cd "$dir" && start_server
+cd "$dir" && keep_starting
 EOF
   } >"$tmp"
   install -m 0755 "$tmp" "$boot_script"
@@ -251,7 +314,8 @@ Type=exec
 ExecStart=/bin/bash $boot_script
 
 [Install]
-WantedBy=multi-user.target
+# docker.service too: a Docker that restarts later can lose the port again.
+WantedBy=multi-user.target $docker_unit
 EOF
     systemctl daemon-reload
     systemctl enable "$unit" >/dev/null 2>&1
@@ -268,7 +332,16 @@ EOF
     fi
     note "boot job: root crontab @reboot"
   fi
+}
 
+if $boot_job_only; then
+  install_boot_job
+  if lost_network server || lost_network updater; then
+    say "Giving the server its network back"
+    start_server --wait --wait-timeout 180 || die "that did not work. Send the output above."
+  fi
+elif ! $status_only; then
+  install_boot_job
   say "Restarting the server with the new settings (up to 3 minutes)"
   if ! start_server --wait --wait-timeout 180; then
     docker compose logs --no-color --tail 40 server
@@ -280,7 +353,7 @@ say "Status"
 report_container
 if has_systemd; then
   note "boot job: $(systemctl is-enabled "$unit" 2>/dev/null || echo missing), Docker at boot: $(systemctl is-enabled docker.service 2>/dev/null || echo unknown)"
-  journalctl -b -u "$unit" --no-pager -o cat 2>/dev/null | tail -n 3 | indent || true
+  journalctl -b -u "$unit" --no-pager -o cat 2>/dev/null | tail -n 5 | indent || true
 elif command -v crontab >/dev/null; then
   note "boot job: $(crontab -l 2>/dev/null | grep -cF "$boot_script" || true) crontab line(s)"
 fi
@@ -302,8 +375,10 @@ case ",$(setting COMPOSE_PROFILES)," in
     ;;
 esac
 
-say "Uploads"
-report_uploads
+if ! $boot_job_only; then
+  say "Uploads"
+  report_uploads
+fi
 
 say "Port $APP_PORT"
 docker ps --format '{{.Names}} {{.Ports}}' | grep -E ":$APP_PORT->" | sed 's/^/    /' || note "no container publishes it"

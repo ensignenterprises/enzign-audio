@@ -898,7 +898,10 @@ the current book, part and position with one tap while connected.
 
 The players target up to two minutes of audio ahead and prepare one
 successor. Actual buffering depends on the decoder, memory and connection.
-Android also keeps the last minute, so skipping back needs no download.
+Android also keeps the last minute, so skipping back needs no download. It opens
+a next track that the server converts only once the current one is loaded: the
+server drops a live conversion that nobody reads for 30 seconds, so one opened
+early would stop when its turn comes.
 A connection can end while a paused player or a prepared track waits. When
 the player reads on, the app opens the file again at the same byte, and what is
 already buffered covers the gap. `If-Range` keeps another version of the file
@@ -930,6 +933,12 @@ within two seconds of starting and before a tenth of its cataloged length, or
 AVFoundation can't decode it, iOS reopens it once with `formats=mp4:aac` and
 keeps doing so for that track until the app restarts. AAC already in MP4 matches that request, so it
 comes back unconverted and an unplayable one is still skipped.
+
+Android does the same when Media3 can't read or decode a track, and when the
+phone has no decoder for its audio, which Media3 would play in silence. A
+conversion that is still being made can't be opened further in, so a track that
+fails halfway starts again. The saved queue keeps asking for the conversion. If
+that fails too, playback pauses.
 
 In Stories each iOS destination occupies its own list row. **Play series**
 loads the complete series in volume order, even during a search. It starts
@@ -1122,13 +1131,14 @@ demuxer, major brands `M4A `, `M4B `, `mp41`, `mp42`, `isom`, and `iso2`
 through `iso9` identify MP4. The `qt  ` brand identifies QuickTime (`mov`).
 An unrecognized or missing brand falls back to transcoding when the client
 supports it. When the original is unsupported,
-Android requests `mp4:aac` for ALAC and WMA and sends a best-effort
+Android requests `mp4:aac` for ALAC and WMA, and for tracks it failed to play,
+and sends a best-effort
 `POST /library/prewarm/{trackId}` for the next such item in play order.
-The server allows one background encode within the two encoder slots.
+It prepares only ALAC and WMA. The server allows one background encode within the two encoder slots.
 It skips busy requests and stops work on shutdown or after two hours.
 A live request can cancel preparation to reclaim an encoder slot. Live
 streams abandon their cache copy if the volume cannot keep up.
-Completed live and prepared AAC copies of these codecs support byte ranges
+Completed live and prepared AAC copies support byte ranges
 and ETags. Players may still lack precise seeking in fragmented MP4.
 The server reopens and verifies the original for each hit.
 
@@ -1806,7 +1816,13 @@ share's mount point can exist before its volume mounts) and the LAN address,
 then runs `docker compose up -d`. On Docker 29.6, a start that failed because
 the LAN address was missing leaves the container without its network, and later
 starts succeed without one: the server reports healthy but no device can reach
-it. The job and the updater check for this and recreate the container. The script
+it. The job recreates a server or updater container that runs without its
+network or published port. It tries again after a failed start, and stays until
+the server has kept its network for two minutes, for up to 15 minutes. It leaves
+a server alone that the updater stopped for an update. systemd also runs the job
+when Docker itself starts again later. The updater makes the same check when it
+starts the server. `sudo bash nas-update.sh --boot-job` only replaces this job,
+without an update or a restart. The script
 ends with a status report: recent boots, the container's state, restart
 policy, last start error and network, Docker's start messages, the port's users,
 paired devices, remote access and scan lines from the log, and other Compose

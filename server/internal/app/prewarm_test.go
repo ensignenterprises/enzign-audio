@@ -20,6 +20,9 @@ func TestPreparedALACRanges(t *testing.T) { checkCachedRanges(t, "alac", ".m4a",
 
 func TestLiveWMACachesOnlyCompletedAudio(t *testing.T) { checkCachedRanges(t, "wmav2", ".wma", false) }
 
+// A device that failed to play such a file asks for its conversion.
+func TestLiveFLACIsCachedToo(t *testing.T) { checkCachedRanges(t, "flac", ".flac", false) }
+
 func checkCachedRanges(t *testing.T, codec, ext string, prepare bool) {
 	t.Helper()
 	ffmpeg, err := exec.LookPath("ffmpeg")

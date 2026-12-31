@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -42,7 +43,38 @@ internal fun playbackEngine(
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
-        .apply { preloadConfiguration = ExoPlayer.PreloadConfiguration(NEXT_TRACK_BUFFER_US) }
+        .apply { addListener(NextTrackPreload(this)) }
+}
+
+/**
+ * Opens the next track early, except one that the server converts. Its finished
+ * copy may not be there yet, and the server drops a live conversion that nobody
+ * reads for 30 seconds. The track would then stop where the early part ends.
+ * Such a track loads once the current one is complete, and is read from then on.
+ */
+@OptIn(UnstableApi::class)
+private class NextTrackPreload(
+    private val player: ExoPlayer,
+) : Player.Listener {
+    init {
+        update()
+    }
+
+    override fun onEvents(
+        player: Player,
+        events: Player.Events,
+    ) = update()
+
+    private fun update() {
+        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let(player::getMediaItemAt)
+        val converted = next?.localConfiguration?.uri?.getQueryParameter("formats") == AAC_FORMAT
+        val wanted = if (converted) ExoPlayer.PreloadConfiguration.DEFAULT else early
+        if (player.preloadConfiguration != wanted) player.preloadConfiguration = wanted
+    }
+
+    private companion object {
+        val early = ExoPlayer.PreloadConfiguration(NEXT_TRACK_BUFFER_US)
+    }
 }
 
 // Recovery is driven by the service, which can cancel when playback intent changes.

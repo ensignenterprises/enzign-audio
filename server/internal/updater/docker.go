@@ -315,17 +315,11 @@ func (c Compose) Start(ctx context.Context, version string) error {
 	if err != nil {
 		return err
 	}
-	// Like start_server in deploy/nas-update.sh: after a start that couldn't
-	// publish the port, Docker can bring the container up without a network.
-	var wanted int
-	if err := c.inspect(ctx, "container", id, "{{len .HostConfig.PortBindings}}", &wanted); err != nil {
-		return err
-	}
-	published, err := c.docker(ctx, "port", id)
+	lost, err := c.lostNetwork(ctx, id)
 	if err != nil {
 		return err
 	}
-	if wanted > 0 && len(published) == 0 {
+	if lost {
 		if _, err := c.compose(ctx, "up", "--detach", "--no-deps", "--force-recreate", service); err != nil {
 			return err
 		}
@@ -337,6 +331,17 @@ func (c Compose) Start(ctx context.Context, version string) error {
 		return err
 	}
 	return c.ready(ctx, id, version, false)
+}
+
+// lostNetwork is lost_network in deploy/nas-update.sh: after a start that
+// couldn't publish the port, Docker can bring the container up without a network.
+func (c Compose) lostNetwork(ctx context.Context, id string) (bool, error) {
+	var wanted int
+	if err := c.inspect(ctx, "container", id, "{{len .HostConfig.PortBindings}}", &wanted); err != nil || wanted == 0 {
+		return false, err
+	}
+	published, err := c.docker(ctx, "port", id)
+	return len(published) == 0, err
 }
 
 // allowRestarts takes back what Stop did, because Compose doesn't notice it.
@@ -360,7 +365,7 @@ func (c Compose) Answers(ctx context.Context) bool {
 }
 
 // Serving returns the version of the running server. It leaves one that answers
-// alone, and starts it otherwise.
+// alone, unless only this machine can reach it, and starts it otherwise.
 func (c Compose) Serving(ctx context.Context) (string, error) {
 	id, err := c.container(ctx, service)
 	if err != nil {
@@ -368,7 +373,13 @@ func (c Compose) Serving(ctx context.Context) (string, error) {
 	}
 	if id != "" {
 		if version, err := c.version(ctx, id); err == nil {
-			return version, c.allowRestarts(ctx, id)
+			lost, err := c.lostNetwork(ctx, id)
+			if err != nil {
+				return "", err
+			}
+			if !lost {
+				return version, c.allowRestarts(ctx, id)
+			}
 		}
 	}
 	if err := c.Start(ctx, ""); err != nil {

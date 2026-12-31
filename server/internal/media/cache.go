@@ -85,12 +85,11 @@ func (c *audioCache) close(ctx context.Context) error {
 	}
 }
 
-func keyFor(id string, src Source) cacheKey {
-	if src.Codec != "alac" && !strings.HasPrefix(src.Codec, "wma") {
-		return cacheKey{}
-	}
-	return cacheKey{id, src.Stamp, src.AudioStream}
-}
+func keyFor(id string, src Source) cacheKey { return cacheKey{id, src.Stamp, src.AudioStream} }
+
+// needsConversion reports a codec that some app never plays itself. Others are
+// converted only for a device that failed to play the file, once it asks.
+func needsConversion(src Source) bool { return src.Codec == "alac" || strings.HasPrefix(src.Codec, "wma") }
 
 func (c *audioCache) drop(key cacheKey) {
 	f := c.entries[key]

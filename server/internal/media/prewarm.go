@@ -66,6 +66,9 @@ func (s *Service) prewarm(id string) {
 			return
 		}
 		defer func() { _ = source.File.Close() }()
+		if !needsConversion(source) {
+			return
+		}
 		out := c.begin(keyFor(id, source))
 		if out == nil {
 			return
