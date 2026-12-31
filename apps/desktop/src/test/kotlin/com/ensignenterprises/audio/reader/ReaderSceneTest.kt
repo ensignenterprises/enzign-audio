@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.Density
 import com.ensignenterprises.audio.platform.LocalPageKeys
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.DesktopPreferences
+import com.ensignenterprises.audio.reader.voices.VoicePlatform
 import com.ensignenterprises.audio.theme.ArchiveTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -127,6 +128,7 @@ abstract class ReaderSceneTest {
     private class Platform(override val narration: ReaderNarration) : ReaderPlatform {
         override val storage: ReaderStorage get() = error("Not used")
         override val cache: File get() = error("Not used")
+        override val voices: VoicePlatform get() = error("Not used")
 
         @Composable
         override fun rememberImport(

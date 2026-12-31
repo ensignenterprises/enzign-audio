@@ -36,7 +36,7 @@ internal class KokoroNarrator(
     private val playback: SpeechPlayback,
     private val heat: () -> Heat = { Heat.COOL },
 ) : Narrator {
-    private val available by lazy { runCatching(model::voices).getOrDefault(emptyList()) }
+    private val available get() = runCatching(model::voices).getOrDefault(emptyList())
     private val modelLock = Mutex()
     private var failed = false
     private var invalidModel = false
@@ -44,7 +44,7 @@ internal class KokoroNarrator(
     override var fallbackNotice: String? by mutableStateOf(null)
         private set
 
-    override fun measuredWords(voice: String): Boolean = KokoroVoice.isBundledLabel(voice)
+    override fun measuredWords(voice: String) = KokoroVoice.isBundledLabel(voice) || KokoroVoice.isCustom(voice)
 
     override val reportsWords get() = system.reportsWords
 

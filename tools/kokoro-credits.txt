@@ -1,3 +1,22 @@
+Custom voice enrollment
+Inno-Kokoro by Remsky and contributors, v0.2.0-onnx
+https://github.com/remsky/inno-kokoro
+https://huggingface.co/remsky/kokoro-inno-clone-tuner
+The adapter and code are Apache-2.0. The WeSpeaker speaker encoder was
+initialized from VoxCeleb ResNet34-LM (CC BY 4.0) and distilled from
+Microsoft UniSpeech-SAT-sv. The encoder is CC BY-SA 3.0.
+https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM
+https://huggingface.co/microsoft/unispeech-sat-base-plus-sv
+Training credits include LibriTTS-R and Emilia-YODAS EN (CC BY 4.0)
+and VoxPopuli (CC0). https://creativecommons.org/licenses/by/4.0/
+https://www.openslr.org/141/
+https://huggingface.co/datasets/amphion/Emilia-Dataset
+https://github.com/facebookresearch/voxpopuli
+Enzign Archive added PCM framing, acoustic measurements, pitch contour
+interpolation and voice pack assembly. The separate, adapted voice.onnx
+graph is distributed under CC BY-SA 3.0.
+https://creativecommons.org/licenses/by-sa/3.0/
+
 Kokoro-82M v1.0 and English voice embeddings
 Copyright the Kokoro contributors. Distributed under the Apache License 2.0.
 https://huggingface.co/hexgrad/Kokoro-82M

@@ -11,6 +11,8 @@ runs:
       with:
         path: |
           out/kokoro/downloads/*.bin
+          out/kokoro/downloads/voice-model.onnx
+          out/kokoro/downloads/voice-model.safetensors
           out/kokoro/downloads/*.txt
           out/kokoro/downloads/*.dict
           out/kokoro/downloads/*.json

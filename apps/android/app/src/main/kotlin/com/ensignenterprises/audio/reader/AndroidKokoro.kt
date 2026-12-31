@@ -21,18 +21,33 @@ import com.ensignenterprises.audio.reader.kokoro.KokoroNarrator
 import com.ensignenterprises.audio.reader.kokoro.SPEECH_CUSHION
 import com.ensignenterprises.audio.reader.kokoro.SpeechOutput
 import com.ensignenterprises.audio.reader.kokoro.streamingPlayback
+import com.ensignenterprises.audio.reader.voices.CustomVoiceStore
+import com.ensignenterprises.audio.reader.voices.VoiceStudio
+import com.ensignenterprises.audio.reader.voices.enrollment
 import java.nio.channels.FileChannel
 
 internal fun androidNarration(application: AudioApplication): Narrator {
     val power = application.getSystemService(PowerManager::class.java)
-    val model = KokoroModel(AndroidKokoroAssets(application.assets))
-    return KokoroNarrator(AndroidNarrator(application), model, streamingPlayback { AndroidSpeechOutput() }) {
+    val studio = application.voiceStudio
+    return KokoroNarrator(AndroidNarrator(application), studio.model, studio.playback) {
         when (power.currentThermalStatus) {
             in 0 until PowerManager.THERMAL_STATUS_SEVERE -> Heat.COOL
             PowerManager.THERMAL_STATUS_SEVERE -> Heat.WARM
             else -> Heat.HOT
         }
     }
+}
+
+internal fun androidVoiceStudio(application: AudioApplication): VoiceStudio {
+    val assets = AndroidKokoroAssets(application.assets)
+    val power = application.getSystemService(PowerManager::class.java)
+    return VoiceStudio(
+        KokoroModel(assets),
+        streamingPlayback { AndroidSpeechOutput() },
+        CustomVoiceStore(application.noBackupFilesDir.toPath().resolve("voices")),
+        AndroidMicrophone(),
+        assets.enrollment { power.currentThermalStatus < PowerManager.THERMAL_STATUS_CRITICAL },
+    )
 }
 
 internal fun androidKokoroRuntimeAvailable(
@@ -51,8 +66,8 @@ internal class AndroidKokoroAssets(private val assets: AssetManager) : KokoroAss
 
     override fun open(name: String) = assets.open("kokoro/$name")
 
-    override fun model(environment: OrtEnvironment, options: OrtSession.SessionOptions): OrtSession =
-        assets.openFd("kokoro/model.onnx").use { descriptor ->
+    override fun model(environment: OrtEnvironment, options: OrtSession.SessionOptions, name: String): OrtSession =
+        assets.openFd("kokoro/$name").use { descriptor ->
             descriptor.createInputStream().use { stream ->
                 val buffer = stream.channel.map(
                     FileChannel.MapMode.READ_ONLY, descriptor.startOffset, descriptor.length,
