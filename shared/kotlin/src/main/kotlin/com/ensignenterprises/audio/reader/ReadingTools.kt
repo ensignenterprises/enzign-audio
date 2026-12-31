@@ -2,15 +2,11 @@
 
 package com.ensignenterprises.audio.reader
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -26,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.ensignenterprises.audio.api.models.EbookBookmark
 import com.ensignenterprises.audio.api.models.EbookMark
 import com.ensignenterprises.audio.platform.LocalPreferences
+import com.ensignenterprises.audio.reader.voices.AddVoiceDialog
+import com.ensignenterprises.audio.reader.voices.VoicePicker
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -93,6 +91,15 @@ internal fun ReadingActions(
         }
     }
 
+    fun select(name: String) {
+        narratorChoice.select(name)
+        narration.voice = name
+        val at = pending ?: narration.position?.takeIf { playing }
+        choice = null
+        pending = null
+        if (at != null) read(at)
+    }
+
     LaunchedEffect(tools.picked) {
         tools.picked?.let { read(it) }
         tools.picked = null
@@ -130,12 +137,27 @@ internal fun ReadingActions(
     }
     when (choice) {
         "Voice" ->
-            VoicePicker(voices, close) { name ->
-                narratorChoice.select(name)
-                narration.voice = name
-                val at = pending ?: narration.position?.takeIf { playing }
-                close()
-                if (at != null) read(at)
+            VoicePicker(
+                options = voices,
+                close = close,
+                onAdd = {
+                    narration.pause()
+                    choice = "Add voice"
+                },
+                onRemoved = { id ->
+                    val left = voices.orEmpty() - id
+                    voices = left
+                    if (narration.voice == id) {
+                        narration.pause()
+                        narration.voice = narratorChoice.resolve(left)
+                    }
+                },
+                select = ::select,
+            )
+        "Add voice" ->
+            AddVoiceDialog(narration::solo, close) { voice ->
+                voices = voices.orEmpty() + voice.id
+                select(voice.id)
             }
         "Speed" -> NarrationSpeed(narration, close)
         "Sleep" -> NarrationSleep(narration, close)
@@ -184,7 +206,7 @@ private fun NarrationSleep(
 }
 
 @Composable
-private fun ReaderChoices(
+internal fun ReaderChoices(
     title: String,
     close: () -> Unit,
     content: @Composable () -> Unit,
@@ -232,30 +254,4 @@ private fun EditMark(
             }
         },
     )
-}
-
-@Composable
-private fun VoicePicker(
-    options: List<String>?,
-    close: () -> Unit,
-    select: (String) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    ReaderChoices("Offline voices", close) {
-        when {
-            options == null -> Text("Finding voices…")
-            options.isEmpty() -> Text("No voices available. Install an offline system voice to read aloud.")
-            else ->
-                LazyColumn {
-                    val top = recommendedVoices.filter { it in options }
-                    val visible = if (top.isEmpty() || expanded) options else top
-                    items(visible) { name ->
-                        ListItem(modifier = Modifier.clickable { select(name) }) { Text(name) }
-                    }
-                    if (visible.size < options.size) {
-                        item { TextButton(onClick = { expanded = true }) { Text("All voices") } }
-                    }
-                }
-        }
-    }
 }

@@ -63,6 +63,9 @@ same ground.
   signs in to Apple Music, the app sends their sign-in, library requests and
   searches straight to Apple, never to Enzign (ADR 0017). Test builds do the
   same with Spotify.
+- **Microphone:** used only to record a custom narration voice. The recording is
+  dropped once the voice is made, and the voice stays on the phone, so neither
+  is collected or shared.
 - **Foreground service:** `mediaPlayback`, for audio that keeps playing with
   the screen off.
 - **App access:** reviewers can use the app without a server: Play music on

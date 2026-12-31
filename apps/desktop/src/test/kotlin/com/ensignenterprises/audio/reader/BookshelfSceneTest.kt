@@ -18,6 +18,7 @@ import com.ensignenterprises.audio.platform.LocalDecodeImage
 import com.ensignenterprises.audio.platform.LocalPreferences
 import com.ensignenterprises.audio.platform.decodeImage
 import com.ensignenterprises.audio.platform.openAppFile
+import com.ensignenterprises.audio.reader.voices.VoicePlatform
 import com.ensignenterprises.audio.theme.ArchiveTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -256,6 +257,8 @@ class BookshelfSceneTest {
         override val narration: ReaderNarration,
         override val cache: File,
     ) : ReaderPlatform {
+        override val voices: VoicePlatform get() = error("Not used")
+
         @Composable
         override fun rememberImport(
             onImport: (suspend () -> Unit) -> Unit,

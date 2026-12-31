@@ -48,11 +48,11 @@ struct ReaderAppearanceView: View {
                 Text("\(narrator.speed.formatted())×")
                 Section("Narration") {
                     ReaderVoiceChoices(narrator: narrator)
-                    Picker("All voices", selection: Binding(get: { narrator.voiceID }, set: narrator.chooseVoice)) {
-                        ForEach(narrator.voices, id: \.identifier) { voice in
-                            Text(voice.label).tag(voice.identifier)
-                        }
-                    }.pickerStyle(.navigationLink)
+                    NavigationLink {
+                        VoiceLibrary(narrator: narrator)
+                    } label: {
+                        LabeledContent("Voices", value: narrator.voices.first { $0.identifier == narrator.voiceID }?.label ?? "")
+                    }
                     Text("Narration runs on this device.")
                         .font(.footnote)
                 }
