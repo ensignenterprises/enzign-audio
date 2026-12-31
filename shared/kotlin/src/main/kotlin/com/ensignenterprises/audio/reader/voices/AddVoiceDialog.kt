@@ -121,11 +121,13 @@ private fun VoiceSteps(
         Text("“$VOICE_PREVIEW”")
         TextButton(onClick = draft::preview, enabled = idle) { Text("Hear a preview") }
         Row(
-            Modifier.fillMaxWidth().toggleable(draft.allowed, role = Role.Checkbox) { draft.allowed = it },
+            Modifier
+                .fillMaxWidth()
+                .toggleable(draft.allowed, enabled = idle, role = Role.Checkbox) { draft.allowed = it },
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(draft.allowed, onCheckedChange = null)
+            Checkbox(draft.allowed, onCheckedChange = null, enabled = idle)
             Text(VOICE_PERMISSION)
         }
     }

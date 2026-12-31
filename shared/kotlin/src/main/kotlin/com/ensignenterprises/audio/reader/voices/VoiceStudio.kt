@@ -15,7 +15,9 @@ import com.ensignenterprises.audio.reader.kokoro.VoiceEncoder
 import com.ensignenterprises.audio.reader.kokoro.paceSpeech
 import com.ensignenterprises.audio.reader.kokoro.speechPlan
 import com.ensignenterprises.audio.reader.kokoro.speechTokens
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -148,10 +150,19 @@ internal class VoiceStudio(
         playback.play(source) { true }
     }
 
+    /** Cancelling can't stop a write that has started, so the finished voice is removed again. */
     suspend fun save(
         name: String,
         pack: ByteArray,
-    ): CustomVoice = withContext(Dispatchers.IO) { store.save(name, pack) }
+    ): CustomVoice {
+        var written: CustomVoice? = null
+        try {
+            return withContext(Dispatchers.IO) { store.save(name, pack).also { written = it } }
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable + Dispatchers.IO) { written?.let { store.remove(it.id) } }
+            throw cancelled
+        }
+    }
 
     suspend fun remove(id: String) = withContext(Dispatchers.IO) { store.remove(id) }
 }

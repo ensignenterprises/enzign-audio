@@ -108,8 +108,10 @@ internal class VoiceDraft(
         run(VoiceTask.MATCHING) {
             saving = true
             if (voiceName(name).isEmpty()) throw VoiceProblem("Give this voice a name.")
-            if (!allowed) throw VoiceProblem("Confirm that you may use this voice.")
+            checkAllowed()
             val ready = matched()
+            // Matching takes a while, and the person may have changed their mind.
+            checkAllowed()
             task = VoiceTask.SAVING
             val voice = studio.save(name, ready)
             replace(null)
@@ -143,6 +145,10 @@ internal class VoiceDraft(
         clip = next
         pack = null
         allowed = false
+    }
+
+    private fun checkAllowed() {
+        if (!allowed) throw VoiceProblem("Confirm that you may use this voice.")
     }
 
     private suspend fun matched(): ByteArray {

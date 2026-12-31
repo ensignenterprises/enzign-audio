@@ -16,10 +16,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -195,6 +197,57 @@ class CustomVoiceTest {
         draft.save()
         draft.idle()
         assertEquals(listOf("Nana"), store.list().map { it.name })
+    }
+
+    @Test
+    fun takingBackPermissionWhileMatchingSavesNothing() = runBlocking {
+        val matching = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val draft = draft(studio(FakeModel(), encoder = {
+            matching.complete(Unit)
+            release.await()
+            pack(1f)
+        }))
+        draft.import { draft.consume { readWav(wav(tone(VOICE_RATE, 6)).inputStream()) } }
+        draft.idle()
+        draft.rename("Nana")
+        draft.allowed = true
+        draft.save()
+        withTimeout(5_000) { matching.await() }
+        draft.allowed = false
+        release.countDown()
+        draft.idle()
+        assertEquals("Confirm that you may use this voice.", draft.message)
+        assertEquals(emptyList<CustomVoice>(), store.list())
+    }
+
+    @Test
+    fun cancellingWhileTheVoiceIsWrittenLeavesNoVoice() = runBlocking {
+        val saved = mutableListOf<CustomVoice>()
+        val draft = draft(studio(FakeModel())) { saved += it }
+        draft.import { draft.consume { readWav(wav(tone(VOICE_RATE, 6)).inputStream()) } }
+        draft.idle()
+        draft.rename("Nana")
+        draft.allowed = true
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val disk = thread {
+            synchronized(store) {
+                held.countDown()
+                release.await()
+            }
+        }
+        held.await()
+        draft.save()
+        waitUntil { draft.task == VoiceTask.SAVING }
+        // Let the write start and wait for the store.
+        delay(200)
+        draft.close()
+        release.countDown()
+        draft.idle()
+        disk.join()
+        assertEquals(emptyList<CustomVoice>(), store.list())
+        assertEquals(emptyList<CustomVoice>(), saved)
     }
 
     @Test

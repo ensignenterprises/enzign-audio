@@ -63,8 +63,20 @@ private fun decode(extractor: MediaExtractor, format: MediaFormat): VoiceClip {
     }
 }
 
+/** Tells when a track has played past the limit. Its first timestamp can be anything. */
+internal class ImportLimit {
+    private var first: Long? = null
+
+    fun passed(micros: Long): Boolean {
+        val start = first ?: micros.also { first = it }
+        // A little past the limit is enough to know there was more.
+        return micros - start > (MAX_CLIP_SECONDS + 2) * 1_000_000L
+    }
+}
+
 private class TrackDecoder(private val extractor: MediaExtractor, private val codec: MediaCodec) {
     private val info = MediaCodec.BufferInfo()
+    private val limit = ImportLimit()
     private var fed = false
     private var format: PcmFormat? = null
     private var clip: PcmClip? = null
@@ -89,8 +101,7 @@ private class TrackDecoder(private val extractor: MediaExtractor, private val co
         val index = codec.dequeueInputBuffer(POLL_MICROS)
         if (index < 0) return
         val size = extractor.readSampleData(checkNotNull(codec.getInputBuffer(index)), 0)
-        // Containers can claim any timing. A little past the limit is enough to know there was more.
-        fed = size < 0 || extractor.sampleTime > (MAX_CLIP_SECONDS + 2) * 1_000_000L
+        fed = size < 0 || limit.passed(extractor.sampleTime)
         if (fed) {
             codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
         } else {
