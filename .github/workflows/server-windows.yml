@@ -10,7 +10,6 @@ on:
       - 'tests/fixtures/**'
       - 'tests/ci/windows-server.ps1'
       - 'deploy/windows/**'
-      - 'tools/build-ffmpeg-windows.sh'
       - 'tools/go-licenses.py'
       - '.github/workflows/server-windows.yml'
   workflow_dispatch:
@@ -60,7 +59,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/ffmpeg-windows
-          key: ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg-windows.sh') }}
+          key: ffmpeg-windows-${{ hashFiles('server/ffmpeg/build.sh') }}
       - name: Install the cross compiler
         if: steps.cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/apt-install
@@ -68,7 +67,7 @@ jobs:
           packages: gcc-mingw-w64-x86-64-win32 nasm make xz-utils
       - name: Build FFmpeg
         if: steps.cache.outputs.cache-hit != 'true'
-        run: tools/build-ffmpeg-windows.sh out/ffmpeg-windows
+        run: server/ffmpeg/build.sh windows out/ffmpeg-windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ffmpeg-windows

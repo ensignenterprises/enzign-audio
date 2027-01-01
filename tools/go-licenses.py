@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Collects the licences of every Go module compiled into the apps.
+"""Collects the licences of every Go module compiled into the apps and the server.
 
 The phone apps link the tailcat bridge and the library engine (transport/) and
 the desktop app runs the engine (server/cmd/enzign-engine), so the apps must
-show those licences. Usage:
-  tools/go-licenses.py            write shared/licenses/go-modules.txt
-  tools/go-licenses.py --check    fail if that file is out of date
+show those licences. The Docker images carry those of the server and its updater.
+Usage:
+  tools/go-licenses.py            write shared/licenses/go-modules.txt and
+                                  server/licenses/go-modules.txt
+  tools/go-licenses.py --check    fail if either file is out of date
   tools/go-licenses.py --windows-server FILE   write those of the Windows server
 """
 import json
@@ -16,7 +18,9 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "shared" / "licenses" / "go-modules.txt"
+APPS = ROOT / "shared" / "licenses" / "go-modules.txt"
+# In the server module, because the image is built from that folder alone.
+IMAGES = ROOT / "server" / "licenses" / "go-modules.txt"
 OURS = "github.com/ensignenterprises/"
 # The heading of a GNU licence. Other licences mention them by name.
 GNU = re.compile(r"^\W*GNU (AFFERO |LESSER |LIBRARY )?GENERAL PUBLIC LICENSE\W*$", re.IGNORECASE | re.MULTILINE)
@@ -33,8 +37,8 @@ def go(directory, *args, **env):
     ).stdout
 
 
-def modules(directory, packages, tags, system, arch):
-    listed = go(directory, "list", "-deps", "-tags", tags, "-f", "{{with .Module}}{{.Path}}\t{{.Dir}}{{end}}", *packages, GOOS=system, GOARCH=arch)
+def modules(directory, packages, tags, system, arch, **env):
+    listed = go(directory, "list", "-deps", "-tags", tags, "-f", "{{with .Module}}{{.Path}}\t{{.Dir}}{{end}}", *packages, GOOS=system, GOARCH=arch, **env)
     return dict(line.split("\t") for line in listed.splitlines() if line)
 
 
@@ -47,6 +51,13 @@ def windows_server():
     go("server", "mod", "download")
     found = modules("server", ["./cmd/enzign-audio", "./cmd/enzign-tray"], "", "windows", "amd64")
     return render(found, "Go libraries in Enzign Archive Server for Windows, each group with its license.")
+
+
+def server_images():
+    found = {}
+    for arch in ("amd64", "arm64"):
+        found.update(modules("server", ["./cmd/enzign-audio", "./cmd/enzign-updater"], "", "linux", arch, CGO_ENABLED="0"))
+    return render(found, "Go libraries in the Enzign Archive server and its updater, each group with its license.")
 
 
 def collect():
@@ -86,12 +97,12 @@ def render(found, heading):
 if sys.argv[1:2] == ["--windows-server"]:
     pathlib.Path(sys.argv[2]).write_text(windows_server(), encoding="utf-8")
     sys.exit()
-wanted = collect()
-if "--check" in sys.argv[1:]:
-    if not OUT.exists() or OUT.read_text(encoding="utf-8") != wanted:
-        sys.exit(f"{OUT.relative_to(ROOT)} is out of date: run 'mise run licenses' and commit the result.")
-    print("The Go licences are up to date.")
-else:
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(wanted, encoding="utf-8")
-    print(f"Wrote {OUT.relative_to(ROOT)}")
+for out, wanted in ((APPS, collect()), (IMAGES, server_images())):
+    if "--check" in sys.argv[1:]:
+        if not out.exists() or out.read_text(encoding="utf-8") != wanted:
+            sys.exit(f"{out.relative_to(ROOT)} is out of date: run 'mise run licenses' and commit the result.")
+        print(f"{out.relative_to(ROOT)} is up to date.")
+    else:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(wanted, encoding="utf-8")
+        print(f"Wrote {out.relative_to(ROOT)}")

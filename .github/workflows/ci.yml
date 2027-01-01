@@ -260,7 +260,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35 # building FFmpeg for two machines takes a while
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: passed
