@@ -48,5 +48,6 @@ Connect.** Nothing here is built into the app, and no workflow uploads it.
 - **Review notes:** No sign-in is needed. Play music on this device adds and
   plays the reviewer's own files, and Read on this device opens a book. Pairing with a
   server needs a test server or a demo video.
-- **Screenshots:** a 6.9-inch iPhone and a 13-inch iPad set. They are not kept
-  in the repo.
+- **Screenshots:** a 6.9-inch iPhone (1320 x 2868) and a 13-inch iPad
+  (2064 x 2752) set. Run the `store-screenshots` workflow and download its
+  artifact within three days. They are not kept in the repo.

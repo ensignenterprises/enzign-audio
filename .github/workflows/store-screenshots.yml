@@ -1,0 +1,247 @@
+# Takes the store pictures on iPhone and iPad simulators and an Android
+# emulator, and keeps them as artifacts for a few days. Started by hand: never
+# a required check, no signing, no protected environment, nothing uploaded to
+# Apple or Google.
+#
+# The library shown comes from one of three places:
+#   default     synthetic media, made on the runner by tools/store-screenshots
+#   media_url   an archive of public domain or CC0 media with music/, spoken/
+#               and books/, served by the same throwaway server
+#   demo        a running server, through the repository secret
+#               SCREENSHOT_PAIRING_LINKS: one unused link per line for the
+#               iPhone, the iPad and the Android phone. Links work once, so set
+#               new ones before every run, delete the secret afterwards, and
+#               approve each device on the server while the job waits.
+# This repository is public, and so are its logs and artifacts. Pairing links
+# are masked, and neither the raw test log nor the result bundle is uploaded.
+name: store-screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which pictures to take
+        type: choice
+        options: [both, ios, android]
+        default: both
+      demo:
+        description: Pair with the server behind SCREENSHOT_PAIRING_LINKS
+        type: boolean
+        default: false
+      media_url:
+        description: Public .tar.gz or .zip with music/, spoken/ and books/ (empty makes synthetic media)
+        default: ''
+      media_sha256:
+        description: Checksum of that archive
+        default: ''
+      album:
+        description: Album to show
+        default: Harbor Lights
+      song:
+        description: Song on that album to play
+        default: Slow Tide
+      audiobook:
+        description: Audiobook with chapters to show
+        default: The Clockmaker's Island
+      ebook:
+        description: Shared book to read aloud
+        default: The Lighthouse Garden
+      playlist:
+        description: Playlist to show
+        default: Sunday Morning
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    if: inputs.platforms != 'android'
+    runs-on: macos-26
+    # About 25 minutes, or over an hour when the narration runtime isn't cached.
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      TEST_RUNNER_SHOW_ALBUM: ${{ inputs.album }}
+      TEST_RUNNER_SHOW_SONG: ${{ inputs.song }}
+      TEST_RUNNER_SHOW_AUDIOBOOK: ${{ inputs.audiobook }}
+      TEST_RUNNER_SHOW_EBOOK: ${{ inputs.ebook }}
+      TEST_RUNNER_SHOW_PLAYLIST: ${{ inputs.playlist }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: go
+          cache: true
+      - name: Go build cache for the bridge
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/Library/Caches/go-build
+          key: go-ios-${{ runner.os }}-${{ hashFiles('transport/go.sum', 'mise.toml') }}
+          restore-keys: go-ios-${{ runner.os }}-
+      - name: Install FFmpeg
+        run: command -v ffmpeg ffprobe || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg
+      - name: Build the tailcat bridge for iOS
+        run: tools/build-transport.sh out/ios/Transport.xcframework
+      - name: Cache Kokoro
+        uses: ./.github/actions/kokoro-cache
+        with:
+          platform: ios
+      # The same cache as ios.yml. Without it the runtime takes about 50 minutes.
+      - name: Restore the build of ONNX Runtime for iOS
+        id: ort
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/ios/KokoroRuntime/build
+          key: ios-ort-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('tools/build-kokoro-ios.sh', 'tools/kokoro-ios-settings.json') }}
+      - name: Generate the Xcode project
+        run: tools/ios-project.sh
+      - name: Save the build of ONNX Runtime for iOS
+        if: steps.ort.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/ios/KokoroRuntime/build
+          key: ${{ steps.ort.outputs.cache-primary-key }}
+      - name: Build the app and the picture walk
+        run: |
+          xcodebuild build-for-testing \
+            -project apps/ios/EnzignArchive.xcodeproj -scheme StoreScreenshots \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=latest' \
+            -clonedSourcePackagesDirPath out/ios/packages -derivedDataPath out/ios/derived-shots \
+            > out/ios/build.log 2>&1 || { grep -E 'error|FAILED' out/ios/build.log | head -40; exit 1; }
+      - name: Fetch the sample media
+        if: inputs.media_url != ''
+        env:
+          MEDIA_URL: ${{ inputs.media_url }}
+          MEDIA_SHA256: ${{ inputs.media_sha256 }}
+        run: tools/store-screenshots/fetch-media.sh out/shots/media
+      # With the demo library, the small iPhone's check of the player still uses this.
+      - name: Start the sample server
+        env:
+          MEDIA_URL: ${{ inputs.media_url }}
+        run: |
+          media=()
+          [ -z "$MEDIA_URL" ] || media=(--media out/shots/media)
+          # An empty array is an error under set -u in macOS's own Bash.
+          python3 tools/store-screenshots/library.py start --state "$RUNNER_TEMP/shots" ${media[@]+"${media[@]}"}
+      - name: Take the pictures
+        env:
+          LIBRARY: ${{ inputs.demo && 'demo' || 'sample' }}
+          DEMO_LINKS: ${{ inputs.demo && secrets.SCREENSHOT_PAIRING_LINKS || '' }}
+          SAMPLE_ALBUM: ${{ inputs.demo && !inputs.media_url && 'Harbor Lights' || '' }}
+          SAMPLE_SONG: ${{ inputs.demo && !inputs.media_url && 'Slow Tide' || '' }}
+        run: tools/store-screenshots/ios.sh out/shots/pictures
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-screenshots-ios
+          path: out/shots/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+  android:
+    if: inputs.platforms != 'ios'
+    runs-on: ubuntu-24.04 # the hosted image includes the Android SDK
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: java go
+          cache: true
+      # These caches belong to ci.yml's Android job.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-android-${{ runner.os }}-${{ hashFiles('transport/go.sum', 'mise.toml') }}
+          restore-keys: go-android-${{ runner.os }}-
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg
+      - uses: ./.github/actions/kokoro-cache
+        with:
+          platform: android-true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/kokoro/ort-native
+          key: android-ort-${{ runner.arch }}-${{ hashFiles('tools/build-kokoro-ort.py') }}
+      - name: Build the app
+        run: mise run android:apk
+      - name: Start an emulator
+        run: |
+          # avdmanager and the emulator disagree on the default folder here.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-35;google_apis;x86_64'
+          yes | "$tools/sdkmanager" emulator platform-tools "$image" >/dev/null || true
+          echo no | "$tools/avdmanager" create avd -n shots -k "$image" -d pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd shots -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim \
+            -gpu lavapipe -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+      - name: Fetch the sample media
+        if: inputs.media_url != ''
+        env:
+          MEDIA_URL: ${{ inputs.media_url }}
+          MEDIA_SHA256: ${{ inputs.media_sha256 }}
+        run: tools/store-screenshots/fetch-media.sh out/shots/media
+      - name: Take the pictures
+        env:
+          DEMO: ${{ inputs.demo }}
+          DEMO_LINKS: ${{ inputs.demo && secrets.SCREENSHOT_PAIRING_LINKS || '' }}
+          MEDIA_URL: ${{ inputs.media_url }}
+          ALBUM: ${{ inputs.album }}
+          SONG: ${{ inputs.song }}
+          AUDIOBOOK: ${{ inputs.audiobook }}
+          EBOOK: ${{ inputs.ebook }}
+          PLAYLIST: ${{ inputs.playlist }}
+        run: |
+          state="$RUNNER_TEMP/shots"
+          if [ "$DEMO" = true ]; then
+            mkdir -p "$state"
+            (umask 077; sed -n 3p <<< "$DEMO_LINKS" | tr -d '\r' > "$state/link")
+            source=(--link-file "$state/link")
+          else
+            media=()
+            [ -z "$MEDIA_URL" ] || media=(--media out/shots/media)
+            python3 tools/store-screenshots/library.py start --state "$state" --advertise 10.0.2.2 "${media[@]}"
+            source=(--state "$state")
+          fi
+          timeout 15m python3 tools/store-screenshots/android.py --apk apps/android/app/build/outputs/apk/debug/app-debug.apk \
+            --out out/shots/pictures/android-phone "${source[@]}" \
+            --album "$ALBUM" --song "$SONG" --audiobook "$AUDIOBOOK" --ebook "$EBOOK" --playlist "$PLAYLIST"
+      - name: Show why the emulator stopped
+        if: failure()
+        run: |
+          free -m
+          pgrep -a qemu | cut -c1-80 || echo "The emulator is gone."
+          sudo dmesg | grep -i 'killed process' || true
+          tail -n 25 "$RUNNER_TEMP/emulator.log"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-screenshots-android
+          path: out/shots/pictures
+          retention-days: 3
+          if-no-files-found: ignore

@@ -501,6 +501,12 @@ number. A tag sets the version; builds from `main` use `MARKETING_VERSION` in
 `apps/ios/project.yml`. After tagging a release, raise the version on `main`
 above the tag, or TestFlight hides newer test builds.
 
+`store-screenshots`, also run by hand, takes the store pictures without
+signing. `tools/store-screenshots/library.py` makes synthetic media and runs a
+throwaway server with it. The `EnzignArchiveScreenshots` UI test target then
+walks the app on iPhone and iPad simulators, and `android.py` does the same on
+an Android emulator. The pictures are kept as artifacts for three days.
+
 `App/Resources/PrivacyInfo.xcprivacy` declares no tracking and no collected
 data, and the reasons for the system APIs that the app and its Go and ONNX
 libraries call. After archiving, CI runs `tools/ios-privacy-check.sh`, which
