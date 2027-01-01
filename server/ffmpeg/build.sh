@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Builds ffmpeg and ffprobe with only what the server uses: local files, every
-# audio decoder FFmpeg has, and an AAC encoder. No other library goes in, so the
-# source archive beside them is all of the source (LGPL-2.1-or-later). That also
+# audio decoder FFmpeg has, and an AAC encoder. The only other library is zlib,
+# for compressed MP4 headers and ID3 tags, so the source archive beside them is
+# all the source that FFmpeg's license (LGPL-2.1-or-later) asks for. That also
 # keeps out DVD decryption, which distributions' FFmpeg packages can pull in.
 #
 # Usage: server/ffmpeg/build.sh windows|linux OUTPUT-DIR
-#   windows  for the installer (ADR 0030). Needs gcc-mingw-w64-x86-64-win32.
+#   windows  for the installer (ADR 0030). Needs gcc-mingw-w64-x86-64-win32
+#            and libz-mingw-w64-dev.
 #   linux    for the Docker image, which runs this in deploy/Dockerfile. Needs
-#            clang, lld, llvm, and TARGET and SYSROOT for the machine to build for.
+#            clang, lld, llvm, and TARGET and SYSROOT (with zlib) for the machine
+#            to build for.
 # Both need nasm, make, curl and xz on Linux. The archive's checksum is that of
 # the release signed by FFmpeg's key FCF986EA15E6E293A5644F10B4322F04D67658D8.
 set -euo pipefail
@@ -43,7 +46,7 @@ decoders+=,anull,comfortnoise,dvaudio,eightsvx_exp,eightsvx_fib,rka,s302m,speex
 # server asks for (adeclick is Clean up voice). Covers are copied, never decoded.
 options=(
   --disable-debug --disable-doc --disable-ffplay
-  --disable-autodetect --disable-network --disable-everything
+  --disable-autodetect --disable-network --disable-everything --enable-zlib
   --enable-protocol="file,fd,pipe"
   --enable-demuxer="aac,aiff,ape,asf,caf,flac,mov,mp3,ogg,wav,wv,w64"
   --enable-decoder="$decoders"
@@ -75,7 +78,8 @@ cp COPYING.LGPLv2.1 "$out/LICENSE.txt"
 cat >"$out/README.txt" <<TEXT
 FFmpeg $version, under the GNU Lesser General Public License, version 2.1 or
 later (LICENSE.txt). The server starts ffmpeg and ffprobe as separate programs.
-You may replace them with your own builds.
+You may replace them with your own builds. They use zlib, by Jean-loup Gailly and
+Mark Adler (https://zlib.net), under the zlib license.
 
 $archive in this folder is the unchanged source from
 https://ffmpeg.org/releases/$archive

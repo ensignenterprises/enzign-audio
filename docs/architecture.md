@@ -1484,7 +1484,7 @@ add a firewall rule for this person's copy of the server alone, on port 4533 and
 private networks. Data and logs are in
 `%LOCALAPPDATA%\Enzign Archive Server`, which uninstalling keeps.
 `server/ffmpeg/build.sh` builds FFmpeg from its signed release with only
-local files, audio decoders and the AAC encoder. The installer carries that
+local files, audio decoders, zlib and the AAC encoder. The installer carries that
 source archive. Speech cleanup isn't part of the Windows server. The
 `server-windows` workflow installs, uses, upgrades and removes it on every
 server change.
@@ -1671,8 +1671,8 @@ The lab bridge is disconnected from the host network.
 image with FFmpeg, FFprobe, `voice-denoise` with ONNX Runtime and its model,
 curl and time zone data, for `linux/amd64` and `linux/arm64`. FFmpeg comes from
 `server/ffmpeg/build.sh`, as in the Windows installer, because Alpine's package
-brings GPL video encoders and DVD decryption. Its source and license, and those
-of the Go libraries, are in `/usr/local/share/enzign-audio`. The image runs as UID 10001, keeps state in `/data` and
+brings GPL video encoders and DVD decryption. Its license and source, and the
+licenses of the Go libraries, are in `/usr/local/share/enzign-audio`. The image runs as UID 10001, keeps state in `/data` and
 listens on `0.0.0.0:4533`. Its health check calls `/api/v1/system/health`
 over the admin socket with curl, because the HTTPS port answers 401 to
 anything but a paired device.

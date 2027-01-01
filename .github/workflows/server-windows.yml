@@ -64,7 +64,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-mingw-w64-x86-64-win32 nasm make xz-utils
+          packages: gcc-mingw-w64-x86-64-win32 libz-mingw-w64-dev nasm make xz-utils
       - name: Build FFmpeg
         if: steps.cache.outputs.cache-hit != 'true'
         run: server/ffmpeg/build.sh windows out/ffmpeg-windows

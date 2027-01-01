@@ -29,7 +29,7 @@ ARG TARGETARCH
 RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac \
     && apk add --no-cache --no-scripts --initdb --root /sysroot --arch "$arch" \
          --keys-dir "/usr/share/apk/keys/$arch" --repositories-file /etc/apk/repositories \
-         gcc linux-headers musl-dev \
+         gcc linux-headers musl-dev zlib-dev \
     && echo "$arch-alpine-linux-musl" >/target
 COPY ffmpeg/build.sh /src/
 RUN TARGET="$(cat /target)" SYSROOT=/sysroot bash /src/build.sh linux /out
@@ -60,8 +60,9 @@ ENTRYPOINT ["enzign-updater"]
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 # FFmpeg and FFprobe run as separate processes for scanning and transcoding.
 # ONNX Runtime runs the voice model. curl only serves the health check over
-# the admin socket. tzdata lets TZ set the time shown on pairing codes.
-RUN apk add --no-cache onnxruntime curl tzdata \
+# the admin socket. tzdata lets TZ set the time shown on pairing codes. FFmpeg
+# uses zlib.
+RUN apk add --no-cache onnxruntime curl tzdata zlib \
     && install -d -m 0700 -o 10001 -g 10001 /data
 COPY --from=build /out/enzign-audio /usr/local/bin/enzign-audio
 COPY --from=ffmpeg /out/ffmpeg /out/ffprobe /usr/local/bin/
