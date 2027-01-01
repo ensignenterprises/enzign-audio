@@ -1,6 +1,6 @@
 # Builds the Windows server's installer (ADR 0030) into out/windows-server.
 # Usage: deploy/windows/build.ps1 -Version 1.2.3 -Ffmpeg FOLDER, where FOLDER is
-# what tools/build-ffmpeg-windows.sh made. Needs Go, Python and Inno Setup 6.
+# what server/ffmpeg/build.sh made. Needs Go, Python and Inno Setup 6.
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-dev\.\d+)?$')][string]$Version,
     [Parameter(Mandatory)][string]$Ffmpeg

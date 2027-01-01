@@ -87,7 +87,7 @@ run = [
 ]
 
 [tasks.licenses]
-description = "Collect the licences of the Go libraries in the apps (shared/licenses/go-modules.txt)"
+description = "Collect the licences of the Go libraries in the apps and the server (go-modules.txt in shared/licenses and server/licenses)"
 run = "tools/go-licenses.py"
 
 # ---- Android ----------------------------------------------------------------

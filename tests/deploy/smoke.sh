@@ -20,6 +20,30 @@ mkdir -p "$work/library/Music" "$work/library/Stories"
 install -d -m 0700 "$work/data"
 cp "$fixtures"/tagged.* "$work/library/Music/"
 cp "$fixtures/chapters.m4b" "$work/library/Stories/"
+# The same track in formats the fixtures leave out, for the FFmpeg check below.
+while read -r name codec extra; do
+  # shellcheck disable=SC2086 # extra is options
+  ffmpeg -nostdin -v error -i "$fixtures/tagged.flac" -map 0:a -ar 32000 -c:a "$codec" $extra "$work/library/Music/$name"
+done <<'EOF'
+lossless.m4a alac
+voice.ogg libspeex
+pack.wv wavpack
+windows.wma wmav2
+apple.aiff pcm_s16be -write_id3v2 1
+packed.m4a ac3 -f mp4
+EOF
+# Some programs compress an MP4 file's header, which FFmpeg needs zlib for.
+python3 - "$work/library/Music/packed.m4a" <<'EOF'
+import struct, sys, zlib
+box = lambda kind, data: struct.pack(">I4s", len(data) + 8, kind) + data
+data = open(sys.argv[1], "rb").read()
+at = data.index(b"moov") - 4
+size = struct.unpack(">I", data[at:at + 4])[0]
+assert at + size == len(data), "the header must come last, or the audio moves"
+moov = data[at:]
+packed = box(b"dcom", b"zlib") + box(b"cmvd", struct.pack(">I", size) + zlib.compress(moov))
+open(sys.argv[1], "wb").write(data[:at] + box(b"moov", box(b"cmov", packed)))
+EOF
 cat >"$work/.env" <<EOF
 IMAGE=$image
 LAN_IP=$ip
@@ -117,8 +141,7 @@ echo "ok: an upload landed once in the writable library folder; member uploads a
 # FFmpeg must work on the read-only root filesystem: ask for AAC in MP4,
 # which transcodes every music fixture that isn't already AAC, and probe what
 # came back inside the container (its /tmp is a tmpfs).
-album=$(admin http://admin/api/v1/library/albums | jq -r '.items[0].id')
-transcoded=0
+codecs=
 while IFS=$'\t' read -r codec url; do
   got=$(compose exec -T server sh -c 'curl -fsS --unix-socket /data/admin.sock -o /tmp/smoke.m4a "$1" &&
     ffprobe -v error -select_streams a:0 -show_entries stream=codec_name:format=format_name -of csv=p=0 /tmp/smoke.m4a;
@@ -127,10 +150,25 @@ while IFS=$'\t' read -r codec url; do
     aac*mp4*) ;;
     *) echo "$codec track came back as: $got (want AAC in MP4)" >&2; exit 1 ;;
   esac
-  [ "$codec" = aac ] || transcoded=$((transcoded + 1))
-done < <(admin "http://admin/api/v1/library/albums/$album" | jq -r '.tracks[] | [.codec, .mediaUrl] | @tsv')
-[ "$transcoded" -gt 0 ] || { echo "no track needed transcoding" >&2; exit 1; }
-echo "ok: FFmpeg transcoded $transcoded track(s) to AAC"
+  codecs="$codecs $codec"
+done < <(admin http://admin/api/v1/library/albums | jq -r '.items[].id' | while read -r album; do
+  admin "http://admin/api/v1/library/albums/$album" | jq -r '.tracks[] | [.codec, .mediaUrl] | @tsv'
+done)
+for codec in aac ac3 alac flac mp3 opus pcm_s16be pcm_s16le speex wavpack wmav2; do
+  [[ " $codecs " = *" $codec "* ]] || { echo "no $codec track was transcoded, only:$codecs" >&2; exit 1; }
+done
+echo "ok: FFmpeg made AAC from:$codecs"
+
+# The project ships nothing that gets around copy protection and no GPL FFmpeg,
+# and the image has the licenses of what it does ship.
+# Looking for ffprobe too shows that the search works.
+found=$(compose exec -T server sh -c 'find / -xdev "(" -name "*dvdcss*" -o -name ffprobe ")" 2>/dev/null || true' </dev/null)
+[ "$found" = /usr/local/bin/ffprobe ] || { echo "looked for libdvdcss and FFprobe, found: $found" >&2; exit 1; }
+built=$(compose exec -T server ffmpeg -version </dev/null)
+[[ "$built" = *configuration:* && "$built" != *--enable-gpl* ]] || { echo "not an LGPL FFmpeg: $built" >&2; exit 1; }
+compose exec -T server sh -c 'cd /usr/local/share/enzign-audio && test -s go-modules.txt && test -s ffmpeg/LICENSE.txt &&
+  test -s "$(echo ffmpeg/ffmpeg-*.tar.xz)"' </dev/null || { echo "the image misses a license or FFmpeg's source" >&2; exit 1; }
+echo "ok: no DVD decryption or GPL FFmpeg, and the licenses are there"
 
 # The denoiser and its model must work on the read-only root filesystem too.
 admin http://admin/api/v1/system/info | jq -e '.capabilities | index("voice-cleanup")' >/dev/null ||

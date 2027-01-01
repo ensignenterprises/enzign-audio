@@ -1,8 +1,9 @@
 # Enzign Archive server image. Build from the repository root with the
 # server module as the context:
 #   docker buildx build -f deploy/Dockerfile --build-arg VERSION=1.2.3 server
-# The Go stage cross-compiles on the build machine. Only package installs and
-# the small voice-denoise program build under emulation for a foreign platform.
+# The Go and FFmpeg stages cross-compile on the build machine. Only package
+# installs and the small voice-denoise program build under emulation for a
+# foreign platform.
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 WORKDIR /src
@@ -18,6 +19,20 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -tags "${UPDATER_TAGS}" \
       -ldflags "-s -w -X github.com/ensignenterprises/enzign-audio/server/internal/platform/buildinfo.Version=${VERSION}" \
       -o /out/ ./cmd/enzign-audio ./cmd/enzign-updater
+
+# FFmpeg with only the server's audio parts. Alpine's package brings video
+# encoders and libdvdcss, which decrypts DVDs, and the project ships neither.
+FROM --platform=$BUILDPLATFORM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS ffmpeg
+RUN apk add --no-cache bash clang curl gcc lld llvm make musl-dev nasm xz
+ARG TARGETARCH
+# The C library and compiler runtime of the machine the image is for.
+RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac \
+    && apk add --no-cache --no-scripts --initdb --root /sysroot --arch "$arch" \
+         --keys-dir "/usr/share/apk/keys/$arch" --repositories-file /etc/apk/repositories \
+         gcc linux-headers musl-dev zlib-dev \
+    && echo "$arch-alpine-linux-musl" >/target
+COPY ffmpeg/build.sh /src/
+RUN TARGET="$(cat /target)" SYSROOT=/sysroot bash /src/build.sh linux /out
 
 # Speech cleanup runs as a separate process, like FFmpeg (ADR 0022). The model
 # is DPDFNet-4 from https://huggingface.co/Ceva-IP/DPDFNet, under Apache-2.0.
@@ -38,18 +53,24 @@ ADD --chmod=0644 --checksum=sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS updater
 RUN apk add --no-cache docker-cli docker-cli-compose cosign
 COPY --from=build /out/enzign-updater /usr/local/bin/enzign-updater
+COPY licenses/go-modules.txt /usr/local/share/enzign-audio/
 VOLUME /state
 ENTRYPOINT ["enzign-updater"]
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 # FFmpeg and FFprobe run as separate processes for scanning and transcoding.
 # ONNX Runtime runs the voice model. curl only serves the health check over
-# the admin socket. tzdata lets TZ set the time shown on pairing codes.
-RUN apk add --no-cache ffmpeg onnxruntime curl tzdata \
+# the admin socket. tzdata lets TZ set the time shown on pairing codes. FFmpeg
+# uses zlib.
+RUN apk add --no-cache onnxruntime curl tzdata zlib \
     && install -d -m 0700 -o 10001 -g 10001 /data
 COPY --from=build /out/enzign-audio /usr/local/bin/enzign-audio
+COPY --from=ffmpeg /out/ffmpeg /out/ffprobe /usr/local/bin/
+# Its license, and its source as the license asks.
+COPY --from=ffmpeg /out/LICENSE.txt /out/README.txt /out/*.tar.xz /usr/local/share/enzign-audio/ffmpeg/
 COPY --from=voice /usr/local/bin/voice-denoise /usr/local/bin/voice-denoise
 COPY --from=voice /usr/local/share/enzign-audio /usr/local/share/enzign-audio
+COPY licenses/go-modules.txt /usr/local/share/enzign-audio/
 
 # Inside a container the server binds every interface. Set
 # ENZIGN_AUDIO_LAN_ADVERTISE to the host's LAN IP and publish the same port.
